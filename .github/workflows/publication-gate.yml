@@ -12,14 +12,22 @@ name: publication-gate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a PR cancels its older run. Other events get a group of
+# their own (run_id), so they run exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   policy:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: publication gate policy
     runs-on: ubuntu-22.04
     env:
@@ -53,6 +61,7 @@ jobs:
           python -I base/.github/publication-gate/gate.py check-policy --repo-root change --base-root base
 
   tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: publication gate tests
     runs-on: ubuntu-22.04
     env:

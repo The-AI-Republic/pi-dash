@@ -144,6 +144,7 @@ fn base_config(machine_id: Option<Uuid>) -> RunnerConfig {
         antigravity: Default::default(),
         muse_code: Default::default(),
         approval_policy: ApprovalPolicySection::default(),
+        pull_requests: Default::default(),
     }
 }
 

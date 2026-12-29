@@ -953,6 +953,7 @@ pub async fn submit_register(
         antigravity: Default::default(),
         muse_code: Default::default(),
         approval_policy: Default::default(),
+        pull_requests: Default::default(),
     };
     let cfg = crate::config::schema::Config {
         engine: Default::default(),

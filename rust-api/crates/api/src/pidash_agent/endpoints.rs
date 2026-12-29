@@ -626,6 +626,22 @@ pub async fn engine_profile(State(state): State<AppState>, headers: HeaderMap) -
             body.insert("context_window".to_owned(), serde_json::Value::Null);
         }
     }
+    // OpenHub app tools for the engine: the MCP URL it may attach, reached
+    // with the same user credential as its model calls. Empty when the
+    // engine is not serving, or the seam offers none (always on CE).
+    let apps_mcp_url = if available {
+        state
+            .assistant_seam()
+            .pidash_agent_apps_mcp_url(machine.owner_id)
+            .await
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    body.insert(
+        "apps_mcp_url".to_owned(),
+        serde_json::Value::String(apps_mcp_url),
+    );
     for (key, value) in payload_map(
         &machine.engine_sign_in_state,
         machine

@@ -12,6 +12,7 @@ name: self-host-checks
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "deployments/**"
@@ -40,8 +41,15 @@ on:
       # The credential probe's client libraries are pinned there.
       - "apps/api/requirements/base.txt"
 
+# A new push to a PR cancels its older run. Other events get a group of
+# their own (run_id), so they run exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   self-host-checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: self-host checks
     runs-on: ubuntu-latest
     steps:
@@ -82,6 +90,7 @@ jobs:
           done
 
   credential-preflight:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: installer credential preflight
     runs-on: ubuntu-latest
     steps:

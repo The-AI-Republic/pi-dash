@@ -1146,6 +1146,7 @@ done
             antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -1642,6 +1643,7 @@ done
                 antigravity: Default::default(),
                 muse_code: Default::default(),
                 approval_policy: Default::default(),
+                pull_requests: Default::default(),
             }],
             cli: Some(CliSection {
                 token: Some("mt_default_secret".into()),

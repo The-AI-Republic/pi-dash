@@ -106,6 +106,7 @@ use pidash_types::runner_runs::{
     FREE_RETRY_BACKOFF_SECONDS, FREE_RETRY_MAX_ATTEMPTS,
 };
 
+use super::quota_resume::{is_quota_reason, plan_quota_resume, QuotaResume};
 use crate::prompting::recipes::{kind_for, WORK_KIND_CODING};
 use pidash_compat::py::py_bool;
 
@@ -683,6 +684,9 @@ fn free_retry_allowed(ticker: &IssueAgentTicker, policy: &ProjectClockPolicy, st
 pub struct FailureClockEffect {
     pub clock_stopped: bool,
     pub free_retry: bool,
+    /// A provider-quota failure the clock resumes on its own
+    /// (PDASHOSS01-512): when, and whether the provider named the reset.
+    pub quota_resume: Option<QuotaResume>,
 }
 
 /// `failure_clock_effect(issue, run, reason)` (`scheduling.py`): predict
@@ -690,12 +694,16 @@ pub struct FailureClockEffect {
 /// the same guards and without mutating anything. `streak` is
 /// `consecutive_failure_streak(issue, reason)`; it is ignored (and need
 /// not be read) when `reason` is empty or the clock is not armed.
+/// `detail` is the run's error, read for a provider-quota reset time, and
+/// `now` the failure time the resume is planned from (PDASHOSS01-512).
 pub fn failure_clock_effect(
     ticker: Option<&IssueAgentTicker>,
     issue: &ClockIssue<'_>,
     run_phase_kind: &str,
     reason: &str,
     streak: u32,
+    detail: &str,
+    now: DateTime<Utc>,
 ) -> FailureClockEffect {
     if reason.is_empty() {
         return FailureClockEffect::default();
@@ -708,20 +716,44 @@ pub fn failure_clock_effect(
     if run_ended_guard(issue, run_phase_kind).is_some() {
         return FailureClockEffect::default();
     }
+    if let Some(resume) = quota_resume_for(ticker, &issue.policy, reason, detail, streak, now) {
+        return FailureClockEffect {
+            quota_resume: Some(resume),
+            ..FailureClockEffect::default()
+        };
+    }
     let policy = policy_for(reason);
     if streak >= repeated_failure_limit_for(reason) || policy == FailurePolicy::NeedsHuman {
         return FailureClockEffect {
             clock_stopped: true,
-            free_retry: false,
+            ..FailureClockEffect::default()
         };
     }
     if policy == FailurePolicy::RetryFree && free_retry_allowed(ticker, &issue.policy, streak) {
         return FailureClockEffect {
-            clock_stopped: false,
             free_retry: true,
+            ..FailureClockEffect::default()
         };
     }
     FailureClockEffect::default()
+}
+
+/// The timed resume for a provider-quota failure (PDASHOSS01-512), or
+/// `None` when the policy does not apply: another reason, a clock that is
+/// not armed or is switched off, or the resume attempts are used up (the
+/// repeated-failure backstop then stops the clock).
+fn quota_resume_for(
+    ticker: &IssueAgentTicker,
+    policy: &ProjectClockPolicy,
+    reason: &str,
+    detail: &str,
+    streak: u32,
+    now: DateTime<Utc>,
+) -> Option<QuotaResume> {
+    if !is_quota_reason(reason) || !ticker.enabled || !clock_allowed(ticker, policy) {
+        return None;
+    }
+    plan_quota_resume(detail, streak, now)
 }
 
 /// What `_apply_failure_policy` answered: a decision (return it), or
@@ -738,6 +770,10 @@ enum FailurePolicyStep {
 /// * Backstop first, regardless of policy: `failure_streak >=
 ///   repeated_failure_limit_for(reason)` stops an armed clock with
 ///   `REPEATED_FAILURE` (a disarmed one — a prior `cap_hit` — survives).
+/// * Provider quota first (PDASHOSS01-512): on an armed, allowed clock
+///   within `QUOTA_RESUME_MAX_ATTEMPTS`, owe one free `tick` entry at the
+///   reported reset (plus grace) or the capped backoff. Past the attempts,
+///   or on a stopped or switched-off clock, the rules below apply.
 /// * `NEEDS_HUMAN`: stop an armed clock with `FAILURE_NEEDS_HUMAN`.
 /// * `RETRY_FREE`: within `FREE_RETRY_MAX_ATTEMPTS`, on an armed and
 ///   allowed clock that owes no entry already, queue a free `tick` entry
@@ -777,6 +813,27 @@ fn apply_failure_policy(
             )
         }
     };
+    if let Some(resume) = quota_resume_for(ticker, &issue.policy, &reason, run.error, streak, now) {
+        // Provider quota (PDASHOSS01-512): a retry fails until the limit
+        // resets, so owe one free entry timed for the reset instead of
+        // waiting for a person. An entry already owed keeps its actor and
+        // trigger and is only pushed back; either way there is one entry
+        // and `fire_tick`'s claim runs it once.
+        if !ticker.pending_entry {
+            queue_entry(ticker, now, true, None, AgentRunTrigger::Tick.value());
+        }
+        ticker.next_run_at = Some(resume.at);
+        return FailurePolicyStep::Decided(ClockOutcome {
+            decision: TickerDecision {
+                ticker: Some(ticker_id),
+                queued: true,
+                reason: format!("failed:{reason}:quota-resume-{streak}"),
+                ..TickerDecision::default()
+            },
+            write: ClockWrite::Update,
+            clear_run_thread_id: false,
+        });
+    }
     if streak >= repeated_failure_limit_for(&reason) {
         return FailurePolicyStep::Decided(stop(
             ticker,
@@ -1337,6 +1394,9 @@ pub fn reset_ticker_after_comment_and_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::orchestration::quota_resume::{
+        QUOTA_RESUME_GRACE_SECONDS, QUOTA_RESUME_MAX_ATTEMPTS,
+    };
     use pidash_db::tasks_ticker::JITTER_FRACTION;
     use serde_json::Value;
 
@@ -2768,6 +2828,248 @@ mod tests {
         assert_eq!(row.next_run_at, Some(now()), "not pushed back by a backoff");
     }
 
+    // -- provider-quota auto-resume (PDASHOSS01-512) ------------------------
+
+    const QUOTA: &str = "agent_error.provider_quota_limit";
+
+    fn at(text: &str) -> DateTime<Utc> {
+        text.parse().expect("timestamp parses")
+    }
+
+    #[test]
+    fn quota_failure_with_a_known_reset_requeues_after_the_reset_not_before() {
+        // now() is 2026-06-01T12:00Z; the provider says it resets at 2am UTC
+        // the next day.
+        let run = failed_run(
+            QUOTA,
+            "You've hit your usage limit. Usage limit reached, resets Jun 2, 2am (UTC)",
+            "",
+            1,
+        );
+        let (outcome, row) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            outcome.decision.reason,
+            format!("failed:{QUOTA}:quota-resume-1")
+        );
+        assert!(outcome.decision.queued);
+        assert_eq!(outcome.write, ClockWrite::Update);
+        assert!(row.enabled, "the clock stays armed for the timed resume");
+        assert_eq!(row.disarm_reason, "");
+        assert!(row.pending_entry);
+        assert!(row.pending_entry_free, "the resume does not spend the pool");
+        assert_eq!(row.pending_entry_trigger, "tick");
+        assert_eq!(row.pending_entry_actor_id, None);
+        assert_eq!(row.used, 3);
+        let resume = row.next_run_at.expect("resume time stored");
+        assert!(resume > at("2026-06-02T02:00:00Z"), "not before the reset");
+        assert_eq!(
+            resume,
+            at("2026-06-02T02:00:00Z") + chrono::Duration::seconds(QUOTA_RESUME_GRACE_SECONDS)
+        );
+    }
+
+    #[test]
+    fn quota_failure_with_an_epoch_reset_requeues_at_that_instant() {
+        let run = failed_run(
+            QUOTA,
+            r#"{"error":{"type":"usage_limit_reached","resets_at":1780365600}}"#,
+            "",
+            1,
+        );
+        let (_, row) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            row.next_run_at,
+            Some(
+                DateTime::<Utc>::from_timestamp(1_780_365_600, 0).unwrap()
+                    + chrono::Duration::seconds(QUOTA_RESUME_GRACE_SECONDS)
+            )
+        );
+    }
+
+    #[test]
+    fn quota_failure_without_a_reset_retries_on_a_capped_backoff() {
+        for (streak, hours) in [(1, 1), (2, 4), (3, 12), (4, 12), (6, 12)] {
+            let run = failed_run(QUOTA, "Your credit balance is too low", "", streak);
+            let (outcome, row) = run_ended_with(armed_row(3), &run);
+            assert_eq!(
+                outcome.decision.reason,
+                format!("failed:{QUOTA}:quota-resume-{streak}"),
+                "streak {streak}"
+            );
+            assert!(row.enabled && row.pending_entry && row.pending_entry_free);
+            assert_eq!(
+                row.next_run_at,
+                Some(now() + chrono::Duration::hours(hours)),
+                "streak {streak}"
+            );
+        }
+    }
+
+    #[test]
+    fn quota_auto_resume_gives_up_after_its_attempts_and_stops_the_clock() {
+        let run = failed_run(
+            QUOTA,
+            "Your credit balance is too low",
+            "",
+            QUOTA_RESUME_MAX_ATTEMPTS + 1,
+        );
+        let (outcome, row) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            outcome.decision.reason,
+            format!("failed:{QUOTA}:repeated-failure-stopped")
+        );
+        assert!(!row.enabled);
+        assert_eq!(row.disarm_reason, "repeated_failure");
+        assert!(!row.pending_entry);
+    }
+
+    #[test]
+    fn non_quota_needs_human_failure_is_not_auto_resumed() {
+        for (reason, error) in [
+            (
+                "agent_error.provider_auth_or_access",
+                "401 authentication_failed; resets Jun 2, 2am (UTC)",
+            ),
+            ("agent_error.missing_executable", "codex: command not found"),
+        ] {
+            let run = failed_run(reason, error, "", 1);
+            let (outcome, row) = run_ended_with(armed_row(2), &run);
+            assert_eq!(
+                outcome.decision.reason,
+                format!("failed:{reason}:needs-human-stopped")
+            );
+            assert!(!row.enabled);
+            assert_eq!(row.disarm_reason, "failure_needs_human");
+            assert!(!row.pending_entry, "nothing re-queued for {reason}");
+        }
+    }
+
+    #[test]
+    fn second_quota_failure_after_resume_pauses_again_with_the_new_reset() {
+        // First failure: wait for the Jun 2 reset.
+        let first = failed_run(QUOTA, "limit reached; resets Jun 2, 2am (UTC)", "", 1);
+        let (_, row) = run_ended_with(armed_row(3), &first);
+        // fire_tick claims the owed entry and the resumed run starts.
+        let mut row = IssueAgentTicker {
+            pending_entry: false,
+            pending_entry_free: false,
+            pending_entry_trigger: String::new(),
+            ..row
+        };
+        row.next_run_at = Some(now());
+        // The resumed run hits the quota again with a later reset.
+        let second = failed_run(QUOTA, "limit reached; resets Jun 9, 2am (UTC)", "", 2);
+        let (outcome, row) = run_ended_with(row, &second);
+        assert_eq!(
+            outcome.decision.reason,
+            format!("failed:{QUOTA}:quota-resume-2")
+        );
+        assert!(row.pending_entry, "one owed entry, not two");
+        assert_eq!(
+            row.next_run_at,
+            Some(
+                at("2026-06-09T02:00:00Z") + chrono::Duration::seconds(QUOTA_RESUME_GRACE_SECONDS)
+            )
+        );
+        assert_eq!(row.used, 3, "neither resume spent the pool");
+    }
+
+    #[test]
+    fn quota_failure_defers_an_owed_entry_instead_of_firing_it_into_the_limit() {
+        let mut row = armed_row(2);
+        row.pending_entry = true;
+        row.pending_entry_free = true;
+        row.pending_entry_actor_id = Some(ACTOR_ID);
+        row.pending_entry_trigger = "run_ai".to_string();
+        let run = failed_run(QUOTA, "limit reached; resets Jun 2, 2am (UTC)", "", 1);
+        let (outcome, row) = run_ended_with(row, &run);
+        assert_eq!(
+            outcome.decision.reason,
+            format!("failed:{QUOTA}:quota-resume-1")
+        );
+        assert!(row.pending_entry);
+        assert_eq!(
+            row.pending_entry_actor_id,
+            Some(ACTOR_ID),
+            "the owed entry is kept"
+        );
+        assert_eq!(row.pending_entry_trigger, "run_ai");
+        assert!(row.next_run_at > Some(at("2026-06-02T02:00:00Z")));
+    }
+
+    #[test]
+    fn quota_failure_on_a_stopped_or_switched_off_clock_does_not_resume() {
+        let mut row = armed_row(10);
+        row.enabled = false;
+        row.disarm_reason = "cap_hit".to_string();
+        let run = failed_run(QUOTA, "limit reached; resets Jun 2, 2am (UTC)", "", 1);
+        let (outcome, row) = run_ended_with(row, &run);
+        assert_eq!(outcome.write, ClockWrite::None);
+        assert_eq!(row.disarm_reason, "cap_hit");
+        assert!(!row.pending_entry);
+
+        let mut row = armed_row(2);
+        row.user_disabled = true;
+        let (outcome, row) = run_ended_with(row, &run);
+        assert_eq!(
+            outcome.decision.reason,
+            format!("failed:{QUOTA}:needs-human-stopped")
+        );
+        assert!(!row.pending_entry);
+    }
+
+    #[test]
+    fn failure_clock_effect_predicts_the_quota_resume() {
+        let issue = clock_issue(Some(in_progress()), fx5_policy());
+        let armed = armed_row(2);
+        let effect = failure_clock_effect(
+            Some(&armed),
+            &issue,
+            "coding-task",
+            QUOTA,
+            1,
+            "limit reached; resets Jun 2, 2am (UTC)",
+            now(),
+        );
+        assert!(!effect.clock_stopped);
+        assert!(!effect.free_retry);
+        assert_eq!(
+            effect.quota_resume,
+            Some(QuotaResume {
+                at: at("2026-06-02T02:00:00Z")
+                    + chrono::Duration::seconds(QUOTA_RESUME_GRACE_SECONDS),
+                reset_known: true,
+            })
+        );
+        let effect = failure_clock_effect(
+            Some(&armed),
+            &issue,
+            "coding-task",
+            QUOTA,
+            1,
+            "Your credit balance is too low",
+            now(),
+        );
+        assert_eq!(
+            effect.quota_resume,
+            Some(QuotaResume {
+                at: now() + chrono::Duration::hours(1),
+                reset_known: false,
+            })
+        );
+        let effect = failure_clock_effect(
+            Some(&armed),
+            &issue,
+            "coding-task",
+            QUOTA,
+            QUOTA_RESUME_MAX_ATTEMPTS + 1,
+            "",
+            now(),
+        );
+        assert!(effect.clock_stopped);
+        assert_eq!(effect.quota_resume, None);
+    }
+
     #[test]
     fn context_overflow_clears_the_thread_even_with_a_pending_entry() {
         let mut row = armed_row(2);
@@ -2783,15 +3085,15 @@ mod tests {
         let issue = clock_issue(Some(in_progress()), fx5_policy());
         let armed = armed_row(2);
         let effect = |ticker: Option<&IssueAgentTicker>, reason: &str, streak: u32| {
-            failure_clock_effect(ticker, &issue, "coding-task", reason, streak)
+            failure_clock_effect(ticker, &issue, "coding-task", reason, streak, "", now())
         };
         let stopped = FailureClockEffect {
             clock_stopped: true,
-            free_retry: false,
+            ..FailureClockEffect::default()
         };
         let retry = FailureClockEffect {
-            clock_stopped: false,
             free_retry: true,
+            ..FailureClockEffect::default()
         };
         assert_eq!(
             effect(Some(&armed), "agent_error.provider_auth_or_access", 1),
@@ -2838,7 +3140,9 @@ mod tests {
                 &todo,
                 "",
                 "agent_error.provider_auth_or_access",
-                1
+                1,
+                "",
+                now()
             ),
             FailureClockEffect::default()
         );
@@ -2848,7 +3152,9 @@ mod tests {
                 &issue,
                 "review",
                 "agent_error.provider_auth_or_access",
-                1
+                1,
+                "",
+                now()
             ),
             FailureClockEffect::default()
         );

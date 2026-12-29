@@ -697,6 +697,7 @@ mod tests {
             antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 

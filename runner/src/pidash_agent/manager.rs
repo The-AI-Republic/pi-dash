@@ -380,6 +380,7 @@ impl PidashAgentManager {
                         reason_code,
                         engine_sign_in_state: None,
                         context_window: None,
+                        apps_mcp_url: String::new(),
                     };
                 }
                 Err(e) => {

@@ -214,6 +214,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         antigravity,
         muse_code,
         approval_policy: Default::default(),
+        pull_requests: Default::default(),
     };
 
     // Either append to existing or build fresh. ``write_config`` is
@@ -537,6 +538,7 @@ pub async fn enroll_additional_runner(
         antigravity: Default::default(),
         muse_code: Default::default(),
         approval_policy: Default::default(),
+        pull_requests: Default::default(),
     };
     cfg.runners.push(new_runner.clone());
     file::write_config(paths, &cfg)
@@ -681,6 +683,7 @@ mod tests {
             antigravity: crate::config::schema::AntigravitySection::default(),
             muse_code: crate::config::schema::MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         }
     }
 

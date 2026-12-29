@@ -19,14 +19,6 @@ export {
 export type { AppCardActions, ConnectDialogState } from "./api/actions.js";
 export { openhubKeys } from "./api/keys.js";
 export {
-  AGENT_TOOLS_SAVE_FAILED_MESSAGE,
-  AGENT_TOOLS_SAVE_FAILED_TITLE,
-  agentToolsPatch,
-  applyAgentToolsFlip,
-  useAgentToolsEnabled,
-  useSetAgentToolsEnabled,
-} from "./api/mutations.js";
-export {
   APPS_CATALOG_PAGE_SIZE,
   APPS_SEARCH_DEBOUNCE_MS,
   marketplacePageQueryOptions,
@@ -47,8 +39,6 @@ export {
   AppsCatalog,
   appsNoMatchesDescription,
 } from "./components/AppsCatalog.js";
-export { AGENT_TOOLS_DISCLOSURE, AGENT_TOOLS_LABEL, AppsToggle } from "./components/AppsToggle.js";
-export type { AppsToggleProps } from "./components/AppsToggle.js";
 export {
   APPS_DISCONNECTED_FALLBACK,
   APPS_STALE_BODY,

@@ -510,6 +510,12 @@ async fn authenticate_api(pool: &sqlx::PgPool, presented: &str) -> Result<Uuid, 
             return Err(Denial::InvalidToken);
         }
     }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::InvalidToken);
+    }
     pidash_services::domain::tokens::touch_api_token_last_used_by_id(
         &pidash_db::pool::sea_orm_connection(pool),
         id,
@@ -587,6 +593,12 @@ async fn authenticate_machine(
         if dev.revoked_at.is_some() {
             return Err(Denial::InvalidToken);
         }
+    }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::InvalidToken);
     }
     let member = is_active_workspace_member(&db, workspace_id, user_id)
         .await

@@ -9,6 +9,7 @@ on:
       - ".github/scripts/rust-api-rename-skip.*"
       - "Cargo.toml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "rust-api/**"
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   quarantine:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     # pull-requests: read and actions: read let the push run look up the
     # merged PR's labels and its Rename guard run.
@@ -119,6 +121,7 @@ jobs:
           fi
 
   quarantine-skip-test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -131,6 +134,7 @@ jobs:
         run: node --test .github/scripts/rust-api-rename-skip.test.mjs
 
   check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     # The db-crate pubsub roundtrip test (PIDASHCONV-267) needs a live server
     # on 127.0.0.1:6379; same image and health check as the contract jobs.

@@ -461,6 +461,12 @@ async fn authenticate_api_token(pool: &sqlx::PgPool, presented: &str) -> Result<
     // predicate — strictly greater, null never expires.
     auth_token::validate_api_token(Some(&kernel_row), presented, now.timestamp())
         .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
     pidash_services::domain::tokens::touch_api_token_last_used_by_token(
         &pidash_db::pool::sea_orm_connection(pool),
@@ -552,6 +558,12 @@ async fn authenticate_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, row.user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)`: a non-member is revoked
     // first, then denied — exactly like Python.
     let member = is_active_workspace_member(pool, row.workspace_id, row.user_id).await?;

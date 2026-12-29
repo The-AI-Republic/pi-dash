@@ -9481,12 +9481,6 @@ export interface SpaceBoardStability {
   cloudAppsDialogErrors(): Promise<string[]>;
   /** Current values of the credential dialog inputs, in order. */
   cloudAppsDialogInputValues(): Promise<string[]>;
-  /** Agent-tools toggle state, or null when the toggle is absent. */
-  cloudAppsToggleState(): Promise<boolean | null>;
-  /** Agent-tools toggle label plus description text. */
-  cloudAppsToggleText(): Promise<string>;
-  /** Flip the agent-tools toggle. */
-  cloudAppsToggle(): Promise<void>;
   /** Inner text of the Apps content area (panels, empty states, catalog). */
   cloudAppsBodyText(): Promise<string>;
   /** Whether the catalog card grid renders (vs a panel or empty state). */

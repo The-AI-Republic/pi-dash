@@ -45,7 +45,6 @@ test(
     expect(body).toContain("back in");
     expect(await driver.cloudAppsSearchVisible()).toBe(false);
     expect(await driver.cloudAppsCatalogVisible()).toBe(false);
-    expect(await driver.cloudAppsToggleState()).toBeNull();
   }
 );
 
@@ -145,7 +144,6 @@ test(
       // state, no error, no retry. Intended: the status-error panel
       // with its Retry control (see NEWFRONT-473).
       await expect.poll(() => driver.cloudAppsSearchVisible(), { timeout: 60_000 }).toBe(true);
-      expect(await driver.cloudAppsToggleState()).not.toBeNull();
       expect(await driver.cloudAppsCatalogVisible()).toBe(false);
       const retry = driver.page.locator("main main").last().getByRole("button", { name: "Retry" });
       expect(await retry.count()).toBe(0);

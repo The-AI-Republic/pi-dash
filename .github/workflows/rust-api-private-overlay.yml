@@ -31,6 +31,7 @@ name: rust-api private overlay compile
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "rust-api/**"
@@ -47,7 +48,7 @@ jobs:
   overlay-check:
     name: private-pi-dash compiles against this PR
     # Never for fork PRs (no secret there, and no private code for them).
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -87,13 +88,16 @@ jobs:
           test -f "$SDK/Cargo.toml"
           # The one git dependency on this repo; the rest of the OSS crates
           # come in through pidash-sdk's own path dependencies.
-          pattern='^pidash-sdk = \{ git = "https://github.com/The-AI-Republic/pi-dash", rev = "[0-9a-f]{40}", package = "pidash-sdk" \}$'
+          pattern='^pidash-sdk = \{ git = "https://github.com/The-AI-Republic/pi-dash", rev = "[0-9a-f]{40}", package = "[a-z-]+" \}$'
+          # The dependency key stays pidash-sdk; the package was renamed.
+          package=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$SDK/Cargo.toml" | head -n 1)
+          replacement="pidash-sdk = { path = \"$SDK\", package = \"$package\" }"
           if ! grep -Eq "$pattern" Cargo.toml; then
             echo "::error::private-pi-dash rust-cloud/Cargo.toml no longer has the expected pidash-sdk git dependency line; update this workflow."
             exit 1
           fi
-          sed -i -E "s#$pattern#pidash-sdk = { path = \"$SDK\" }#" Cargo.toml
-          grep -q "pidash-sdk = { path = \"$SDK\" }" Cargo.toml
+          sed -i -E "s#$pattern#$replacement#" Cargo.toml
+          grep -qF "$replacement" Cargo.toml
 
       - uses: dtolnay/rust-toolchain@stable
         if: env.HAS_TOKEN == 'true'

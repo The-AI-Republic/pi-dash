@@ -513,6 +513,7 @@ mod resolve_tests {
                 antigravity: Default::default(),
                 muse_code: Default::default(),
                 approval_policy: ApprovalPolicySection::default(),
+                pull_requests: Default::default(),
             }],
             cli: Some(CliSection {
                 token: Some(token.into()),

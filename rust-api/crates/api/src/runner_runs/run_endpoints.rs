@@ -1111,7 +1111,15 @@ async fn post_failure_comment(
     let db = |error: sqlx::Error| TerminalEffectsError::Database(error.to_string());
     let orm_err = |error: sea_orm::DbErr| TerminalEffectsError::Database(error.to_string());
     let plan = lifecycle_kernel::plan_failure_comment(error, run_id);
-    let (work_item_id, project_id, workspace_id, failure_reason, runner_identity, clock_stopped) = {
+    let (
+        work_item_id,
+        project_id,
+        workspace_id,
+        failure_reason,
+        runner_identity,
+        clock_stopped,
+        quota_resume,
+    ) = {
         let conn = TxConn::new(hooks);
         // `failure_reread`: run + work item (+ project + runner/machine), first row.
         let reread = lifecycle_kernel::failure_reread(&conn, run_id)
@@ -1133,7 +1141,7 @@ async fn post_failure_comment(
         let identity = reread.runner_identity();
         // Route on the stored canonical reason (PDASHOSS01-183), predicting
         // the `RUN_ENDED` failure policy that follows on this transaction.
-        let effect = failure_effects::failure_clock_effect(&conn, &reread)
+        let effect = failure_effects::failure_clock_effect(&conn, &reread, &plan.detail)
             .await
             .map_err(orm_err)?;
         let clock_stopped = match lifecycle_kernel::failure_comment_gate(&plan, &reason, effect) {
@@ -1158,9 +1166,15 @@ async fn post_failure_comment(
             reason,
             identity,
             clock_stopped,
+            effect.quota_resume,
         )
     };
-    let rendered = plan.render(&failure_reason, clock_stopped, runner_identity.as_ref());
+    let rendered = plan.render_with_quota_resume(
+        &failure_reason,
+        clock_stopped,
+        quota_resume.as_ref(),
+        runner_identity.as_ref(),
+    );
     let actor_id = ports
         .agent_system_user_id()
         .await

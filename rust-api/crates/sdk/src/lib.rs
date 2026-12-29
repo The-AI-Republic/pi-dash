@@ -226,6 +226,7 @@ pub mod read {
     pub use pidash_services::read::fetch_user;
     pub use pidash_services::read::fetch_workpad;
     pub use pidash_services::read::fetch_workpad_by_id;
+    pub use pidash_services::read::is_user_active;
     pub use pidash_services::read::render_actor_detail;
     pub use pidash_services::read::render_comment;
     pub use pidash_services::read::render_comment_reaction_row;

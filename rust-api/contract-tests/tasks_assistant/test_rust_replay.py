@@ -1516,12 +1516,28 @@ def test_create_issue_dispatches_entry_run(db_conn):
         cur.execute("SELECT identifier FROM projects WHERE id = %s", (project_id,))
         (project_identifier,) = cur.fetchone()
     workpad = issue["workpad"]
-    assert run["run_config"] == {
+    issue_identifier = f"{project_identifier}-{issue['sequence_id']}"
+    # #3716 (PDASHOSS01-513): the composer also stores the `opendash` render
+    # of the prompt, paired with the SHA-256 of the stored `pidash` render
+    # (services prompting/cli.rs stamp_opendash_prompt). Check its shape and
+    # pairing, not the full rendered text.
+    run_config = dict(run["run_config"])
+    opendash = run_config.pop("prompt_opendash", None)
+    assert isinstance(opendash, dict), "the entry run stores the opendash render"
+    assert set(opendash) == {"prompt_sha256", "text"}
+    assert opendash["prompt_sha256"] == hashlib.sha256(run["prompt"].encode()).hexdigest()
+    text = opendash["text"]
+    assert text != run["prompt"]
+    assert "`opendash`" in text
+    assert text.replace("opendash", "pidash") == run["prompt"]
+    assert f"`{issue_identifier}`" in text
+    assert f"`{run['id']}`" in text
+    assert run_config == {
         "repo_ref": None,
         "repo_url": None,
         "git_work_branch": None,
         "repos": [],
-        "issue_identifier": f"{project_identifier}-{issue['sequence_id']}",
+        "issue_identifier": issue_identifier,
         "project_identifier": project_identifier,
         "workpad_body": workpad,
         "workpad_sha256": hashlib.sha256(workpad.encode()).hexdigest(),

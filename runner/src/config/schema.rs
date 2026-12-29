@@ -614,6 +614,12 @@ pub struct RunnerConfig {
     /// a minimal `config.toml` doesn't have to spell out every knob.
     #[serde(default)]
     pub approval_policy: ApprovalPolicySection,
+    /// What the runner does with its runs' pull requests
+    /// (`[runner.pull_requests]`). A runner serves one project, so this is
+    /// the project's setting on this machine. Missing section → defaults;
+    /// the default is not written back, so existing files stay unchanged.
+    #[serde(default, skip_serializing_if = "PullRequestSection::is_default")]
+    pub pull_requests: PullRequestSection,
 }
 
 impl RunnerConfig {
@@ -1148,6 +1154,35 @@ impl Default for ApprovalPolicySection {
     }
 }
 
+/// `[runner.pull_requests]` (PDASHOSS01-436).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestSection {
+    /// When a run finishes its work (`pidash run finish --result done`) and
+    /// the issue moves to review, test or completed, mark the run's draft
+    /// pull requests ready for review. Default on: reviewers and merge
+    /// bots skip drafts. Off leaves drafts alone.
+    #[serde(default = "default_mark_ready_on_finish")]
+    pub mark_ready_on_finish: bool,
+}
+
+fn default_mark_ready_on_finish() -> bool {
+    true
+}
+
+impl PullRequestSection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for PullRequestSection {
+    fn default() -> Self {
+        Self {
+            mark_ready_on_finish: default_mark_ready_on_finish(),
+        }
+    }
+}
+
 /// Long-lived credentials a daemon needs to talk to the cloud.
 ///
 /// One Connection per dev machine. Set on first ``pidash connect`` and
@@ -1493,6 +1528,7 @@ mod tests {
             antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -2020,6 +2056,28 @@ mod tests {
             Some(Path::new("/app/managed/runtime/model.token"))
         );
         assert_eq!(codex.binary, "/app/bin/pidash-agent-engine");
+    }
+
+    #[test]
+    fn pull_requests_section_defaults_on_and_turns_off_per_runner() {
+        // PDASHOSS01-436: missing section → mark ready on finish; the
+        // default is not written back; `false` survives a round trip.
+        let cfg = config_with(vec![runner("manual", "/work/manual")]);
+        let text = toml::to_string(&cfg).expect("serialise");
+        assert!(
+            !text.contains("pull_requests"),
+            "unexpected key in:\n{text}"
+        );
+        let back: Config = toml::from_str(&text).expect("deserialise");
+        assert!(back.runners[0].pull_requests.mark_ready_on_finish);
+
+        let mut off = config_with(vec![runner("manual", "/work/manual")]);
+        off.runners[0].pull_requests.mark_ready_on_finish = false;
+        let text = toml::to_string(&off).expect("serialise");
+        assert!(text.contains("[runner.pull_requests]"), "{text}");
+        assert!(text.contains("mark_ready_on_finish = false"), "{text}");
+        let back: Config = toml::from_str(&text).expect("deserialise");
+        assert!(!back.runners[0].pull_requests.mark_ready_on_finish);
     }
 
     #[test]

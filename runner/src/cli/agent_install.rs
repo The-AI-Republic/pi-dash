@@ -300,6 +300,7 @@ mod tests {
             antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
