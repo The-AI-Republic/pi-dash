@@ -83,6 +83,11 @@ pub enum TransportError {
     RunnerIdMismatch,
     #[error("auth: invalid_refresh_token")]
     InvalidRefreshToken,
+    /// Server answered `409 {"error":"project_mismatch","expected":"..."}`:
+    /// this runner's saved project identifier does not match its project's
+    /// current identifier or rename history (`OPENDASH-510`). Non-retrying.
+    #[error("{}", crate::daemon::readiness::project_mismatch_message(.expected.as_deref()))]
+    ProjectMismatch { expected: Option<String> },
     #[error("session_evicted: {reason}")]
     SessionEvicted { reason: String },
     #[error("concurrent_poll")]
@@ -131,6 +136,7 @@ impl TransportError {
                 | TransportError::RunnerRevoked
                 | TransportError::RunnerIdMismatch
                 | TransportError::InvalidRefreshToken
+                | TransportError::ProjectMismatch { .. }
                 | TransportError::RunnerDeletedInCloud { .. }
                 | TransportError::Local(_)
                 | TransportError::LocalTeardown(_)
@@ -697,7 +703,7 @@ impl RunnerCloudClient {
         let status = resp.status();
         if status == StatusCode::CONFLICT {
             let body = resp.text().await.unwrap_or_default();
-            return Err(TransportError::SessionEvicted { reason: body });
+            return Err(map_conflict_error(&body));
         }
         if !status.is_success() {
             let headers = resp.headers().clone();
@@ -1174,6 +1180,10 @@ pub struct OpenSessionResponse {
     /// how it flows back. Treated exactly like a fresh `Assign`.
     #[serde(default)]
     pub redeliver: Option<Json>,
+    /// Current project identifier reported by the server (`OPENDASH-510`).
+    /// Present on newer servers; `None` on older servers (no-op).
+    #[serde(default)]
+    pub project_identifier: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1428,6 +1438,10 @@ pub struct PollMessage {
 // HttpLoop — per-runner long-poll task
 // ---------------------------------------------------------------------------
 
+/// Callback invoked with the new project identifier when the server
+/// announces a project rename on session open (`OPENDASH-510`).
+type ProjectRenamedCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct HttpLoop {
     pub client: RunnerCloudClient,
     pub mailbox: mpsc::Sender<InboundEnvelope>,
@@ -1450,6 +1464,12 @@ pub struct HttpLoop {
     /// which is identical to the v3 wire shape — used by tests and any
     /// caller that doesn't want to thread state through.
     pub state: Option<crate::daemon::state::StateHandle>,
+    /// Host paths used to persist `project_slug` updates to `config.toml`
+    /// when the server reports a renamed `project_identifier` (`OPENDASH-510`).
+    paths: Option<crate::util::paths::Paths>,
+    /// Optional callback invoked after in-memory `project_slug` is updated so
+    /// the supervisor can keep its live `RunnerInstance` config in sync.
+    on_project_renamed: Option<ProjectRenamedCallback>,
     teardown_rx: Option<watch::Receiver<bool>>,
     /// Wake, network change and `pidash reconnect` notify this to cut a
     /// backoff wait short (PDASHOSS01-306). `notify_one` semantics, so a
@@ -1632,6 +1652,8 @@ impl HttpLoop {
             receipt_store,
             coordinator: None,
             state: None,
+            paths: None,
+            on_project_renamed: None,
             teardown_rx: None,
             reconnect_kick: None,
             policy: ReconnectPolicy::bootstrap(),
@@ -1646,6 +1668,23 @@ impl HttpLoop {
     /// `agent_observability_v1` flag is enabled.
     pub fn with_state(mut self, state: crate::daemon::state::StateHandle) -> Self {
         self.state = Some(state);
+        self
+    }
+
+    /// Attach host paths so a server-announced project rename can rewrite
+    /// this runner's `project_slug` in `config.toml` via `mutate_config`.
+    pub fn with_paths(mut self, paths: crate::util::paths::Paths) -> Self {
+        self.paths = Some(paths);
+        self
+    }
+
+    /// Attach an optional hook notified with the new identifier whenever
+    /// session open updates `project_slug` in memory.
+    pub fn with_on_project_renamed<F>(mut self, f: F) -> Self
+    where
+        F: Fn(&str) + Send + Sync + 'static,
+    {
+        self.on_project_renamed = Some(Arc::new(f));
         self
     }
 
@@ -1746,6 +1785,88 @@ impl HttpLoop {
     /// [`TransportError::RunnerDeletedInCloud`]. A local teardown
     /// (`pidash runner remove`) stops the loop at once — mid-request or
     /// mid-wait — so a removed runner makes no further requests.
+    /// Record a `409 project_mismatch` refusal on `state` (readiness +
+    /// fatal disconnect reason) before exiting the loop.
+    async fn note_project_mismatch(&self, expected: Option<&str>) {
+        if let Some(state) = &self.state {
+            let msg = crate::daemon::readiness::project_mismatch_message(expected);
+            state.mark_readiness_project_mismatch(expected);
+            state.note_fatal_disconnect(msg).await;
+        }
+    }
+
+    /// If the server's open-session reply carries a non-empty
+    /// `project_identifier` that differs from our current `project_slug`,
+    /// update `attach_body`, in-memory state, and `config.toml` (`OPENDASH-510`).
+    ///
+    /// - Missing (`None`) or empty identifier: no-op (old server).
+    /// - Same identifier: no-op (writes nothing).
+    /// - Different identifier: updates `attach_body` + in-memory state, then
+    ///   atomically rewrites only this runner's `[[runner]]` block via
+    ///   `config::file::mutate_config`. A disk-write error logs a warning and
+    ///   keeps running since the session is already open.
+    async fn sync_project_identifier(&mut self, incoming: Option<&str>) {
+        let Some(new_id) = incoming.map(str::trim).filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if self.attach_body.project_slug.as_deref() == Some(new_id) {
+            return;
+        }
+        let old_id = self
+            .attach_body
+            .project_slug
+            .clone()
+            .unwrap_or_else(|| "(none)".to_string());
+        let new_id_owned = new_id.to_string();
+        self.attach_body.project_slug = Some(new_id_owned.clone());
+        if let Some(state) = &self.state {
+            state.set_project_slug(new_id_owned.clone()).await;
+        }
+        if let Some(cb) = &self.on_project_renamed {
+            cb(&new_id_owned);
+        }
+        let runner_id = self.client.runner_id();
+        if let Some(paths) = self.paths.clone() {
+            let updated_slug = new_id_owned.clone();
+            let write_res = tokio::task::spawn_blocking(move || {
+                crate::config::file::mutate_config(&paths, |cfg| {
+                    if let Some(r) = cfg.runners.iter_mut().find(|r| r.runner_id == runner_id) {
+                        r.project_slug = Some(updated_slug);
+                    }
+                    Ok(())
+                })
+            })
+            .await;
+            match write_res {
+                Ok(Ok(_)) => {
+                    tracing::info!(
+                        runner = %runner_id,
+                        "project renamed {old_id} → {new_id_owned}; config updated",
+                    );
+                }
+                Ok(Err(err)) => {
+                    tracing::warn!(
+                        runner = %runner_id,
+                        error = %err,
+                        "project renamed {old_id} → {new_id_owned}; failed to update config.toml, keeping session open",
+                    );
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        runner = %runner_id,
+                        error = %err,
+                        "project renamed {old_id} → {new_id_owned}; config update task failed, keeping session open",
+                    );
+                }
+            }
+        } else {
+            tracing::info!(
+                runner = %runner_id,
+                "project renamed {old_id} → {new_id_owned}; config updated",
+            );
+        }
+    }
+
     async fn bootstrap_with_retry(&mut self) -> Result<OpenSessionResponse, TransportError> {
         loop {
             let shutdown = self.shutdown.clone();
@@ -1765,12 +1886,17 @@ impl HttpLoop {
             let err = match result {
                 Ok(session) => {
                     self.policy.on_success();
+                    self.sync_project_identifier(session.project_identifier.as_deref())
+                        .await;
                     if let Some(state) = &self.state {
                         state.note_session_open().await;
                     }
                     return Ok(session);
                 }
                 Err(err) if err.is_fatal_for_runner() => {
+                    if let TransportError::ProjectMismatch { expected } = &err {
+                        self.note_project_mismatch(expected.as_deref()).await;
+                    }
                     tracing::warn!(
                         runner = %self.client.runner_id(),
                         "fatal error during bootstrap: {err}",
@@ -1937,6 +2063,9 @@ impl HttpLoop {
                     continue;
                 }
                 Err(err) if err.is_fatal_for_runner() => {
+                    if let TransportError::ProjectMismatch { expected } = &err {
+                        self.note_project_mismatch(expected.as_deref()).await;
+                    }
                     tracing::warn!(runner = %self.client.runner_id(), "fatal transport error: {err}");
                     return Err(err);
                 }
@@ -1959,11 +2088,27 @@ impl HttpLoop {
                         RetryWait::Shutdown => break,
                         RetryWait::Elapsed | RetryWait::Kicked => {}
                     }
-                    if let Err(e) = self.client.open_session(self.current_attach_body()).await {
-                        tracing::warn!(
-                            runner = %self.client.runner_id(),
-                            "reopen after eviction failed: {e}",
-                        );
+                    match self.client.open_session(self.current_attach_body()).await {
+                        Ok(reopened) => {
+                            self.sync_project_identifier(reopened.project_identifier.as_deref())
+                                .await;
+                        }
+                        Err(e) if e.is_fatal_for_runner() => {
+                            if let TransportError::ProjectMismatch { expected } = &e {
+                                self.note_project_mismatch(expected.as_deref()).await;
+                            }
+                            tracing::warn!(
+                                runner = %self.client.runner_id(),
+                                "fatal error reopening after eviction: {e}",
+                            );
+                            return Err(e);
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                runner = %self.client.runner_id(),
+                                "reopen after eviction failed: {e}",
+                            );
+                        }
                     }
                     continue;
                 }
@@ -2291,11 +2436,29 @@ fn map_auth_error(status: StatusCode, body: &str) -> TransportError {
     }
 }
 
+/// Map an HTTP 409 Conflict body: `{"error":"project_mismatch","expected":"..."}`
+/// becomes the non-retrying [`TransportError::ProjectMismatch`] (`OPENDASH-510`);
+/// any other 409 remains [`TransportError::SessionEvicted`] so real evictions
+/// keep their backoff-and-reopen loop.
+fn map_conflict_error(body: &str) -> TransportError {
+    if let Ok(parsed) = serde_json::from_str::<Json>(body)
+        && parsed.get("error").and_then(Json::as_str) == Some("project_mismatch")
+    {
+        let expected = parsed
+            .get("expected")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        return TransportError::ProjectMismatch { expected };
+    }
+    TransportError::SessionEvicted {
+        reason: body.chars().take(256).collect(),
+    }
+}
+
 fn map_session_error(status: StatusCode, body: &str) -> TransportError {
     if status == StatusCode::CONFLICT {
-        return TransportError::SessionEvicted {
-            reason: body.chars().take(256).collect(),
-        };
+        return map_conflict_error(body);
     }
     map_auth_error(status, body)
 }
@@ -2517,7 +2680,7 @@ impl MachineClient {
         let status = resp.status();
         if status == StatusCode::CONFLICT {
             let body = resp.text().await.unwrap_or_default();
-            return Err(TransportError::SessionEvicted { reason: body });
+            return Err(map_conflict_error(&body));
         }
         if !status.is_success() {
             let headers = resp.headers().clone();
@@ -3748,5 +3911,429 @@ mod reconnect_loop_tests {
             "{err}"
         );
         assert!(hits.load(Ordering::SeqCst) >= 20, "the streak restarted");
+    }
+
+    #[test]
+    fn map_conflict_error_distinguishes_project_mismatch_from_eviction() {
+        let mismatch = map_session_error(
+            StatusCode::CONFLICT,
+            r#"{"error":"project_mismatch","expected":"CC"}"#,
+        );
+        assert!(
+            matches!(mismatch, TransportError::ProjectMismatch { ref expected } if expected.as_deref() == Some("CC")),
+            "{mismatch:?}"
+        );
+        assert!(mismatch.is_fatal_for_runner());
+        assert!(!mismatch.is_recoverable());
+        assert_eq!(
+            mismatch.to_string(),
+            "this runner now belongs to a different project (expected CC); run opendash runner add again"
+        );
+
+        let evicted = map_session_error(
+            StatusCode::CONFLICT,
+            r#"{"error":"session_evicted","reason":"evicted_by_new_session"}"#,
+        );
+        assert!(matches!(evicted, TransportError::SessionEvicted { .. }));
+        assert!(!evicted.is_fatal_for_runner());
+
+        let non_json = map_session_error(StatusCode::CONFLICT, "conflict");
+        assert!(matches!(non_json, TransportError::SessionEvicted { .. }));
+        assert!(!non_json.is_fatal_for_runner());
+    }
+
+    fn two_runner_config(
+        runner_a: Uuid,
+        slug_a: &str,
+        wd_a: &std::path::Path,
+        runner_b: Uuid,
+        slug_b: &str,
+        wd_b: &std::path::Path,
+    ) -> crate::config::schema::Config {
+        let text = format!(
+            r#"
+version = 2
+[daemon]
+cloud_url = "http://127.0.0.1:1"
+
+[[runner]]
+name = "alpha"
+runner_id = "{runner_a}"
+workspace_slug = "ai-republic"
+project_slug = "{slug_a}"
+[runner.workspace]
+working_dir = "{}"
+
+[[runner]]
+name = "beta"
+runner_id = "{runner_b}"
+workspace_slug = "ai-republic"
+project_slug = "{slug_b}"
+[runner.workspace]
+working_dir = "{}"
+"#,
+            wd_a.display(),
+            wd_b.display(),
+        );
+        toml::from_str(&text).expect("parse two-runner config")
+    }
+
+    fn test_paths(dir: &std::path::Path) -> crate::util::paths::Paths {
+        crate::util::paths::Paths {
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+            runtime_dir: dir.join("runtime"),
+            machine_context_dir: dir.join("config"),
+        }
+    }
+
+    async fn stub_server_full(script: Script) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let script = script.clone();
+                let counter = counter.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let request = loop {
+                        let Ok(n) = sock.read(&mut chunk).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        let text = String::from_utf8_lossy(&buf).to_string();
+                        if let Some(end) = text.find("\r\n\r\n") {
+                            let len = text[..end]
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    k.eq_ignore_ascii_case("content-length")
+                                        .then(|| v.trim().parse::<usize>().ok())?
+                                })
+                                .unwrap_or(0);
+                            if buf.len() >= end + 4 + len {
+                                break text;
+                            }
+                        }
+                    };
+                    let n = counter.fetch_add(1, Ordering::SeqCst);
+                    match script(n, &request) {
+                        Some((status, content_type, body)) => {
+                            let resp = format!(
+                                "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\n\
+                                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            );
+                            let _ = sock.write_all(resp.as_bytes()).await;
+                            let _ = sock.shutdown().await;
+                        }
+                        None => {
+                            tokio::time::sleep(Duration::from_secs(3600)).await;
+                        }
+                    }
+                });
+            }
+        });
+        (format!("http://{addr}"), hits)
+    }
+
+    #[tokio::test]
+    async fn session_open_renamed_project_updates_only_this_runner_config_and_attach_body() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        let runner_a = Uuid::new_v4();
+        let runner_b = Uuid::new_v4();
+        let wd_a = dir.path().join("work-a");
+        let wd_b = dir.path().join("work-b");
+        let cfg = two_runner_config(runner_a, "NEWPIDASH", &wd_a, runner_b, "OTHER", &wd_b);
+        crate::config::file::write_config(&paths, &cfg).unwrap();
+
+        // Capture every open-session request body so we can prove a later
+        // reconnect sends the updated `project_slug`.
+        let open_bodies: Arc<std::sync::Mutex<Vec<String>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let open_bodies_srv = open_bodies.clone();
+        let session = serde_json::json!({
+            "session_id": Uuid::new_v4(),
+            "welcome": {"long_poll_interval_secs": 1},
+            "project_identifier": "OPENDASH",
+        })
+        .to_string();
+        let (url, hits) = stub_server_full(Arc::new(move |n, req| {
+            let first_line = req.lines().next().unwrap_or_default();
+            if !first_line.contains("/poll") {
+                if let Some((_, body)) = req.split_once("\r\n\r\n") {
+                    open_bodies_srv.lock().unwrap().push(body.to_string());
+                }
+                return Some((201, "application/json", session.clone()));
+            }
+            if n == 1 {
+                // Force one real eviction so the loop reopens with its
+                // updated `attach_body.project_slug`.
+                return Some((
+                    409,
+                    "application/json",
+                    r#"{"error":"session_evicted"}"#.into(),
+                ));
+            }
+            Some((200, "application/json", r#"{"messages":[]}"#.into()))
+        }))
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let creds = CredentialsHandle::new(
+            tmp.path().join("credentials.toml"),
+            RunnerCredentials {
+                runner_id: runner_a,
+                name: "alpha".into(),
+                refresh_token: "mt_test".into(),
+                refresh_token_generation: 1,
+            },
+        );
+        let transport = SharedHttpTransport::new_with_timeout(url, Duration::from_secs(5)).unwrap();
+        let client = RunnerCloudClient::new(runner_a, creds, transport);
+        let (mailbox_tx, _mailbox_rx) = mpsc::channel(64);
+        let (_ack_tx, ack_rx) = mpsc::unbounded_channel();
+        let (_status_tx, status_rx) = watch::channel(WireStatus::Idle);
+        let (_in_flight_tx, in_flight_rx) = watch::channel(None);
+        let (remove_tx, remove_rx) = watch::channel(false);
+        let state = crate::daemon::state::StateHandle::new(cfg.clone());
+        state.set_runner_id(runner_a).await;
+        let renamed_hook: Arc<std::sync::Mutex<Vec<String>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let renamed_hook_cb = renamed_hook.clone();
+
+        let http_loop = HttpLoop::new(
+            client,
+            mailbox_tx,
+            ack_rx,
+            status_rx,
+            in_flight_rx,
+            Arc::new(tokio::sync::Notify::new()),
+            AttachBody {
+                version: "0.0.0".into(),
+                os: "linux".into(),
+                arch: "x86_64".into(),
+                status: PollStatus::idle().status,
+                in_flight_run: None,
+                project_slug: Some("NEWPIDASH".into()),
+                host_label: "h".into(),
+                working_dir: wd_a.display().to_string(),
+                agent_versions: HashMap::new(),
+                agent_kind: AgentKind::default(),
+                model: String::new(),
+                reasoning_effort: String::new(),
+                sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
+            },
+        )
+        .with_state(state.clone())
+        .with_paths(paths.clone())
+        .with_on_project_renamed(move |s| renamed_hook_cb.lock().unwrap().push(s.to_string()))
+        .with_teardown_rx(remove_rx)
+        .with_policy(fast_policy());
+
+        let task = tokio::spawn(http_loop.run());
+        wait_until("reopen after eviction", || hits.load(Ordering::SeqCst) >= 3).await;
+        remove_tx.send(true).unwrap();
+        let _ = task.await;
+
+        // 1. config.toml updated ONLY for runner_a; runner_b and working_dirs untouched.
+        let on_disk = crate::config::file::load_config(&paths).unwrap();
+        let ra = on_disk
+            .runners
+            .iter()
+            .find(|r| r.runner_id == runner_a)
+            .unwrap();
+        let rb = on_disk
+            .runners
+            .iter()
+            .find(|r| r.runner_id == runner_b)
+            .unwrap();
+        assert_eq!(ra.project_slug.as_deref(), Some("OPENDASH"));
+        assert_eq!(ra.workspace.working_dir, wd_a);
+        assert_eq!(rb.project_slug.as_deref(), Some("OTHER"));
+        assert_eq!(rb.workspace.working_dir, wd_b);
+
+        // 2. In-memory state & hook updated.
+        assert_eq!(state.project_slug().await.as_deref(), Some("OPENDASH"));
+        assert_eq!(
+            state.runner_snapshot().await.project_slug.as_deref(),
+            Some("OPENDASH")
+        );
+        assert_eq!(*renamed_hook.lock().unwrap(), vec!["OPENDASH".to_string()]);
+
+        // 3. First open sent NEWPIDASH; second open (after eviction) sent OPENDASH.
+        let bodies = open_bodies.lock().unwrap().clone();
+        assert!(bodies.len() >= 2, "expected 2 open calls, got {bodies:?}");
+        let first: Json = serde_json::from_str(&bodies[0]).unwrap();
+        let second: Json = serde_json::from_str(&bodies[1]).unwrap();
+        assert_eq!(first["project_slug"], "NEWPIDASH");
+        assert_eq!(second["project_slug"], "OPENDASH");
+    }
+
+    #[tokio::test]
+    async fn session_open_same_or_missing_project_identifier_writes_nothing() {
+        for (case, reply_field) in [
+            ("same identifier", Some("OPENDASH")),
+            ("missing field (old server)", None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = test_paths(dir.path());
+            let runner_a = Uuid::new_v4();
+            let runner_b = Uuid::new_v4();
+            let wd_a = dir.path().join("work-a");
+            let wd_b = dir.path().join("work-b");
+            let cfg = two_runner_config(runner_a, "OPENDASH", &wd_a, runner_b, "OTHER", &wd_b);
+            crate::config::file::write_config(&paths, &cfg).unwrap();
+            // Remove write permission on config_dir? Better: record a marker
+            // comment in config.toml so any rewrite by `mutate_config` would
+            // strip the comment and be immediately detected!
+            let config_path = paths.config_path();
+            let mut raw = std::fs::read_to_string(&config_path).unwrap();
+            raw.push_str("\n# untouched-marker\n");
+            std::fs::write(&config_path, &raw).unwrap();
+
+            let mut reply = serde_json::json!({
+                "session_id": Uuid::new_v4(),
+                "welcome": {"long_poll_interval_secs": 1},
+            });
+            if let Some(ident) = reply_field {
+                reply["project_identifier"] = serde_json::json!(ident);
+            }
+            let session = reply.to_string();
+            let (url, hits) = stub_server(Arc::new(move |n, _| {
+                if n == 0 {
+                    Some((201, "application/json", session.clone()))
+                } else {
+                    Some((200, "application/json", r#"{"messages":[]}"#.into()))
+                }
+            }))
+            .await;
+
+            let tmp = tempfile::tempdir().unwrap();
+            let creds = CredentialsHandle::new(
+                tmp.path().join("credentials.toml"),
+                RunnerCredentials {
+                    runner_id: runner_a,
+                    name: "alpha".into(),
+                    refresh_token: "mt_test".into(),
+                    refresh_token_generation: 1,
+                },
+            );
+            let transport =
+                SharedHttpTransport::new_with_timeout(url, Duration::from_secs(5)).unwrap();
+            let client = RunnerCloudClient::new(runner_a, creds, transport);
+            let (mailbox_tx, _mailbox_rx) = mpsc::channel(64);
+            let (_ack_tx, ack_rx) = mpsc::unbounded_channel();
+            let (_status_tx, status_rx) = watch::channel(WireStatus::Idle);
+            let (_in_flight_tx, in_flight_rx) = watch::channel(None);
+            let (remove_tx, remove_rx) = watch::channel(false);
+            let state = crate::daemon::state::StateHandle::new(cfg);
+
+            let http_loop = HttpLoop::new(
+                client,
+                mailbox_tx,
+                ack_rx,
+                status_rx,
+                in_flight_rx,
+                Arc::new(tokio::sync::Notify::new()),
+                AttachBody {
+                    version: "0.0.0".into(),
+                    os: "linux".into(),
+                    arch: "x86_64".into(),
+                    status: PollStatus::idle().status,
+                    in_flight_run: None,
+                    project_slug: Some("OPENDASH".into()),
+                    host_label: "h".into(),
+                    working_dir: wd_a.display().to_string(),
+                    agent_versions: HashMap::new(),
+                    agent_kind: AgentKind::default(),
+                    model: String::new(),
+                    reasoning_effort: String::new(),
+                    sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
+                },
+            )
+            .with_state(state.clone())
+            .with_paths(paths)
+            .with_teardown_rx(remove_rx)
+            .with_policy(fast_policy());
+
+            let task = tokio::spawn(http_loop.run());
+            wait_until("poll started", || hits.load(Ordering::SeqCst) >= 2).await;
+            remove_tx.send(true).unwrap();
+            let _ = task.await;
+
+            let after = std::fs::read_to_string(&config_path).unwrap();
+            assert_eq!(after, raw, "{case}: config.toml must not be rewritten");
+            assert_eq!(state.project_slug().await.as_deref(), Some("OPENDASH"));
+        }
+    }
+
+    #[tokio::test]
+    async fn project_mismatch_409_stops_retry_loop_with_readiness_while_other_409_retries() {
+        // 1. 409 project_mismatch ends immediately after 1 attempt with readiness message.
+        let (url, hits) = stub_server(fixed(
+            409,
+            "application/json",
+            r#"{"error":"project_mismatch","expected":"CC"}"#,
+        ))
+        .await;
+        let h = harness(url, Duration::from_secs(5), fast_policy());
+        let state = h.state.clone();
+        let err = tokio::time::timeout(Duration::from_secs(5), h.http_loop.run())
+            .await
+            .expect("project_mismatch must not spin")
+            .expect_err("must return ProjectMismatch");
+        assert!(
+            matches!(err, TransportError::ProjectMismatch { ref expected } if expected.as_deref() == Some("CC")),
+            "{err:?}"
+        );
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "must not retry on project_mismatch"
+        );
+        let expected_msg = "this runner now belongs to a different project (expected CC); run opendash runner add again";
+        let readiness = state.readiness_report(None).await;
+        assert_eq!(readiness.state, pidash_ipc::dto::ReadinessState::Unready);
+        assert_eq!(readiness.reason.as_deref(), Some(expected_msg));
+        let snap = state.runner_snapshot().await;
+        assert!(!snap.connected);
+        assert_eq!(snap.disconnect_reason.as_deref(), Some(expected_msg));
+        assert_eq!(snap.next_retry_at, None);
+
+        // 2. Other 409 (session_evicted) still retries and recovers.
+        let session = serde_json::json!({
+            "session_id": Uuid::new_v4(),
+            "welcome": {"long_poll_interval_secs": 1},
+        })
+        .to_string();
+        let (evict_url, evict_hits) = stub_server(Arc::new(move |n, _| match n {
+            0 => Some((
+                409,
+                "application/json",
+                r#"{"error":"session_evicted","reason":"evicted_by_new_session"}"#.into(),
+            )),
+            1 => Some((201, "application/json", session.clone())),
+            _ => Some((200, "application/json", r#"{"messages":[]}"#.into())),
+        }))
+        .await;
+        let h2 = harness(evict_url, Duration::from_secs(5), fast_policy());
+        let task = tokio::spawn(h2.http_loop.run());
+        wait_until("retried after eviction 409 and polled", || {
+            evict_hits.load(Ordering::SeqCst) >= 3
+        })
+        .await;
+        h2.remove_tx.send(true).unwrap();
+        let _ = task.await;
     }
 }
