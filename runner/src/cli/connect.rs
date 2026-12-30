@@ -102,7 +102,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     // loudly so the operator notices before they end up with a
     // non-functional split-brain config.
     if let Some(cfg) = &existing_config
-        && cfg.daemon.cloud_url != args.url
+        && !crate::util::hosted_cloud::same_cloud(&cfg.daemon.cloud_url, &args.url)
     {
         anyhow::bail!(
             "this machine is already enrolled with cloud {} — refusing to add a runner pointing at {}. \

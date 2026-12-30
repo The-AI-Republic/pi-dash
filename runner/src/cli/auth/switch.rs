@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::cli::runner_ops;
 use crate::config::file;
 use crate::config::schema::{Config, RunnerConfig};
+use crate::util::hosted_cloud::{other_host, same_cloud};
 use crate::util::paths::Paths;
 use uuid::Uuid;
 
@@ -86,11 +87,6 @@ fn holds_identity(cfg: &Config) -> bool {
         || stored_account(cfg).is_some()
         || cfg.daemon.dev_machine_id.is_some()
         || !cfg.runners.is_empty()
-}
-
-/// Whether two cloud URLs name the same cloud (trailing `/` ignored).
-fn same_cloud(a: &str, b: &str) -> bool {
-    a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
 }
 
 /// Decide the plan from what is stored and what is signing in. An account
@@ -170,9 +166,21 @@ fn account_key(account: &SwitchAccount) -> Option<String> {
     (!safe.is_empty()).then_some(safe)
 }
 
-/// `<config_dir>/parked/<cloud_host>/<account>.toml` for `account`.
+/// `<config_dir>/parked/<cloud_host>/<account>.toml` for `account`. An
+/// identity already parked under the hosted cloud's other address (the
+/// Open Dash rename) is that same file.
 fn parked_path(paths: &Paths, cloud_url: &str, account: &SwitchAccount) -> Option<PathBuf> {
-    account_key(account).map(|key| parked_dir(paths, cloud_url).join(format!("{key}.toml")))
+    let file = format!("{}.toml", account_key(account)?);
+    let path = parked_dir(paths, cloud_url).join(&file);
+    if !path.exists()
+        && let Some(other) = other_host(&cloud_host(cloud_url))
+    {
+        let renamed = paths.config_dir.join("parked").join(other).join(&file);
+        if renamed.exists() {
+            return Some(renamed);
+        }
+    }
+    Some(path)
 }
 
 /// Write `config`'s machine identity (machine id + runner blocks) to
@@ -412,6 +420,32 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn an_identity_parked_under_the_old_hosted_address_is_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_dir: tmp.path().join("config"),
+            data_dir: tmp.path().join("data"),
+            runtime_dir: tmp.path().join("runtime"),
+            machine_context_dir: tmp.path().join("config"),
+        };
+        let account = SwitchAccount {
+            user_id: Some("u-a".into()),
+            email: None,
+        };
+        let new = "https://opendash.airepublic.com";
+        assert!(!parked_exists(&paths, new, &account));
+        let old = parked_dir(&paths, "https://pidash.airepublic.com").join("u-a.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "").unwrap();
+        assert_eq!(parked_path(&paths, new, &account), Some(old));
+        assert!(!parked_exists(
+            &paths,
+            "https://testopendash.airepublic.com",
+            &account
+        ));
     }
 
     #[test]

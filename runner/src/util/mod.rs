@@ -6,6 +6,7 @@ pub mod containment;
 pub mod env_names;
 pub mod fs;
 pub mod group_ownership;
+pub mod hosted_cloud;
 pub mod hostname;
 pub mod logging;
 pub mod machine_fingerprint;

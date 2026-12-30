@@ -903,6 +903,7 @@ const desktopCliSetup: CliSetupApi = {
       stop?.();
     };
   },
+  boundCloud: async () => (await invokeNative<string | null>("daemon_bound_cloud")) ?? null,
   login: (input) =>
     invokeNative("pidash_cli_login", {
       deviceCode: input.deviceCode,
