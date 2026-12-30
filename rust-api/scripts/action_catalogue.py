@@ -1683,6 +1683,7 @@ CURATED_MODULES = {
     "app_cycles",
     "app_issues",
     "app_modules",
+    "app_pages",
     "app_project",
 }
 
@@ -1832,6 +1833,14 @@ CURATED_READS = [
     ('module.list_issues', 'module', 'list_issues', 'module', ['web', 'v1'], [
         "web GET /api/workspaces/{}/projects/{}/modules/{}/issues/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/modules/{}/module-issues/",
+    ]),
+    ('page.list', 'page', 'list', 'page', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/pages/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/pages/",
+    ]),
+    ('page.get', 'page', 'get', 'page', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/pages/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/pages/{}/",
     ]),
 ]
 
