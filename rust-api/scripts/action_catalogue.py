@@ -1681,6 +1681,7 @@ SEED_ACTIONS = [
 
 CURATED_MODULES = {
     "app_issues",
+    "app_project",
 }
 
 CURATED_READS = [
@@ -1765,6 +1766,34 @@ CURATED_READS = [
         "web GET /api/assets/v2/workspaces/{}/projects/{}/issues/{}/attachments/{}/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/issue-attachments/{}/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/attachments/{}/",
+    ]),
+    ('project.list', 'project', 'list', 'project', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/",
+        "v1 GET /api/v1/workspaces/{}/projects/",
+    ]),
+    ('project.get', 'project', 'get', 'project', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/",
+    ]),
+    ('state.list', 'state', 'list', 'state', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/states/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/states/",
+        "v1 TRACE /api/v1/workspaces/{}/projects/{}/states/",
+    ]),
+    ('state.get', 'state', 'get', 'state', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/states/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/states/{}/",
+        "v1 TRACE /api/v1/workspaces/{}/projects/{}/states/{}/",
+    ]),
+    ('project_member.list', 'project_member', 'list', 'project_member', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/members/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/members/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/project-members/",
+    ]),
+    ('project_member.get', 'project_member', 'get', 'project_member', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/members/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/members/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/project-members/{}/",
     ]),
 ]
 
