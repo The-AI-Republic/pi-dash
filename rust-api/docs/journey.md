@@ -117,15 +117,15 @@ the other build, with no `FAIL` lines.
 
 ## Environment overrides
 
-| Variable                      | Meaning                                                                                                                                                                                            |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Variable                      | Meaning                                                                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `JOURNEY_TARGET_REPO`         | Checkout to build/serve (default: suite checkout).                                                                                                                                                                                  |
 | `JOURNEY_API_BIN`             | API binary (default `<target>/rust-api/target/debug/pidash-api`).                                                                                                                                                                   |
 | `JOURNEY_CLI_BIN`             | CLI binary (default `<target>/target/debug/pidash`).                                                                                                                                                                                |
 | `JOURNEY_MIGRATE_BIN`         | Migrator binary; runs `<bin> up` (default: `pidash-api migrate up`).                                                                                                                                                                |
 | `JOURNEY_MIGRATE_CMD`         | Shell command for the migrate step; overrides `JOURNEY_MIGRATE_BIN`. Runs with `JOURNEY_TARGET_REPO` and `JOURNEY_SUITE_REPO` in the environment. Use this when the target needs a custom migration sequence before the API starts. |
 | `JOURNEY_EXTRA_FLAGS`         | Space-separated `KEY=VALUE` (or bare `KEY`) entries added to the API server environment.                                                                                                                                            |
-| `JOURNEY_EXTRA_JOURNEY_CMD`   | Shell command run as an extra surface after web and CLI. It must print `JOURNEY_RESULT <surface> <name> PASS` or `JOURNEY_RESULT <surface> <name> FAIL` lines (stderr goes to the run log). |
+| `JOURNEY_EXTRA_JOURNEY_CMD`   | Shell command run as an extra surface after web and CLI. It must print `JOURNEY_RESULT <surface> <name> PASS` or `JOURNEY_RESULT <surface> <name> FAIL` lines (stderr goes to the run log).                                         |
 | `JOURNEY_SKIP_WEB`            | `1` skips the Playwright surface (prints a SKIP result).                                                                                                                                                                            |
 | `JOURNEY_SKIP_CLI`            | `1` skips the CLI surface (prints a SKIP result).                                                                                                                                                                                   |
 | `JOURNEY_SKIP_WEB_TESTS`      | `1` starts the web server but skips the Playwright tests.                                                                                                                                                                           |
@@ -134,7 +134,7 @@ the other build, with no `FAIL` lines.
 | `JOURNEY_KEEP`                | `1` keeps the run directory (logs, results) on exit and prints its path.                                                                                                                                                            |
 | `JOURNEY_RESULTS_FILE`        | Copy the `JOURNEY_RESULT` lines to this file.                                                                                                                                                                                       |
 | `JOURNEY_PYTHON`              | Python interpreter with the dependencies listed above.                                                                                                                                                                              |
-| `JOURNEY_S3_ENDPOINT_URL`     | Existing S3 endpoint instead of starting MinIO. The web e2e server proxies `/parity19-assets` to `localhost:<endpoint port>`, so the endpoint must be reachable over plain HTTP on loopback.                                         |
+| `JOURNEY_S3_ENDPOINT_URL`     | Existing S3 endpoint instead of starting MinIO. The web e2e server proxies `/parity19-assets` to `localhost:<endpoint port>`, so the endpoint must be reachable over plain HTTP on loopback.                                        |
 | `JOURNEY_S3_BUCKET`           | Upload bucket name (default `parity19-assets`).                                                                                                                                                                                     |
 | `JOURNEY_PLAYWRIGHT_BROWSERS` | Playwright browser cache directory.                                                                                                                                                                                                 |
 | `CONTRACT_PG_ADMIN_URL`       | Existing Postgres server; the runner creates and drops its own scratch database.                                                                                                                                                    |
@@ -150,14 +150,14 @@ those variables in journey output.
 
 The suite covers, per surface:
 
-| Flow                                            | Web (`apps/web_new/e2e/journey`) | CLI (`rust-api/scripts/journey/cli_journey.py`) | Extra client (MCP client)                                |
-| ----------------------------------------------- | -------------------------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Create, edit, comment, relate, delete work item | yes                              | yes                                             | create/edit/comment/relate/move yes; delete no           |
-| Change state, assign                            | yes (edit/state)                 | yes                                             | state via update yes; assign no                          |
-| Attach file                                     | yes                              | no                                              | no                                                       |
-| Project, cycle, module, page basics             | yes                              | project list/page basics yes; cycles/modules no | project/states discovery yes; cycles/modules/pages no    |
-| Workpad                                         | no                               | no                                              | yes                                                      |
-| Workspace/project/states discovery              | n/a                              | yes                                             | yes                                                      |
+| Flow                                            | Web (`apps/web_new/e2e/journey`) | CLI (`rust-api/scripts/journey/cli_journey.py`) | Extra client (MCP client)                             |
+| ----------------------------------------------- | -------------------------------- | ----------------------------------------------- | ----------------------------------------------------- |
+| Create, edit, comment, relate, delete work item | yes                              | create/edit/comment/relate/move yes; delete no  | create/edit/comment/relate/move yes; delete no        |
+| Change state, assign                            | yes (edit/state)                 | yes                                             | state via update yes; assign no                       |
+| Attach file                                     | yes                              | no                                              | no                                                    |
+| Project, cycle, module, page basics             | yes                              | project list/page basics yes; cycles/modules no | project/states discovery yes; cycles/modules/pages no |
+| Workpad                                         | no                               | no                                              | yes                                                   |
+| Workspace/project/states discovery              | n/a                              | yes                                             | yes                                                   |
 
 Web journeys (9):
 
