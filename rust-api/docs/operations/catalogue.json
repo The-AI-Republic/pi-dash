@@ -1566,6 +1566,1230 @@
       ]
     },
     {
+      "id": "app_project.handlers_invites.board_create",
+      "aggregate": "app_project",
+      "action": "handlers_invites.board_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 185,
+          "handler": "board_create",
+          "handler_ref": "board_create",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3361,
+            3542
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.board_destroy",
+      "aggregate": "app_project",
+      "action": "handlers_invites.board_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 189,
+          "handler": "board_destroy",
+          "handler_ref": "board_destroy",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3592,
+            3628
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.board_list",
+      "aggregate": "app_project",
+      "action": "handlers_invites.board_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 185,
+          "handler": "board_list",
+          "handler_ref": "board_list",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3315,
+            3347
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.board_partial_update",
+      "aggregate": "app_project",
+      "action": "handlers_invites.board_partial_update",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 189,
+          "handler": "board_partial_update",
+          "handler_ref": "board_partial_update",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            4037,
+            4405
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.board_retrieve",
+      "aggregate": "app_project",
+      "action": "handlers_invites.board_retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 189,
+          "handler": "board_retrieve",
+          "handler_ref": "board_retrieve",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3558,
+            3587
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.fav_create",
+      "aggregate": "app_project",
+      "action": "handlers_invites.fav_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/user-favorite-projects/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 177,
+          "handler": "fav_create",
+          "handler_ref": "fav_create",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3155,
+            3244
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.fav_destroy",
+      "aggregate": "app_project",
+      "action": "handlers_invites.fav_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/user-favorite-projects/{project_id}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 181,
+          "handler": "fav_destroy",
+          "handler_ref": "fav_destroy",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3250,
+            3306
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.fav_list",
+      "aggregate": "app_project",
+      "action": "handlers_invites.fav_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/user-favorite-projects/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 177,
+          "handler": "fav_list",
+          "handler_ref": "fav_list",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            3084,
+            3146
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.invite_create",
+      "aggregate": "app_project",
+      "action": "handlers_invites.invite_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 155,
+          "handler": "invite_create",
+          "handler_ref": "invite_create",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2219,
+            2411
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.invite_destroy",
+      "aggregate": "app_project",
+      "action": "handlers_invites.invite_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 159,
+          "handler": "invite_destroy",
+          "handler_ref": "invite_destroy",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2451,
+            2496
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.invite_list",
+      "aggregate": "app_project",
+      "action": "handlers_invites.invite_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 155,
+          "handler": "invite_list",
+          "handler_ref": "invite_list",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2180,
+            2213
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.invite_retrieve",
+      "aggregate": "app_project",
+      "action": "handlers_invites.invite_retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 159,
+          "handler": "invite_retrieve",
+          "handler_ref": "invite_retrieve",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2415,
+            2446
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.join_get",
+      "aggregate": "app_project",
+      "action": "handlers_invites.join_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/join/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 173,
+          "handler": "join_get",
+          "handler_ref": "join_get",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2787,
+            2818
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.join_post",
+      "aggregate": "app_project",
+      "action": "handlers_invites.join_post",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/join/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 173,
+          "handler": "join_post",
+          "handler_ref": "join_post",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2826,
+            3015
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.user_invite_create",
+      "aggregate": "app_project",
+      "action": "handlers_invites.user_invite_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/users/me/workspaces/{slug}/projects/invitations/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 166,
+          "handler": "user_invite_create",
+          "handler_ref": "user_invite_create",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2640,
+            2777
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_invites.user_invite_list",
+      "aggregate": "app_project",
+      "action": "handlers_invites.user_invite_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_invites.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/users/me/workspaces/{slug}/projects/invitations/",
+          "route_file": "crates/api/src/app_project/handlers_invites.rs",
+          "route_line": 166,
+          "handler": "user_invite_list",
+          "handler_ref": "user_invite_list",
+          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
+          "handler_line_range": [
+            2599,
+            2631
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_members.member_leave",
+      "aggregate": "app_project",
+      "action": "handlers_members.member_leave",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/members/leave/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 174,
+          "handler": "member_leave",
+          "handler_ref": "member_leave",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            3247,
+            3253
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_members.member_me",
+      "aggregate": "app_project",
+      "action": "handlers_members.member_me",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-members/me/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 185,
+          "handler": "member_me",
+          "handler_ref": "member_me",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            3319,
+            3325
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_members.preference_get",
+      "aggregate": "app_project",
+      "action": "handlers_members.preference_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/preferences/member/{member_id}/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 209,
+          "handler": "preference_get",
+          "handler_ref": "preference_get",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            3479,
+            3492
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_members.preference_patch",
+      "aggregate": "app_project",
+      "action": "handlers_members.preference_patch",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/preferences/member/{member_id}/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 209,
+          "handler": "preference_patch",
+          "handler_ref": "preference_patch",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            3541,
+            3565
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_members.project_roles",
+      "aggregate": "app_project",
+      "action": "handlers_members.project_roles",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/users/me/workspaces/{slug}/project-roles/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 197,
+          "handler": "project_roles",
+          "handler_ref": "project_roles",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            3364,
+            3370
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_project.identifiers_delete",
+      "aggregate": "app_project",
+      "action": "handlers_project.identifiers_delete",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/project-identifiers/",
+          "route_file": "crates/api/src/app_project/handlers_project.rs",
+          "route_line": 155,
+          "handler": "identifiers_delete",
+          "handler_ref": "identifiers_delete",
+          "handler_file": "crates/api/src/app_project/handlers_project.rs",
+          "handler_line_range": [
+            6891,
+            6954
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_project.identifiers_get",
+      "aggregate": "app_project",
+      "action": "handlers_project.identifiers_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/project-identifiers/",
+          "route_file": "crates/api/src/app_project/handlers_project.rs",
+          "route_line": 155,
+          "handler": "identifiers_get",
+          "handler_ref": "identifiers_get",
+          "handler_file": "crates/api/src/app_project/handlers_project.rs",
+          "handler_line_range": [
+            6835,
+            6885
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_project.project_list_detail",
+      "aggregate": "app_project",
+      "action": "handlers_project.project_list_detail",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/details/",
+          "route_file": "crates/api/src/app_project/handlers_project.rs",
+          "route_line": 141,
+          "handler": "project_list_detail",
+          "handler_ref": "project_list_detail",
+          "handler_file": "crates/api/src/app_project/handlers_project.rs",
+          "handler_line_range": [
+            5617,
+            5644
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_project.user_views_post",
+      "aggregate": "app_project",
+      "action": "handlers_project.user_views_post",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-views/",
+          "route_file": "crates/api/src/app_project/handlers_project.rs",
+          "route_line": 162,
+          "handler": "user_views_post",
+          "handler_ref": "user_views_post",
+          "handler_file": "crates/api/src/app_project/handlers_project.rs",
+          "handler_line_range": [
+            6960,
+            7047
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.bulk_create",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.bulk_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 185,
+          "handler": "bulk_create",
+          "handler_ref": "bulk_create",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2315,
+            2491
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.bulk_destroy",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.bulk_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 192,
+          "handler": "bulk_destroy",
+          "handler_ref": "bulk_destroy",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2857,
+            2903
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.bulk_list",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.bulk_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 185,
+          "handler": "bulk_list",
+          "handler_ref": "bulk_list",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2142,
+            2195
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.bulk_partial_update",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.bulk_partial_update",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 192,
+          "handler": "bulk_partial_update",
+          "handler_ref": "bulk_partial_update",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2610,
+            2814
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.bulk_retrieve",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.bulk_retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 192,
+          "handler": "bulk_retrieve",
+          "handler_ref": "bulk_retrieve",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2531,
+            2574
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.intake_state_get",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.intake_state_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-state/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 173,
+          "handler": "intake_state_get",
+          "handler_ref": "intake_state_get",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            1686,
+            1718
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.point_create",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.point_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 201,
+          "handler": "point_create",
+          "handler_ref": "point_create",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2916,
+            3031
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.point_destroy",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.point_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/{estimate_point_id}/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 205,
+          "handler": "point_destroy",
+          "handler_ref": "point_destroy",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            3226,
+            3433
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.point_partial_update",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.point_partial_update",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/{estimate_point_id}/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 205,
+          "handler": "point_partial_update",
+          "handler_ref": "point_partial_update",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            3091,
+            3215
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.project_estimates_get",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.project_estimates_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/project-estimates/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 181,
+          "handler": "project_estimates_get",
+          "handler_ref": "project_estimates_get",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            2075,
+            2137
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_project.handlers_workflow.state_mark_default",
+      "aggregate": "app_project",
+      "action": "handlers_workflow.state_mark_default",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/states/{pk}/mark-default/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 177,
+          "handler": "state_mark_default",
+          "handler_ref": "state_mark_default",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            1562,
+            1602
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "attachment.create",
       "aggregate": "attachment",
       "action": "create",
@@ -4436,106 +5660,6 @@
       ]
     },
     {
-      "id": "auto.v1.v1_projects.handlers_members.pm_detail_get",
-      "aggregate": "v1_projects",
-      "action": "pm_detail_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/members/{pk}/",
-          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "route_line": 123,
-          "handler": "pm_detail_get",
-          "handler_ref": "pm_detail_get",
-          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "handler_line_range": [
-            2293,
-            2315
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        },
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/{pk}/",
-          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "route_line": 135,
-          "handler": "pm_detail_get",
-          "handler_ref": "pm_detail_get",
-          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "handler_line_range": [
-            2293,
-            2315
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_projects.handlers_members.pm_list",
-      "aggregate": "v1_projects",
-      "action": "pm_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/members/",
-          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "route_line": 119,
-          "handler": "pm_list",
-          "handler_ref": "pm_list",
-          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "handler_line_range": [
-            1981,
-            1987
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        },
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/",
-          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "route_line": 131,
-          "handler": "pm_list",
-          "handler_ref": "pm_list",
-          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
-          "handler_line_range": [
-            1981,
-            1987
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
       "id": "auto.v1.v1_projects.handlers_members.users_me",
       "aggregate": "v1_projects",
       "action": "users_me",
@@ -4604,74 +5728,6 @@
       ]
     },
     {
-      "id": "auto.v1.v1_projects.handlers_project.list_projects",
-      "aggregate": "v1_projects",
-      "action": "list_projects",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/",
-          "route_file": "crates/api/src/v1_projects/routes.rs",
-          "route_line": 27,
-          "handler": "list_projects",
-          "handler_ref": "list_projects",
-          "handler_file": "crates/api/src/v1_projects/handlers_project.rs",
-          "handler_line_range": [
-            2497,
-            2507
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_projects.handlers_project.retrieve_project",
-      "aggregate": "v1_projects",
-      "action": "retrieve_project",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{pk}/",
-          "route_file": "crates/api/src/v1_projects/routes.rs",
-          "route_line": 33,
-          "handler": "retrieve_project",
-          "handler_ref": "retrieve_project",
-          "handler_file": "crates/api/src/v1_projects/handlers_project.rs",
-          "handler_line_range": [
-            2523,
-            2533
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
       "id": "auto.v1.v1_projects.handlers_project.summary",
       "aggregate": "v1_projects",
       "action": "summary",
@@ -4699,142 +5755,6 @@
           "handler_line_range": [
             2587,
             2597
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_projects.handlers_state_estimate.list_states",
-      "aggregate": "v1_projects",
-      "action": "list_states",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_state_estimate.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/",
-          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "route_line": 208,
-          "handler": "list_states",
-          "handler_ref": "list_states",
-          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "handler_line_range": [
-            1850,
-            1860
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_projects.handlers_state_estimate.retrieve_state",
-      "aggregate": "v1_projects",
-      "action": "retrieve_state",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_state_estimate.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/{state_id}/",
-          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "route_line": 219,
-          "handler": "retrieve_state",
-          "handler_ref": "retrieve_state",
-          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "handler_line_range": [
-            2283,
-            2308
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_projects.handlers_state_estimate.trace_state_detail",
-      "aggregate": "v1_projects",
-      "action": "trace_state_detail",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_state_estimate.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "TRACE",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/{state_id}/",
-          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "route_line": 219,
-          "handler": "trace_state_detail",
-          "handler_ref": "trace_state_detail",
-          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "handler_line_range": [
-            311,
-            317
-          ],
-          "contract_suite": "v1_projects",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_projects.handlers_state_estimate.trace_state_list",
-      "aggregate": "v1_projects",
-      "action": "trace_state_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_projects/handlers_state_estimate.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "TRACE",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/",
-          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "route_line": 208,
-          "handler": "trace_state_list",
-          "handler_ref": "trace_state_list",
-          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
-          "handler_line_range": [
-            262,
-            276
           ],
           "contract_suite": "v1_projects",
           "test_files": []
@@ -9963,1434 +10883,6 @@
             2357
           ],
           "contract_suite": "app_pages",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.board_create",
-      "aggregate": "app_project",
-      "action": "board_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 185,
-          "handler": "board_create",
-          "handler_ref": "board_create",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3361,
-            3542
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.board_destroy",
-      "aggregate": "app_project",
-      "action": "board_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 189,
-          "handler": "board_destroy",
-          "handler_ref": "board_destroy",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3592,
-            3628
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.board_list",
-      "aggregate": "app_project",
-      "action": "board_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 185,
-          "handler": "board_list",
-          "handler_ref": "board_list",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3315,
-            3347
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.board_partial_update",
-      "aggregate": "app_project",
-      "action": "board_partial_update",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 189,
-          "handler": "board_partial_update",
-          "handler_ref": "board_partial_update",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            4037,
-            4405
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.board_retrieve",
-      "aggregate": "app_project",
-      "action": "board_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 189,
-          "handler": "board_retrieve",
-          "handler_ref": "board_retrieve",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3558,
-            3587
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.fav_create",
-      "aggregate": "app_project",
-      "action": "fav_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/user-favorite-projects/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 177,
-          "handler": "fav_create",
-          "handler_ref": "fav_create",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3155,
-            3244
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.fav_destroy",
-      "aggregate": "app_project",
-      "action": "fav_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/user-favorite-projects/{project_id}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 181,
-          "handler": "fav_destroy",
-          "handler_ref": "fav_destroy",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3250,
-            3306
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.fav_list",
-      "aggregate": "app_project",
-      "action": "fav_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/user-favorite-projects/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 177,
-          "handler": "fav_list",
-          "handler_ref": "fav_list",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            3084,
-            3146
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.invite_create",
-      "aggregate": "app_project",
-      "action": "invite_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 155,
-          "handler": "invite_create",
-          "handler_ref": "invite_create",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2219,
-            2411
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.invite_destroy",
-      "aggregate": "app_project",
-      "action": "invite_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 159,
-          "handler": "invite_destroy",
-          "handler_ref": "invite_destroy",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2451,
-            2496
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.invite_list",
-      "aggregate": "app_project",
-      "action": "invite_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 155,
-          "handler": "invite_list",
-          "handler_ref": "invite_list",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2180,
-            2213
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.invite_retrieve",
-      "aggregate": "app_project",
-      "action": "invite_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/invitations/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 159,
-          "handler": "invite_retrieve",
-          "handler_ref": "invite_retrieve",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2415,
-            2446
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.join_get",
-      "aggregate": "app_project",
-      "action": "join_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/join/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 173,
-          "handler": "join_get",
-          "handler_ref": "join_get",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2787,
-            2818
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.join_post",
-      "aggregate": "app_project",
-      "action": "join_post",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/join/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 173,
-          "handler": "join_post",
-          "handler_ref": "join_post",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2826,
-            3015
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.user_invite_create",
-      "aggregate": "app_project",
-      "action": "user_invite_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/users/me/workspaces/{slug}/projects/invitations/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 166,
-          "handler": "user_invite_create",
-          "handler_ref": "user_invite_create",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2640,
-            2777
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_invites.user_invite_list",
-      "aggregate": "app_project",
-      "action": "user_invite_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_invites.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/users/me/workspaces/{slug}/projects/invitations/",
-          "route_file": "crates/api/src/app_project/handlers_invites.rs",
-          "route_line": 166,
-          "handler": "user_invite_list",
-          "handler_ref": "user_invite_list",
-          "handler_file": "crates/api/src/app_project/handlers_invites.rs",
-          "handler_line_range": [
-            2599,
-            2631
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.member_leave",
-      "aggregate": "app_project",
-      "action": "member_leave",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/members/leave/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 174,
-          "handler": "member_leave",
-          "handler_ref": "member_leave",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            3247,
-            3253
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.member_list",
-      "aggregate": "app_project",
-      "action": "member_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/members/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 150,
-          "handler": "member_list",
-          "handler_ref": "member_list",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            2219,
-            2225
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.member_me",
-      "aggregate": "app_project",
-      "action": "member_me",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-members/me/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 185,
-          "handler": "member_me",
-          "handler_ref": "member_me",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            3319,
-            3325
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.member_retrieve",
-      "aggregate": "app_project",
-      "action": "member_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/members/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 162,
-          "handler": "member_retrieve",
-          "handler_ref": "member_retrieve",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            2838,
-            2852
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.preference_get",
-      "aggregate": "app_project",
-      "action": "preference_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/preferences/member/{member_id}/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 209,
-          "handler": "preference_get",
-          "handler_ref": "preference_get",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            3479,
-            3492
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.preference_patch",
-      "aggregate": "app_project",
-      "action": "preference_patch",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/preferences/member/{member_id}/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 209,
-          "handler": "preference_patch",
-          "handler_ref": "preference_patch",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            3541,
-            3565
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_members.project_roles",
-      "aggregate": "app_project",
-      "action": "project_roles",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_members.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/users/me/workspaces/{slug}/project-roles/",
-          "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 197,
-          "handler": "project_roles",
-          "handler_ref": "project_roles",
-          "handler_file": "crates/api/src/app_project/handlers_members.rs",
-          "handler_line_range": [
-            3364,
-            3370
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_project.identifiers_delete",
-      "aggregate": "app_project",
-      "action": "identifiers_delete",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/project-identifiers/",
-          "route_file": "crates/api/src/app_project/handlers_project.rs",
-          "route_line": 155,
-          "handler": "identifiers_delete",
-          "handler_ref": "identifiers_delete",
-          "handler_file": "crates/api/src/app_project/handlers_project.rs",
-          "handler_line_range": [
-            6891,
-            6954
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_project.identifiers_get",
-      "aggregate": "app_project",
-      "action": "identifiers_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/project-identifiers/",
-          "route_file": "crates/api/src/app_project/handlers_project.rs",
-          "route_line": 155,
-          "handler": "identifiers_get",
-          "handler_ref": "identifiers_get",
-          "handler_file": "crates/api/src/app_project/handlers_project.rs",
-          "handler_line_range": [
-            6835,
-            6885
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_project.project_list",
-      "aggregate": "app_project",
-      "action": "project_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/",
-          "route_file": "crates/api/src/app_project/handlers_project.rs",
-          "route_line": 134,
-          "handler": "project_list",
-          "handler_ref": "project_list",
-          "handler_file": "crates/api/src/app_project/handlers_project.rs",
-          "handler_line_range": [
-            5299,
-            5325
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_project.project_list_detail",
-      "aggregate": "app_project",
-      "action": "project_list_detail",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/details/",
-          "route_file": "crates/api/src/app_project/handlers_project.rs",
-          "route_line": 141,
-          "handler": "project_list_detail",
-          "handler_ref": "project_list_detail",
-          "handler_file": "crates/api/src/app_project/handlers_project.rs",
-          "handler_line_range": [
-            5617,
-            5644
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_project.project_retrieve",
-      "aggregate": "app_project",
-      "action": "project_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_project.rs",
-          "route_line": 145,
-          "handler": "project_retrieve",
-          "handler_ref": "project_retrieve",
-          "handler_file": "crates/api/src/app_project/handlers_project.rs",
-          "handler_line_range": [
-            6128,
-            6179
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_project.user_views_post",
-      "aggregate": "app_project",
-      "action": "user_views_post",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-views/",
-          "route_file": "crates/api/src/app_project/handlers_project.rs",
-          "route_line": 162,
-          "handler": "user_views_post",
-          "handler_ref": "user_views_post",
-          "handler_file": "crates/api/src/app_project/handlers_project.rs",
-          "handler_line_range": [
-            6960,
-            7047
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.bulk_create",
-      "aggregate": "app_project",
-      "action": "bulk_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 185,
-          "handler": "bulk_create",
-          "handler_ref": "bulk_create",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2315,
-            2491
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.bulk_destroy",
-      "aggregate": "app_project",
-      "action": "bulk_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 192,
-          "handler": "bulk_destroy",
-          "handler_ref": "bulk_destroy",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2857,
-            2903
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.bulk_list",
-      "aggregate": "app_project",
-      "action": "bulk_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 185,
-          "handler": "bulk_list",
-          "handler_ref": "bulk_list",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2142,
-            2195
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.bulk_partial_update",
-      "aggregate": "app_project",
-      "action": "bulk_partial_update",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 192,
-          "handler": "bulk_partial_update",
-          "handler_ref": "bulk_partial_update",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2610,
-            2814
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.bulk_retrieve",
-      "aggregate": "app_project",
-      "action": "bulk_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 192,
-          "handler": "bulk_retrieve",
-          "handler_ref": "bulk_retrieve",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2531,
-            2574
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.intake_state_get",
-      "aggregate": "app_project",
-      "action": "intake_state_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-state/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 173,
-          "handler": "intake_state_get",
-          "handler_ref": "intake_state_get",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            1686,
-            1718
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.point_create",
-      "aggregate": "app_project",
-      "action": "point_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 201,
-          "handler": "point_create",
-          "handler_ref": "point_create",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2916,
-            3031
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.point_destroy",
-      "aggregate": "app_project",
-      "action": "point_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/{estimate_point_id}/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 205,
-          "handler": "point_destroy",
-          "handler_ref": "point_destroy",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            3226,
-            3433
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.point_partial_update",
-      "aggregate": "app_project",
-      "action": "point_partial_update",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/{estimate_point_id}/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 205,
-          "handler": "point_partial_update",
-          "handler_ref": "point_partial_update",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            3091,
-            3215
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.project_estimates_get",
-      "aggregate": "app_project",
-      "action": "project_estimates_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/project-estimates/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 181,
-          "handler": "project_estimates_get",
-          "handler_ref": "project_estimates_get",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            2075,
-            2137
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.state_list",
-      "aggregate": "app_project",
-      "action": "state_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/states/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 157,
-          "handler": "state_list",
-          "handler_ref": "state_list",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            1065,
-            1130
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.state_mark_default",
-      "aggregate": "app_project",
-      "action": "state_mark_default",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/states/{pk}/mark-default/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 177,
-          "handler": "state_mark_default",
-          "handler_ref": "state_mark_default",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            1562,
-            1602
-          ],
-          "contract_suite": "app_project",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_project.handlers_workflow.state_retrieve",
-      "aggregate": "app_project",
-      "action": "state_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_project/handlers_workflow.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/states/{pk}/",
-          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "route_line": 164,
-          "handler": "state_retrieve",
-          "handler_ref": "state_retrieve",
-          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
-          "handler_line_range": [
-            1191,
-            1240
-          ],
-          "contract_suite": "app_project",
           "test_files": []
         }
       ]
@@ -25639,6 +25131,112 @@
       ]
     },
     {
+      "id": "project.get",
+      "aggregate": "project",
+      "action": "get",
+      "kind": "read",
+      "family": "project",
+      "frontends": [
+        "web",
+        "v1",
+        "mcp"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_project.rs",
+        "crates/api/src/v1_projects/handlers_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{pk}/",
+          "route_file": "crates/api/src/v1_projects/routes.rs",
+          "route_line": 33,
+          "handler": "retrieve_project",
+          "handler_ref": "retrieve_project",
+          "handler_file": "crates/api/src/v1_projects/handlers_project.rs",
+          "handler_line_range": [
+            2523,
+            2533
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_project.rs",
+          "route_line": 145,
+          "handler": "project_retrieve",
+          "handler_ref": "project_retrieve",
+          "handler_file": "crates/api/src/app_project/handlers_project.rs",
+          "handler_line_range": [
+            6128,
+            6179
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "project.list",
+      "aggregate": "project",
+      "action": "list",
+      "kind": "read",
+      "family": "project",
+      "frontends": [
+        "web",
+        "v1",
+        "mcp"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_project.rs",
+        "crates/api/src/v1_projects/handlers_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/",
+          "route_file": "crates/api/src/v1_projects/routes.rs",
+          "route_line": 27,
+          "handler": "list_projects",
+          "handler_ref": "list_projects",
+          "handler_file": "crates/api/src/v1_projects/handlers_project.rs",
+          "handler_line_range": [
+            2497,
+            2507
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/",
+          "route_file": "crates/api/src/app_project/handlers_project.rs",
+          "route_line": 134,
+          "handler": "project_list",
+          "handler_ref": "project_list",
+          "handler_file": "crates/api/src/app_project/handlers_project.rs",
+          "handler_line_range": [
+            5299,
+            5325
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "project.unarchive",
       "aggregate": "project",
       "action": "unarchive",
@@ -25820,6 +25418,142 @@
           "handler_line_range": [
             2385,
             2395
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "project_member.get",
+      "aggregate": "project_member",
+      "action": "get",
+      "kind": "read",
+      "family": "project_member",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs",
+        "crates/api/src/v1_projects/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/members/{pk}/",
+          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "route_line": 123,
+          "handler": "pm_detail_get",
+          "handler_ref": "pm_detail_get",
+          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "handler_line_range": [
+            2293,
+            2315
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/{pk}/",
+          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "route_line": 135,
+          "handler": "pm_detail_get",
+          "handler_ref": "pm_detail_get",
+          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "handler_line_range": [
+            2293,
+            2315
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/members/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 162,
+          "handler": "member_retrieve",
+          "handler_ref": "member_retrieve",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            2838,
+            2852
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "project_member.list",
+      "aggregate": "project_member",
+      "action": "list",
+      "kind": "read",
+      "family": "project_member",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_members.rs",
+        "crates/api/src/v1_projects/handlers_members.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/members/",
+          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "route_line": 119,
+          "handler": "pm_list",
+          "handler_ref": "pm_list",
+          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "handler_line_range": [
+            1981,
+            1987
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/",
+          "route_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "route_line": 131,
+          "handler": "pm_list",
+          "handler_ref": "pm_list",
+          "handler_file": "crates/api/src/v1_projects/handlers_members.rs",
+          "handler_line_range": [
+            1981,
+            1987
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/members/",
+          "route_file": "crates/api/src/app_project/handlers_members.rs",
+          "route_line": 150,
+          "handler": "member_list",
+          "handler_ref": "member_list",
+          "handler_file": "crates/api/src/app_project/handlers_members.rs",
+          "handler_line_range": [
+            2219,
+            2225
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -26656,6 +26390,143 @@
           "handler_line_range": [
             1607,
             1681
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "state.get",
+      "aggregate": "state",
+      "action": "get",
+      "kind": "read",
+      "family": "state",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs",
+        "crates/api/src/v1_projects/handlers_state_estimate.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/{state_id}/",
+          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "route_line": 219,
+          "handler": "retrieve_state",
+          "handler_ref": "retrieve_state",
+          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "handler_line_range": [
+            2283,
+            2308
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "v1",
+          "method": "TRACE",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/{state_id}/",
+          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "route_line": 219,
+          "handler": "trace_state_detail",
+          "handler_ref": "trace_state_detail",
+          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "handler_line_range": [
+            311,
+            317
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/states/{pk}/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 164,
+          "handler": "state_retrieve",
+          "handler_ref": "state_retrieve",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            1191,
+            1240
+          ],
+          "contract_suite": "app_project",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "state.list",
+      "aggregate": "state",
+      "action": "list",
+      "kind": "read",
+      "family": "state",
+      "frontends": [
+        "web",
+        "v1",
+        "mcp"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_project/handlers_workflow.rs",
+        "crates/api/src/v1_projects/handlers_state_estimate.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/",
+          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "route_line": 208,
+          "handler": "list_states",
+          "handler_ref": "list_states",
+          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "handler_line_range": [
+            1850,
+            1860
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "v1",
+          "method": "TRACE",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/states/",
+          "route_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "route_line": 208,
+          "handler": "trace_state_list",
+          "handler_ref": "trace_state_list",
+          "handler_file": "crates/api/src/v1_projects/handlers_state_estimate.rs",
+          "handler_line_range": [
+            262,
+            276
+          ],
+          "contract_suite": "v1_projects",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/states/",
+          "route_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "route_line": 157,
+          "handler": "state_list",
+          "handler_ref": "state_list",
+          "handler_file": "crates/api/src/app_project/handlers_workflow.rs",
+          "handler_line_range": [
+            1065,
+            1130
           ],
           "contract_suite": "app_project",
           "test_files": []
