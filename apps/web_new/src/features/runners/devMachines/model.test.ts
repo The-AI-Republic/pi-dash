@@ -5,11 +5,13 @@ import type { DevMachine, Runner } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
+  DEV_MACHINE_STATUSES,
   DEV_MACHINE_STATUS_LABELS,
+  DEV_MACHINE_STATUS_TONES,
   MACHINE_ACTION_COPY,
   devMachineName,
-  devMachineStatus,
   devMachineSubline,
+  isMergedMachine,
   pidashAgentState,
   machineActions,
   machineIsLive,
@@ -20,7 +22,7 @@ import {
   runnersByMachine,
   runnerCountLabel,
   shortMachineId,
-  type DevMachineStatus,
+  visibleDevMachines,
 } from "./model.js";
 
 function machine(overrides: Partial<DevMachine> = {}): DevMachine {
@@ -32,6 +34,7 @@ function machine(overrides: Partial<DevMachine> = {}): DevMachine {
     runner_count: 0,
     online_runner_count: 0,
     control_online: false,
+    status: "registered",
     last_seen_at: null,
     last_heartbeat_at: null,
     revoked_at: null,
@@ -41,16 +44,18 @@ function machine(overrides: Partial<DevMachine> = {}): DevMachine {
   };
 }
 
-describe("devMachineStatus", () => {
-  const cases: [Partial<DevMachine>, DevMachineStatus][] = [
-    [{ revoked_at: "2026-01-01T00:00:00Z", online_runner_count: 5, runner_count: 5 }, "revoked"],
-    [{ online_runner_count: 1 }, "active"],
-    [{ runner_count: 1 }, "offline"],
-    [{}, "registered"],
-  ];
-  it.each(cases)("derives %o", (overrides, expected) => {
-    expect(devMachineStatus(machine(overrides))).toBe(expected);
-    expect(DEV_MACHINE_STATUS_LABELS[expected]).toBeTruthy();
+describe("DEV_MACHINE_STATUS_LABELS / DEV_MACHINE_STATUS_TONES", () => {
+  it("maps every backend status to a label and badge tone", () => {
+    expect(DEV_MACHINE_STATUSES).toEqual(["online", "offline", "registered", "revoked"]);
+    expect(DEV_MACHINE_STATUS_LABELS).toEqual({
+      online: "Online",
+      offline: "Offline",
+      registered: "Registered",
+      revoked: "Revoked",
+    });
+    for (const status of DEV_MACHINE_STATUSES) {
+      expect(DEV_MACHINE_STATUS_TONES[status]).toBeTruthy();
+    }
   });
 });
 
@@ -106,13 +111,16 @@ describe("machineActions", () => {
 describe("pidashAgentState", () => {
   const fmt = () => "Nov 7";
   const engine = { hasPidashAgent: true };
-  const online = { control_online: true };
+  const online: Partial<DevMachine> = { control_online: true, status: "online" };
   it("shows nothing for a machine with no engine runner or a revoked machine", () => {
     expect(
       pidashAgentState(machine({ ...online, engine_paused_by_owner: false }), { hasPidashAgent: false })
     ).toBeNull();
     expect(
-      pidashAgentState(machine({ engine_paused_by_owner: true, revoked_at: "2026-01-01T00:00:00Z" }), engine)
+      pidashAgentState(
+        machine({ engine_paused_by_owner: true, revoked_at: "2026-01-01T00:00:00Z", status: "revoked" }),
+        engine
+      )
     ).toBeNull();
   });
 
@@ -131,15 +139,20 @@ describe("pidashAgentState", () => {
     });
   });
 
-  it("reads an offline machine's engine as unavailable", () => {
+  it("reads an offline machine's engine as unavailable regardless of runner counts", () => {
     expect(
-      pidashAgentState(machine({ engine_paused_by_owner: false, engine_sign_in_state: "active" }), engine)
+      pidashAgentState(
+        machine({ status: "offline", engine_paused_by_owner: false, engine_sign_in_state: "active" }),
+        engine
+      )
     ).toEqual({
       label: "Open Dash Agent unavailable",
       tone: "neutral",
     });
-    expect(pidashAgentState(machine({ online_runner_count: 1 }), engine)?.label).toBe("Open Dash Agent available");
-    expect(pidashAgentState(machine({ engine_sign_in_state: "signed_out" }), engine)?.label).toBe(
+    expect(pidashAgentState(machine({ status: "offline", online_runner_count: 1 }), engine)?.label).toBe(
+      "Open Dash Agent unavailable"
+    );
+    expect(pidashAgentState(machine({ status: "offline", engine_sign_in_state: "signed_out" }), engine)?.label).toBe(
       "Open Dash Agent signed out"
     );
   });
@@ -201,20 +214,25 @@ describe("machineSettings", () => {
 });
 
 describe("replacementCandidate", () => {
-  const live = machine({ id: "new", host_label: "box", control_online: true });
+  const live = machine({ id: "new", host_label: "box", control_online: true, status: "online" });
   it("pairs an offline machine with a live one of the same hostname", () => {
-    const old = machine({ id: "old", host_label: "box" });
+    const old = machine({ id: "old", host_label: "box", status: "offline", online_runner_count: 1 });
     expect(replacementCandidate(old, [old, live])?.id).toBe("new");
     expect(machineIsLive(live)).toBe(true);
+    expect(machineIsLive(old)).toBe(false);
   });
 
   it("skips live, revoked, merged and hostname-less machines and other hosts", () => {
-    const others = [live, machine({ id: "far", host_label: "other", control_online: true })];
+    const others = [live, machine({ id: "far", host_label: "other", control_online: true, status: "online" })];
     expect(replacementCandidate(live, others)).toBeNull();
-    expect(replacementCandidate(machine({ id: "a", host_label: "box", revoked_at: "x" }), others)).toBeNull();
-    expect(replacementCandidate(machine({ id: "b", host_label: "box", merged_into: "new" }), others)).toBeNull();
-    expect(replacementCandidate(machine({ id: "c", host_label: "" }), others)).toBeNull();
-    expect(replacementCandidate(machine({ id: "d", host_label: "lonely" }), others)).toBeNull();
+    expect(
+      replacementCandidate(machine({ id: "a", host_label: "box", revoked_at: "x", status: "revoked" }), others)
+    ).toBeNull();
+    expect(
+      replacementCandidate(machine({ id: "b", host_label: "box", merged_into: "new", status: "offline" }), others)
+    ).toBeNull();
+    expect(replacementCandidate(machine({ id: "c", host_label: "", status: "offline" }), others)).toBeNull();
+    expect(replacementCandidate(machine({ id: "d", host_label: "lonely", status: "offline" }), others)).toBeNull();
   });
 });
 
@@ -224,6 +242,18 @@ describe("mergedIntoText", () => {
     expect(mergedIntoText(machine({ merged_into: "new-machine-id" }), rows)).toBe("Merged into new box");
     expect(mergedIntoText(machine({ merged_into: "abcdef0123" }), rows)).toBe("Merged into abcdef01");
     expect(mergedIntoText(machine(), rows)).toBeNull();
+  });
+});
+
+describe("visibleDevMachines", () => {
+  it("hides records that were merged into another machine", () => {
+    const active = machine({ id: "active" });
+    const revoked = machine({ id: "revoked", revoked_at: "2026-01-01T00:00:00Z" });
+    const merged = machine({ id: "merged", revoked_at: "2026-01-01T00:00:00Z", merged_into: "active" });
+    expect(isMergedMachine(active)).toBe(false);
+    expect(isMergedMachine(revoked)).toBe(false);
+    expect(isMergedMachine(merged)).toBe(true);
+    expect(visibleDevMachines([active, revoked, merged]).map((row) => row.id)).toEqual(["active", "revoked"]);
   });
 });
 

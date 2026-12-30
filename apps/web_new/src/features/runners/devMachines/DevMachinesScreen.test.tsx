@@ -32,6 +32,7 @@ function machine(id: string, overrides: Partial<DevMachine> = {}): DevMachine {
     runner_count: 0,
     online_runner_count: 0,
     control_online: false,
+    status: "registered",
     last_seen_at: null,
     last_heartbeat_at: null,
     revoked_at: null,

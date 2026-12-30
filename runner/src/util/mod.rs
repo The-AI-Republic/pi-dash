@@ -8,6 +8,7 @@ pub mod fs;
 pub mod group_ownership;
 pub mod hostname;
 pub mod logging;
+pub mod machine_fingerprint;
 pub mod paths;
 pub mod procinfo;
 pub mod runner_id;

@@ -1,9 +1,9 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Oracle scenarios (NEWFRONT-183): AI dev machines, runner detail, agent
-// activity — the machines list with client-derived statuses, token
-// rotation, machine revoke and delete, the pidash CLI install section,
+// Oracle scenarios (NEWFRONT-183, OPENDASH-515): AI dev machines, runner
+// detail, agent activity — the machines list with backend-owned statuses,
+// token rotation, machine revoke and delete, the pidash CLI install section,
 // the single-runner detail page, and the agent activity/status panel.
 // Rows: RUN-037, RUN-038, RUN-039, RUN-040, RUN-041, RUN-042, RUN-043.
 //
@@ -70,26 +70,28 @@ function metaValue(meta: { label: string; value: string }[], label: string): str
 }
 
 test(
-  specTitle(["RUN-037"], "machines list shows planted machines with derived statuses"),
+  specTitle(["RUN-037"], "machines list shows planted machines with backend statuses"),
   { tag: specTags(["RUN-037"]) },
   async ({ driver, seed }) => {
     const session = await signInSession(seed.email, seed.password);
     const wsId = await serverDevMachinesWorkspaceId(seed.workspaceSlug);
-    const activeLabel = tag("list-active");
+    const onlineLabel = tag("list-online");
     const offlineLabel = tag("list-offline");
     const offlineHost = tag("list-offline-host");
     const registeredLabel = tag("list-registered");
     const revokedLabel = tag("list-revoked");
-    const active = await serverDevMachinesPlantMachine({
+    const online = await serverDevMachinesPlantMachine({
       ownerEmail: seed.email,
       workspaceSlug: seed.workspaceSlug,
-      label: activeLabel,
+      label: onlineLabel,
+      controlSession: "live",
     });
     const offline = await serverDevMachinesPlantMachine({
       ownerEmail: seed.email,
       workspaceSlug: seed.workspaceSlug,
       label: offlineLabel,
       hostLabel: offlineHost,
+      controlSession: "offline",
     });
     const registered = await serverDevMachinesPlantMachine({
       ownerEmail: seed.email,
@@ -106,8 +108,8 @@ test(
       ownerEmail: seed.email,
       workspaceSlug: seed.workspaceSlug,
       projectId: seed.projectId,
-      machineId: active.id,
-      name: tag("list-active-runner"),
+      machineId: online.id,
+      name: tag("list-online-runner"),
       status: "online",
       lastHeartbeatAgeSecs: 30,
     });
@@ -121,15 +123,15 @@ test(
     });
     try {
       await openSignedInMachines(driver, seed);
-      await expect.poll(() => driver.devMachinesRowByName(activeLabel), { timeout: 15_000 }).not.toBeNull();
+      await expect.poll(() => driver.devMachinesRowByName(onlineLabel), { timeout: 15_000 }).not.toBeNull();
 
-      await test.step("each row shows its derived status, counts and actions", async () => {
-        const activeRow = await driver.devMachinesRowByName(activeLabel);
-        expect(activeRow?.status).toBe("Active");
-        expect(activeRow?.runners).toBe("1 active / 1 total");
-        expect(activeRow?.actions).toEqual(["Rotate", "Revoke", removeLabel(driver)]);
-        expect(activeRow?.lastHeartbeat).not.toBe("Never");
-        expect(activeRow?.subline.startsWith("id ")).toBe(true);
+      await test.step("each row shows its backend status, counts and actions", async () => {
+        const onlineRow = await driver.devMachinesRowByName(onlineLabel);
+        expect(onlineRow?.status).toBe(driver.target === "web_new" ? "Online" : "Connected");
+        expect(onlineRow?.runners).toBe("1 active / 1 total");
+        expect(onlineRow?.actions).toEqual(["Rotate", "Revoke", removeLabel(driver)]);
+        expect(onlineRow?.lastHeartbeat).not.toBe("Never");
+        expect(onlineRow?.subline.startsWith("id ")).toBe(true);
 
         const offlineRow = await driver.devMachinesRowByName(offlineLabel);
         expect(offlineRow?.status).toBe("Offline");
@@ -149,20 +151,26 @@ test(
         expect(revokedRow?.actions).toEqual([removeLabel(driver)]);
       });
 
-      await test.step("the server list carries the same machines and counts", async () => {
+      await test.step("the server list carries the same machines, statuses and counts", async () => {
         const rows = await serverDevMachinesListMachines(wsId, session);
         const byId = new Map(rows.map((row) => [row.id, row]));
-        expect(byId.get(active.id)?.onlineRunnerCount).toBe(1);
-        expect(byId.get(active.id)?.runnerCount).toBe(1);
+        expect(byId.get(online.id)?.onlineRunnerCount).toBe(1);
+        expect(byId.get(online.id)?.runnerCount).toBe(1);
         expect(byId.get(offline.id)?.onlineRunnerCount).toBe(0);
         expect(byId.get(offline.id)?.runnerCount).toBe(1);
         expect(byId.get(registered.id)?.runnerCount).toBe(0);
         expect(byId.get(revoked.id)?.revokedAt).not.toBeNull();
+        if (driver.target === "web_new") {
+          expect(byId.get(online.id)?.status).toBe("online");
+          expect(byId.get(offline.id)?.status).toBe("offline");
+          expect(byId.get(registered.id)?.status).toBe("registered");
+          expect(byId.get(revoked.id)?.status).toBe("revoked");
+        }
       });
     } finally {
       await serverDevMachinesCleanupRunner(onlineRunner.id);
       await serverDevMachinesCleanupRunner(offlineRunner.id);
-      await serverDevMachinesCleanupMachine(active.id);
+      await serverDevMachinesCleanupMachine(online.id);
       await serverDevMachinesCleanupMachine(offline.id);
       await serverDevMachinesCleanupMachine(registered.id);
       await serverDevMachinesCleanupMachine(revoked.id);
