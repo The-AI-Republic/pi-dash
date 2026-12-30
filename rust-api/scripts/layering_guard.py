@@ -10,7 +10,9 @@ constructs that break the layering:
   * R2_DOMAIN  a direct `pidash_services::domain::` (or imported
                `domain::`) reference
   * R3_READ    a direct call to a `pidash_services::read::` loader
-               (naming a type from `read::` is allowed and is not counted)
+               (naming a type from `read::` is allowed and is not counted;
+               qualified calls, imported names, aliases and glob imports
+               are all counted)
   * R4_OUTSIDE `pidash_storage::`, `pidash_db::redis::` or a task-enqueue
                call (`enqueue...(`)
 
@@ -22,8 +24,9 @@ allowlist must have zero of every rule.
 
 One total count is tracked rather than per file: R7_DEFS counts every
 `struct Denial` / `enum Denial`, `fn pool_of`, `fn actor`, `fn preamble` and role-constant
-definition (`const <ROLE/ADMIN/MEMBER/GUEST name>: <int> = 5|15|20;`) in the
-handler modules. It may only fall as well.
+definition (`const <ROLE/ADMIN/MEMBER/GUEST name>: <int> = 5|15|20;`) in all
+production files under `crates/api/src`, including `surface/`, `middleware/`,
+`startup/` and `ops/`. It may only fall as well.
 
 Two rules apply to `crates/services/src/operations/` (outside `legacy/`):
 
@@ -78,9 +81,13 @@ RE_R2_SHORT = re.compile(r"(?<![\w:])domain::")
 RE_R3_QUALIFIED_CALL = re.compile(
     r"(?:\bpidash_services::read|\bread)::[\w:]*\b([a-z_][a-z0-9_]*)\s*\("
 )
-RE_USE_READ = re.compile(
-    r"\buse\s+(?:pidash_services::)?read::(?:\{([^}]*)\}|([A-Za-z_]\w*))\s*;"
+RE_USE_STMT = re.compile(r"\buse\s+([^;]+);")
+RE_READ_PREFIXES = (
+    "pidash_services::read::",
+    "crate::read::",
+    "read::",
 )
+RE_PUB_FN = re.compile(r"\bpub\s+(?:async\s+)?fn\s+([a-z_][a-z0-9_]*)\b")
 
 # R4: outside systems called from a handler.
 RE_R4 = re.compile(
@@ -118,38 +125,90 @@ def production_code(src):
     return blank_strings(masked, spans), file_mods
 
 
-def count_read_calls(code):
+def _split_import_items(text):
+    """Split a braced import list on commas outside nested braces."""
+    items, depth, start = [], 0, 0
+    for idx, ch in enumerate(text):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            items.append(text[start:idx])
+            start = idx + 1
+    items.append(text[start:])
+    return items
+
+
+def parse_read_imports(code):
+    """Return (imported local names, glob flag) from `use ...read::...;`."""
+    imported = set()
+    glob = False
+    for match in RE_USE_STMT.finditer(code):
+        stmt = re.sub(r"\s+", " ", match.group(1)).strip()
+        rest = None
+        for prefix in RE_READ_PREFIXES:
+            if stmt.startswith(prefix):
+                rest = stmt[len(prefix):].strip()
+                break
+        if rest is None:
+            m = re.match(r"^(?:::)?pidash_services::read::(.*)$", stmt)
+            if not m:
+                continue
+            rest = m.group(1).strip()
+        if rest.startswith("{"):
+            inner = rest[1:rest.rfind("}")] if "}" in rest else rest[1:]
+            items = _split_import_items(inner)
+        else:
+            items = [rest]
+        for item in items:
+            item = item.strip()
+            if not item or item == "self":
+                continue
+            parts = re.split(r"\s+as\s+", item, maxsplit=1)
+            target = parts[0].strip()
+            if target == "*":
+                glob = True
+                continue
+            bound = parts[1].strip() if len(parts) == 2 else target.split("::")[-1].strip()
+            if re.fullmatch(r"[a-z_][a-z0-9_]*", bound):
+                imported.add(bound)
+    return imported, glob
+
+
+def count_read_calls(code, read_exports=()):
     """Count qualified and imported-by-name calls to read loaders."""
     count = len(RE_R3_QUALIFIED_CALL.findall(code))
-    imported = set()
-    for braced, single in RE_USE_READ.findall(code):
-        names = []
-        if single:
-            names = [single]
-        else:
-            for item in braced.split(","):
-                item = item.strip()
-                if not item or item == "self":
-                    continue
-                leaf = item.split("::")[-1].strip()
-                if leaf.startswith("as "):
-                    leaf = leaf.split()[-1]
-                names.append(leaf)
-        for name in names:
-            if re.fullmatch(r"[a-z_][a-z0-9_]*", name):
-                imported.add(name)
-    for name in imported:
+    imported, glob = parse_read_imports(code)
+    names = set(imported)
+    if glob:
+        names.update(read_exports)
+    for name in names:
         count += len(re.findall(r"(?<![\w:])" + re.escape(name) + r"\s*\(", code))
     return count
 
 
-def count_rule(code, rule):
+def read_exported_functions(root):
+    """Names of public functions defined under crates/services/src/read."""
+    base = root / "crates" / "services" / "src" / "read"
+    names = set()
+    if not base.is_dir():
+        return names
+    for path in sorted(base.rglob("*.rs")):
+        src = path.read_text(encoding="utf-8")
+        code, _ = production_code(src)
+        for match in RE_PUB_FN.finditer(code):
+            names.add(match.group(1))
+    return names
+
+
+def count_rule(code, rule, read_exports=()):
     if rule == "R1_DB":
         return len(RE_R1.findall(code))
     if rule == "R2_DOMAIN":
         return len(RE_R2_QUALIFIED.findall(code)) + len(RE_R2_SHORT.findall(code))
     if rule == "R3_READ":
-        return count_read_calls(code)
+        return count_read_calls(code, read_exports)
     if rule == "R4_OUTSIDE":
         return len(RE_R4.findall(code))
     raise ValueError(rule)
@@ -167,29 +226,40 @@ def count_r7(code):
     return total
 
 
-def collect_handler_files(root):
-    """Yield (relpath, code) for production files in the handler modules."""
+def collect_api_files(root, handler_only=True):
+    """Yield (relpath, code) for production files under crates/api/src.
+
+    With handler_only, skip the exempt directories. R7 counts every
+    production file under crates/api/src, so collect_counts also reads the
+    exempt ones.
+    """
     base = root / HANDLER_ROOT
     if not base.is_dir():
         print("error: no %s under %s" % (HANDLER_ROOT, root), file=sys.stderr)
         sys.exit(2)
-    files = []
+    entries = []
     skip_files = set()
     for path in sorted(base.rglob("*.rs")):
         rel = path.relative_to(root).as_posix()
-        top = path.relative_to(base).parts[0]
-        if top in HANDLER_EXEMPT_DIRS and len(path.relative_to(base).parts) > 1:
-            continue
+        parts = path.relative_to(base).parts
+        exempt = len(parts) > 1 and parts[0] in HANDLER_EXEMPT_DIRS
         src = path.read_text(encoding="utf-8")
         code, file_mods = production_code(src)
         for mod in file_mods:
             skip_files.add(path.parent / (mod + ".rs"))
             skip_files.add(path.parent / mod / "mod.rs")
-        files.append((path, rel, code))
-    for path, rel, code in files:
+        entries.append((path, rel, exempt, code))
+    for path, rel, exempt, code in entries:
         if path in skip_files:
             continue
+        if handler_only and exempt:
+            continue
         yield rel, code
+
+
+def collect_handler_files(root):
+    """Yield (relpath, code) for production files in the handler modules."""
+    yield from collect_api_files(root, handler_only=True)
 
 
 def collect_operations_files(root):
@@ -212,13 +282,15 @@ def collect_counts(root):
     totals = {rule: 0 for rule in RULES}
     totals[TOTAL_RULE] = 0
     files = 0
+    read_exports = read_exported_functions(root)
     for rel, code in collect_handler_files(root):
         files += 1
         for rule in RULES:
-            n = count_rule(code, rule)
+            n = count_rule(code, rule, read_exports)
             if n:
                 counts[(rel, rule)] = n
                 totals[rule] += n
+    for _rel, code in collect_api_files(root, handler_only=False):
         totals[TOTAL_RULE] += count_r7(code)
     return counts, totals, files
 

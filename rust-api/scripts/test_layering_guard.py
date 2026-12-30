@@ -110,6 +110,36 @@ class LayeringGuardTest(unittest.TestCase):
         result = run(self.root, self.allow, "--check")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_r7_counts_plumbing_in_exempt_directories(self):
+        self._seed()
+        self._write("middleware/auth.rs",
+                    "pub struct Denial;\n"
+                    "pub async fn actor() {}\n"
+                    "pub const PROJECT_ADMIN: i32 = 15;\n")
+        result = run(self.root, self.allow, "--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("TOTAL: R7_DEFS is 4, above allowlist 1", result.stderr)
+
+    def test_r3_counts_aliased_and_glob_imports(self):
+        self._seed()
+        self._write("app_issues/handlers.rs",
+                    "use pidash_services::read::load_issue as load;\n"
+                    "use pidash_services::read::{fetch_one as fetch};\n"
+                    "use pidash_services::read::*;\n"
+                    "pub async fn x(pool: &sqlx::PgPool) {\n"
+                    "    let _ = load(pool).await;\n"
+                    "    let _ = fetch(pool).await;\n"
+                    "    let _ = exported_loader(pool).await;\n"
+                    "}\n")
+        read = self.root / "crates" / "services" / "src" / "read"
+        read.mkdir(parents=True)
+        (read / "mod.rs").write_text(
+            "pub fn exported_loader(pool: &sqlx::PgPool) {}\n",
+            encoding="utf-8")
+        result = run(self.root, self.allow, "--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("R3_READ count 3 is above allowlist 1", result.stderr)
+
     def test_operations_rules_are_zero_when_enabled(self):
         self._seed()
         ops = self.root / "crates" / "services" / "src" / "operations"
