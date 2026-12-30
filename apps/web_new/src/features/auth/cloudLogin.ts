@@ -190,7 +190,7 @@ function parseBakedOrigin(raw: string): string | null {
 
 export interface StartCloudHandoffArgs {
   /** Shell capability; absent on web builds, which navigate instead. */
-  shell: Pick<ShellSignInApi, "bakedOrigin" | "openSystemBrowser"> | undefined;
+  shell: Pick<ShellSignInApi, "bakedOrigin" | "callbackScheme" | "openSystemBrowser"> | undefined;
   /** API base for the web branch (the app client's). */
   apiBase: string;
   /** Page origin for the handoff's split-origin check. */
@@ -229,7 +229,9 @@ export async function startCloudHandoff(args: StartCloudHandoffArgs): Promise<vo
     return;
   }
   try {
-    await shell.openSystemBrowser(cloudSignInHandoffUrl(origin, { returnTo: args.returnTo, desktop: true }));
+    await shell.openSystemBrowser(
+      cloudSignInHandoffUrl(origin, { returnTo: args.returnTo, desktop: true, desktopScheme: shell.callbackScheme })
+    );
   } catch (error) {
     console.error(DESKTOP_OPEN_FAILED);
     args.onOpenFailed?.(error);

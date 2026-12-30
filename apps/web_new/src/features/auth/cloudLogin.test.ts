@@ -296,6 +296,7 @@ describe("startCloudHandoff", () => {
   function shellOf(
     overrides: {
       bakedOrigin?: string | undefined;
+      callbackScheme?: string | undefined;
       openSystemBrowser?: (url: string) => Promise<void>;
     } = {}
   ) {
@@ -321,6 +322,21 @@ describe("startCloudHandoff", () => {
     expect(url.searchParams.get("return_to")).toBe("/sign-up?next_path=%2Fdocs");
     expect(url.searchParams.get("return_origin")).toBe("https://app.test");
     expect(url.searchParams.has("desktop")).toBe(false);
+  });
+
+  it("asks for the callback scheme the shell registered", async () => {
+    const openSystemBrowser = vi.fn(async (_url: string) => undefined);
+    for (const callbackScheme of ["opendash-test", undefined]) {
+      await startCloudHandoff({
+        shell: shellOf({ bakedOrigin: "https://api.test", callbackScheme, openSystemBrowser }),
+        apiBase: "https://api.test",
+        browserOrigin: "tauri://localhost",
+        returnTo: "/",
+        navigate: vi.fn(),
+      });
+    }
+    const asked = openSystemBrowser.mock.calls.map(([url]) => new URL(url).searchParams.get("desktop_scheme"));
+    expect(asked).toEqual(["opendash-test", "opendash"]);
   });
 
   it("opens the marked handoff in the system browser inside the shell", async () => {

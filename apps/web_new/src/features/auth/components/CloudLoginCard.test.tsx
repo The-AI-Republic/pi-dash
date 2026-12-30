@@ -122,6 +122,14 @@ describe("CloudLoginCard", () => {
     expect(location.assign).not.toHaveBeenCalled();
   });
 
+  it("says so when the desktop callback could not reach the server", () => {
+    location.search = "?error=server_unreachable";
+    render(<CloudLoginCard />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not be reached/i);
+    expect(screen.getByRole("button", { name: /sign in with ai republic/i })).toBeVisible();
+  });
+
   it("keeps the card while the explicit-logout marker is set", () => {
     location.search = "?next_path=%2Fdocs";
     storage.entries.set(EXPLICIT_LOGOUT_KEY, "1");

@@ -760,6 +760,18 @@ describe("desktop shell sign-in", () => {
     expect(tauri.platform.shellSignIn?.bakedOrigin).toBeUndefined();
   });
 
+  it("reads the callback scheme the shell registered", () => {
+    installBridge(async () => undefined);
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    expect(tauri.platform.shellSignIn?.callbackScheme).toBeUndefined();
+    win["__PIDASH_SIGN_IN_SCHEME__"] = "opendash-test";
+    try {
+      expect(tauri.platform.shellSignIn?.callbackScheme).toBe("opendash-test");
+    } finally {
+      delete win["__PIDASH_SIGN_IN_SCHEME__"];
+    }
+  });
+
   it("opens the system browser through the native command with no fallback", async () => {
     const invoke = vi.fn(async () => undefined);
     installBridge(invoke);
