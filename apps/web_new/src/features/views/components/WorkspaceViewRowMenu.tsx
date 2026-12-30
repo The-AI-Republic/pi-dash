@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Overflow menu on a custom workspace view row (parity/specs/views.md §9,
@@ -7,7 +7,7 @@
 // workspace admin). Edit and Delete act on the row's record through the
 // handlers the workspace CRUD slice supplies.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 

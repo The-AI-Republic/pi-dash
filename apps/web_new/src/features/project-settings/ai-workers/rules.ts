@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Lost-runner rule shaping for the AI Workers tab (hybrid assignment,
@@ -9,7 +9,7 @@ import {
   DEDICATED_RUNNER_LOST_FAIL_TO_BACKLOG,
   DEDICATED_RUNNER_LOST_FALL_BACK,
   type ProjectUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** The two lost-runner rules, in display order. */
 export type LostRunnerRule = "fail_to_backlog" | "fall_back";

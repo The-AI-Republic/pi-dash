@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dashboard assistant card (NEWFRONT-603, parity/specs/agents.md §9
@@ -15,7 +15,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AssistantThread, LlmConfig } from "@pidash/api-client";
+import type { AssistantThread, LlmConfig } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

@@ -1779,7 +1779,7 @@ mod tests {
             "{\"source\":\"agent\",\"source_label\":\"Codex\",\
              \"kind\":\"agent_authentication\",\
              \"summary\":\"401 authentication_failed\",\
-             \"action\":\"Re-authenticate Codex on the runner machine, then restart the Pi Dash runner.\"}",
+             \"action\":\"Re-authenticate Codex on the runner machine, then restart the Open Dash runner.\"}",
         );
         assert_eq!(serialized_keys(&auth), const_keys(&ERROR_DIAGNOSTIC_FIELDS));
         let model = classify_run_error(Some("selected model may not exist")).expect("classifies");

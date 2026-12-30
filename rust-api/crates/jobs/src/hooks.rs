@@ -11,7 +11,7 @@
 //! `api/src/domain_hooks.rs`), so the cloud MCP overlay wrote its own
 //! (`McpTransitionHook`, `McpEnqueueHook`, `McpMoveDrainHook` plus a
 //! re-implemented transition fire, ticker reconcile, clock write, clock
-//! policy, completion comment and dispatch/creation deps). That is Pi Dash
+//! policy, completion comment and dispatch/creation deps). That is Open Dash
 //! business logic outside OSS; in Python, MCP gets all of it from OSS
 //! signals and services through `serializer.save()`.
 //!

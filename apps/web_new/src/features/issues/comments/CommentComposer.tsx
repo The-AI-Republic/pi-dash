@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Comment composer (parity/specs/issues.md §16, ISS-197;
@@ -15,10 +15,10 @@
 // toggle opening the Comment / Comment only choice; without the wiring
 // (or while runs are off) Comment posts the comment alone.
 
-import { Button, IconButton, Menu, Tooltip } from "@pidash/kit";
+import { Button, IconButton, Menu, Tooltip } from "@open-dash/kit";
 import { ChevronDown, Globe, ImagePlus, Lock } from "lucide-react";
 import * as React from "react";
-import type { CommentAccess } from "@pidash/api-client";
+import type { CommentAccess } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { CommentRichTextEditor, descriptionAssetSrc, type RichTextEditorHandle } from "../../../shared/editor/index.js";

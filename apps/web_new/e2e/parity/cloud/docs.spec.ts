@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-437): docs page, row CLOUD-006 (the page
@@ -30,7 +30,7 @@ test(
     expect(facts.codeBlocks).toBe(5);
     expect(facts.installRefsReleaseDownload).toBe(true);
     expect(facts.msiHref).toBe(
-      "https://github.com/The-AI-Republic/pi-dash/releases/download/pidash-v0.1.38/pidash-x86_64-pc-windows-msvc.msi"
+      "https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/pidash-x86_64-pc-windows-msvc.msi"
     );
     expect(facts.footerItems).toBe(3);
   }

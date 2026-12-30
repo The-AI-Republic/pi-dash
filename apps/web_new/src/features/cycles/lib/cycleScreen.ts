@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles screen model (parity/specs/cycles.md §1 and §5, CYC-010–013).
@@ -6,7 +6,7 @@
 // renders, and the gone-away decider. Components build on this; nothing
 // here touches React, the router, or the network.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 /** Crumb and fallback tab title for the cycles list. */
 export const CYCLES_CRUMB = "Cycles";

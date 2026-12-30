@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project save-view dialog (parity/specs/views.md §5, VIEW-003,
@@ -22,8 +22,8 @@ import {
   type SavedViewCreate,
   type SavedViewList,
   type SavedViewPatch,
-} from "@pidash/api-client";
-import { Button, Dialog, Input, Textarea } from "@pidash/kit";
+} from "@open-dash/api-client";
+import { Button, Dialog, Input, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

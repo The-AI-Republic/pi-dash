@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One workspace's GitHub App card (parity/specs/profile.md §11, PROF-025):
@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { GithubAppWorkspace } from "@pidash/api-client";
+import type { GithubAppWorkspace } from "@open-dash/api-client";
 
 import { CONFIG_MISSING_WARNING, SUSPENDED_BANNER, UNCONNECTED_COPY } from "../lib/copy.js";
 import { GithubAppPanel } from "./GithubAppPanel.js";
@@ -56,7 +56,7 @@ describe("GithubAppPanel", () => {
 
   it("invites an install before anything is connected", () => {
     renderPanel({ workspace: workspace({ connected: false }) });
-    expect(screen.getByText("Install the Pi Dash GitHub App for Acme.")).toBeInTheDocument();
+    expect(screen.getByText("Install the Open Dash GitHub App for Acme.")).toBeInTheDocument();
     expect(screen.getByText(UNCONNECTED_COPY)).toBeInTheDocument();
     expect(screen.queryByText("Live")).not.toBeInTheDocument();
     expect(screen.queryByTestId("github-app-status")).not.toBeInTheDocument();

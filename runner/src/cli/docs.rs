@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -66,7 +66,7 @@ pub fn run(args: DocsArgs) -> i32 {
     }
 }
 
-const REFERENCE_TOPICS_LIST: &str = "pidash docs [<topic>] — print the CLI reference for one topic.\n\nTopics: issue, comment, workpad, page, label, member, state, scheduler, pods, run, context, recipes, workspace.\n\nThe prompt section `Pi Dash CLI` is the core; this reference is the rest.\n";
+const REFERENCE_TOPICS_LIST: &str = "pidash docs [<topic>] — print the CLI reference for one topic.\n\nTopics: issue, comment, workpad, page, label, member, state, scheduler, pods, run, context, recipes, workspace.\n\nThe prompt section `Open Dash CLI` is the core; this reference is the rest.\n";
 
 /// The markdown section for `topic` (its `## <Name>` header through the
 /// next `## ` header), or `None` for an unknown topic. Case-insensitive.

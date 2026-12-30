@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Rich-filter field picker (parity/specs/issues.md §9, ISS-098). A
@@ -7,7 +7,7 @@
 // carries a single disabled exhaustion row. The trigger is caller-owned so
 // the header and the row's add control can share the same picker.
 
-import { Combobox, type ComboboxOption } from "@pidash/kit";
+import { Combobox, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
 import type { RichFilterField } from "./expression.js";

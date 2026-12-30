@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page creation entry points (parity/specs/pages.md §3.6, PAGE-007/008).
@@ -8,7 +8,7 @@
 // appear only for members and admins; a failed quick create only reports
 // and leaves the operator on the list.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { FilePlus2 } from "lucide-react";
 import * as React from "react";
 

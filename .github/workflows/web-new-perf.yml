@@ -1,4 +1,4 @@
-# Copyright (c) Pi Dash contributors
+# Copyright (c) Open Dash contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 # Performance budget CI (NEWFRONT-21). Runs the two runtime checks from the
@@ -15,6 +15,7 @@ name: web-new-perf
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "apps/web_new/**"
@@ -52,6 +53,7 @@ env:
 
 jobs:
   perf:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: performance budgets
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:
@@ -63,8 +65,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web_new exec playwright install --with-deps chromium
-      - run: pnpm --filter @pidash/kit build
-      - run: pnpm --filter @pidash/api-client build
+      - run: pnpm --filter @open-dash/kit build
+      - run: pnpm --filter @open-dash/api-client build
       - run: pnpm --filter web_new build
       - run: pnpm --filter web_new test:perf
         env:

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Occurrence panel (parity/specs/agents.md §5, AGT-017): the state line,
@@ -8,7 +8,7 @@
 // and both close controls.
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { SchedulerBinding, SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerBinding, SchedulerOccurrence } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 

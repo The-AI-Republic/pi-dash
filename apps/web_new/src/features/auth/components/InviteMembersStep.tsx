@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Invite-members onboarding step (AUTH-037). Blank address-plus-role rows
@@ -7,7 +7,7 @@
 // finishes without sending anything. Enter never submits. Written from
 // parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { ROLE_MEMBER, useWorkspaces } from "../../../core/session/index.js";

@@ -1,6 +1,6 @@
 # 11 — Authentication
 
-Three distinct identity flows live in Pi Dash. They all terminate at the Rust auth backend (`crates/auth/` + the `auth_*` domains in `crates/api/` / `crates/services/`), but they have very different user experiences and security models.
+Three distinct identity flows live in Open Dash. They all terminate at the Rust auth backend (`crates/auth/` + the `auth_*` domains in `crates/api/` / `crates/services/`), but they have very different user experiences and security models.
 
 | Flow                                               | Who uses it                                            | Where it lives                                                          |
 | -------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
@@ -28,7 +28,7 @@ Mechanisms supported (configurable per instance):
 
 - **Email + password** (always available)
 - **Magic-link / email OTP**
-- **OIDC / SSO** — when configured. Cloud Pi Dash uses the **home-page OIDC** as the plan source-of-truth: the JWT `plan` claim is cached on `Account` and gates Cloud-specific features. There are **no plan webhooks** — plan updates flow through subsequent OIDC logins. Upgrade UI in the app deep-links back to the home-page user center.
+- **OIDC / SSO** — when configured. Cloud Open Dash uses the **home-page OIDC** as the plan source-of-truth: the JWT `plan` claim is cached on `Account` and gates Cloud-specific features. There are **no plan webhooks** — plan updates flow through subsequent OIDC logins. Upgrade UI in the app deep-links back to the home-page user center.
 
 Public/guest views (the frozen `apps/space/` fallback and its ported `space` domain) reuse the same auth backend but can serve content without a session.
 
@@ -64,7 +64,7 @@ pidash auth login --no-browser --url https://pidash.example.com
 pidash runner add --project <PROJECT_ID>
 ```
 
-The CLI prints the verification URL and user code; approve it from any browser signed in to Pi Dash.
+The CLI prints the verification URL and user code; approve it from any browser signed in to Open Dash.
 
 ## Runner credential model
 

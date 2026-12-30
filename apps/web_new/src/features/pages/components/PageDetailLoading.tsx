@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail loading surfaces (parity/specs/pages.md §2.7, PAGE-079). The
@@ -6,7 +6,7 @@
 // snapshot get skeleton blocks, announced as one status region so a
 // screen reader hears the wait once instead of per block.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 /** Centered brand mark while a record is unresolved. */

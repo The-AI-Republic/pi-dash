@@ -38,7 +38,7 @@
 //! deliberately cannot see the locked Cloud tables — observed Python
 //! behavior, ported as-is.
 
-use super::{composer, recipes, registry, renderer, work_types};
+use super::{cli, composer, recipes, registry, renderer, work_types};
 
 /// Mirrors `registry::MAX_SECTION_BODY_LENGTH` — restated for the
 /// validator's own error message (`validation.py:33-35`).
@@ -348,13 +348,18 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
 
 /// The (populated, minimal) sample contexts for `kind`
 /// (`validation.py:278-282`). Scheduler kinds get scheduler samples;
-/// every other kind gets issue samples.
+/// every other kind gets issue samples. Each carries the default `cli`
+/// ([`cli::LEGACY_CLI`]), as every composed prompt does.
 pub fn sample_contexts(kind: &str) -> Vec<serde_json::Value> {
-    if kind == recipes::KIND_SCHEDULER {
+    let samples = if kind == recipes::KIND_SCHEDULER {
         vec![scheduler_sample(true), scheduler_sample(false)]
     } else {
         vec![issue_sample(kind, true), issue_sample(kind, false)]
-    }
+    };
+    samples
+        .iter()
+        .map(|sample| cli::with_cli(sample, cli::LEGACY_CLI))
+        .collect()
 }
 
 /// All `(kind, work_type)` compositions containing `section_key`

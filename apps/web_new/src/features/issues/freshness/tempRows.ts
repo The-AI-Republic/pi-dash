@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Optimistic temp rows (parity/specs/issues.md §1, ISS-006 / bug
@@ -8,7 +8,7 @@
 // invalidation, and failures remove the temp row again.
 
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 interface ListCacheData {
   results: IssueListItem[];

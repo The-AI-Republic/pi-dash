@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Legacy project link (SPC-002). The resolver is the route component: it
@@ -7,7 +7,7 @@
 // Every refusal lands on the fixed generic not-found address, never on the
 // anchor illustration.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";

@@ -1,14 +1,14 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // General-tab rules (parity/specs/project-settings-general.md §PSET-005–008):
 // prefill, the short-code shaper, client validation, the write payload,
 // conflict parsing, emblem values and the repository/bound states.
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import {
   BASE_BRANCH_CHARS_MESSAGE,
   buildGeneralPayload,

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Notifications tab body (parity/specs/profile.md §8/§13, PROF-018;
@@ -6,7 +6,7 @@
 // this module only mounts its page inside the settings seam, loading it
 // on demand so the settings shell never carries the preference code.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyEmailPreferencesPage = React.lazy(() =>

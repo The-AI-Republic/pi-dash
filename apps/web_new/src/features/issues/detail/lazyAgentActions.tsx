@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Lazy entries for the issue-surface agent controls (RUN-046, RUN-048,
@@ -7,7 +7,7 @@
 // a static re-export of the controls would pull the dispatch code into
 // every eager barrel importer's closure, including the initial chain
 // (NEWFRONT-867).
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import type { IssueReTickActionProps, IssueRunRowProps } from "./IssueAgentActions.js";

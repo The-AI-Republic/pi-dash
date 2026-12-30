@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Scoped dialog assignee table (parity/specs/analytics.md §14, ANL-015).
@@ -6,7 +6,7 @@
 // swapped from project to assignee, and the identity rule for each row's
 // cell. The server decides row order and which assignees appear; nothing
 // here re-sorts or invents rows.
-import type { AnalyticsProjectStatsRow } from "@pidash/api-client";
+import type { AnalyticsProjectStatsRow } from "@open-dash/api-client";
 
 import { BREAKDOWN_STAGES, type AnalyticsColumn } from "./table.js";
 

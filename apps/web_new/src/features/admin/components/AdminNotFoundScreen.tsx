@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Console catch-all screen (ADM-011, from parity/specs/admin.md §1.11):
@@ -14,7 +14,7 @@ import { useDocumentHead } from "../../../shared/shell/index.js";
 import { GOD_MODE_GENERAL } from "../adminGuards.js";
 
 export const ADMIN_NOT_FOUND_ART = "/illustrations/not-found.svg";
-export const ADMIN_NOT_FOUND_TITLE = "Not found — Pi Dash instance admin";
+export const ADMIN_NOT_FOUND_TITLE = "Not found — Open Dash instance admin";
 
 type RouterLinkProps = Parameters<typeof Link>[0];
 

@@ -82,6 +82,7 @@ use pidash_db::orm_tx::TxConn;
 use pidash_db::pool::sea_orm_connection;
 use pidash_db::runner_runs::{AgentChatMessage, AgentChatSession};
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope::ScopedIssue;
 use pidash_services::integrations::serializers::isoformat;
 use pidash_services::runner_runs::chat::{self, ChatEffect, NewEventInputs};
 use pidash_services::runner_runs::failure_effects;
@@ -1808,7 +1809,7 @@ async fn post_failure_comment(
     let ids = map_failure_comment_ids(&reread)?;
     // Route on the stored canonical reason (PDASHOSS01-183), predicting the
     // `RUN_ENDED` failure policy that follows on this transaction.
-    let effect = failure_effects::failure_clock_effect(&conn, &reread).await?;
+    let effect = failure_effects::failure_clock_effect(&conn, &reread, &plan.detail).await?;
     let clock_stopped = match lifecycle::failure_comment_gate(plan, &failure_reason, effect) {
         lifecycle::FailureCommentGate::Suppress => return Ok(()),
         lifecycle::FailureCommentGate::Post { clock_stopped } => clock_stopped,
@@ -1823,7 +1824,12 @@ async fn post_failure_comment(
     if duplicate {
         return Ok(());
     }
-    let rendered = plan.render(&failure_reason, clock_stopped, runner_identity.as_ref());
+    let rendered = plan.render_with_quota_resume(
+        &failure_reason,
+        clock_stopped,
+        effect.quota_resume.as_ref(),
+        runner_identity.as_ref(),
+    );
     let comment = &rendered.comment;
     let actor_id = seams.agent_system_user().await.map_err(SweepError::Seam)?;
     // Domain executor twins, in Django order. Ambient user nulls:
@@ -1832,6 +1838,11 @@ async fn post_failure_comment(
     // stripped value binds verbatim (empty stays `""`, never NULL).
     let empty_json = json!({});
     let empty_list: Vec<String> = Vec::new();
+    // The sweep names the issue and project explicitly; the handle proves
+    // they belong together (NEWPIDASH-459) before the write.
+    let scope = ScopedIssue::resolve(&conn, ids.issue_id, ids.project_id)
+        .await
+        .map_err(|error| error.into_db_err())?;
     let rows = comment_domain::CommentRows {
         id: Uuid::new_v4(),
         description_id: Uuid::new_v4(),
@@ -1839,9 +1850,7 @@ async fn post_failure_comment(
         updated_at: Utc::now(),
         desc_created_at: Utc::now(),
         desc_updated_at: Utc::now(),
-        workspace_id: ids.workspace_id,
-        project_id: ids.project_id,
-        issue_id: ids.issue_id,
+        issue: scope,
         actor_id: Some(actor_id),
         created_by: None,
         updated_by: None,
@@ -1890,19 +1899,19 @@ async fn post_failure_comment(
     Ok(())
 }
 
-/// The ids the comment inserts need off the failure re-read row: the
-/// joined issue's id / project / workspace (`select_related("work_item",
-/// "work_item__project")`).
+/// The ids the comment insert needs off the failure re-read row: the
+/// joined issue's id and project (`select_related("work_item",
+/// "work_item__project")`). The workspace comes from the scope handle;
+/// the re-read still requires all three present.
 struct FailureCommentIds {
     issue_id: Uuid,
     project_id: Uuid,
-    workspace_id: Uuid,
 }
 
 fn map_failure_comment_ids(
     row: &lifecycle::FailureRereadRow,
 ) -> Result<FailureCommentIds, SweepError> {
-    let (Some(issue_id), Some(project_id), Some(workspace_id)) =
+    let (Some(issue_id), Some(project_id), Some(_)) =
         (row.issue_id, row.issue_project_id, row.issue_workspace_id)
     else {
         return Err(SweepError::BadRow("comment issue row"));
@@ -1910,7 +1919,6 @@ fn map_failure_comment_ids(
     Ok(FailureCommentIds {
         issue_id,
         project_id,
-        workspace_id,
     })
 }
 

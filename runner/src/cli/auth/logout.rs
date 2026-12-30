@@ -141,7 +141,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
                 // revoke it with, it is forgotten locally (with a warning).
                 if cfg.is_some() && sign_out_engine(paths, args.local_only).await? {
                     crate::service::reload::notify_credentials_changed(paths).await;
-                    println!("Not logged in to any workspace; signed out the Pi Dash Agent.");
+                    println!("Not logged in to any workspace; signed out the Open Dash Agent.");
                 } else {
                     println!("Not logged in — nothing to revoke.");
                 }
@@ -224,7 +224,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         None => {
             runner_ops::clear_cli_token(paths, event.as_ref())
                 .context("clearing tokens from config.toml")?;
-            println!("Logged out (the Pi Dash Agent too).");
+            println!("Logged out (the Open Dash Agent too).");
         }
     }
     crate::service::reload::notify_credentials_changed(paths).await;
@@ -546,7 +546,7 @@ mod tests {
         keyring.break_item(ITEM_ENGINE_CREDENTIAL);
         // Ordinary writes are refused and name the way out.
         let err = file::mutate_config(&p, |_| Ok(())).unwrap_err();
-        assert!(format!("{err:#}").contains("pidash auth logout"), "{err:#}");
+        assert!(format!("{err:#}").contains("opendash auth logout"), "{err:#}");
 
         run(
             Args {

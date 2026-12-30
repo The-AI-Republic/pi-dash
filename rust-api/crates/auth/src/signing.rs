@@ -27,7 +27,7 @@ type HmacSha256 = Hmac<Sha256>;
 /// Salt namespace for the Django session rows (`pi_dash.db.models.session`).
 ///
 /// Django derives the per-backend salt as `"django.contrib.sessions."` plus
-/// the session-store class name. Pi Dash subclasses the DB store without
+/// the session-store class name. Open Dash subclasses the DB store without
 /// renaming it, so the salt is `...SessionStore` — not
 /// `django.contrib.sessions.backends.db`.
 pub const SESSION_SIGNING_SALT: &str = "django.contrib.sessions.SessionStore";

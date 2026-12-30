@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page creation dialog (parity/specs/pages.md §3.6 and §11.3, PAGE-008).
@@ -9,8 +9,8 @@
 // can decide whether to go to the page. A failed write keeps the dialog and
 // everything typed into it.
 
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import { Globe2, Lock } from "lucide-react";
 import * as React from "react";
 

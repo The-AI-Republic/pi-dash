@@ -576,10 +576,12 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    // No `users.is_active` check: `validate_api_token` returns
-    // `api_token.user` unchecked, and neither DRF `IsAuthenticated` nor
-    // the project permission classes consult it — Django serves a
-    // deactivated user's token when membership passes. Port the wart.
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     Ok(user_id)
 }
 
@@ -622,6 +624,12 @@ async fn resolve_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = is_active_workspace_member(&db, workspace_id, user_id)
@@ -3450,8 +3458,6 @@ pub async fn retrieve_project_inner(
     Ok(json_ok(text))
 }
 
-/// `RUN_ID_HEADER` (`api/views/issue.py`): the agent run-id header.
-pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 /// 403 message of the agent-run `default_work_type` lock
 /// (`views/project.py` patch, PDASHOSS01-234).
 pub const DEFAULT_WORK_TYPE_LOCKED_MESSAGE: &str =
@@ -3479,8 +3485,7 @@ fn default_work_type_locked(
     from_form: bool,
     stored: &str,
 ) -> bool {
-    let run_id = headers
-        .get(RUN_ID_HEADER)
+    let run_id = crate::v1_work_items::perms::run_id_header(headers)
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
         .unwrap_or_default();
     if run_id.trim().is_empty() {

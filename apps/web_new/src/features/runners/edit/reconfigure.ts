@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Apply a runner edit on its machine: one reconfigure request, then a
@@ -6,7 +6,7 @@
 // failures never end the poll early. Dependencies are injected so timing
 // and cancellation are unit-testable without a real clock.
 
-import { isApiError, type RunnerReconfigure, type RunnerReconfigureStatus } from "@pidash/api-client";
+import { isApiError, type RunnerReconfigure, type RunnerReconfigureStatus } from "@open-dash/api-client";
 
 import { RECONFIGURE_POLL_MS, RECONFIGURE_TIMEOUT_MS } from "./model.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Stored transcript read (parity/specs/agents.md §10/§11, AGT-042/AGT-055).
@@ -9,7 +9,7 @@
 // once no matter how far the transcript runs.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listAssistantMessages, type ApiClient, type AssistantMessageList } from "@pidash/api-client";
+import { listAssistantMessages, type ApiClient, type AssistantMessageList } from "@open-dash/api-client";
 
 import { transcriptKey } from "./threadKeys.js";
 

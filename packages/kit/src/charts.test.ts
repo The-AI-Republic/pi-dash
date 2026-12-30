@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chart color contract tests (parity/specs/analytics.md §10,
@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { CHART_CATEGORICAL_DARK, CHART_CATEGORICAL_LIGHT, chartSchemeColors } from "./charts";
 
 // The suite runs with the package directory as cwd
-// (pnpm --filter @pidash/kit test), so the shipped file is read directly.
+// (pnpm --filter @open-dash/kit test), so the shipped file is read directly.
 const css = readFileSync(join(process.cwd(), "src", "tokens.css"), "utf8");
 
 function block(selector: string): Map<string, string> {

@@ -1,7 +1,7 @@
 """The AIO start script writes operator values to the env file verbatim.
 
 Runs a copy of ``deployments/aio/community/start.sh`` against a copy of
-``variables.env`` (the image's ``pi_dash.env``), with supervisord swapped for
+``variables.env`` (the image's ``open_dash.env``), with supervisord swapped for
 a dump of the environment it would have started with. Checks that values
 holding characters ``sed`` treats specially (``&``, ``|``, ``\\``), as a
 database password may, are written unchanged. Run:
@@ -41,7 +41,7 @@ class AioStartEnvTest(unittest.TestCase):
         self.assertIn(SUPERVISORD, script)
         script = script.replace(SUPERVISORD, 'env -0 > "$ENV_DUMP"')
         (work / "start.sh").write_text(script)
-        shutil.copy(AIO / "variables.env", work / "pi_dash.env")
+        shutil.copy(AIO / "variables.env", work / "open_dash.env")
         bin_dir = work / "bin"
         bin_dir.mkdir()
         (bin_dir / "clear").write_text("#!/bin/sh\n")
@@ -67,7 +67,7 @@ class AioStartEnvTest(unittest.TestCase):
         )
         output = result.stdout + result.stderr
         self.assertEqual(0, result.returncode, msg=output)
-        self.env_file = (work / "pi_dash.env").read_text()
+        self.env_file = (work / "open_dash.env").read_text()
         pairs = dump.read_text().split("\0")
         return dict(p.split("=", 1) for p in pairs if "=" in p)
 

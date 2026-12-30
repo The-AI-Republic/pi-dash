@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Create-dialog form rules (parity/specs/issues.md §11, ISS-117–123).
@@ -8,7 +8,7 @@
 // discard guard still counts as work, and how the form looks after a
 // create-with-more reset.
 
-import type { DraftIssueCreateInput, IssueCreateInput, Pod } from "@pidash/api-client";
+import type { DraftIssueCreateInput, IssueCreateInput, Pod } from "@open-dash/api-client";
 
 import { hasStoredDescriptionContent, storedTextContent } from "../../../shared/editor/index.js";
 import { executionSelectionId, executionTargetPatch, type ExecutionSelection } from "../../../shared/pickers/index.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Receipt view (parity/specs/agents.md §7, AGT-028-030). One card per
@@ -6,7 +6,7 @@
 // a side nav listing the kinds with rendered counts and anchors, and a
 // loading line or failure banner instead of a blank page (AGT-032).
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { usePromptReceipts } from "../api/queries.js";

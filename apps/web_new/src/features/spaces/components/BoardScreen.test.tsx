@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { SpaceBoardSettings, Transport } from "@pidash/api-client";
+import type { SpaceBoardSettings, Transport } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,7 +21,7 @@ vi.mock("../api/client.js", () => ({ spaceRuntime: runtime }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigation.navigate }));
 vi.mock("../lib/spaceEmbed.js", () => ({ useSpaceEmbedded: () => embed.framed }));
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 
 import { FULL_SCREEN_PORTAL_ID } from "../../../shared/shell/document.js";
 import type { SpaceBoardSearch } from "../lib/address.js";

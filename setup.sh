@@ -1,13 +1,13 @@
 #!/bin/bash
 
-# Pi Dash Project Setup Script (NEWPIDASH-382: active system only)
+# Open Dash Project Setup Script (NEWPIDASH-382: active system only)
 # This script prepares the environment by setting up all necessary .env
 # files, generating stable secrets, and running the database migrator.
 # https://github.com/The-AI-Republic/pi-dash
 #
 # Usage:
 #   ./setup.sh             contributor setup (env files, packages)
-#   ./setup.sh quickstart  self-host Pi Dash with Docker (see deployments/quickstart)
+#   ./setup.sh quickstart  self-host Open Dash with Docker (see deployments/quickstart)
 
 if [ "${1:-}" = "quickstart" ]; then
     shift
@@ -24,7 +24,7 @@ NC='\033[0m' # No Color
 
 # Print header
 echo -e "${BOLD}${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${BOLD}${BLUE}                   Pi Dash - Project Management Tool                    ${NC}"
+echo -e "${BOLD}${BLUE}                   Open Dash - Project Management Tool                    ${NC}"
 echo -e "${BOLD}${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BOLD}Setting up your environment...${NC}\n"
 
@@ -87,6 +87,21 @@ success=true
 copy_env_file "./.env.example" "./.env" || success=false
 copy_env_file "./rust-api/.env.example" "./rust-api/.env" || success=false
 copy_env_file "./apps/live/.env.example" "./apps/live/.env" || success=false
+
+# The developer compose services were renamed pi-dash-{db,redis,minio,mq}
+# -> open-dash-* (Open Dash rename). An existing env file keeps its old
+# hosts, so point them at the new service names (idempotent).
+rename_dev_hosts() {
+    local file=$1
+    [ -f "$file" ] || return 0
+    if grep -qE 'pi-dash-(db|redis|minio|mq)\b' "$file"; then
+        sed -E -i.bak 's/pi-dash-(db|redis|minio|mq)\b/open-dash-\1/g' "$file" && rm -f "$file.bak"
+        echo -e "${GREEN}✓${NC} Updated service hosts in $file to open-dash-*"
+    fi
+}
+rename_dev_hosts "./.env"
+rename_dev_hosts "./rust-api/.env"
+rename_dev_hosts "./apps/api/.env"
 
 # Generate stable secrets (kept across re-runs by ensure_secret).
 echo -e "\n${YELLOW}Generating secrets...${NC}"

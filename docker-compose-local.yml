@@ -8,7 +8,7 @@
 # Rust iteration: the api/worker services run the baked release image, so a
 # Rust change needs `docker compose -f docker-compose-local.yml build api
 # worker`. For a tight loop, run the binary on the host instead
-# (`cargo run -p pidash-api-bin -- serve`, `... worker`) against this
+# (`cargo run -p opendash-api-bin -- serve`, `... worker`) against this
 # file's db/redis, and stop the compose api/worker services.
 # web_new iteration is live: the dev container mounts the repo, so edits
 # hot-reload on http://localhost:3010. If web dependencies change, reset
@@ -31,7 +31,7 @@ x-rust-cutover-flags: &rust-cutover-flags
   PIDASH_DJANGO_UPSTREAM: http://127.0.0.1:9
 
 services:
-  pi-dash-redis:
+  open-dash-redis:
     image: valkey/valkey:7.2.11-alpine
     restart: unless-stopped
     networks:
@@ -41,7 +41,7 @@ services:
     ports:
       - "6379:6379"
 
-  pi-dash-minio:
+  open-dash-minio:
     # MinIO stopped publishing minio/minio (Docker Hub) and quay.io now
     # refuses anonymous pulls. pgsty/silo is PGSTY's maintained fork of the
     # same server (formerly pgsty/minio): same S3 API, root user and on-disk
@@ -73,7 +73,7 @@ services:
       - "9000:9000"
       - "9090:9090"
 
-  pi-dash-db:
+  open-dash-db:
     image: postgres:15.7-alpine
     restart: unless-stopped
     networks:
@@ -103,8 +103,8 @@ services:
     env_file:
       - ./rust-api/.env
     depends_on:
-      - pi-dash-db
-      - pi-dash-redis
+      - open-dash-db
+      - open-dash-redis
 
   api:
     build:
@@ -124,9 +124,9 @@ services:
     depends_on:
       migrator:
         condition: service_completed_successfully
-      pi-dash-db:
+      open-dash-db:
         condition: service_started
-      pi-dash-redis:
+      open-dash-redis:
         condition: service_started
     ports:
       - "8000:8000"
@@ -151,9 +151,9 @@ services:
         condition: service_completed_successfully
       api:
         condition: service_started
-      pi-dash-db:
+      open-dash-db:
         condition: service_started
-      pi-dash-redis:
+      open-dash-redis:
         condition: service_started
 
   web_new:

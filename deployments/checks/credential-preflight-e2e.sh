@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) Pi Dash contributors
+# Copyright (c) Open Dash contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 #
@@ -28,7 +28,7 @@ scenario() {
     export COMPOSE_PROJECT_NAME="preflight-$name"
     local dc="docker compose -f $compose_file --env-file=$env_file"
     echo "::group::$name (expect $expect)"
-    if ! $dc up -d --quiet-pull pi-dash-db; then
+    if ! $dc up -d --quiet-pull open-dash-db; then
         echo "::error::$name: the data services did not start"
         failures=$((failures + 1))
         echo "::endgroup::"
@@ -66,7 +66,7 @@ scenario() {
         echo "::error::$name: expected $expect matching /$pattern/, got exit $status"
         failures=$((failures + 1))
         $dc ps -a
-        $dc logs --tail 40 pi-dash-db
+        $dc logs --tail 40 open-dash-db
     fi
     $dc down -v --remove-orphans > /dev/null 2>&1
     echo "::endgroup::"
@@ -91,7 +91,7 @@ scenario old-volumes fail "PostgreSQL: .*(password authentication failed|does no
 # The README's fix for old volumes: URLs that name their credentials.
 scenario old-volumes-fixed pass "$ACCEPTED" \
     "VOLUME_PG_USER=pi dash" "VOLUME_PG_PASSWORD=pi dash" "VOLUME_PG_DB=pi dash" \
-    "DATABASE_URL=postgresql://pi%20dash:pi%20dash@pi-dash-db:5432/pi%20dash"
+    "DATABASE_URL=postgresql://pi%20dash:pi%20dash@open-dash-db:5432/pi%20dash"
 
 rm -rf "$work"
 if [ $failures -ne 0 ]; then

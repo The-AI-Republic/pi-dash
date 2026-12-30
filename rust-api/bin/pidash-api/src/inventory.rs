@@ -478,6 +478,8 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/lock/",
         owned: &["POST", "DELETE"], proxied: &["GET", "PUT", "PATCH", "HEAD", "OPTIONS"] },
+    RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/",
         owned: &["GET"], proxied: &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "app", path: "/api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/{pk}/",
@@ -949,6 +951,8 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["GET", "PATCH"], proxied: &["POST", "PUT", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/archive/",
         owned: &["POST", "DELETE"], proxied: &["GET", "PUT", "PATCH", "HEAD", "OPTIONS"] },
+    RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/",
+        owned: &["POST"], proxied: &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/",
         owned: &["GET", "POST"], proxied: &["PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
     RouteRow { group: "api_v1", path: "/api/v1/workspaces/{slug}/projects/{project_id}/project-members/{pk}/",
@@ -1205,9 +1209,9 @@ pub const ROUTES: &[RouteRow] = &[
         owned: &["GET", "HEAD"], proxied: &[] },
 ];
 
-/// One task name the Rust worker owns. Covers every Pi Dash task Django
+/// One task name the Rust worker owns. Covers every Open Dash task Django
 /// defines (registered at worker boot or not); the Celery canvas builtins
-/// and dead code are not Pi Dash tasks and are excluded on both sides
+/// and dead code are not Open Dash tasks and are excluded on both sides
 /// (PIDASHCONV-1108).
 pub struct TaskRow {
     pub name: &'static str,
@@ -1215,7 +1219,7 @@ pub struct TaskRow {
 
 /// The claimed worker registry, name-sorted.
 pub const TASKS: &[TaskRow] = &[
-    // Provenance: every Pi Dash task name Django defines (worker-boot
+    // Provenance: every Open Dash task name Django defines (worker-boot
     // registered or statically defined); the Celery canvas builtins and
     // dead code are excluded (PIDASHCONV-1108). Ownership mirrors
     // the worker builder's registrations, re-verified by

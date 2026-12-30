@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud sign-in page (CLOUD-011-014, from parity/specs/cloud.md §3). The
@@ -13,7 +13,7 @@
 // the browser is always an explicit click) and a blocked open surfaces an
 // alert instead of hanging.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

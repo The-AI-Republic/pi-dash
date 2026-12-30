@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Create/edit-dialog network helpers (parity/specs/issues.md §11): the
@@ -8,7 +8,7 @@
 // description helpers (AI task, mentions, upload/link). The dialog
 // tests cover the hooks end to end.
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {

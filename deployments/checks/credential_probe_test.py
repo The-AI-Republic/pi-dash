@@ -1,4 +1,4 @@
-# Copyright (c) Pi Dash contributors
+# Copyright (c) Open Dash contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 """The community installer's credential probe (install.sh CREDENTIAL_PROBE).
@@ -55,7 +55,7 @@ REFUSED = cli_error("error communicating with database: Connection refused (os e
 
 
 class CredentialProbeTest(unittest.TestCase):
-    def run_probe(self, answers, database_url="postgresql://pi-dash:pi-dash@pi-dash-db/pi-dash",
+    def run_probe(self, answers, database_url="postgresql://open-dash:open-dash@open-dash-db/open-dash",
                   services="db", seconds="120"):
         tmp = tempfile.mkdtemp(prefix="pidash-probe-")
         stub = os.path.join(tmp, "pidash-api")
@@ -121,7 +121,7 @@ class CredentialProbeTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_finds_the_host_after_a_password_with_at_signs(self):
-        _, lines, _ = self.run_probe(["0\t{}"], database_url="postgresql://u:p%40ss@word@pi-dash-db:5432/x")
+        _, lines, _ = self.run_probe(["0\t{}"], database_url="postgresql://u:p%40ss@word@open-dash-db:5432/x")
         self.assertEqual(lines[0][1], "OK")
 
     def test_skips_without_a_host(self):

@@ -389,11 +389,11 @@
             ],
             [
               "cloud_agent",
-              "Pi Dash Cloud Agent"
+              "Open Dash Cloud Agent"
             ],
             [
               "managed_runner",
-              "Pi Dash Agent"
+              "Open Dash Agent"
             ]
           ],
           "choices_truncated": false,

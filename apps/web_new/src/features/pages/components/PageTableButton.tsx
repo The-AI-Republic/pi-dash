@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Table toolbar entry (parity/specs/pages.md §5.3, PAGE-033). One square
 // icon tile matching the core twelve; pressing it drops a new table at
 // the caret. It advertises no shortcut, so its tooltip is the name alone.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import { Table } from "lucide-react";
 import * as React from "react";
 

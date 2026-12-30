@@ -79,6 +79,17 @@ fn db_err(error: sea_orm::DbErr) -> CreationError {
     CreationError::Db(error.to_string())
 }
 
+/// `SELECT pg_advisory_xact_lock($1)` keyed on `issue_id` for serializing
+/// state-transition follow-ups on one issue (`OPENDASH-513`).
+pub(crate) fn transition_lock_stmt(issue_id: Uuid) -> sea_orm::sea_query::SelectStatement {
+    use pidash_services::orchestration::entries::transition_advisory_lock_key;
+    use sea_orm::sea_query::{Alias, Func, Query};
+    let key = transition_advisory_lock_key(issue_id);
+    Query::select()
+        .expr(Func::cust(Alias::new("pg_advisory_xact_lock")).arg(key))
+        .to_owned()
+}
+
 /// One [`RunView`] over the services `RUN_VIEW_COLUMNS` projection:
 /// the single-table agent-run row the scheduler seam consumes.
 /// `status` / `executor_kind` stay strings until [`run_view`]
@@ -187,6 +198,15 @@ where
                 .map_err(db_err)?
         };
         Ok(row.and_then(|(_, state_id)| state_id))
+    }
+
+    async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError> {
+        use sea_orm::ConnectionTrait;
+        let stmt = transition_lock_stmt(issue_id);
+        let statement = sea_orm::DbBackend::Postgres.build(&stmt);
+        let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+        conn.execute(statement).await.map_err(db_err)?;
+        Ok(())
     }
 
     async fn queued_follow_up(&mut self, issue_id: Uuid) -> Result<Option<RunView>, CreationError> {
@@ -618,6 +638,7 @@ where
                     .manifest
                     .map(|manifest| manifest.to_json())
                     .unwrap_or(Value::Null),
+                opendash_text: turn.opendash_text,
             }),
             Err(error) => Err(error.message().to_owned()),
         }
@@ -1222,6 +1243,21 @@ mod tests {
                 .await
                 .expect("wrong project"),
             None
+        );
+    }
+
+    #[test]
+    fn transition_lock_stmt_renders_advisory_xact_lock() {
+        use pidash_services::orchestration::entries::{
+            transition_advisory_lock_key, TRANSITION_ADVISORY_LOCK_SQL,
+        };
+        use sea_orm::sea_query::PostgresQueryBuilder;
+        let issue_id = Uuid::from_u128(0x513);
+        let (sql, values) = transition_lock_stmt(issue_id).build(PostgresQueryBuilder);
+        assert_eq!(sql, TRANSITION_ADVISORY_LOCK_SQL);
+        assert_eq!(
+            values.0,
+            vec![sea_orm::Value::from(transition_advisory_lock_key(issue_id))]
         );
     }
 }

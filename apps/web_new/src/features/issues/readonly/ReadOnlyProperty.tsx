@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Read-only property values (parity/specs/issues.md §17, ISS-220): icon,
@@ -6,7 +6,7 @@
 // use these where the layout wants a value with no affordance; rows
 // keeping their control for accessibility use a disabled picker.
 
-import { Avatar, Tooltip } from "@pidash/kit";
+import { Avatar, Tooltip } from "@open-dash/kit";
 import { Calendar, Circle, CircleCheck, CircleDot, Flag, Gauge, Hash, Tags, UserCircle2, Users } from "lucide-react";
 import * as React from "react";
 

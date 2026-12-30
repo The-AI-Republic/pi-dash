@@ -856,6 +856,7 @@ surface_snapshot! {
     read::fetch_workpad_by_id,
     read::fts,
     read::is_description_asset_type,
+    read::is_user_active,
     read::issue_url,
     read::normalize_resolve_identifier,
     read::plan_create,

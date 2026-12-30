@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The filter model: lifecycle values combine as OR, every date entry is
 // ANDed, presets resolve against the project-zone today, custom entries
 // bound the day from one side, and a missing date never matches a window.
 
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { makeCycleRow } from "../testing.js";

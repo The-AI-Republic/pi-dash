@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Event-feed rules for the runner chat (NEWFRONT-551, RUN-029). One
@@ -7,7 +7,7 @@
 // and how the strip is capped and collapsed. Keeping this pure lets every
 // branch be pinned without a server or a transport.
 
-import type { ChatEvent, ChatMessage } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage } from "@open-dash/api-client";
 
 /** How long an event may predate the subscription and still count as live. */
 export const REALTIME_GRACE_MS = 500;

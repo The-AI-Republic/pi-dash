@@ -14,6 +14,18 @@
 
 /// Session key CE uses to remember a desktop session.
 pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
+/// The same key under the Open Dash name. Readers accept both (rename
+/// design P6); sessions are still written with [`DESKTOP_SESSION_KEY`].
+pub const DESKTOP_SESSION_KEY_OPEN_DASH: &str = "opendash_client";
+
+/// The stored desktop marker of a session's data, under either key. The
+/// Open Dash one wins when it holds a string; anything else there (null, a
+/// number) does not hide [`DESKTOP_SESSION_KEY`].
+pub fn desktop_session_value(data: &serde_json::Value) -> Option<&str> {
+    [DESKTOP_SESSION_KEY_OPEN_DASH, DESKTOP_SESSION_KEY]
+        .into_iter()
+        .find_map(|key| data.get(key).and_then(serde_json::Value::as_str))
+}
 /// Session value marking the desktop app.
 pub const DESKTOP_CLIENT: &str = "desktop";
 
@@ -55,6 +67,32 @@ mod tests {
         assert!(!is_desktop_session(true, Some("browser")));
         assert!(!is_desktop_session(true, Some("")));
         assert!(!is_desktop_session(true, None));
+    }
+
+    /// Rename P6: the marker is read under either key, the new one first.
+    #[test]
+    fn session_value_reads_either_key() {
+        use serde_json::json;
+        assert_eq!(
+            desktop_session_value(&json!({"pidash_client": "desktop"})),
+            Some("desktop")
+        );
+        assert_eq!(
+            desktop_session_value(&json!({"opendash_client": "desktop"})),
+            Some("desktop")
+        );
+        assert_eq!(
+            desktop_session_value(
+                &json!({"opendash_client": "browser", "pidash_client": "desktop"})
+            ),
+            Some("browser")
+        );
+        assert_eq!(
+            desktop_session_value(&json!({"opendash_client": null, "pidash_client": "desktop"})),
+            Some("desktop")
+        );
+        assert_eq!(desktop_session_value(&json!({"other": "desktop"})), None);
+        assert_eq!(desktop_session_value(&json!({"pidash_client": 1})), None);
     }
 
     #[test]

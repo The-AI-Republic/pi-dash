@@ -184,6 +184,8 @@ def test_workspace_seed_before_after(db_conn, broker_url):
     assert bot is not None
     assert bot["is_bot"] is True
     assert bot["bot_type"] == "WORKSPACE_SEED"
+    assert bot["display_name"] == "Open Dash"
+    assert bot["first_name"] == "Open Dash"
     assert bot["email"] == f"bot_user_{workspace['id']}@example.com"
     assert bot["password"].startswith("pbkdf2_sha256$600000$")
     assert bot["is_password_autoset"] is True

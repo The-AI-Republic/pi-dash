@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The modules feature's own project projection (MOD-001/002): it parses a
@@ -8,7 +8,7 @@
 // leaving the skeleton up.
 
 import { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/index.js";

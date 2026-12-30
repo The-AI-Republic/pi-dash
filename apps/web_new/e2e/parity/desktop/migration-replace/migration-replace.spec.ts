@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (PIDESKAPP-223): legacy migration + notices, the
@@ -57,7 +57,9 @@ test(
     await driver.page.waitForTimeout(1_000);
     const invocations = await desktopInvocations(driver.page);
     expect(invocations.filter((i) => HOST_COMMANDS.includes(i.command))).toEqual([]);
-    expect(await driver.page.getByText("This app now uses Pi Dash on this computer", { exact: false }).count()).toBe(0);
+    expect(await driver.page.getByText("This app now uses Open Dash on this computer", { exact: false }).count()).toBe(
+      0
+    );
   }
 );
 

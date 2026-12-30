@@ -1,3 +1,5 @@
+> **DEPRECATED (2026-12-07):** the Python/Django backend (`apps/api`) is deprecated and frozen. The active backend is `rust-api/`. Do not change or build on this folder — make the change in `rust-api/` instead.
+
 # Pi Dash Tests
 
 This directory contains tests for the Pi Dash application. The tests are organized using pytest.

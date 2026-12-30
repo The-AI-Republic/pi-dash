@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Triage helpers (parity/specs/intake.md INT-020–023, 025). Pure: the
@@ -9,8 +9,8 @@
 // e2e/parity/intake/triage.spec.ts, which the shared scenarios assert
 // verbatim against both apps; the dialog bodies stay original.
 
-import { INTAKE_STATUS } from "@pidash/api-client";
-import type { MenuEntry } from "@pidash/kit";
+import { INTAKE_STATUS } from "@open-dash/api-client";
+import type { MenuEntry } from "@open-dash/kit";
 
 /** Overflow entry opening the snooze dialog on a pending request. */
 export const TRIAGE_SNOOZE_LABEL = "Snooze";

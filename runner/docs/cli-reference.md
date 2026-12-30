@@ -362,6 +362,13 @@ results: [...]}`; while `next_page_results` is `true`, pass
   page (and `pidash page unarchive <page-id> --project <PROJ-or-UUID>` to
   restore it). Do **not** archive a page you did not create unless the
   issue asks you to.
+- `pidash page move <page-id> --project <PROJ-or-UUID> --to <PROJ-or-UUID>` —
+  move a page, with its sub-pages, to another project of the workspace.
+  The page keeps its id, owner, body and history; a sub-page moved on its
+  own becomes a top-level page. Prints the page as seen in the target.
+  You must be a member (or admin) of both projects (exit 3 otherwise); a
+  locked page or an archived target exits 2. Only move a page when the
+  issue asks you to.
 
 ## Label
 
@@ -602,6 +609,14 @@ result reference.
     runs switched off is refused with the list of valid states.
   - A repeated call changes nothing: re-running the same call after a
     success is a no-op.
+  - Draft pull requests: with `--result done` into a review, test or
+    completed state, the run's open draft pull requests (the GitHub
+    reviews attached to the issue and the current branch's pull request)
+    are marked ready for review with `gh pr ready` after the move. Any
+    other finish keeps them drafts and appends to the comment (when the
+    run sends one) which pull requests stay drafts and why. The runner setting
+    `[runner.pull_requests] mark_ready_on_finish = false` turns both off.
+    Failures are notes on stderr and never fail the finish.
 - `pidash run yield --outcome <outcome> [--note <line>] [--stop-ticking] [--run-id <uuid>]` —
   report a scheduler run's outcome. Optional; when you send it, make it
   your **last** `pidash` command. The outcome is recorded on the run for

@@ -103,7 +103,7 @@
           "turn_number": 1
         },
         "scheduler": {
-          "description": "Scans the project for common security vulnerabilities and files Pi Dash issues for any new findings.",
+          "description": "Scans the project for common security vulnerabilities and files Open Dash issues for any new findings.",
           "name": "Security Audit",
           "slug": "security-audit"
         },
@@ -121,9 +121,9 @@
           "workspace"
         ]
       },
-      "task_body_cloud": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create a Pi Dash issue using the `pi-dash` CLI:\n    pi-dash issue create \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.\n\nSearch for duplicates and create at most one Pi Dash backlog issue for the most important new finding.",
+      "task_body_cloud": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create an Open Dash issue using the `pi-dash` CLI:\n    pi-dash issue create \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.\n\nSearch for duplicates and create at most one Open Dash backlog issue for the most important new finding.",
       "task_body_cloud_run_differs": true,
-      "task_body_local": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create a Pi Dash issue using the `pi-dash` CLI:\n    pi-dash issue create \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.\n\n## Work mode: create issues\n\nFor each distinct finding, file a Pi Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.",
+      "task_body_local": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create an Open Dash issue using the `pi-dash` CLI:\n    pi-dash issue create \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.\n\n## Work mode: create issues\n\nFor each distinct finding, file an Open Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.",
       "trace": "context.py:521-643 (build_context), 646-663 (build_scheduler_task_body: prompt + extra_context + outcome directive joined by blank lines), 666-718 (build_scheduler_context: no issue keys, cloud branch 677-689 replaces directive); helpers 22-32 (description fallback), 35-43 (identifier), 55-69 (ancestor cap 50), 332-338 (_humanize_interval), 497-518 (extra_toolsets_vars)"
     },
     "helpers": {
@@ -139,12 +139,12 @@
       "comment_labels": {
         "agent_bot": "AI agent: Helper (submitted by a@b.c)",
         "agent_human_token": "AI agent: Helper (submitted by H)",
-        "bot_actor": "AI agent: Pi Dash Bot",
+        "bot_actor": "AI agent: Open Dash Bot",
         "human": "Human: a@b.c",
         "integration": "Integration: GH",
         "none_actor": "Unknown",
         "system": "System: Scheduler",
-        "system_bare": "System: Pi Dash"
+        "system_bare": "System: Open Dash"
       },
       "description_fallback_empty": "",
       "description_passthrough": "line1\nline2",

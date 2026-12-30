@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Narrow-screen tab picker (parity/specs/profile.md §1, PROF-002). One
@@ -7,7 +7,7 @@
 // NEWFRONT-433, whose trailing-slash match left the old label empty).
 
 import { useNavigate } from "@tanstack/react-router";
-import { Menu } from "@pidash/kit";
+import { Menu } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

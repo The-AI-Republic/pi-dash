@@ -4,9 +4,9 @@ In this guide, we will walk you through the process of setting up a self-hosted 
 
 We will cover two main options for setting up your self-hosted environment: using a cloud server or using your desktop. For the cloud server, we will use an AWS EC2 instance. For the desktop, we will use Docker to create a local environment.
 
-> **Just want to try Pi Dash quickly?**
-> If you're evaluating Pi Dash or running it on a homelab / small VPS, the
-> [All-in-One Docker image](../aio/community/README.md) is a one-container
+> **Just want to try Open Dash quickly?**
+> If you're evaluating Open Dash or running it on a homelab / small VPS, the
+> [All-in-One Docker image](../../aio/community/README.md) is a one-container
 > shortcut — single `docker run` command instead of docker-compose.
 > External Postgres / Redis / S3-compatible storage are still
 > required. (The Rust worker queues in Postgres, so no RabbitMQ is needed.)
@@ -53,7 +53,7 @@ After installation, you can verify the installation by opening a terminal (Comma
 
 ---
 
-## Installing Pi Dash
+## Installing Open Dash
 
 Installing pi dash is a very easy and minimal step process.
 
@@ -71,9 +71,9 @@ Pick the platform release you want from the [Releases page](https://github.com/T
 ```
 TAG=vX.Y.Z   # the platform release you picked
 
-mkdir pi-dash-selfhost
+mkdir open-dash-selfhost
 
-cd pi-dash-selfhost
+cd open-dash-selfhost
 ```
 
 #### For _Docker Compose_ based setup
@@ -111,7 +111,7 @@ Continue only if this prints `OK setup.sh` (or `OK swarm.sh`):
 chmod +x setup.sh
 ```
 
-The script installs exactly release `$TAG`. Before it changes anything it downloads that release's signed manifest, checks the signature and the digest of every file it installs, and pins each Pi Dash image to its signed digest. If any check fails it stops and leaves your install as it was.
+The script installs exactly release `$TAG`. Before it changes anything it downloads that release's signed manifest, checks the signature and the digest of every file it installs, and pins each Open Dash image to its signed digest. If any check fails it stops and leaves your install as it was.
 
 ---
 
@@ -141,10 +141,10 @@ Action [2]: 1
 
 For the 1st time setup, type "1" as action input.
 
-This will create a folder `pi-dash-app` and will download 2 files inside that
+This will create a folder `open-dash-app` and will download 2 files inside that
 
 - `docker-compose.yaml`
-- `pi_dash.env`
+- `open_dash.env`
 
 Again the `options [1-8]` will be popped up, and this time hit `8` to exit.
 
@@ -165,10 +165,10 @@ Action [3]: 1
 
 For the 1st time setup, type "1" as action input.
 
-This will create a create a folder `pi-dash-app` and will download 2 files inside that
+This will create a create a folder `open-dash-app` and will download 2 files inside that
 
 - `docker-compose.yaml`
-- `pi_dash.env`
+- `open_dash.env`
 
 Again the `options [1-7]` will be popped up, and this time hit `7` to exit.
 
@@ -180,17 +180,17 @@ Before proceeding, we suggest used to review `.env` file and set the values.
 Below are the most import keys you must refer to. _<span style="color: #fcba03">You can use any text editor to edit this file</span>_.
 
 > `SECRET_KEY` and `LIVE_SERVER_SECRET_KEY` - These are generated automatically
-> during `Install` with `openssl rand -hex 32` and written to `pi_dash.env`.
-> Each install gets a unique value. Back up `pi_dash.env` (or at least these
+> during `Install` with `openssl rand -hex 32` and written to `open_dash.env`.
+> Each install gets a unique value. Back up `open_dash.env` (or at least these
 > two values) — losing them will invalidate existing sessions, CSRF tokens, and
-> any signed URLs. To rotate, overwrite the value in `pi_dash.env` and restart
+> any signed URLs. To rotate, overwrite the value in `open_dash.env` and restart
 > the stack.
 
 > `LISTEN_HTTP_PORT` - This is default set to `80`. Make sure the port you choose to use is not preoccupied. (e.g `LISTEN_HTTP_PORT=8080`)
 
-> `WEB_URL` - This is default set to `http://localhost`. Change this to the FQDN you plan to use along with LISTEN_HTTP_PORT (eg. `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
+> `WEB_URL` - This is default set to `http://localhost`. Change this to the FQDN you plan to use along with LISTEN_HTTP_PORT (eg. `https://open-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
 
-> `CORS_ALLOWED_ORIGINS` - This is default set to `http://localhost`. Change this to the FQDN you plan to use along with LISTEN_HTTP_PORT (eg. `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
+> `CORS_ALLOWED_ORIGINS` - This is default set to `http://localhost`. Change this to the FQDN you plan to use along with LISTEN_HTTP_PORT (eg. `https://open-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
 
 There are many other settings you can play with, but we suggest you configure `EMAIL SETTINGS` as it will enable you to invite your teammates onto the platform.
 
@@ -223,13 +223,30 @@ Be patient as it might take sometime based on download speed and system configur
 
 This is the confirmation that all images were downloaded and the services are up & running.
 
-You have successfully self hosted `Pi Dash` instance. Access the application by going to IP or domain you have configured it (e.g `https://pi-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
+You have successfully self hosted `Open Dash` instance. Access the application by going to IP or domain you have configured it (e.g `https://open-dash.example.com:8080` or `http://[IP-ADDRESS]:8080`)
+
+### Create the instance admin
+
+The first person to submit the admin sign-up form becomes the instance admin, so the form also asks for a one-time setup code that only someone with access to the server can read.
+
+1. Print the code (it shows only in a terminal, never in a pipe or a log):
+
+   ```bash
+   cd open-dash-app
+   docker compose -f docker-compose.yaml --env-file open_dash.env exec api pidash-api ops instance rotate-setup-proof
+   ```
+
+   On Docker Swarm, run `pidash-api ops instance rotate-setup-proof` with `docker exec -it <api container>` on the node that runs the `api` task.
+
+2. Open `/god-mode/` on your address (e.g. `http://[IP-ADDRESS]:8080/god-mode/`), create the instance admin and enter the code. Then sign in at your address with the same account.
+
+Running the command again replaces the code; only the newest one works, and it stops working once the admin exists.
 
 ---
 
 ### Stopping the Server / Remove Stack
 
-In case you want to make changes to `pi_dash.env` variables, we suggest you to stop the services before doing that.
+In case you want to make changes to `open_dash.env` variables, we suggest you to stop the services before doing that.
 
 #### Docker Compose
 
@@ -276,7 +293,7 @@ If all goes well, you will see the confirmation from docker cli
 
 ### Restarting the Server / Redeploy Stack
 
-In case you want to make changes to `pi_dash.env` variables, without stopping the server or you noticed some abnormalies in services, you can restart the services with `RESTART` / `REDEPLOY` option.
+In case you want to make changes to `open_dash.env` variables, without stopping the server or you noticed some abnormalies in services, you can restart the services with `RESTART` / `REDEPLOY` option.
 
 Lets again run the `./setup.sh` command. You will again be prompted with the below options. This time select `4` to restart the services
 
@@ -318,9 +335,9 @@ If all goes well, you will see the confirmation from docker cli
 
 ---
 
-### Upgrading Pi Dash Version
+### Upgrading Open Dash Version
 
-It is always advised to keep Pi Dash up to date with the latest release.
+It is always advised to keep Open Dash up to date with the latest release.
 
 Each `setup.sh` (and `swarm.sh`) installs and upgrades to the one release it was published with. To upgrade, first download and verify the newer release's script as described in [Downloading a Release](#downloading-a-release), replacing your old `setup.sh` in the same folder.
 
@@ -342,7 +359,7 @@ Select a Action you want to perform:
 Action [2]: 5
 ```
 
-By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `pi_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
+By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `open_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
 
 You must expect the below message
 
@@ -350,9 +367,9 @@ You must expect the below message
 
 Once done, choose `8` to exit from prompt.
 
-> It is very important for you to validate the `pi_dash.env` for the new changes.
+> It is very important for you to validate the `open_dash.env` for the new changes.
 
-Once done with making changes in `pi_dash.env` file, jump on to `Start Server`
+Once done with making changes in `open_dash.env` file, jump on to `Start Server`
 
 #### Docker Swarm
 
@@ -370,26 +387,26 @@ Lets again run the `./setup.sh` command. You will again be prompted with the bel
 Action [3]: 5
 ```
 
-By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `pi_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
+By choosing this, it will download and verify the script's release (`docker-compose.yaml`, `open_dash.env` and the image digests), then stop the services and install it. A release that does not verify is not installed, and the services are not stopped.
 
 Once done, choose `7` to exit from prompt.
 
-> It is very important for you to validate the `pi_dash.env` for the new changes.
+> It is very important for you to validate the `open_dash.env` for the new changes.
 
-Once done with making changes in `pi_dash.env` file, jump on to `Redeploy Stack`
+Once done with making changes in `open_dash.env` file, jump on to `Redeploy Stack`
 
 #### Database credentials
 
-Older `variables.env` templates set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `PGDATABASE` to `pi dash` (with a space). The current template uses `pi-dash`. That matches the `DATABASE_URL` default in `docker-compose.yml`, which the services use when that variable is blank. (Older installs also ran RabbitMQ; the active system has no message broker, so its `RABBITMQ_*` / `AMQP_URL` values and `rabbitmq_data` volume are no longer used.)
+Older `variables.env` templates set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `PGDATABASE` to `pi dash` (with a space). The current template uses `open-dash`. That matches the `DATABASE_URL` default in `docker-compose.yml`, which the services use when that variable is blank. (Older installs also ran RabbitMQ; the active system has no message broker, so its `RABBITMQ_*` / `AMQP_URL` values and `rabbitmq_data` volume are no longer used.)
 
-- **Upgrades keep your values.** `Upgrade` carries every value from your existing `pi_dash.env` into the new one, so an install that already works keeps its credentials. Nothing is renamed inside the database.
-- **PostgreSQL reads these values only when its volume is first created.** Editing them in `pi_dash.env` later does not change the user, password or database stored in the `pgdata` volume.
+- **Upgrades keep your values.** `Upgrade` carries every value from your existing `open_dash.env` into the new one, so an install that already works keeps its credentials. Nothing is renamed inside the database.
+- **PostgreSQL reads these values only when its volume is first created.** Editing them in `open_dash.env` later does not change the user, password or database stored in the `pgdata` volume.
 - **`Start` checks this.** Before the app starts, `setup.sh` starts the bundled database. It then logs in to it from a one-off `migrator` container (the app's resolved `DATABASE_URL`, over the same network path the app takes; the Rust `api` image has no Python to run the check). If the volume refuses that login (wrong password, missing role or database, for example after it was created with `pi dash`), `Start` stops and names the variable to fix, instead of leaving the API failing with authentication errors. If the database fails to start, `Start` stops too. A database that is still not ready after `CREDENTIAL_CHECK_SECONDS` (default 120), or a check that cannot run, only gets a warning: the app starts and retries its own connection. External databases are not checked.
 
 To fix a mismatch, keep your volumes and point the app at the credentials they were created with. Encode a space as `%20`:
 
 ```env
-DATABASE_URL=postgresql://pi%20dash:pi%20dash@pi-dash-db:5432/pi%20dash
+DATABASE_URL=postgresql://pi%20dash:pi%20dash@open-dash-db:5432/pi%20dash
 ```
 
 Then run `Start` again. Only remove the volumes if you mean to start with an empty database.
@@ -398,7 +415,7 @@ Then run `Start` again. Only remove the volumes if you mean to start with an emp
 
 ### Object storage image (MinIO)
 
-The bundled object storage service (`pi-dash-minio`) uses **`pgsty/silo`**, a third-party image, rather than an official MinIO image. The trust decision and how to re-pin it are recorded here.
+The bundled object storage service (`open-dash-minio`) uses **`pgsty/silo`**, a third-party image, rather than an official MinIO image. The trust decision and how to re-pin it are recorded here.
 
 **Why not an official image.** MinIO no longer publishes `minio/minio` on Docker Hub, and `quay.io/minio/minio` refuses anonymous pulls. Either one makes a fresh `docker compose up` fail with a pull error. No official, anonymously pullable MinIO server image is available.
 
@@ -527,11 +544,11 @@ Action [2]: 7
 In response, you can find the backup folder
 
 ```bash
-Backing Up pi-dash-app_pgdata
-Backing Up pi-dash-app_redisdata
-Backing Up pi-dash-app_uploads
+Backing Up open-dash-app_pgdata
+Backing Up open-dash-app_redisdata
+Backing Up open-dash-app_uploads
 
-Backup completed successfully. Backup files are stored in /....../pi-dash-app/backup/20240502-1120
+Backup completed successfully. Backup files are stored in /....../open-dash-app/backup/20240502-1120
 ```
 
 ---
@@ -540,7 +557,7 @@ Backup completed successfully. Backup files are stored in /....../pi-dash-app/ba
 
 When you want to restore the previously backed-up data, follow the instructions below.
 
-1. Make sure that Pi Dash-CE is installed, started, and then stopped. This ensures that the Docker volumes are created.
+1. Make sure that Open Dash-CE is installed, started, and then stopped. This ensures that the Docker volumes are created.
 
 1. Download the restore script using the command below. We suggest downloading it in the same folder as `setup.sh`.
 
@@ -548,7 +565,7 @@ When you want to restore the previously backed-up data, follow the instructions 
    curl -fsSL -O "https://github.com/The-AI-Republic/pi-dash/releases/download/$TAG/restore.sh"
    ```
 
-   `$TAG` is the platform release you run (`APP_RELEASE` in `pi-dash-app/pi_dash.env`). Download its `release-manifest.json` and `release-manifest.json.sigstore.json` too and check the script as in [Verify the script before you run it](#verify-the-script-before-you-run-it), with `--asset restore.sh`. Then:
+   `$TAG` is the platform release you run (`APP_RELEASE` in `open-dash-app/open_dash.env`). Download its `release-manifest.json` and `release-manifest.json.sigstore.json` too and check the script as in [Verify the script before you run it](#verify-the-script-before-you-run-it), with `--asset restore.sh`. Then:
 
    ```bash
    chmod +x restore.sh
@@ -560,7 +577,7 @@ When you want to restore the previously backed-up data, follow the instructions 
    ./restore.sh <path to backup folder containing *.tar.gz files>
    ```
 
-   As an example, for a backup folder `/opt/pi-dash-selfhost/pi-dash-app/backup/20240722-0914`, expect the response below:
+   As an example, for a backup folder `/opt/open-dash-selfhost/open-dash-app/backup/20240722-0914`, expect the response below:
 
    ```bash
    --------------------------------------------
@@ -573,29 +590,29 @@ When you want to restore the previously backed-up data, follow the instructions 
    --------------------------------------------
    Project management tool from the future
    --------------------------------------------
-   Found /opt/pi-dash-selfhost/pi-dash-app/backup/20240722-0914/pgdata.tar.gz
-   .....Restoring pi-dash-app_pgdata
-   .....Successfully restored volume pi-dash-app_pgdata from pgdata.tar.gz
+   Found /opt/open-dash-selfhost/open-dash-app/backup/20240722-0914/pgdata.tar.gz
+   .....Restoring open-dash-app_pgdata
+   .....Successfully restored volume open-dash-app_pgdata from pgdata.tar.gz
 
-   Found /opt/pi-dash-selfhost/pi-dash-app/backup/20240722-0914/redisdata.tar.gz
-   .....Restoring pi-dash-app_redisdata
-   .....Successfully restored volume pi-dash-app_redisdata from redisdata.tar.gz
+   Found /opt/open-dash-selfhost/open-dash-app/backup/20240722-0914/redisdata.tar.gz
+   .....Restoring open-dash-app_redisdata
+   .....Successfully restored volume open-dash-app_redisdata from redisdata.tar.gz
 
-   Found /opt/pi-dash-selfhost/pi-dash-app/backup/20240722-0914/uploads.tar.gz
-   .....Restoring pi-dash-app_uploads
-   .....Successfully restored volume pi-dash-app_uploads from uploads.tar.gz
+   Found /opt/open-dash-selfhost/open-dash-app/backup/20240722-0914/uploads.tar.gz
+   .....Restoring open-dash-app_uploads
+   .....Successfully restored volume open-dash-app_uploads from uploads.tar.gz
 
 
    Restore completed successfully.
    ```
 
-1. Start the Pi Dash instance using `./setup.sh start`.
+1. Start the Open Dash instance using `./setup.sh start`.
 
 ---
 
 ### Restore for Commercial Air-Gapped (Docker Compose)
 
-When you want to restore the previously backed-up data on Pi Dash Commercial Air-Gapped version, follow the instructions below.
+When you want to restore the previously backed-up data on Open Dash Commercial Air-Gapped version, follow the instructions below.
 
 1. Download the restore script using the command below
 
@@ -611,7 +628,7 @@ When you want to restore the previously backed-up data on Pi Dash Commercial Air
 
 1. Copy the backup folder and the `restore-airgapped.sh` to `Commercial Airgapped Edition` server
 
-1. Make sure that Pi Dash Commercial (Airgapped) is extracted and ready to get started. In case it is running, you would need to stop that.
+1. Make sure that Open Dash Commercial (Airgapped) is extracted and ready to get started. In case it is running, you would need to stop that.
 
 1. Execute the command below to restore your data.
 
@@ -619,7 +636,7 @@ When you want to restore the previously backed-up data on Pi Dash Commercial Air
    ./restore-airgapped.sh <path to backup folder containing *.tar.gz files>
    ```
 
-1. After restoration, you are ready to start Pi Dash Commercial (Airgapped) will all your previously saved data.
+1. After restoration, you are ready to start Open Dash Commercial (Airgapped) will all your previously saved data.
 
 ---
 
@@ -668,7 +685,7 @@ docker volume ls -q | grep -i "_redisdata"
 
 Given below list of REDIS volumes, identify the prefix of source and destination volumes leaving "_redisdata"
 ---------------------
-pi-dash-app_redisdata
+open-dash-app_redisdata
 v0132_redisdata
 
 Provide the Source Volume Prefix :
@@ -678,7 +695,7 @@ Provide the Source Volume Prefix :
 
 For every command you must see 2 records something like shown in above example of `redisdata`
 
-To move forward, you would need PREFIX of old setup and new setup. As per above example, `v0132` is the prefix of v0.13.2 and `pi-dash-app` is the prefix of v0.14.0 setup
+To move forward, you would need PREFIX of old setup and new setup. As per above example, `v0132` is the prefix of v0.13.2 and `open-dash-app` is the prefix of v0.14.0 setup
 
 **Back to original terminal window**, _Provide the Source Volume Prefix_ and hit ENTER.
 
@@ -686,7 +703,7 @@ Now you will be prompted to _Provide Destination Volume Prefix_. Provide the val
 
 ```
 Provide the Source Volume Prefix : v0132
-Provide the Destination Volume Prefix : pi-dash-app
+Provide the Destination Volume Prefix : open-dash-app
 ```
 
 In case the suffixes are wrong or the mentioned volumes are not found, you will receive the error shown below. The image below displays an error for source volumes.

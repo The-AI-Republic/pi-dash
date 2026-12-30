@@ -66,7 +66,7 @@ pub struct DoneSignal {
 fn fence_re() -> &'static regex::Regex {
     static FENCE: OnceLock<regex::Regex> = OnceLock::new();
     FENCE.get_or_init(|| {
-        regex::Regex::new(r"(?ms)^```pi-dash-done[ \t]*\n(?P<body>.*?)^```[ \t]*$")
+        regex::Regex::new(r"(?ms)^```(?:pi|open)-dash-done[ \t]*\n(?P<body>.*?)^```[ \t]*$")
             .expect("fence pattern compiles")
     })
 }
@@ -778,5 +778,18 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    /// Rename P6: the fence is accepted under either name; nothing else
+    /// about the block changes.
+    #[test]
+    fn fence_accepts_both_names() {
+        for name in ["pi-dash-done", "open-dash-done"] {
+            let signal =
+                parse(&format!("```{name}\n{{\"status\": \"completed\"}}\n```")).expect(name);
+            assert_eq!(signal.status, "completed");
+        }
+        assert_eq!(extract_fence(Some("```dash-done\n{}\n```")), None);
+        assert_eq!(extract_fence(Some("```opendash-done\n{}\n```")), None);
     }
 }

@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn accepts_a_plain_file_name() {
         assert!(
-            spec("hello-pidash.txt", "Hello from Pi Dash")
+            spec("hello-pidash.txt", "Hello from Open Dash")
                 .validate()
                 .is_ok()
         );

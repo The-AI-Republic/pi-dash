@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle sidebar model (parity/specs/cycles.md §14, CYC-035, CYC-038,
@@ -7,7 +7,7 @@
 // breakdown-entry filter toggle. Components read these; storage and
 // queries stay with the callers so every rule unit-tests without a DOM.
 
-import type { CycleCompletionChart, CycleDistribution, CycleProgress } from "@pidash/api-client";
+import type { CycleCompletionChart, CycleDistribution, CycleProgress } from "@open-dash/api-client";
 
 import type { AreaPoint } from "../../../shared/charts/series.js";
 import { isCompletedCycle } from "../../../shared/pickers/cycles.js";

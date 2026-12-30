@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Ordering menu for the modules list (parity/specs/modules.md §2.5,
@@ -8,7 +8,7 @@
 // key or direction changes nothing; picking Manual leaves the stored order
 // as-is.
 
-import { Button, Menu } from "@pidash/kit";
+import { Button, Menu } from "@open-dash/kit";
 import { ArrowDownWideNarrow, Check } from "lucide-react";
 import * as React from "react";
 

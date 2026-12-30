@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Request status chip (parity/specs/intake.md INT-022/024). The detail
@@ -6,7 +6,7 @@
 // and the snooze countdown in whole days. A lapsed snooze keeps the
 // chip with the passed tone instead of vanishing (NEWFRONT-272).
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import * as React from "react";
 
 import { todayIsoDay } from "../../issues/index.js";

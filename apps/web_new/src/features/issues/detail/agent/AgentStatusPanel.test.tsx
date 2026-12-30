@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The agent status panel (ISS-164): headline plus stats tiles only with
@@ -8,7 +8,7 @@
 // the next tick.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { act } from "react";
-import type { AgentLiveState, AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@pidash/api-client";
+import type { AgentLiveState, AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

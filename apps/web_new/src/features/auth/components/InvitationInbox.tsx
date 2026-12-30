@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Invitation inbox screen (AUTH-026/028). Written from
@@ -11,8 +11,8 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Avatar, Button, Spinner } from "@pidash/kit";
-import type { WorkspaceInvitationList } from "@pidash/api-client";
+import { Avatar, Button, Spinner } from "@open-dash/kit";
+import type { WorkspaceInvitationList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError, useDocumentHead } from "../../../shared/shell/index.js";

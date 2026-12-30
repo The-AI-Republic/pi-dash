@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Recent-activity widget (SHELL-014–017; written from parity/specs/shell.md
@@ -14,8 +14,8 @@ import { FileText, Folder, History, SquareKanban } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import * as React from "react";
 
-import { Button, Skeleton } from "@pidash/kit";
-import type { ProjectList } from "@pidash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
+import type { ProjectList } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { PeekPanel } from "../../../shared/shell/index.js";
 import { usePreviewRename } from "../api/previewRename.js";

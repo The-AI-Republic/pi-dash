@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dispatch hooks for issue surfaces (NEWFRONT-547, RUN-046/RUN-048).
@@ -8,7 +8,7 @@
 // the transport failure each in its own tier.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import type { AgentRun, AgentRunQueued, ReTickResponse } from "@pidash/api-client";
+import type { AgentRun, AgentRunQueued, ReTickResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

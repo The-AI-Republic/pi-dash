@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace-level browse route (SHELL-106, SHELL-076, SHELL-090;
@@ -13,7 +13,7 @@
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate, redirect, useNavigate } from "@tanstack/react-router";
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useMe, useWorkspace } from "../../../../core/session/index.js";

@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import type { NotificationItem } from "@pidash/api-client";
+import type { NotificationItem } from "@open-dash/api-client";
 
 import { selectUnreadBadgeCount } from "./badgeCount.js";
 import {

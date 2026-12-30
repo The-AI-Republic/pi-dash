@@ -79,7 +79,7 @@ impl Bridge {
         .await
     }
 
-    /// [`Bridge::spawn`] with a Pi Dash-controlled agent environment and the
+    /// [`Bridge::spawn`] with an Open Dash-controlled agent environment and the
     /// per-thread engine posture derived from the caller's approval mode.
     pub async fn spawn_with_env(
         binary: &str,

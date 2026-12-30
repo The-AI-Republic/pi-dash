@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Identity fields (PSET-005/PSET-006): the description placeholder, the
@@ -11,7 +11,7 @@ import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { generalFormFrom, type GeneralFormValues } from "../rules.js";
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { GeneralDetailsFields } from "./GeneralDetailsFields.js";
 
 function stored(overrides: Partial<ProjectSettingsDetail> = {}): ProjectSettingsDetail {

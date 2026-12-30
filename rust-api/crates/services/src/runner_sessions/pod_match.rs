@@ -13,7 +13,7 @@
 //! paused runners still count; REVOKED runners (permanent) and
 //! `pinned_only` runners (never take unpinned work) never count.
 //!
-//! Pi Dash Agents count only for their owner's work: runs the
+//! Open Dash Agents count only for their owner's work: runs the
 //! owner starts, automatic runs (`human == false`) on the owner's
 //! issues, or any such run when the machine opted into teammates'
 //! runs (`engine_team_runs`). An offline or paused pod-member
@@ -167,7 +167,7 @@ pub async fn pod_has_runner_for_issue_principal(
 /// `project_members` mode always (`triggerer_admitted`), in the default
 /// `creator_and_assignees` mode when the owner created the issue or is
 /// assigned to it (`in_issue_people`). Without the second half the
-/// default mode stranded every run a Pi Dash Agent owner started on
+/// default mode stranded every run an Open Dash Agent owner started on
 /// their own issue.
 #[allow(clippy::too_many_arguments)]
 fn engine_counts(

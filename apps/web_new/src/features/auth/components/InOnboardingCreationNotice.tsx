@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // In-onboarding creation-disabled notice (AUTH-041). When the instance
@@ -6,7 +6,7 @@
 // replaced by this inline notice steering to joining, with a single
 // action into the join-by-email view. Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export const CREATION_NOTICE_JOIN_LABEL = "Join by admin email";

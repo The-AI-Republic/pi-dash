@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The checklist against the real API client and a transport that keeps
@@ -9,7 +9,7 @@
 // sessions, so it cannot show this.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import type { TransportInit, TransportResponse } from "@pidash/api-client";
+import type { TransportInit, TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -79,8 +79,8 @@ describe("AdminSetupChecklistPage with the real session split", () => {
   it("sends a God-Mode-only admin to app sign-in and back, and writes nothing", async () => {
     load();
     const panel = await screen.findByTestId("setup-app-sign-in");
-    expect(within(panel).getByText(/sign in to pi dash first/i)).toBeInTheDocument();
-    const link = within(panel).getByRole("link", { name: "Sign in to Pi Dash" });
+    expect(within(panel).getByText(/sign in to open dash first/i)).toBeInTheDocument();
+    const link = within(panel).getByRole("link", { name: "Sign in to Open Dash" });
     expect(link).toHaveAttribute("href", SETUP_APP_SIGN_IN_HREF);
     const target = new URL(SETUP_APP_SIGN_IN_HREF, "https://app.test");
     expect(target.pathname).toBe("/");

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run setup checklist, sample step: server reads and the start.
@@ -24,7 +24,7 @@ import {
   type AgentRun,
   type ApiClient,
   type RunnerSampleStart,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import * as React from "react";

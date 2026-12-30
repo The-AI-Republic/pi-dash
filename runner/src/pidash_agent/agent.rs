@@ -75,13 +75,13 @@ pub fn prepare(runner: &RunnerConfig) -> anyhow::Result<RunnerConfig> {
     debug_assert_eq!(runner.agent.kind, AgentKind::PidashAgent);
     let engine = super::locate::resolved().ok_or_else(|| {
         anyhow::anyhow!(
-            "{}: the Pi Dash Agent is not installed yet; finish desktop setup or run `pidash engine install`; the daemon will detect it automatically",
+            "{}: the Open Dash Agent is not installed yet; finish desktop setup or run `opendash engine install`; the daemon will detect it automatically",
             super::api::reason::ENGINE_NOT_INSTALLED
         )
     })?;
     let launch = launch().ok_or_else(|| {
         anyhow::anyhow!(
-            "{}: the Pi Dash Agent is not ready on this computer (no model profile yet); see `pidash status`",
+            "{}: the Open Dash Agent is not ready on this computer (no model profile yet); see `opendash status`",
             super::api::reason::PROFILE_PENDING
         )
     })?;
@@ -120,6 +120,7 @@ mod tests {
             antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         };
         let home = PathBuf::from("/data/engine/u1/codex-home");
         let out = engine_runner_config(

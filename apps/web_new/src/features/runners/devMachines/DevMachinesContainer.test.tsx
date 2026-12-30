@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
-import type { Runner, Workspace } from "@pidash/api-client";
+import type { Runner, Workspace } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const useDevMachines = vi.fn();
@@ -154,12 +154,12 @@ describe("DevMachinesContainer", () => {
     mount([workspace]);
     expect(useDevMachineRunners).toHaveBeenCalledWith("acme", "ws-id");
     fireEvent.click(screen.getAllByRole("button", { name: "Show runners and settings" })[0] as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Pause the Pi Dash Agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause the Open Dash Agent" }));
     await waitFor(() =>
       expect(updateAsync).toHaveBeenCalledWith({ machineId: "old-id", patch: { engine_paused_by_owner: true } })
     );
     // The engine has no sign-in of its own: no button signs it out.
-    expect(screen.queryByRole("button", { name: "Sign out Pi Dash Agent" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign out Open Dash Agent" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Replaced by new box" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Merge" }));
     await waitFor(() => expect(mergeAsync).toHaveBeenCalledWith({ sourceId: "old-id", targetId: "new-id" }));

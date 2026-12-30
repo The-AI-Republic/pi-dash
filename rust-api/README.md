@@ -10,6 +10,11 @@ it are `.github/workflows/rust-api*.yml` and the one-line `exclude` in the
 root `Cargo.toml`. Foundation crates (`crates/{types,db,auth,services,api,jobs}`)
 are read-only for port agents; a needed change there is a new issue.
 
+Exception: issues of the unified backend architecture project (unit ids
+`UOP-xx`, work on the `new_bk_dev` branch) change the foundation crates by
+design. For those issues the read-only rule is waived
+(maintainer decision, 2026-12-10); every other rule in this file still applies.
+
 ## Layout
 
 ```text
@@ -79,7 +84,7 @@ one name; sqlx resolves a duplicated name to the last column.
 
 ## Run the contract suite
 
-Contract suites run unmodified against live Django (the oracle: the old system's real behaviour) and against the Rust binary with every `PIDASH_RUST_*` flag on. They need a live backend plus Postgres:
+Contract suites run against the Rust binary with every `PIDASH_RUST_*` flag on. Runs against live Django (the oracle) are paused because Django is officially deprecated. The suites need a live backend plus Postgres:
 
 ```sh
 cd rust-api/contract-tests
@@ -87,8 +92,9 @@ python3 -m venv .venv && source .venv/bin/activate && pip install -e .
 BASE_URL=http://localhost:8000 DATABASE_URL=postgresql:///pidash_contract pytest app_intake
 ```
 
-See [contract-tests/README.md](contract-tests/README.md) for the Django
-server (oracle) setup. Never import Django or use its test client.
+[contract-tests/README.md](contract-tests/README.md) still describes the
+Django server (oracle) setup, for reference only. Never import Django or use
+its test client.
 
 ## Run serve / worker locally
 

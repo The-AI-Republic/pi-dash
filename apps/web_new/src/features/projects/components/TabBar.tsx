@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project tab bar (parity/specs/shell.md §7, SHELL-075/076/078/079). The
@@ -7,7 +7,7 @@
 // and the active tab pins itself into view.
 
 import { Link } from "@tanstack/react-router";
-import { ContextMenu, IconButton, Popover } from "@pidash/kit";
+import { ContextMenu, IconButton, Popover } from "@open-dash/kit";
 import { Ellipsis, Eye, Star } from "lucide-react";
 import * as React from "react";
 

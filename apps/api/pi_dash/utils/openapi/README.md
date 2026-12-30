@@ -1,3 +1,5 @@
+> **DEPRECATED (2026-12-07):** the Python/Django backend (`apps/api`) is deprecated and frozen. The active backend is `rust-api/`. Do not change or build on this folder — make the change in `rust-api/` instead.
+
 # OpenAPI Utilities Module
 
 This module provides a well-organized structure for OpenAPI/drf-spectacular utilities, replacing the monolithic `openapi_spec_helpers.py` file with a more maintainable modular approach.

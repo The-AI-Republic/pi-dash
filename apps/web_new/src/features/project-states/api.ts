@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // States tab reads and writes (parity/specs/project-settings-states.md,
@@ -21,7 +21,7 @@ import {
   type StateCreateInput,
   type StateList,
   type StateUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../core/query/client.js";

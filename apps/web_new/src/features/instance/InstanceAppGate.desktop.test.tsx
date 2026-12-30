@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import { ApiError, type Transport } from "@pidash/api-client";
+import { ApiError, type Transport } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -73,7 +73,7 @@ describe("InstanceAppGate in the desktop shell", () => {
     platformHarness.current = { kind: "desktop", apiOrigin: "https://api.test" };
     renderGate(() => Promise.reject(new TypeError("Network request failed")));
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Pi Dash could not reach api.test" })).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Open Dash could not reach api.test" })).toBeInTheDocument()
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });

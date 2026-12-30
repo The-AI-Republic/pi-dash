@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules timeline layout (parity/specs/modules.md §6, MOD-021): sidebar
@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   useNavigate: () => routerHarness.navigate,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
+vi.mock("@open-dash/api-client", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return { ...original, updateModule: mocks.updateModule };
 });

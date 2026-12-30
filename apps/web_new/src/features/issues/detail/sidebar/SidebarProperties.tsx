@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail sidebar, property rows (parity/specs/issues.md §13,
@@ -13,8 +13,8 @@
 // The workspace directory loads eagerly when a creator or an assignee
 // has to be named; the project states decide the overdue highlight.
 
-import { Skeleton, type ButtonVariant } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { Skeleton, type ButtonVariant } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 
 import {

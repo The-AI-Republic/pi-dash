@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Create-project dialog (SHELL-040, SHELL-041, SHELL-042; written
@@ -8,8 +8,8 @@
 // visibility, lead and icon with an auto-derived short code;
 // duplicates map onto their fields. The form offers no cover
 // control and the submit is a single POST with no cover value.
-import { Button, Dialog, Input, Menu, Popover, Textarea, cn } from "@pidash/kit";
-import type { WorkspaceMember } from "@pidash/api-client";
+import { Button, Dialog, Input, Menu, Popover, Textarea, cn } from "@open-dash/kit";
+import type { WorkspaceMember } from "@open-dash/api-client";
 import { Check, ChevronDown, Globe, Lock } from "lucide-react";
 import * as React from "react";
 

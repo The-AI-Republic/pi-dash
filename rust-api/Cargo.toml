@@ -29,7 +29,7 @@ unsafe_code = "forbid"
 # closure (~0.3s/op at 600k, C-like speed) fixes it with identical
 # output bytes and seconds of extra compile time. The loop itself is
 # monomorphized into pidash-auth, so the crate needs the override too.
-[profile.dev.package.pidash-auth]
+[profile.dev.package.opendash-auth]
 opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 3

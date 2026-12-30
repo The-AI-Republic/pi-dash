@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run setup checklist, sample step: the pure half.
@@ -11,8 +11,8 @@
 // verified only when both hold: the run completed with a result, and
 // the sample issue sits in a completed state. setupSampleApi.ts reads
 // those facts.
-import { RunnerSampleResult } from "@pidash/api-client";
-import type { AgentRun, Runner, RunnerList, RunStatus } from "@pidash/api-client";
+import { RunnerSampleResult } from "@open-dash/api-client";
+import type { AgentRun, Runner, RunnerList, RunStatus } from "@open-dash/api-client";
 
 /** Run statuses after which the run never changes again (the server's terminal set). */
 const FINAL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(["completed", "failed", "cancelled", "refused", "blocked"]);
@@ -88,7 +88,7 @@ const START_REFUSALS: Record<string, string> = {
   runner_offline: "That runner is not connected right now. Start it on its machine and try again.",
   runner_paused: "That runner is paused. Resume it from its page and try again.",
   runner_outdated:
-    "That runner's Pi Dash CLI is too old to run the sample safely. Update the CLI on its machine, restart the runner and try again.",
+    "That runner's Open Dash CLI is too old to run the sample safely. Update the CLI on its machine, restart the runner and try again.",
   runner_revoked: "That runner has been revoked. Pick another runner.",
   runner_has_no_pod: "That runner is not in a pod. Enroll it into this project and try again.",
   not_project_member: "Only members of this project can run the sample here.",

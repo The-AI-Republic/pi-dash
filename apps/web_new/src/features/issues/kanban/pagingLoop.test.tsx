@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Column paging loop (parity/specs/issues.md §5, ISS-042/043): the real
@@ -111,7 +111,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   useNavigate: () => mocks.navigate,
 }));
 
-import { createClient, type IssueListItem, type Project, type ProjectDetails } from "@pidash/api-client";
+import { createClient, type IssueListItem, type Project, type ProjectDetails } from "@open-dash/api-client";
 
 import { FULL_SCREEN_PORTAL_ID } from "../../../shared/shell/document.js";
 import type { DisplayPrefs } from "../prefs/displayPrefs.js";

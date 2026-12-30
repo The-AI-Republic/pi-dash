@@ -389,10 +389,12 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    // No `users.is_active` check: `validate_api_token` returns
-    // `api_token.user` unchecked, and neither DRF `IsAuthenticated` nor
-    // the project permission classes consult it — Django serves a
-    // deactivated user's token when membership passes. Port the wart.
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     Ok(user_id)
 }
 
@@ -437,6 +439,12 @@ async fn resolve_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = super::auth_reads::is_active_workspace_member(
@@ -998,7 +1006,7 @@ async fn fetch_presence(
 /// installed-seam consult per user over the pre-fetched key bits
 /// (`user_has_llm_config`, `agent_execution.py:69-80`). The CE default
 /// answers the key bit; the overlay routes OpenHub/Codex/BYOK through
-/// the same single switch point Pi Dash AI uses (PIDASHCONV-1051).
+/// the same single switch point Open Dash AI uses (PIDASHCONV-1051).
 async fn gate_verdicts(state: &AppState, presence: &HashMap<Uuid, bool>) -> HashMap<Uuid, bool> {
     let mut verdicts = HashMap::with_capacity(presence.len());
     for (uid, has_key) in presence {
@@ -1521,9 +1529,7 @@ async fn retick_inner(
     let issue = fetch_issue(&pre.pool, slug, &project_id, pk)
         .await?
         .ok_or(Denial::NotFoundError("Work item not found".to_owned()))?;
-    let header = headers
-        .get(super::perms::RUN_ID_HEADER)
-        .and_then(|v| v.to_str().ok());
+    let header = super::perms::run_id_header(headers).and_then(|v| v.to_str().ok());
     let run_by_id = match header.map(str::trim).filter(|h| !h.is_empty()) {
         Some(raw) => match Uuid::parse_str(raw) {
             Ok(id) => fetch_run_by_id(&pre.pool, &id).await?,
@@ -1637,9 +1643,7 @@ async fn wait_inner(
         .ok_or(Denial::NotFoundError("Work item not found".to_owned()))?;
     // Best-effort attribution only (`:1044-1047`): the resolve error is
     // ignored and the wait still applies.
-    let header = headers
-        .get(super::perms::RUN_ID_HEADER)
-        .and_then(|v| v.to_str().ok());
+    let header = super::perms::run_id_header(headers).and_then(|v| v.to_str().ok());
     let run_by_id = match header.map(str::trim).filter(|h| !h.is_empty()) {
         Some(raw) => match Uuid::parse_str(raw) {
             Ok(id) => fetch_run_by_id(&pre.pool, &id).await?,
@@ -1759,9 +1763,7 @@ async fn run_ai_inner(
     let issue = fetch_issue(&pre.pool, slug, &project_id, pk)
         .await?
         .ok_or(Denial::NotFoundError("Work item not found".to_owned()))?;
-    let header = headers
-        .get(super::perms::RUN_ID_HEADER)
-        .and_then(|v| v.to_str().ok());
+    let header = super::perms::run_id_header(headers).and_then(|v| v.to_str().ok());
     let run_by_id = match header.map(str::trim).filter(|h| !h.is_empty()) {
         Some(raw) => match Uuid::parse_str(raw) {
             Ok(id) => fetch_run_by_id(&pre.pool, &id).await?,
@@ -1976,8 +1978,7 @@ async fn yield_inner(
             ));
         }
     };
-    let header_run = headers
-        .get(super::perms::RUN_ID_HEADER)
+    let header_run = super::perms::run_id_header(headers)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .trim();

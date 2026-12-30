@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Missing-view state (parity/specs/views.md §7, VIEW-022). One state for a
@@ -7,7 +7,7 @@
 // the detail never tries to guess which failure it saw. The header chrome
 // is absent here; the only exit is back to the project's views list.
 
-import { Button, emptyStateImagePath } from "@pidash/kit";
+import { Button, emptyStateImagePath } from "@open-dash/kit";
 import * as React from "react";
 
 import { MISSING_VIEW_BACK_LABEL, MISSING_VIEW_DESCRIPTION, MISSING_VIEW_TITLE } from "./model.js";

@@ -45,7 +45,7 @@ const SEPARATOR: &str = "\n\n---\n\n";
 /// (a broken template — the unit tests below fail on the same
 /// source, so this only fires on a build that skipped them). Chat
 /// still works; the agent just finds `pidash` through `pidash docs`.
-const FALLBACK_GUIDANCE: &str = "## Pi Dash CLI (`pidash`)\n\n`pidash` is your only channel to Pi Dash. It is already authenticated **as this runner's owner**. Run `pidash docs <topic>` (or `pidash <command> --help`) before first use. There is no current issue or run: pass the project and issue identifiers explicitly.";
+const FALLBACK_GUIDANCE: &str = "## Open Dash CLI (`pidash`)\n\n`pidash` is your only channel to Open Dash. It is already authenticated **as this runner's owner**. Run `pidash docs <topic>` (or `pidash <command> --help`) before first use. There is no current issue or run: pass the project and issue identifiers explicitly.";
 
 fn front_matter_end(source: &str) -> Option<usize> {
     let mut fences = 0;
@@ -75,6 +75,14 @@ pub fn section_body() -> &'static str {
     })
 }
 
+/// CLI name the chat guidance teaches (the section's `{{ cli }}`). Chat
+/// keeps `pidash`: chat turns run outside the per-run environment, so the
+/// daemon's `runtime/bin` (which holds `opendash` from 0.1.38) is not on
+/// the chat agent's `PATH`, and only installer-owned installs lay an
+/// `opendash` alias beside `pidash`. Dispatched runs get `opendash` from
+/// the server when their runner has it (`prompting::cli` in rust-api).
+pub const CHAT_CLI: &str = "pidash";
+
 /// Render the chat variant of the section: `run.kind == "chat"` with
 /// no issue or project, so run-only branches stay out. Pure function
 /// over its inputs for testing; production passes
@@ -83,6 +91,7 @@ pub fn render_chat_guidance_for(body: &str, rendered_at: &str) -> Result<String,
     let mut env = minijinja::Environment::new();
     env.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
     let ctx = serde_json::json!({
+        "cli": CHAT_CLI,
         "run": {
             "kind": "chat",
             "rendered_at": rendered_at,
@@ -145,7 +154,7 @@ mod tests {
     fn body_strips_front_matter() {
         let body = section_body();
         assert!(
-            body.starts_with("## Pi Dash CLI (`pidash`)"),
+            body.starts_with("## Open Dash CLI (`{{ cli }}`)"),
             "body starts at the heading: {body:.60}"
         );
         assert!(!body.contains("customizable:"), "no front-matter leaks");
@@ -165,7 +174,7 @@ mod tests {
         let body = render_chat_guidance_for(section_body(), "2026-11-25T08:05:46Z")
             .expect("chat renders from the embedded section");
         for kept in [
-            "## Pi Dash CLI (`pidash`)",
+            "## Open Dash CLI (`pidash`)",
             "already authenticated **as this runner's owner**",
             "Every command prints one JSON document",
             "Run `pidash docs <topic>`",
@@ -193,6 +202,9 @@ mod tests {
         ] {
             assert!(!body.contains(dropped), "chat drops {dropped:?}");
         }
+        // Chat names the CLI `pidash` (see [`CHAT_CLI`]).
+        assert!(!body.contains("{{ cli }}"));
+        assert!(!body.contains("opendash"));
         assert!(
             body.len() <= 6_000,
             "chat guidance stays lean ({} bytes)",
@@ -221,7 +233,7 @@ mod tests {
         let line = crate::codex::jsonrpc::request(2, "turn/start", &params).unwrap();
         assert!(!line.contains('\n'), "wire line must be single-line");
         assert!(
-            line.contains("## Pi Dash CLI"),
+            line.contains("## Open Dash CLI"),
             "guidance survives serialization"
         );
     }

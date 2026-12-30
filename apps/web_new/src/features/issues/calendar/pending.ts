@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending calendar creates (parity/specs/issues.md §4, ISS-025/026). A
 // quick-add overlays a pulsing temp block on its day until the create
 // settles, then the overlay is removed and the normal refetch takes over.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 export type PendingRowsByDay = Record<string, IssueListItem[]>;
 

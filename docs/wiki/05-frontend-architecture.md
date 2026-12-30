@@ -1,6 +1,6 @@
 # 05 — Frontend Architecture
 
-The browser side of Pi Dash is the new React frontend in **`apps/web_new/`**, built on **`packages/kit/`** (component library) and **`packages/api-client/`** (typed client for the Rust API). It uses **TanStack Router** for routing and **React Query** for server state, targets both web and desktop (Tauri) builds, and talks to `apps/live/` for realtime collaboration. Styling is Tailwind.
+The browser side of Open Dash is the new React frontend in **`apps/web_new/`**, built on **`packages/kit/`** (component library) and **`packages/api-client/`** (typed client for the Rust API). It uses **TanStack Router** for routing and **React Query** for server state, targets both web and desktop (Tauri) builds, and talks to `apps/live/` for realtime collaboration. Styling is Tailwind.
 
 ## The current apps
 
@@ -82,7 +82,7 @@ See [13 — Development workflow](./13-development-workflow.md) for the full too
 
 ## i18n
 
-UI code uses source English text directly as the message id, for example `t("Create project")` — there's no separate key catalogue to maintain. The OSS build is English-only; the English locale lives in `packages/i18n/src/locales/en/`. Self-hosters can add their own languages — see `packages/i18n/README.md`. (Upstream multi-language locales and their sync/translate tooling are part of Pi Dash Cloud, not this repo.)
+UI code uses source English text directly as the message id, for example `t("Create project")` — there's no separate key catalogue to maintain. The OSS build is English-only; the English locale lives in `packages/i18n/src/locales/en/`. Self-hosters can add their own languages — see `packages/i18n/README.md`. (Upstream multi-language locales and their sync/translate tooling are part of Open Dash Cloud, not this repo.)
 
 ## Where to read next
 

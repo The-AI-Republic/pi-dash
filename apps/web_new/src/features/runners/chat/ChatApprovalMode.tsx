@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Approval-mode control in the chat composer's toolbar (NEWFRONT-553,
@@ -9,7 +9,7 @@
 
 import * as React from "react";
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 
 import { APPROVAL_MODE_COPY, APPROVAL_MODES, isApprovalMode, type ApprovalMode } from "./approvalCopy.js";
 

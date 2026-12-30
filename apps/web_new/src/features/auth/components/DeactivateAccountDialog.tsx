@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Deactivate-account dialog (AUTH-019). Owned by the auth area; the
@@ -9,7 +9,7 @@
 // in. Written from parity/specs/auth.md.
 
 import { useNavigate } from "@tanstack/react-router";
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDeactivateAccount } from "../api.js";

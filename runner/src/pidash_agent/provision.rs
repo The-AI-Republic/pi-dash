@@ -1,4 +1,4 @@
-//! Turning the Pi Dash Agent on for a project (design §5 "enrol on use",
+//! Turning the Open Dash Agent on for a project (design §5 "enrol on use",
 //! §10 allocation). Shared by the daemon's `EngineRunnerAdd` and by
 //! `pidash runner add --agent engine` when no daemon runs.
 //!
@@ -40,7 +40,7 @@ pub fn ensure_engine_can_run(status: &EngineStatusInfo) -> Result<()> {
     match status.state {
         EngineState::Available | EngineState::Expiring => Ok(()),
         EngineState::SignedOut => anyhow::bail!(
-            "{reason}: the Pi Dash Agent is not signed in on this computer; run `pidash login --engine` first"
+            "{reason}: the Open Dash Agent is not signed in on this computer; run `opendash login --engine` first"
         ),
         // A transient state (the profile not fetched yet, an empty wallet)
         // does not block turning the engine on: the server decides.
@@ -53,9 +53,9 @@ pub fn ensure_engine_can_run(status: &EngineStatusInfo) -> Result<()> {
             Ok(())
         }
         EngineState::Unavailable => anyhow::bail!(
-            "{reason}: the Pi Dash Agent is not available on this computer{}",
+            "{reason}: the Open Dash Agent is not available on this computer{}",
             if reason == reason::ENGINE_NOT_INSTALLED {
-                " (run `pidash engine install`)"
+                " (run `opendash engine install`)"
             } else {
                 ""
             }
@@ -98,7 +98,7 @@ pub async fn add_engine_runner(
                 .is_some_and(|p| p.eq_ignore_ascii_case(project))
     }) {
         anyhow::bail!(
-            "the Pi Dash Agent is already on for {project} in {workspace} (runner {})",
+            "the Open Dash Agent is already on for {project} in {workspace} (runner {})",
             existing.name
         );
     }
@@ -111,13 +111,13 @@ pub async fn add_engine_runner(
         .map(str::to_string)
         .ok_or_else(|| {
             anyhow::anyhow!(
-                "workspace {workspace:?} is not signed in on this computer; run `pidash auth login --workspace {workspace}`"
+                "workspace {workspace:?} is not signed in on this computer; run `opendash auth login --workspace {workspace}`"
             )
         })?;
     let dev_machine_id = cfg
         .daemon
         .dev_machine_id
-        .context("this computer has no dev-machine id yet; run `pidash auth login`")?;
+        .context("this computer has no dev-machine id yet; run `opendash auth login`")?;
     let cloud_url = cfg.daemon.cloud_url.clone();
     // Read before the create, so a local failure below rolls back only a
     // runner this call made (see `created_by_this_call`).

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project option shaping (parity/specs/issues.md §17, ISS-211). Joined
 // workspace projects in server order with selected-first sorting; the
 // current project stays listed unless the caller excludes it. Search
 // matches names and short codes.
-import type { ProjectList } from "@pidash/api-client";
+import type { ProjectList } from "@open-dash/api-client";
 
 import { projectMark, projectMarkText } from "./projectIcon.js";
 

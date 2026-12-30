@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Estimate picker (parity/specs/issues.md §17, ISS-216).
@@ -10,10 +10,10 @@
 // from the old picker, which indexed the raw stored value (bug
 // NEWFRONT-820) — the palette page filters rendered text too, so
 // both surfaces agree.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Hash } from "lucide-react";
 import * as React from "react";
-import { selectActiveEstimate } from "@pidash/api-client";
+import { selectActiveEstimate } from "@open-dash/api-client";
 
 import { NO_ESTIMATE_ID, selectEstimateOptions, selectEstimateValueLabel, type EstimateOption } from "./estimates.js";
 import { describeChip, PropertyChip } from "./PropertyChip.js";

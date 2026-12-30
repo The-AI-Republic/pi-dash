@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail-page presentation rules (parity/specs/project-settings-part-f.md
 // §PSET-059): config rows, run-row text, empty-history sentence, durations
 // and the series-completion read.
 
-import type { AgentRun, SchedulerBindingDetail } from "@pidash/api-client";
+import type { AgentRun, SchedulerBindingDetail } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

@@ -1,4 +1,4 @@
-//! Find the Pi Dash Agent for this `pidash`.
+//! Find the Open Dash Agent for this `pidash`.
 //!
 //! The daemon first looks for the engine at start ([`init_at_daemon_start`]),
 //! retries a missing engine independently of installer receipts, and keeps
@@ -60,7 +60,7 @@ pub enum LocateError {
     #[error("[engine] binary = {0:?} does not exist or is not a file")]
     OverrideMissing(PathBuf),
     #[error(
-        "Pi Dash Agent {version} not found; looked in: {}. Run `pidash engine install` to install it",
+        "Open Dash Agent {version} not found; looked in: {}. Run `opendash engine install` to install it",
         display_paths(.searched)
     )]
     NotInstalled {
@@ -197,7 +197,7 @@ fn remember(engine: ResolvedPidashAgent) -> &'static ResolvedPidashAgent {
             binary = %engine.binary.display(),
             version = engine.version.as_deref().unwrap_or("override"),
             source = ?engine.source,
-            "Pi Dash Agent resolved"
+            "Open Dash Agent resolved"
         );
         engine
     })
@@ -241,7 +241,7 @@ pub fn init_at_daemon_start(
     match resolve(config) {
         Ok(engine) => Ok(remember(engine)),
         Err(err) => {
-            tracing::warn!(error = %err, "Pi Dash Agent unavailable");
+            tracing::warn!(error = %err, "Open Dash Agent unavailable");
             Err(err)
         }
     }
@@ -439,7 +439,7 @@ mod tests {
 
         let err = resolve_from(None, &[exe], V, false).unwrap_err();
         assert!(matches!(err, LocateError::NotInstalled { .. }), "{err:?}");
-        assert!(err.to_string().contains("pidash engine install"), "{err}");
+        assert!(err.to_string().contains("opendash engine install"), "{err}");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machines presentation model (NEWFRONT-555, RUN-037). The server sends
@@ -7,10 +7,11 @@
 // counts; a machine with an online runner is active; a machine that only
 // hosts offline runners is offline; the rest registered.
 
-import type { DevMachine, Runner } from "@pidash/api-client";
-import type { BadgeTone } from "@pidash/kit";
+import type { DevMachine, Runner } from "@open-dash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
 
 import { PIDASH_AGENT_AUTO_PAUSE_TEXT, isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 export const DEV_MACHINE_STATUSES = ["active", "offline", "registered", "revoked"] as const;
 export type DevMachineStatus = (typeof DEV_MACHINE_STATUSES)[number];
@@ -94,7 +95,7 @@ export interface MachineActionCopy {
 export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
   rotate: {
     title: "Rotate dev machine token?",
-    body: "The current auth token for this dev machine is invalidated. Runners hosted here stop connecting until someone runs `pidash auth login` on the machine again.",
+    body: "The current auth token for this dev machine is invalidated. Runners hosted here stop connecting until someone runs `opendash auth login` on the machine again.",
     confirm: "Rotate",
   },
   revoke: {
@@ -104,7 +105,7 @@ export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
   },
   delete: {
     title: "Remove this computer?",
-    body: "This revokes both of the computer's credentials (Pi Dash and the Pi Dash Agent) and every runner on it, Pi Dash Agent included, and removes the computer from this list. Pi Dash on that computer shows as signed out. Nothing is uninstalled from the computer itself.",
+    body: `This revokes both of the computer's credentials (${PRODUCT_NAME} and the ${PRODUCT_NAME} Agent) and every runner on it, ${PRODUCT_NAME} Agent included, and removes the computer from this list. ${PRODUCT_NAME} on that computer shows as signed out. Nothing is uninstalled from the computer itself.`,
     confirm: "Remove this computer",
   },
 };
@@ -149,37 +150,37 @@ export function pidashAgentState(
   formatDate: (iso: string) => string = (iso) => new Date(iso).toLocaleDateString()
 ): PidashAgentStateView | null {
   if (machine.revoked_at !== null || !context.hasPidashAgent) return null;
-  if (machine.engine_paused_by_owner === true) return { label: "Pi Dash Agent paused by you", tone: "warning" };
+  if (machine.engine_paused_by_owner === true) return { label: "Open Dash Agent paused by you", tone: "warning" };
   const reason = machine.engine_auto_pause_reason ?? "";
   if (reason !== "") {
-    return { label: `Pi Dash Agent paused: ${PIDASH_AGENT_AUTO_PAUSE_TEXT[reason] ?? reason}`, tone: "warning" };
+    return { label: `Open Dash Agent paused: ${PIDASH_AGENT_AUTO_PAUSE_TEXT[reason] ?? reason}`, tone: "warning" };
   }
   // Legacy desktops use the app's session, not an engine credential. Their
   // migrated sign-in state is `never` even while the engine is working.
   const signInState = machine.provisioning === "desktop_bundled" ? undefined : machine.engine_sign_in_state;
   switch (signInState) {
     case "never":
-      return { label: "Pi Dash Agent not signed in", tone: "neutral" };
+      return { label: "Open Dash Agent not signed in", tone: "neutral" };
     case "signed_out":
-      return { label: "Pi Dash Agent signed out", tone: "neutral" };
+      return { label: "Open Dash Agent signed out", tone: "neutral" };
     case "revoked":
-      return { label: "Pi Dash Agent sign-in revoked", tone: "neutral" };
+      return { label: "Open Dash Agent sign-in revoked", tone: "neutral" };
     case "expired":
-      return { label: "Pi Dash Agent sign-in expired", tone: "warning" };
+      return { label: "Open Dash Agent sign-in expired", tone: "warning" };
     default:
       break;
   }
   if (!(machine.control_online || machine.online_runner_count > 0)) {
-    return { label: "Pi Dash Agent unavailable", tone: "neutral" };
+    return { label: "Open Dash Agent unavailable", tone: "neutral" };
   }
   if (signInState === "expiring") {
     const at = machine.engine_credential_expires_at ?? null;
     return {
-      label: at === null ? "Pi Dash Agent sign-in expiring" : `Pi Dash Agent expiring on ${formatDate(at)}`,
+      label: at === null ? "Open Dash Agent sign-in expiring" : `Open Dash Agent expiring on ${formatDate(at)}`,
       tone: "warning",
     };
   }
-  return { label: "Pi Dash Agent available", tone: "success" };
+  return { label: "Open Dash Agent available", tone: "success" };
 }
 
 /** Which engine and machine settings a row can offer. */

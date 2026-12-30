@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles list header (parity/specs/cycles.md §6, CYC-014, CYC-021). The
@@ -6,7 +6,7 @@
 // once their slices land. The button renders for members and admins
 // only — guests and viewers get no creation affordance here.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

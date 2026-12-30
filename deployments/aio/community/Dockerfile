@@ -11,9 +11,9 @@ RUN xcaddy build \
         --with github.com/caddy-dns/digitalocean@04bde2867106aa1b44c2f9da41a285fa02e629c5 \
         --with github.com/mholt/caddy-l4@4d3c80e89c5f80438a3e048a410d5543ff5fb9f4
 
-FROM airepublic/pi-dash-api:${PI_DASH_VERSION} AS api-img
-FROM airepublic/pi-dash-web-new:${PI_DASH_VERSION} AS web-new-img
-FROM airepublic/pi-dash-live:${PI_DASH_VERSION} AS live-img
+FROM airepublic/open-dash-api:${PI_DASH_VERSION} AS api-img
+FROM airepublic/open-dash-web-new:${PI_DASH_VERSION} AS web-new-img
+FROM airepublic/open-dash-live:${PI_DASH_VERSION} AS live-img
 
 # **************************************************
 #  STAGE 1: Runner (active system only: no web, space,
@@ -52,10 +52,10 @@ COPY dist/Caddyfile /app/proxy/Caddyfile
 
 COPY start.sh /app/start.sh
 COPY healthcheck.sh /app/healthcheck.sh
-COPY dist/pi_dash.env /app/pi_dash.env
+COPY dist/open_dash.env /app/open_dash.env
 COPY supervisor.conf /etc/supervisor/conf.d/supervisor.conf
 
-# Contract with docker-compose.yml in this directory (its pi-dash-aio-check
+# Contract with docker-compose.yml in this directory (its open-dash-aio-check
 # service): this image serves the bundle's MinIO routes and canonical origin.
 # Images without the file predate the bundle and are refused there. This
 # image carries the bundle's routes (dist/Caddyfile) and the Rust API, which

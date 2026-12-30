@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Agent status panel for the issue detail (parity/specs/issues.md §22,
@@ -8,8 +8,8 @@
 // the next tick while idle.
 // Re-tick and abort ride the runners dispatch hooks; the panel only
 // decides when they show. Renders nothing without a run or a ticker.
-import { Badge, Button, Dialog, Tooltip } from "@pidash/kit";
-import type { Issue } from "@pidash/api-client";
+import { Badge, Button, Dialog, Tooltip } from "@open-dash/kit";
+import type { Issue } from "@open-dash/api-client";
 import { CircleCheck, Clock, LoaderCircle, OctagonX, Pause, RotateCw, TriangleAlert } from "lucide-react";
 import * as React from "react";
 

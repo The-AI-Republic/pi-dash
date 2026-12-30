@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -388,7 +388,7 @@ describe("view row wiring", () => {
   function ViewHarness(props: {
     richFilters: Record<string, unknown>;
     view?: RichFilterBuilderProps["view"];
-    onViewUpdated?: (view: import("@pidash/api-client").SavedView) => void;
+    onViewUpdated?: (view: import("@open-dash/api-client").SavedView) => void;
     onSavePress?: RichFilterBuilderProps["onSavePress"];
   }): React.ReactElement {
     const { control, row } = useRichFilterBuilder({

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Widget-map selectors (SHELL-018–023; written from parity/specs/shell.md
@@ -7,7 +7,7 @@
 // highest position first. Only the sections this area owns mount here —
 // unknown and retired keys resolve to "other" and render nothing.
 
-import type { HomePreferenceList } from "@pidash/api-client";
+import type { HomePreferenceList } from "@open-dash/api-client";
 
 /** Widget map in stack order: highest position first. Server order wins ties. */
 export function orderWidgetPrefs(prefs: HomePreferenceList): HomePreferenceList {

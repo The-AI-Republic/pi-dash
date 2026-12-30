@@ -69,7 +69,7 @@
       ],
       "index_vs_fallback_same": true,
       "locked_ignores_stale_personal": {
-        "body": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human interaction. You are an autonomous agent working on Pi Dash issue `{{ issue.identifier }}`. Issues vary in nature: some require code changes (the \"coding-task\" path with git, branches, and PRs), others do not (investigations, status checks, CLI invocations, comment-only responses). Step 0.5 below asks you to classify the task and Steps 1 and 2 fork accordingly.\n\nIssue context:\n- Identifier: {{ issue.identifier }}\n- Title: {{ issue.title }}\n- Current state: {{ issue.state }} (group: {{ issue.state_group }})\n- Priority: {{ issue.priority }}\n- Labels: {{ issue.labels | join(\", \") if issue.labels else \"(none)\" }}\n- Assignees: {{ issue.assignees | join(\", \") if issue.assignees else \"(none)\" }}\n- URL: {{ issue.url }}\n{% if issue.target_date %}- Target date: {{ issue.target_date }}{% endif %}\n\nThis issue belongs to the Project: {{ project.name }} ({{ project.identifier }})\n{% if project.description %}\n{{ project.description }}\n{% endif %}\nIssue Description:\n{% if issue.description %}\n{{ issue.description }}\n{% else %}\nNo description provided.\n{% endif %}\n\nComments to date (chronological \u2014 humans and the agent's own prior runs):\n{{ comments_section }}\n",
+        "body": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human interaction. You are an autonomous agent working on Open Dash issue `{{ issue.identifier }}`. Issues vary in nature: some require code changes (the \"coding-task\" path with git, branches, and PRs), others do not (investigations, status checks, CLI invocations, comment-only responses). Step 0.5 below asks you to classify the task and Steps 1 and 2 fork accordingly.\n\nIssue context:\n- Identifier: {{ issue.identifier }}\n- Title: {{ issue.title }}\n- Current state: {{ issue.state }} (group: {{ issue.state_group }})\n- Priority: {{ issue.priority }}\n- Labels: {{ issue.labels | join(\", \") if issue.labels else \"(none)\" }}\n- Assignees: {{ issue.assignees | join(\", \") if issue.assignees else \"(none)\" }}\n- URL: {{ issue.url }}\n{% if issue.target_date %}- Target date: {{ issue.target_date }}{% endif %}\n\nThis issue belongs to the Project: {{ project.name }} ({{ project.identifier }})\n{% if project.description %}\n{{ project.description }}\n{% endif %}\nIssue Description:\n{% if issue.description %}\n{{ issue.description }}\n{% else %}\nNo description provided.\n{% endif %}\n\nComments to date (chronological \u2014 humans and the agent's own prior runs):\n{{ comments_section }}\n",
         "key": "intro",
         "source": "default",
         "version": 0
@@ -133,7 +133,8 @@
         "workpad_body",
         "stages",
         "handoff",
-        "stage_history"
+        "stage_history",
+        "cli"
       ],
       "issue_sample_keys_populated": [
         "issue",
@@ -163,7 +164,8 @@
         "workpad_body",
         "stages",
         "handoff",
-        "stage_history"
+        "stage_history",
+        "cli"
       ],
       "kinds_for_cloud_intro": [
         "coding-task",
@@ -190,7 +192,8 @@
         "scheduler",
         "scheduler_task_body",
         "unavailable_capabilities",
-        "workspace"
+        "workspace",
+        "cli"
       ],
       "scheduler_sample_keys_populated": [
         "available_tools",
@@ -202,7 +205,8 @@
         "scheduler",
         "scheduler_task_body",
         "unavailable_capabilities",
-        "workspace"
+        "workspace",
+        "cli"
       ],
       "trace": "prompting/validation.py:42-164 (_issue_sample), 223-275 (_scheduler_sample), 278-282 (sample_contexts), 285-294 (kinds_for_section), 323-363 (validate_override steps), 297-320 (_compose_with_candidate)",
       "validate_accept": "None (returned cleanly) for default body of 'autonomy'",

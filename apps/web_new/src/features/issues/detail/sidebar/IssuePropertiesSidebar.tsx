@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The detail page's properties sidebar (parity/specs/issues.md §13,
@@ -7,8 +7,8 @@
 // skeleton stands in; a failed read offers a retry instead of an empty
 // panel, so a transient error never reads as "no properties".
 
-import { Button } from "@pidash/kit";
-import type { ApiClient, Issue, ProjectDetail } from "@pidash/api-client";
+import { Button } from "@open-dash/kit";
+import type { ApiClient, Issue, ProjectDetail } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

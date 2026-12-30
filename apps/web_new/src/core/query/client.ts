@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared TanStack Query client (Data layer page). Feature modules own
@@ -7,7 +7,7 @@
 // subtree.
 
 import { QueryClient } from "@tanstack/react-query";
-import { isRetryable } from "@pidash/api-client";
+import { isRetryable } from "@open-dash/api-client";
 
 /** Default freshness for lists. Reference data uses REFERENCE_STALE_TIME_MS. */
 export const LIST_STALE_TIME_MS = 30_000;

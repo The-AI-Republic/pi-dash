@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Catalog-side bulk install (parity/specs/agents.md §2, AGT-006): one
@@ -9,8 +9,8 @@
 // and a failure notice, failures stay selected for a retry and successes
 // lock as installed.
 
-import { createSchedulerBinding, listSchedulerBindings, type ProjectDetails, type Scheduler } from "@pidash/api-client";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { createSchedulerBinding, listSchedulerBindings, type ProjectDetails, type Scheduler } from "@open-dash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 

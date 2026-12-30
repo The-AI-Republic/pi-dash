@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared cycle date span (parity/specs/cycles.md §17, CYC-044). The
@@ -7,7 +7,7 @@
 // later slices call it, they do not re-implement it. A cycle with
 // neither date renders nothing.
 
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { useMe } from "../../../core/session/index.js";

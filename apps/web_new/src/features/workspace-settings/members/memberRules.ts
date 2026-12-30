@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member row actions and the shared confirmation copy (parity/specs/
@@ -8,7 +8,7 @@
 // One dialog serves member removal, self-leave and invitation withdrawal;
 // its title names what leaves.
 
-import type { WorkspaceInvitation, WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceInvitation, WorkspaceRosterMember } from "@open-dash/api-client";
 
 import { isSuspended } from "./roster.js";
 

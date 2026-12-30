@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake cache keys (parity/specs/intake.md, Data layer). Every key sits
@@ -8,7 +8,7 @@
 // must not refetch the list.
 
 import { workspaceScope } from "../../../core/query/client.js";
-import type { IntakeStatus } from "@pidash/api-client";
+import type { IntakeStatus } from "@open-dash/api-client";
 
 import type { IntakeTab } from "../lib/tabs.js";
 

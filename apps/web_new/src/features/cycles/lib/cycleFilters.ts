@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles list filter model (parity/specs/cycles.md §4, CYC-006–008).
@@ -10,7 +10,7 @@
 // without a date on the filtered side never matches, so drafts drop out
 // of every dated filter. Nothing here issues a request.
 
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 
 import { instantToProjectDate, projectToday } from "./cycleDates.js";
 

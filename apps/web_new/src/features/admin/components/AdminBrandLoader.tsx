@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Brand loader (ADM-002, from parity/specs/admin.md §1.2): a centered
 // pulsing spinner covering the full screen while the entry gate is
 // unresolved. It never renders beside a form or the shell.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 export function AdminBrandLoader(): React.ReactElement {

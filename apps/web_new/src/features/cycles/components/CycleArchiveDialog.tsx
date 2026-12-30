@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archive-cycle confirmation (parity/specs/cycles.md §9, CYC-024).
@@ -7,7 +7,7 @@
 // closes. The heading names the cycle and the body notes it can be
 // restored later; both are parity reads.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleArchiveDialogProps {

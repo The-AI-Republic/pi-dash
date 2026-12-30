@@ -21,12 +21,12 @@
 pub const OPENAPI_VERSION: &str = "3.0.3";
 
 /// `SPECTACULAR_SETTINGS["TITLE"]` (`openapi.py:15`).
-pub const TITLE: &str = "The Pi Dash REST API";
+pub const TITLE: &str = "The Open Dash REST API";
 
 /// `SPECTACULAR_SETTINGS["DESCRIPTION"]` (`openapi.py:16-20`).
 /// Pieces mirror the Python implicit concatenation.
 pub const DESCRIPTION: &str = concat!(
-    "The Pi Dash REST API\n\n",
+    "The Open Dash REST API\n\n",
     "Visit our quick start guide and full API documentation at ",
     "[github.com/The-AI-Republic/pi-dash](https://github.com/The-AI-Republic/pi-dash#readme).",
 );
@@ -44,7 +44,7 @@ pub struct Contact {
 
 /// `SPECTACULAR_SETTINGS["CONTACT"]` (`openapi.py:21-25`).
 pub const CONTACT: Contact = Contact {
-    name: "Pi Dash",
+    name: "Open Dash",
     url: "https://airepublic.com",
     email: "support@airepublic.com",
 };

@@ -191,11 +191,13 @@ fn usage_counters(usage: &serde_json::Value) -> Option<TokenUsage> {
 
 /// Turns thread-cumulative usage frames into this run's usage.
 ///
-/// Codex reports usage for the whole thread, and a continuation run resumes
-/// the previous run's thread — so without a baseline every resumed run would
-/// re-report its predecessors' tokens and workspace rollups would double
-/// count. The baseline is the thread total *before* the first request seen in
-/// this run (`cumulative - last` on the first frame); when a frame carries no
+/// Codex reports usage for the whole thread. Every issue run starts a fresh
+/// agent session (no run resumes another run's thread), so the thread total
+/// normally starts at zero. The baseline still guards against a first frame
+/// that already carries earlier thread usage, so a run never reports tokens
+/// it did not spend and workspace rollups do not double count. The baseline
+/// is the thread total *before* the first request seen in this run
+/// (`cumulative - last` on the first frame); when a frame carries no
 /// per-request figure the baseline is zero, i.e. the counters are taken as-is.
 #[derive(Debug, Default)]
 pub struct RunTokenMeter {
@@ -790,9 +792,9 @@ mod tests {
     }
 
     #[test]
-    fn run_token_meter_subtracts_resumed_thread_history() {
-        // The thread already spent 1000/100 in a previous run; this run's
-        // first request adds 200/20.
+    fn run_token_meter_subtracts_earlier_thread_usage() {
+        // The first frame already reports 1000/100 of earlier thread usage;
+        // this run's first request adds 200/20.
         let mut meter = RunTokenMeter::default();
         let u = meter.observe(v2_frame((1200, 500, 120), (200, 80, 20)));
         assert_eq!(

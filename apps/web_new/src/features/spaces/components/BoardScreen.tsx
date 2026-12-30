@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One published board (SPC-001, SPC-003, SPC-004, SPC-016, SPC-020–026,
@@ -14,7 +14,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardSettings } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardSettings } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceRuntime } from "../api/client.js";

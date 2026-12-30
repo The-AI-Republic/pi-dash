@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Test harness for the workspace-settings route files. The `-` prefix
@@ -22,7 +22,7 @@ import { render } from "@testing-library/react";
 import * as React from "react";
 
 import { createAppClient, resetAppClient } from "../../../../../core/api/client.js";
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import type { RouterContext } from "../../../../__root.js";
 
 export interface RouteHarnessOptions {

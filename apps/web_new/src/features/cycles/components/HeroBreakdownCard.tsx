@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Hero breakdown card (parity/specs/cycles.md §15, CYC-041): the
@@ -7,7 +7,7 @@
 // its own empty view.
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

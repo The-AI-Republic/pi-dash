@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Waiting-run actions for the issue detail (hybrid assignment, design
@@ -8,7 +8,7 @@
 // locality pin. Both re-read the issue caches on settle and toast on
 // failure; the release leaves the issue's dedicated assignment untouched.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { cancelRun, releaseRunPin } from "@pidash/api-client";
+import { cancelRun, releaseRunPin } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../../core/api/client.js";
 import { notifyError } from "../../../../shared/shell/index.js";

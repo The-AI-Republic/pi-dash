@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 const navigate = vi.hoisted(() => vi.fn());
@@ -18,7 +18,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ProjectDetail } from "@pidash/api-client";
+import type { ProjectDetail } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

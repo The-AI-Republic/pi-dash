@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run setup form (ADM-004-006, from parity/specs/admin.md
@@ -14,7 +14,7 @@
 // between press and release and the release would land off the button,
 // silently dropping the toggle (ADM-005).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 
@@ -34,7 +34,7 @@ import {
 import type { AdminEntrySearch } from "./AdminEntryGate.js";
 
 export const SETUP_POST_PATH = "/api/instances/admins/sign-up/";
-export const SETUP_TITLE = "Create the administrator account — Pi Dash";
+export const SETUP_TITLE = "Create the administrator account — Open Dash";
 const TELEMETRY_DOC_URL = "https://github.com/The-AI-Republic/pi-dash#readme";
 const WEAK_SECRET_MESSAGE = "Use 8 or more characters with upper and lower case, a number, and a symbol.";
 const STRONG_SECRET_MESSAGE = "Strong password.";
@@ -281,7 +281,7 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
               className="mt-1 size-4 shrink-0 accent-(--accent)"
             />
             <label htmlFor="is_telemetry_enabled" className="text-body cursor-pointer text-(--text-muted)">
-              Share anonymous usage data to help improve Pi Dash.{" "}
+              Share anonymous usage data to help improve Open Dash.{" "}
               <a
                 href={TELEMETRY_DOC_URL}
                 target="_blank"

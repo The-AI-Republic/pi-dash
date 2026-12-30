@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One-time secret key (parity/specs/workspace-settings.md §20/§22,
@@ -8,7 +8,7 @@
 // the clipboard. The masked placeholder is a row of dots rather than the
 // key with a CSS filter, so the DOM never carries the value while hidden.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Copy, Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

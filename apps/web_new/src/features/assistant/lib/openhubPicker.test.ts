@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // OpenHub composer picker state (NEWPIDASH-303): the visibility gate
@@ -7,7 +7,7 @@
 // credit-blocked turn back at the free model).
 import { describe, expect, it } from "vitest";
 
-import type { AssistantConnectionList, LlmConfig } from "@pidash/api-client";
+import type { AssistantConnectionList, LlmConfig } from "@open-dash/api-client";
 
 import type { ModelChoice } from "../../cloud-assistant/index.js";
 import {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Danger zone on the General tab (parity/specs/project-settings-general.md
@@ -7,7 +7,7 @@
 // actions return to the project list; delete uses its own double-typed
 // confirmation. Restore stays card-wired, as the oracle pins.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

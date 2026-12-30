@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived work items of one project (parity/specs/archives.md §2,
@@ -17,7 +17,7 @@ import {
   type ArchivedIssue,
   type GroupedIssueListResponse,
   type IssueListResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

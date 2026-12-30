@@ -1,4 +1,4 @@
-//! `pidash engine` — the Pi Dash Agent engine that ships with the CLI.
+//! `pidash engine` — the Open Dash Agent engine that ships with the CLI.
 //!
 //! - `pidash engine install` places this release's `engine/<version>/`
 //!   directory next to `pidash`. The cargo-dist shell and PowerShell
@@ -33,19 +33,19 @@ pub struct PidashAgentArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum PidashAgentCommand {
-    /// Install the Pi Dash Agent of this pidash release next to pidash
+    /// Install the Open Dash Agent of this pidash release next to pidash
     /// (downloads this release's archive and verifies it against the
     /// release's signed manifest).
     Install(InstallArgs),
     /// Print the engine binary the daemon would use, and exit non-zero if
     /// there is none.
     Path,
-    /// Pause the Pi Dash Agent on this computer: its runners take no new
-    /// work until `pidash engine resume`. Own-agent runners are unaffected.
+    /// Pause the Open Dash Agent on this computer: its runners take no new
+    /// work until `opendash engine resume`. Own-agent runners are unaffected.
     Pause,
-    /// Resume the Pi Dash Agent after `pidash engine pause`.
+    /// Resume the Open Dash Agent after `opendash engine pause`.
     Resume,
-    /// Show the Pi Dash Agent's state on this computer.
+    /// Show the Open Dash Agent's state on this computer.
     Status(StatusArgs),
 }
 
@@ -59,6 +59,14 @@ pub struct StatusArgs {
 /// `pidash __engine …`: internal verbs the engine runs.
 #[derive(Debug, Args)]
 pub struct PidashAgentHelperArgs {
+    /// The daemon's control socket. The daemon writes it into the engine's
+    /// helper command lines because the engine starts some helpers with a
+    /// cleared environment (Codex's MCP `http_headers_helper` keeps only
+    /// `HOME`, `PATH` and a few others), and without `XDG_RUNTIME_DIR` the
+    /// default socket path resolves to `<data_dir>/runtime/`, where a
+    /// systemd-run daemon does not listen.
+    #[arg(long, value_name = "PATH", hide = true)]
+    pub socket: Option<PathBuf>,
     #[command(subcommand)]
     pub command: PidashAgentHelperCommand,
 }
@@ -67,6 +75,9 @@ pub struct PidashAgentHelperArgs {
 pub enum PidashAgentHelperCommand {
     /// Print the current model token (the engine's auth helper).
     ModelToken,
+    /// Print the OpenHub apps MCP request headers as JSON (the engine's
+    /// `http_headers_helper`): the same user credential as the model token.
+    McpHeaders,
 }
 
 #[derive(Debug, Args)]
@@ -102,21 +113,40 @@ pub async fn run(args: PidashAgentArgs, paths: &Paths) -> Result<()> {
 /// print the token on stdout, the only thing the engine reads. Nothing is
 /// written to disk.
 pub async fn run_helper(args: PidashAgentHelperArgs, paths: &Paths) -> Result<()> {
+    let socket = args.socket.unwrap_or_else(|| paths.ipc_socket_path());
     match args.command {
         PidashAgentHelperCommand::ModelToken => {
-            let token = fetch_model_token(paths).await?;
+            let token = fetch_model_token_at(&socket).await?;
             println!("{token}");
+            Ok(())
+        }
+        PidashAgentHelperCommand::McpHeaders => {
+            let token = fetch_model_token_at(&socket).await?;
+            println!("{}", mcp_headers_json(&token));
             Ok(())
         }
     }
 }
 
+/// The JSON object Codex's MCP `http_headers_helper` reads: one
+/// `Authorization` header carrying the user's gateway credential. Codex
+/// runs the helper once per MCP client and again after a 401, so a token
+/// that rotated mid-run is picked up without restarting the engine.
+fn mcp_headers_json(token: &str) -> String {
+    serde_json::json!({ "Authorization": format!("Bearer {token}") }).to_string()
+}
+
 /// The model token, from the daemon.
 pub async fn fetch_model_token(paths: &Paths) -> Result<String> {
+    fetch_model_token_at(&paths.ipc_socket_path()).await
+}
+
+/// The model token, from the daemon listening on `socket`.
+async fn fetch_model_token_at(socket: &std::path::Path) -> Result<String> {
     use crate::ipc::protocol::{Request, Response};
-    let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
+    let mut client = crate::ipc::client::Client::connect(socket.to_path_buf())
         .await
-        .context("the Pi Dash daemon is not running")?;
+        .context("the Open Dash daemon is not running")?;
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         client.call(Request::EngineModelToken),
@@ -136,7 +166,7 @@ pub async fn fetch_model_token(paths: &Paths) -> Result<String> {
 }
 
 /// Set the pause switch: through the daemon when it runs (so it caches the
-/// new state for `Hello` and `pidash engine status`), else straight to the
+/// new state for `Hello` and `opendash engine status`), else straight to the
 /// server.
 async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
     use crate::ipc::protocol::{Request, Response};
@@ -155,10 +185,10 @@ async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
     }
     if paused {
         println!(
-            "Paused the Pi Dash Agent on this computer. Its runners take no new work until `pidash engine resume`."
+            "Paused the Open Dash Agent on this computer. Its runners take no new work until `opendash engine resume`."
         );
     } else {
-        println!("Resumed the Pi Dash Agent on this computer.");
+        println!("Resumed the Open Dash Agent on this computer.");
     }
     if let Some(reason) = via_daemon.and_then(|st| st.auto_pause_reason) {
         println!("The server also paused it automatically: {reason}.");
@@ -168,12 +198,12 @@ async fn set_paused(paths: &Paths, paused: bool) -> Result<()> {
 
 async fn set_paused_direct(paths: &Paths, paused: bool) -> Result<()> {
     let cfg = crate::config::file::load_config_opt(paths)?.ok_or_else(|| {
-        anyhow::anyhow!("this computer is not signed in; run `pidash auth login`")
+        anyhow::anyhow!("this computer is not signed in; run `opendash auth login`")
     })?;
     let machine_id = cfg
         .daemon
         .dev_machine_id
-        .context("this computer has no dev-machine id yet; run `pidash auth login`")?;
+        .context("this computer has no dev-machine id yet; run `opendash auth login`")?;
     let token = cfg
         .cli
         .as_ref()
@@ -183,7 +213,7 @@ async fn set_paused_direct(paths: &Paths, paused: bool) -> Result<()> {
                 .map(|(_, t)| t)
                 .find(|t| t.starts_with("mt_"))
         })
-        .context("this computer holds no daemon credential; run `pidash auth login`")?;
+        .context("this computer holds no daemon credential; run `opendash auth login`")?;
     let api = pidash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
     api.set_paused(&token, machine_id, paused)
         .await
@@ -210,7 +240,7 @@ async fn status(paths: &Paths, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// One line for `pidash status` / `pidash engine status`.
+/// One line for `opendash status` / `opendash engine status`.
 pub fn describe_status(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
     use crate::ipc::protocol::EngineState;
     let state = match st.state {
@@ -222,7 +252,7 @@ pub fn describe_status(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
                 .unwrap_or_default()
         ),
         EngineState::SignedOut => format!(
-            "signed out ({}) — run `pidash login --engine`",
+            "signed out ({}) — run `opendash login --engine`",
             st.sign_in_state.as_str()
         ),
         EngineState::Unavailable => format!(
@@ -242,7 +272,7 @@ pub fn describe_status(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
 fn describe_pause(st: &crate::ipc::protocol::EngineStatusInfo) -> String {
     let mut parts = Vec::new();
     if st.paused_by_owner == Some(true) {
-        parts.push("paused by you — `pidash engine resume` to resume".to_string());
+        parts.push("paused by you — `opendash engine resume` to resume".to_string());
     }
     if let Some(reason) = &st.auto_pause_reason {
         parts.push(format!("paused automatically ({reason})"));
@@ -273,12 +303,12 @@ async fn install(args: InstallArgs) -> Result<()> {
         }
     }
     println!(
-        "installing the Pi Dash Agent of pidash v{release} into {}",
+        "installing the Open Dash Agent of pidash v{release} into {}",
         root.display()
     );
     let outcome = pidash_agent::install::install_release(release, &root)
         .await
-        .context("installing the Pi Dash Agent")?;
+        .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
         println!("installed engine {v}");
     }
@@ -288,10 +318,10 @@ async fn install(args: InstallArgs) -> Result<()> {
     Ok(())
 }
 
-/// `pidash engine install --from <dir> [--install-dir <dir>]`: verify the
+/// `opendash engine install --from <dir> [--install-dir <dir>]`: verify the
 /// downloaded release, always (no "already installed" shortcut: the install
 /// wrappers rely on this check before they install pidash), then install its
-/// Pi Dash Agent.
+/// Open Dash Agent.
 async fn install_downloaded(
     dir: &std::path::Path,
     release: &str,
@@ -302,13 +332,13 @@ async fn install_downloaded(
         None => pidash_agent::install::install_root_for_current_exe()?,
     };
     println!(
-        "verifying pidash v{release} from {} and installing its Pi Dash Agent into {}",
+        "verifying pidash v{release} from {} and installing its Open Dash Agent into {}",
         dir.display(),
         root.display()
     );
     let outcome = pidash_agent::install::install_release_dir(dir, release, &root)
         .await
-        .context("installing the Pi Dash Agent")?;
+        .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
         println!("installed engine {v}");
     }
@@ -356,5 +386,17 @@ mod describe_tests {
             "{}",
             describe_status(&st)
         );
+    }
+}
+
+#[cfg(test)]
+mod mcp_headers_tests {
+    use super::mcp_headers_json;
+
+    #[test]
+    fn mcp_headers_carry_the_bearer_token_only() {
+        let parsed: serde_json::Value =
+            serde_json::from_str(&mcp_headers_json("tok-1")).expect("json");
+        assert_eq!(parsed, serde_json::json!({"Authorization": "Bearer tok-1"}));
     }
 }

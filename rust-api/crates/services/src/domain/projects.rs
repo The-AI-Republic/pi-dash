@@ -54,14 +54,17 @@ use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use sea_orm::sea_query::{
-    Alias, Expr, InsertStatement, OnConflict, Query, SelectStatement, SimpleExpr,
+    Alias, Expr, Func, InsertStatement, OnConflict, Query, SelectStatement, SimpleExpr,
 };
-use sea_orm::{ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Set, UpdateMany};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QuerySelect, Set, UpdateMany,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
 use pidash_db::entity::{
-    project_members, project_user_properties, projects, scheduler_bindings, workspaces,
+    project_identifier_history, project_members, project_user_properties, projects,
+    scheduler_bindings, workspaces,
 };
 use pidash_db::orm_tx::{into_sqlx, TxConn};
 
@@ -429,10 +432,81 @@ fn project_patch_stmt(
         .filter(projects::Column::DeletedAt.is_null()))
 }
 
+/// Record a project identifier rename in `project_identifier_history`
+/// inside the caller's transaction (`OPENDASH-510`).
+///
+/// Identifiers are compared after trimming and upper-casing (matching
+/// project identifier validation). A no-op (equal or empty) writes
+/// nothing and returns `Ok(false)`.
+pub async fn record_identifier_rename(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    old_identifier: &str,
+    new_identifier: &str,
+    changed_at: DateTime<Utc>,
+    changed_by_id: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let old_norm = old_identifier.trim().to_uppercase();
+    let new_norm = new_identifier.trim().to_uppercase();
+    if old_norm.is_empty() || new_norm.is_empty() || old_norm == new_norm {
+        return Ok(false);
+    }
+    let row = project_identifier_history::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        workspace_id: Set(workspace_id),
+        project_id: Set(project_id),
+        old_identifier: Set(old_norm),
+        new_identifier: Set(new_norm),
+        changed_at: Set(changed_at.into()),
+        changed_by_id: Set(changed_by_id),
+    };
+    project_identifier_history::Entity::insert(row)
+        .exec_without_returning(db)
+        .await
+        .map_err(into_sqlx)?;
+    Ok(true)
+}
+
+/// True when `candidate` is a retired `old_identifier` in
+/// `project_identifier_history` for `project_id` (`OPENDASH-510`).
+///
+/// Always scoped by `project_id` (never by identifier text alone) so a
+/// reused identifier belonging to another project in the same workspace
+/// never matches. Follows rename chains `AA -> BB -> CC` because every
+/// step inserts a row for `project_id` with its retired `old_identifier`.
+pub async fn project_had_identifier(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+    candidate: &str,
+) -> Result<bool, sqlx::Error> {
+    if candidate.is_empty() {
+        return Ok(false);
+    }
+    let upper = candidate.to_uppercase();
+    let hit: Option<Uuid> = project_identifier_history::Entity::find()
+        .select_only()
+        .column(project_identifier_history::Column::Id)
+        .filter(project_identifier_history::Column::ProjectId.eq(project_id))
+        .filter(
+            Expr::expr(Func::upper(Expr::col(
+                project_identifier_history::Column::OldIdentifier,
+            )))
+            .eq(upper),
+        )
+        .limit(1)
+        .into_tuple()
+        .one(db)
+        .await
+        .map_err(into_sqlx)?;
+    Ok(hit.is_some())
+}
+
 /// The PATCH write (`ProjectUpdateSerializer.update` + `Project.save`,
 /// `views/project.py`): the audit pair plus one assignment per
 /// provided field. Conflict arms stay at the driver (23505 → the 409
-/// name body).
+/// name body). When `identifier` changes, records the rename in
+/// `project_identifier_history` in the same transaction.
 pub async fn apply_project_patch(
     db: &impl ConnectionTrait,
     sets: &[ProjectPatchSet],
@@ -440,11 +514,48 @@ pub async fn apply_project_patch(
     actor: Uuid,
     id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    project_patch_stmt(sets, now, actor, id)?
+    let new_identifier = sets.iter().find_map(|s| {
+        if s.column == "identifier" {
+            match &s.value {
+                ProjectPatchBind::Str(v) => Some(v.as_str()),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    });
+    let before: Option<(Uuid, String)> = if new_identifier.is_some() {
+        projects::Entity::find()
+            .select_only()
+            .columns([projects::Column::WorkspaceId, projects::Column::Identifier])
+            .filter(projects::Column::Id.eq(id))
+            .filter(projects::Column::DeletedAt.is_null())
+            .into_tuple()
+            .one(db)
+            .await
+            .map_err(into_sqlx)?
+    } else {
+        None
+    };
+    let updated = project_patch_stmt(sets, now, actor, id)?
         .exec(db)
         .await
-        .map(|_| ())
-        .map_err(into_sqlx)
+        .map_err(into_sqlx)?;
+    if updated.rows_affected > 0 {
+        if let (Some((workspace_id, old_identifier)), Some(new_ident)) = (before, new_identifier) {
+            record_identifier_rename(
+                db,
+                workspace_id,
+                id,
+                &old_identifier,
+                new_ident,
+                now,
+                Some(actor),
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// `DELETE workspaces/<slug>/projects/<pk>/` (`views/project.py:480-508`,
@@ -667,16 +778,39 @@ fn project_update_stmt(project_id: Uuid, upd: &ProjectUpdate<'_>) -> UpdateMany<
 /// The app project PATCH/PUT write (`ProjectSerializer.update()` +
 /// `save()`): all setter columns for one row. Runs on the
 /// caller's connection (the update tx also holds the default-clear).
+/// When `identifier` changes, records the rename in
+/// `project_identifier_history` in the same transaction.
 pub async fn apply_update(
     db: &impl ConnectionTrait,
     project_id: Uuid,
     upd: &ProjectUpdate<'_>,
 ) -> Result<(), sqlx::Error> {
-    project_update_stmt(project_id, upd)
+    let old_identifier: Option<String> = projects::Entity::find_by_id(project_id)
+        .select_only()
+        .column(projects::Column::Identifier)
+        .into_tuple()
+        .one(db)
+        .await
+        .map_err(into_sqlx)?;
+    let updated = project_update_stmt(project_id, upd)
         .exec(db)
         .await
-        .map(|_| ())
-        .map_err(into_sqlx)
+        .map_err(into_sqlx)?;
+    if updated.rows_affected > 0 {
+        if let Some(old_ident) = old_identifier {
+            record_identifier_rename(
+                db,
+                upd.workspace_id,
+                project_id,
+                &old_ident,
+                upd.identifier,
+                upd.updated_at,
+                Some(*upd.updated_by),
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -3223,6 +3357,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp project_identifier_history");
         let id = Uuid::new_v4();
         let ws = Uuid::new_v4();
         let t0: DateTime<Utc> = "2026-10-28T12:00:00+00:00".parse().expect("T0");
@@ -3353,6 +3491,11 @@ mod tests {
     const WORKSPACES_DDL: &str = "CREATE TEMPORARY TABLE workspaces (
         id UUID PRIMARY KEY, slug TEXT NOT NULL)";
 
+    const IDENTIFIER_HISTORY_DDL: &str = "CREATE TEMPORARY TABLE project_identifier_history (
+        id UUID PRIMARY KEY, workspace_id UUID NOT NULL, project_id UUID NOT NULL,
+        old_identifier TEXT NOT NULL, new_identifier TEXT NOT NULL,
+        changed_at TIMESTAMPTZ NOT NULL, changed_by_id UUID)";
+
     const PMEMBERS_DDL: &str = "CREATE TEMPORARY TABLE project_members (
         id UUID PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
         created_by_id UUID, updated_by_id UUID, deleted_at TIMESTAMPTZ,
@@ -3454,6 +3597,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp project_identifier_history");
         let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
         let ws = Uuid::new_v4();
         let actor = Uuid::new_v4();
@@ -3509,6 +3656,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp project_identifier_history");
         let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
         let ws = Uuid::new_v4();
         let actor = Uuid::new_v4();
@@ -3574,6 +3725,28 @@ mod tests {
             created_by: Some(actor),
         };
         apply_update(&db, id, &upd).await.expect("update");
+        let hist: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT old_identifier, new_identifier, changed_by_id \
+             FROM project_identifier_history WHERE project_id = $1",
+        )
+        .bind(id)
+        .fetch_all(&pool)
+        .await
+        .expect("history rows");
+        assert_eq!(
+            hist,
+            vec![("WEB".to_owned(), "REN".to_owned(), Some(actor))]
+        );
+        // Re-applying the same identifier is a no-op for the rename log.
+        apply_update(&db, id, &upd).await.expect("no-op update");
+        let hist_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM project_identifier_history WHERE project_id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("history count");
+        assert_eq!(hist_count, 1);
         let row: (String, String, bool, i32, String) = sqlx::query_as(
             "SELECT name, identifier, module_view, archive_in, repo_url FROM projects WHERE id = $1",
         )
@@ -4669,5 +4842,146 @@ mod tests {
             created_by: state.created_by,
             now: state.now,
         }
+    }
+
+    /// OPENDASH-510: renaming via `apply_project_patch` writes one
+    /// history row; no-op updates (same identifier or identifier omitted)
+    /// write none; chains `AA -> BB -> CC` record every step; lookups are
+    /// scoped strictly to `project_id` so another project's identifiers
+    /// (current or retired) never match.
+    #[tokio::test]
+    async fn live_identifier_rename_history_chain_and_project_scoping() {
+        let Some(pool) = scratch_pool().await else {
+            return;
+        };
+        let db = sea_orm_connection(&pool);
+        sqlx::query(PROJECTS_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp history");
+
+        let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
+        let ws = Uuid::new_v4();
+        let actor = Uuid::new_v4();
+        let logo = serde_json::json!({});
+
+        let mut p1_seed = new_project(ws, actor, now, &logo);
+        p1_seed.identifier = "AA";
+        let p1 = create(&pool, &p1_seed).await.expect("create p1");
+
+        let mut p2_seed = new_project(ws, actor, now, &logo);
+        p2_seed.name = "Other";
+        p2_seed.identifier = "OTHER";
+        let p2 = create(&pool, &p2_seed).await.expect("create p2");
+
+        // No-op patch (identifier omitted): 0 rows.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "name".to_owned(),
+                value: ProjectPatchBind::Str("Website 2".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("patch name only");
+        // No-op patch (same identifier, different case): 0 rows.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("aa".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("patch same ident");
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM project_identifier_history WHERE project_id = $1",
+        )
+        .bind(p1)
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+        assert_eq!(count, 0);
+
+        // Chain AA -> BB -> CC on p1.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("BB".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("AA -> BB");
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("CC".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("BB -> CC");
+
+        // p2 reuses AA and later renames AA -> DD.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("AA".to_owned()),
+            }],
+            now,
+            actor,
+            p2,
+        )
+        .await
+        .expect("OTHER -> AA");
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("DD".to_owned()),
+            }],
+            now,
+            actor,
+            p2,
+        )
+        .await
+        .expect("AA -> DD");
+
+        // p1 history accepts AA and BB, rejects OTHER / DD / UNKNOWN.
+        assert!(project_had_identifier(&db, p1, "AA").await.expect("p1 AA"));
+        assert!(project_had_identifier(&db, p1, "BB").await.expect("p1 BB"));
+        assert!(!project_had_identifier(&db, p1, "OTHER")
+            .await
+            .expect("p1 OTHER"));
+        assert!(!project_had_identifier(&db, p1, "DD").await.expect("p1 DD"));
+        assert!(!project_had_identifier(&db, p1, "UNKNOWN")
+            .await
+            .expect("p1 UNKNOWN"));
+
+        // p2 history accepts OTHER and AA, rejects p1's BB and CC.
+        assert!(project_had_identifier(&db, p2, "OTHER")
+            .await
+            .expect("p2 OTHER"));
+        assert!(project_had_identifier(&db, p2, "AA").await.expect("p2 AA"));
+        assert!(!project_had_identifier(&db, p2, "BB").await.expect("p2 BB"));
+        assert!(!project_had_identifier(&db, p2, "CC").await.expect("p2 CC"));
     }
 }

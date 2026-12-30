@@ -60,6 +60,7 @@ use pidash_db::entity as orm;
 use pidash_db::orm_tx::TxConn;
 use pidash_db::pool::sea_orm_connection;
 use pidash_services::domain::comments as comment_domain;
+use pidash_services::domain::scope::{ScopeError, ScopedIssue};
 use pidash_services::runner_runs::failure_effects;
 use pidash_services::runner_runs::finalization as finalize_kernel;
 use pidash_services::runner_runs::lifecycle as lifecycle_kernel;
@@ -523,6 +524,15 @@ pub async fn insert_comment(
     // `db/models/issue.py:563-566`), not jsonb: bind typed empty
     // arrays (the v1 social comment insert's binding).
     let empty_list: Vec<String> = Vec::new();
+    // The lifecycle plan names the issue and project explicitly; the
+    // handle proves they belong together (NEWPIDASH-459) before writing
+    // inside the caller's transaction.
+    let scope = ScopedIssue::resolve(&TxConn::new(tx), insert.issue_id, insert.project_id)
+        .await
+        .map_err(|error| match error {
+            ScopeError::NotFound => sqlx::Error::RowNotFound,
+            ScopeError::Db(error) => pidash_db::orm_tx::into_sqlx(error),
+        })?;
     let rows = comment_domain::CommentRows {
         id: insert.comment_id,
         description_id: Uuid::new_v4(),
@@ -530,9 +540,7 @@ pub async fn insert_comment(
         updated_at: Utc::now(),
         desc_created_at: Utc::now(),
         desc_updated_at: Utc::now(),
-        workspace_id: insert.workspace_id,
-        project_id: insert.project_id,
-        issue_id: insert.issue_id,
+        issue: scope,
         actor_id: insert.actor_id,
         created_by: insert.created_by_id,
         updated_by: insert.updated_by_id,
@@ -1103,7 +1111,15 @@ async fn post_failure_comment(
     let db = |error: sqlx::Error| TerminalEffectsError::Database(error.to_string());
     let orm_err = |error: sea_orm::DbErr| TerminalEffectsError::Database(error.to_string());
     let plan = lifecycle_kernel::plan_failure_comment(error, run_id);
-    let (work_item_id, project_id, workspace_id, failure_reason, runner_identity, clock_stopped) = {
+    let (
+        work_item_id,
+        project_id,
+        workspace_id,
+        failure_reason,
+        runner_identity,
+        clock_stopped,
+        quota_resume,
+    ) = {
         let conn = TxConn::new(hooks);
         // `failure_reread`: run + work item (+ project + runner/machine), first row.
         let reread = lifecycle_kernel::failure_reread(&conn, run_id)
@@ -1125,7 +1141,7 @@ async fn post_failure_comment(
         let identity = reread.runner_identity();
         // Route on the stored canonical reason (PDASHOSS01-183), predicting
         // the `RUN_ENDED` failure policy that follows on this transaction.
-        let effect = failure_effects::failure_clock_effect(&conn, &reread)
+        let effect = failure_effects::failure_clock_effect(&conn, &reread, &plan.detail)
             .await
             .map_err(orm_err)?;
         let clock_stopped = match lifecycle_kernel::failure_comment_gate(&plan, &reason, effect) {
@@ -1150,9 +1166,15 @@ async fn post_failure_comment(
             reason,
             identity,
             clock_stopped,
+            effect.quota_resume,
         )
     };
-    let rendered = plan.render(&failure_reason, clock_stopped, runner_identity.as_ref());
+    let rendered = plan.render_with_quota_resume(
+        &failure_reason,
+        clock_stopped,
+        quota_resume.as_ref(),
+        runner_identity.as_ref(),
+    );
     let actor_id = ports
         .agent_system_user_id()
         .await

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run product tour logic (AUTH-042). The welcome stop plus the five
@@ -6,7 +6,7 @@
 // per-user visibility gate off the profile flag, and the step order the
 // overlay walks. Written from parity/specs/auth.md.
 
-import type { Profile } from "@pidash/api-client";
+import type { Profile } from "@open-dash/api-client";
 
 /** The product's public core-concept video, embedded on the welcome stop. */
 export const TOUR_VIDEO_EMBED_URL = "https://www.youtube.com/embed/-sitbwrwjno";
@@ -34,7 +34,7 @@ export const TOUR_CONTENT_STOPS: readonly TourContentStop[] = [
     key: "runners",
     navLabel: "Runners",
     title: "Put agents to work on your machine",
-    body: "The Pi Dash Runner connects your computer to your workspace. Send it work items and it carries them out in the background with Claude Code or Codex.",
+    body: "The Open Dash Runner connects your computer to your workspace. Send it work items and it carries them out in the background with Claude Code or Codex.",
   },
   {
     key: "chat",
@@ -67,7 +67,7 @@ export function shouldShowProductTour(profile: Pick<Profile, "is_tour_completed"
 
 /** The personalized welcome greeting; unnamed users get the bare greeting. */
 export function tourWelcomeGreeting(firstName: string): string {
-  return firstName.trim() === "" ? "Welcome to Pi Dash" : `Welcome to Pi Dash, ${firstName.trim()}`;
+  return firstName.trim() === "" ? "Welcome to Open Dash" : `Welcome to Open Dash, ${firstName.trim()}`;
 }
 
 const TOUR_WALK_ORDER: readonly TourStepKey[] = ["welcome", "work-items", "runners", "chat", "workpads", "pages"];

@@ -28,7 +28,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         println!("Service unit written.");
         println!();
         println!("This machine is not configured yet. Next:");
-        println!("  pidash auth login --url <URL>");
+        println!("  opendash auth login --url <URL>");
         println!("  pidash runner add --project <PROJECT>");
         println!();
         return Ok(());

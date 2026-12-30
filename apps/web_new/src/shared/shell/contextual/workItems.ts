@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Work-item contextual palette entries (shell spec, SHELL-090). Pure
@@ -19,7 +19,7 @@ import {
   type LabelList,
   type StateList,
   type ModuleList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { PalettePage, PalettePageOption, PalettePageState, PidashCommand } from "../../commands/registry.js";
 import type { NamedProjectMember } from "./api.js";

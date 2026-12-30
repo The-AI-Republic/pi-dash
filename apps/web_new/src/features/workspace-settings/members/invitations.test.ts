@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pending-invitation rules (WSET-010, spec §11): search narrows by
 // address, the count follows the search, rows order oldest first, copy
 // links resolve against the running origin only when a link exists, and
 // the avatar starts from the first address character.
-import type { WorkspaceInvitation } from "@pidash/api-client";
+import type { WorkspaceInvitation } from "@open-dash/api-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {

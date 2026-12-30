@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Mark chooser for a page draft (parity/specs/pages.md §3.6 and §5.2,
@@ -8,7 +8,7 @@
 // through the settings area's shared emblem catalogue and the lazy symbol
 // wrapper rather than keeping a second copy of either.
 
-import { Button, Input, Popover } from "@pidash/kit";
+import { Button, Input, Popover } from "@open-dash/kit";
 import * as React from "react";
 
 import {

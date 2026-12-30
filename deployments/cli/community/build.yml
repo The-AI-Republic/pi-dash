@@ -2,25 +2,25 @@
 # The old frontends (web, space, admin) are frozen and never built here.
 services:
   web_new:
-    image: ${DOCKERHUB_USER:-local}/pi-dash-web-new:${APP_RELEASE:-latest}
+    image: ${DOCKERHUB_USER:-local}/open-dash-web-new:${APP_RELEASE:-latest}
     build:
       context: ../../
       dockerfile: apps/web_new/Dockerfile.web-new
 
   live:
-    image: ${DOCKERHUB_USER:-local}/pi-dash-live:${APP_RELEASE:-latest}
+    image: ${DOCKERHUB_USER:-local}/open-dash-live:${APP_RELEASE:-latest}
     build:
       context: ../../
       dockerfile: apps/live/Dockerfile.live
 
   api:
-    image: ${DOCKERHUB_USER:-local}/pi-dash-api:${APP_RELEASE:-latest}
+    image: ${DOCKERHUB_USER:-local}/open-dash-api:${APP_RELEASE:-latest}
     build:
       context: ../../
       dockerfile: rust-api/Dockerfile.api
 
   proxy:
-    image: ${DOCKERHUB_USER:-local}/pi-dash-proxy:${APP_RELEASE:-latest}
+    image: ${DOCKERHUB_USER:-local}/open-dash-proxy:${APP_RELEASE:-latest}
     build:
       context: ../../apps/proxy
       dockerfile: Dockerfile.ce

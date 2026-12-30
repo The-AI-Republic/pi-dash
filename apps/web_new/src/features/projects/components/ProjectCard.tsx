@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project card (SHELL-032 through SHELL-039). Identity, visibility,
@@ -11,8 +11,8 @@
 // fire on archived cards. Archived cards collapse to a muted branch
 // with inline restore and delete for project admins.
 import { Link } from "@tanstack/react-router";
-import type { ProjectDetails, WorkspaceMember } from "@pidash/api-client";
-import { ContextMenu, IconButton, Menu, cn } from "@pidash/kit";
+import type { ProjectDetails, WorkspaceMember } from "@open-dash/api-client";
+import { ContextMenu, IconButton, Menu, cn } from "@open-dash/kit";
 import { Check, Ellipsis, Lock, Settings, Star } from "lucide-react";
 import * as React from "react";
 

@@ -5,6 +5,7 @@ name: Branding check
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - "apps/**"
@@ -19,8 +20,15 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its older run. Other events get a group of
+# their own (run_id), so they run exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   branding:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Branding check
     runs-on: ubuntu-latest
     timeout-minutes: 5

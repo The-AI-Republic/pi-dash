@@ -389,7 +389,7 @@
     "create_cloud_agent_409": {
       "status": 409,
       "body": {
-        "error": "Pi Dash Cloud Agent is not currently available",
+        "error": "Open Dash Cloud Agent is not currently available",
         "code": "cloud_agent_unavailable"
       }
     },
@@ -942,7 +942,7 @@
     "patch_cloud_agent_409": {
       "status": 409,
       "body": {
-        "error": "Pi Dash Cloud Agent is not currently available",
+        "error": "Open Dash Cloud Agent is not currently available",
         "code": "cloud_agent_unavailable"
       }
     },

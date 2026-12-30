@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One analytics tab (parity/specs/analytics.md §§1, 4, ANL-001,
@@ -10,7 +10,7 @@
 // on-mount read inside the screen (spec §16.6).
 
 import { createFileRoute } from "@tanstack/react-router";
-import { Button, Skeleton } from "@pidash/kit";
+import { Button, Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { AnalyticsScreen } from "../../../../features/analytics/components/AnalyticsScreen.js";

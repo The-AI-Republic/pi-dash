@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project-create helpers (SHELL-040, SHELL-041, SHELL-042; written
@@ -7,7 +7,7 @@
 // prefill, client-side validation, duplicate-error mapping and the
 // single-POST payload. The payload carries no cover keys at all:
 // creation never uploads, confirms or patches a cover (SHELL-042).
-import { isApiError, type ProjectCreateInput } from "@pidash/api-client";
+import { isApiError, type ProjectCreateInput } from "@open-dash/api-client";
 
 /** Longest project name the server stores. */
 export const CREATE_NAME_MAX_LENGTH = 255;

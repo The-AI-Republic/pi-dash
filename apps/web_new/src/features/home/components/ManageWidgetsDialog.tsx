@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Manage-widgets dialog (SHELL-018–019; written from parity/specs/shell.md
@@ -13,8 +13,8 @@
 import { GripVertical } from "lucide-react";
 import * as React from "react";
 
-import type { HomeWidgetKey } from "@pidash/api-client";
-import { Dialog, Skeleton } from "@pidash/kit";
+import type { HomeWidgetKey } from "@open-dash/api-client";
+import { Dialog, Skeleton } from "@open-dash/kit";
 
 import { useWidgetPrefs } from "../api/widgetPrefs.js";
 import { useReorderWidget, useToggleWidget } from "../api/widgetUpdates.js";

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // "Is this <label>? Replace it" (design §4.10) against a fake host, server
@@ -9,8 +9,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     listReplaceCandidates: vi.fn(),
@@ -26,7 +26,7 @@ import {
   listWorkspaces,
   mergeDevMachineInto,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { AgentRuntimeApi, DaemonDiscovery, DaemonLocalRunner } from "../../../core/platform/index.js";
 import {
@@ -272,11 +272,11 @@ describe("replace-machine prompt", () => {
     };
     const original = runtime.addPidashAgentRunner.bind(runtime);
     runtime.addPidashAgentRunner = async (input: { workspace: string; project: string }) => {
-      if (input.project === "WEB") throw new Error("Pi Dash Agent unavailable");
+      if (input.project === "WEB") throw new Error("Open Dash Agent unavailable");
       return original(input);
     };
     const outcome = await replaceMachine((await findReplacePrompt("u-1", world.deps))!, world.deps);
-    expect(outcome.failed).toEqual([{ project: "acme/WEB", error: "Pi Dash Agent unavailable" }]);
+    expect(outcome.failed).toEqual([{ project: "acme/WEB", error: "Open Dash Agent unavailable" }]);
     expect(outcome.restored).toEqual(["acme/API"]);
   });
 
@@ -298,7 +298,7 @@ describe("replace-machine prompt", () => {
         working_dir: "/home/u/pidash/acme/WEB",
         agent: "engine",
       });
-      throw new Error("the Pi Dash Agent is already on for WEB in acme");
+      throw new Error("the Open Dash Agent is already on for WEB in acme");
     };
     const outcome = await replaceMachine((await findReplacePrompt("u-1", world.deps))!, world.deps);
     expect(outcome.restored).toEqual(["acme/WEB"]);

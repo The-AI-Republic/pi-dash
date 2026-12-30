@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Projects-list header (SHELL-043, SHELL-044). Breadcrumb trail, the
@@ -10,7 +10,7 @@
 // and filter nodes with one hidden per breakpoint, as in the old app,
 // so drivers always act on the visible instance. Every list crumb
 // renders as text.
-import { Breadcrumbs, Button } from "@pidash/kit";
+import { Breadcrumbs, Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

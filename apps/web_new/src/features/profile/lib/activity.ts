@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Activity row presentation (parity/specs/profile.md §1 and §3, PROF-005
@@ -8,7 +8,7 @@
 // route by its short key. Rows whose work item was not serialised still
 // render their sentence without a link.
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 
 /** Human names for the fields an activity row can change. */
 const FIELD_NAMES: Record<string, string> = {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Execution-target picker (parity/specs/issues.md §17, ISS-218;
@@ -12,7 +12,7 @@
 // inline; the default pod carries a tag. Picks map onto the issue
 // execution-target patch. Reads resolve lazily on open; a caller that
 // has to name an existing target before the popup opens preloads them.
-import { Badge, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Badge, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Container, Server } from "lucide-react";
 import * as React from "react";
 

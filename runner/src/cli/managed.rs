@@ -1,8 +1,8 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! `pidash __managed` — provisioning verbs for the Pi Dash desktop app.
+//! `pidash __managed` — provisioning verbs for the Open Dash desktop app.
 //!
 //! The desktop app bundles this binary and needs to do what `pidash auth
 //! login` + `pidash runner add` do, without a terminal. Rather than
@@ -14,7 +14,7 @@
 //! Everything here is ordinary runner machinery: the same `[cli].token` write
 //! `auth login` performs, the same `create_runner` call `runner add` makes, the
 //! same `[[runner]]` block. The only additions are the managed Codex fields,
-//! which point the bundled engine at Pi Dash's own config and credential
+//! which point the bundled engine at Open Dash's own config and credential
 //! instead of the user's.
 //!
 //! Hidden because these are not a supported way to configure a runner by hand:
@@ -122,7 +122,7 @@ pub async fn run(args: ManagedArgs, paths: &Paths) -> Result<()> {
         ManagedCommand::Rebind(a) => set_engine_paths(paths, &a, None),
         ManagedCommand::ModelToken(a) => {
             let token = std::fs::read_to_string(&a.file)
-                .context("managed model credential unavailable; reconnect Pi Dash Desktop")?;
+                .context("managed model credential unavailable; reconnect Open Dash Desktop")?;
             let token = token.trim();
             if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
                 anyhow::bail!("managed model credential is empty or malformed");
@@ -205,7 +205,7 @@ async fn enroll(args: EnrollArgs, paths: &Paths) -> Result<()> {
         },
     )
     .await
-    .context("registering the managed runner with Pi Dash")?;
+    .context("registering the managed runner with Open Dash")?;
 
     let applied = runner_ops::apply_enroll_response(
         paths,

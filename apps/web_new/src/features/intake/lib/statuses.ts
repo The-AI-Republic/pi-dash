@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake status vocabulary for the list surface (parity/specs/intake.md
@@ -7,7 +7,7 @@
 // option set is tab-dependent: Open offers Pending and Snoozed, Closed
 // the three resolved statuses in the tab's own wire order.
 
-import { INTAKE_STATUS, type IntakeStatus } from "@pidash/api-client";
+import { INTAKE_STATUS, type IntakeStatus } from "@open-dash/api-client";
 
 import type { IntakeTab } from "./tabs.js";
 

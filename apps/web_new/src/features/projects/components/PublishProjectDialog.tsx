@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Publish dialog (parity/specs/project-settings-lifecycle.md §PSET-016).
@@ -9,7 +9,7 @@
 // unpublishing has its own progress state. Written from the spec; the
 // public board itself belongs to the spaces area.
 
-import { Button, Dialog, Input, Skeleton, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Skeleton, Switch } from "@open-dash/kit";
 import { Copy, ExternalLink } from "lucide-react";
 import * as React from "react";
 

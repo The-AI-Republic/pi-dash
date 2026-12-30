@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake trail (parity/specs/intake.md INT-001): workspace, project,
@@ -6,7 +6,7 @@
 // the canonical intake address, so the trail doubles as a way back to
 // the list from a detail selection.
 
-import { Breadcrumbs } from "@pidash/kit";
+import { Breadcrumbs } from "@open-dash/kit";
 import * as React from "react";
 
 import { INTAKE_AREA_LABEL } from "../lib/title.js";

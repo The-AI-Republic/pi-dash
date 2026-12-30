@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar visibility rail (parity/specs/agents.md §5, AGT-016). One
@@ -7,7 +7,7 @@
 // occurrences read stays the same, and narrow screens drop the rail
 // entirely because the grid needs the width.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export interface RailCalendar {

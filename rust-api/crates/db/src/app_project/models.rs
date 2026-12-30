@@ -340,8 +340,8 @@ pub mod project {
         pub fn choices() -> &'static [(&'static str, &'static str)] {
             &[
                 ("local_runner", "Local Runner"),
-                ("cloud_agent", "Pi Dash Cloud Agent"),
-                ("managed_runner", "Pi Dash Agent"),
+                ("cloud_agent", "Open Dash Cloud Agent"),
+                ("managed_runner", "Open Dash Agent"),
             ]
         }
     }
@@ -2007,8 +2007,8 @@ mod tests {
             AgentExecutorKind::choices(),
             &[
                 ("local_runner", "Local Runner"),
-                ("cloud_agent", "Pi Dash Cloud Agent"),
-                ("managed_runner", "Pi Dash Agent"),
+                ("cloud_agent", "Open Dash Cloud Agent"),
+                ("managed_runner", "Open Dash Agent"),
             ]
         );
         assert_eq!(deploy_board::TYPE_CHOICES.len(), 7);

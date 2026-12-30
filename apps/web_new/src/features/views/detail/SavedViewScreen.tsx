@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project view detail screen (parity/specs/views.md §7, VIEW-021–024, 028;
@@ -19,8 +19,8 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { Project, SavedView, SavedViewList } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { Project, SavedView, SavedViewList } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

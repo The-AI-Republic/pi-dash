@@ -993,7 +993,7 @@ mod tests {
         // `deadline` only when `run_config.sample` is truthy.
         let sample = serde_json::json!({
             "file_name": "hello-pidash.txt",
-            "expected_content": "Hello from Pi Dash!",
+            "expected_content": "Hello from Open Dash!",
         });
         let mut config = Map::new();
         config.insert("sample".to_string(), sample.clone());

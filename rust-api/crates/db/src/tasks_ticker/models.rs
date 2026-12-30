@@ -296,7 +296,7 @@ pub const OUTCOME_MODE_DIRECTIVES: &[(&str, &str)] = &[
         "create_issue",
         "## Work mode: create issues\n\
          \n\
-         For each distinct finding, file a Pi Dash issue with the `pidash` CLI:\n\
+         For each distinct finding, file an Open Dash issue with the `pidash` CLI:\n\
          \x20   pidash issue create --project <PROJ> --title \"<short summary>\" \\\n\
          \x20       --description \"<file path, line range, evidence, severity, suggested fix>\"\n\
          Before creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.",
@@ -305,14 +305,14 @@ pub const OUTCOME_MODE_DIRECTIVES: &[(&str, &str)] = &[
         "apply_fix",
         "## Work mode: apply fix\n\
          \n\
-         For each finding you are confident about, implement the fix and open a pull request for human review \u{2014} do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create a Pi Dash issue describing the finding instead (same form as create-issue mode).",
+         For each finding you are confident about, implement the fix and open a pull request for human review \u{2014} do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create an Open Dash issue describing the finding instead (same form as create-issue mode).",
     ),
     (
         "fix_and_review",
         "## Work mode: file issue and delegate fix\n\
          \n\
          Do NOT modify code or open a pull request in this run \u{2014} the fix is delegated to the issue agent. For each distinct finding, do ALL of the following:\n\
-         1. File a Pi Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n\
+         1. File an Open Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n\
          \x20   pidash issue create --project <PROJ> --title \"<short summary>\" \\\n\
          \x20       --description \"<agent-ready technical details>\"\n\
          2. Move the issue to In Progress \u{2014} this automatically delegates it to the coding agent, which implements the fix and opens a pull request for human review:\n\

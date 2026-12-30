@@ -1,6 +1,6 @@
 # 08 — Cloud ↔ Runner Protocol
 
-This is the one **external, versioned contract** in Pi Dash. The web frontend ↔ Rust API surface ships together and can change freely. The runner does not — it lives on user machines, may be running an older release than the cloud, and must keep working long enough to auto-update.
+This is the one **external, versioned contract** in Open Dash. The web frontend ↔ Rust API surface ships together and can change freely. The runner does not — it lives on user machines, may be running an older release than the cloud, and must keep working long enough to auto-update.
 
 The schema lives in `runner/src/cloud/protocol.rs` (runner side) and is implemented by the Rust handlers in `rust-api/crates/services/src/runner_*` + `rust-api/crates/api/` (cloud side). Both sides ship together when version bumps happen — but they tolerate version skew for the auto-update grace period.
 

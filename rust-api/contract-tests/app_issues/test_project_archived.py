@@ -144,6 +144,37 @@ def test_archived_patch_409(clients, seed, archived_project):
         _assert_archived_body(response, archived_project)
 
 
+def test_archived_put_409(clients, seed, archived_project):
+    """OPENDASH-511 (DIFF-82): PUT on an archived project matches PATCH."""
+    admin = clients["admin"]
+    guest = clients["guest"]
+    outsider = clients["outsider"]
+    ws, pid, i1 = seed["ws_slug"], seed["project"], seed["issue1"]
+    url = f"{_issue(ws, pid, i1)}/"
+
+    patch_resp = admin.patch(url, json={"name": "Nope"})
+    put_resp = admin.put(url, json={"name": "Nope"})
+    assert put_resp.status_code == expect("DIFF-82", django=404, rust=409)
+    if put_resp.status_code == 409:
+        _assert_archived_body(put_resp, archived_project)
+        assert put_resp.json() == patch_resp.json()
+
+    # Archived check runs before validation (empty body missing `name`).
+    put_invalid = admin.put(url, json={})
+    assert put_invalid.status_code == expect("DIFF-82", django=404, rust=409)
+    if put_invalid.status_code == 409:
+        _assert_archived_body(put_invalid, archived_project)
+
+    # Role gate runs before the archived-project check, matching PATCH.
+    for client in (guest, outsider):
+        patch_denied = client.patch(url, json={"name": "Nope"})
+        put_denied = client.put(url, json={"name": "Nope"})
+        assert patch_denied.status_code == 403
+        assert put_denied.status_code == expect("DIFF-82", django=404, rust=403)
+        if put_denied.status_code == 403:
+            assert put_denied.json() == patch_denied.json()
+
+
 def test_archived_comments_409(clients, seed, archived_project):
     admin = clients["admin"]
     ws, pid, i1 = seed["ws_slug"], seed["project"], seed["issue1"]

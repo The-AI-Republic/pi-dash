@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail work-item count badge (parity/specs/modules.md §8.1,
 // MOD-029). The loaded list total with the pinned explanatory
 // tooltip; absent while the module holds no work items.
 
-import { Badge, Tooltip } from "@pidash/kit";
+import { Badge, Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { moduleBadgeTooltip } from "../lib/moduleDetail.js";

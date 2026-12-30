@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar geometry for parity/specs/agents.md §5 (AGT-015/016). One
@@ -8,7 +8,7 @@
 // here is pure so the grids, the window maths and the drawer share one
 // notion of "which day is this firing on".
 
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One plan card (parity/specs/workspace-settings.md §29/§30, WSET-029/030).
@@ -6,7 +6,7 @@
 // its action opens the external pricing or sales page in a new tab and
 // leaves the page untouched. Presentational: the page holds the state.
 
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import { ArrowUpRight } from "lucide-react";
 import * as React from "react";
 

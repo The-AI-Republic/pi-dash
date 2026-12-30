@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Failure paths of the reuse-first writes: a failed create keeps its own
 // error when the follow-up read also fails, and a create the server
 // refuses because the slug was taken meanwhile reads as "taken".
-import { ApiError, type ApiClient, type Workspace } from "@pidash/api-client";
+import { ApiError, type ApiClient, type Workspace } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -15,8 +15,8 @@ const api = vi.hoisted(() => ({
   createProject: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...actual, ...api };
 });
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Recovery logic. Pure mappings for the forgot/reset/set-password pages:
@@ -7,7 +7,7 @@
 // parity/specs/auth.md AUTH-010 and AUTH-012-014; the token-banner phrases
 // match the oracle pins in e2e/parity/auth/sign-up-recovery.spec.ts.
 
-import { isApiError } from "@pidash/api-client";
+import { isApiError } from "@open-dash/api-client";
 
 import { describeAuthError } from "./authErrors.js";
 import { isStrongSecret } from "./passwordStrength.js";

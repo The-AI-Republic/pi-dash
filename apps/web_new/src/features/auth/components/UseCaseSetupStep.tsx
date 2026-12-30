@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Use-case onboarding step (AUTH-033). At least one shared-list use case
@@ -7,7 +7,7 @@
 // instances. A failed save toasts but still advances. Written from
 // parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useProfile } from "../../../core/session/index.js";
@@ -56,9 +56,9 @@ export function UseCaseSetupStep({ onAdvance }: UseCaseSetupStepProps): React.Re
     <section aria-labelledby="use-case-heading" className="flex flex-col gap-(--space-6)">
       <div className="flex flex-col gap-(--space-2)">
         <h1 id="use-case-heading" className="text-h2 text-(--text)">
-          What brings you to Pi Dash?
+          What brings you to Open Dash?
         </h1>
-        <p className="text-body text-(--text-muted)">Choose everything you plan to use Pi Dash for.</p>
+        <p className="text-body text-(--text-muted)">Choose everything you plan to use Open Dash for.</p>
       </div>
 
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-(--space-4)">

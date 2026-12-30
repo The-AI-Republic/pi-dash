@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -1368,7 +1368,7 @@ def _seed_agent_run(db_conn, chain, pod_id, issue_id):
 
 
 def test_rust_hard_delete_pod_unassigns_live_issue(db_conn):
-    """NEWPIDASH-457 replay (DIFF-80): tombstoned pod + LIVE assigned issue.
+    """NEWPIDASH-457 replay (DIFF-84): tombstoned pod + LIVE assigned issue.
 
     Diverges from ``test_hard_delete_protect_fails_loudly`` (which keeps
     pinning the frozen Django ``ProtectedError``): Django declares
@@ -1398,7 +1398,7 @@ def test_rust_hard_delete_pod_unassigns_live_issue(db_conn):
 
 
 def test_rust_hard_delete_project_with_chat_session(db_conn):
-    """NEWPIDASH-457 replay (DIFF-80): due project whose pod has a session.
+    """NEWPIDASH-457 replay (DIFF-84): due project whose pod has a session.
 
     The prod shape: a soft-deleted project past retention whose pod still
     owns an agent chat session (plus a run, a runner and an assigned

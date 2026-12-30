@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -65,7 +65,7 @@ export const NOTICE_REQUIREMENTS = [
   ["points at the license text", /LICENSE\.txt/],
   ["reproduces the upstream Plane copyright notice verbatim", { test: (t) => t.includes(UPSTREAM_NOTICE) }],
   ["links the upstream project", /github\.com\/makeplane\/plane/],
-  ["lists the bundled Pi Dash Agent (Codex, Apache-2.0) and its NOTICE", /Codex[\s\S]*Apache-2\.0[\s\S]*NOTICE/],
+  ["lists the bundled Open Dash Agent (Codex, Apache-2.0) and its NOTICE", /Codex[\s\S]*Apache-2\.0[\s\S]*NOTICE/],
   [
     "lists bwrap (LGPL-2.0-or-later) with its license text and source offer",
     /bwrap[\s\S]*LGPL-2\.0-or-later[\s\S]*bwrap\.COPYING[\s\S]*source offer/,

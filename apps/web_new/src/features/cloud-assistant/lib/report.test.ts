@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sign-in outcomes (CLOUD-033): each way the flow can end reports its own
 // title and body, and a provider detail wins over the generic failure copy.
 import { describe, expect, it } from "vitest";
 
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 
 import { finishNotice, startFailureNotice } from "./report.js";
 

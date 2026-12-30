@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom palette designer (shell spec, SHELL-095). Edits the brand and
@@ -8,7 +8,7 @@
 // profile area mounts this beside its appearance rows; the palette's
 // Custom theme option is owned by the palette entries slice.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import type { CustomPalette } from "./theme.js";

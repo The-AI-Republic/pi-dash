@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Completed-cycle prompt above the issues list (parity/specs/issues.md
@@ -6,7 +6,7 @@
 // holds work that could move, the row also offers handing that work to
 // a cycle that is still running.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { CircleAlert } from "lucide-react";
 import * as React from "react";
 

@@ -1,6 +1,6 @@
-# Pi Dash MCP connector
+# Open Dash MCP connector
 
-The Pi Dash MCP connector exposes work items, projects, comments and workpads to
+The Open Dash MCP connector exposes work items, projects, comments and workpads to
 MCP-capable AI clients (e.g. Claude) as tools. It is a thin wrapper over the same
 public REST surface (`/api/v1/`) that the `pidash` CLI uses, so tool responses
 mirror the REST serializers documented below.

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run setup checklist page (/god-mode/setup/). It shows the steps
@@ -10,7 +10,7 @@
 // previous submit already made. setupChecklist.ts and
 // setupChecklistApi.ts hold the rules; the sample step lives in
 // SetupSampleStep.tsx.
-import { Badge, Button, Input, Spinner } from "@pidash/kit";
+import { Badge, Button, Input, Spinner } from "@open-dash/kit";
 import { Check } from "lucide-react";
 import * as React from "react";
 
@@ -70,13 +70,13 @@ export function AdminSetupChecklistPage(): React.ReactElement {
         data-testid="setup-app-sign-in"
         className="flex flex-col items-start gap-(--space-3) rounded-(--radius-card) border border-(--border) bg-(--surface) p-(--space-4)"
       >
-        <h2 className="text-emphasis text-(--text)">Sign in to Pi Dash first</h2>
+        <h2 className="text-emphasis text-(--text)">Sign in to Open Dash first</h2>
         <p className="text-body text-(--text-muted)">
-          You are signed in to God Mode, but workspaces and projects belong to your Pi Dash account, which has its own
+          You are signed in to God Mode, but workspaces and projects belong to your Open Dash account, which has its own
           sign-in. Sign in with the same email, and you will come straight back to this checklist.
         </p>
         <a href={SETUP_APP_SIGN_IN_HREF} className="text-body font-medium text-(--accent) hover:underline">
-          Sign in to Pi Dash
+          Sign in to Open Dash
         </a>
       </div>
     );

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The single module analytics sidebar (parity/specs/modules.md §1.3,
@@ -13,9 +13,9 @@
 // insert the progress section below these fields, and slice M's links
 // section closes the tree below it.
 
-import { Button, IconButton, Skeleton } from "@pidash/kit";
+import { Button, IconButton, Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
-import type { ApiClient, ModuleStatus } from "@pidash/api-client";
+import type { ApiClient, ModuleStatus } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 

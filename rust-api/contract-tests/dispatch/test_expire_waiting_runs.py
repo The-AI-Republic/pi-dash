@@ -55,7 +55,7 @@ NOT_CONNECTED = "desktop_not_connected"
 # ``classify(error, error_code="desktop_not_connected")``.
 RUNNER_OFFLINE = "runner_offline"
 NEVER_CAME_ONLINE = (
-    "Pi Dash Agent never came online for this run. "
+    "Open Dash Agent never came online for this run. "
     "Open the desktop app and run the issue again."
 )
 

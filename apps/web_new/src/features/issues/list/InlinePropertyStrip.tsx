@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared inline property strip (parity/specs/issues.md §2, ISS-014).
@@ -9,8 +9,8 @@
 // items and completed cycles render the whole strip disabled. The list
 // and board cards reuse this component.
 
-import type { IssueListItem, State } from "@pidash/api-client";
-import { cn } from "@pidash/kit";
+import type { IssueListItem, State } from "@open-dash/api-client";
+import { cn } from "@open-dash/kit";
 import { CalendarDays, Hash, Link2, MessageSquare, Paperclip, Users } from "lucide-react";
 import * as React from "react";
 

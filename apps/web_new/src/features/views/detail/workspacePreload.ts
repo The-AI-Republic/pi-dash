@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace detail preload (parity/specs/views.md §11, VIEW-038/040).
@@ -8,7 +8,7 @@
 // the empty-card and filter chunks. Every miss settles into the screen's
 // own states (missing, error, skeleton); data never rejects navigation.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {

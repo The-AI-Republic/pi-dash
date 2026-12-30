@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module delete confirmation (parity/specs/modules.md §7.5, MOD-025). The
@@ -11,8 +11,8 @@
 // untouched; every other failure reports the server's sentence.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog } from "@pidash/kit";
-import { deleteModule, type ModuleRow } from "@pidash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
+import { deleteModule, type ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

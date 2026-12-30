@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen } from "@testing-library/react";
@@ -44,7 +44,7 @@ describe("RuntimeSignOutDialog", () => {
     render(<RuntimeSignOutDialog />);
     const pending = confirmRuntimeSignOut();
     expect(await screen.findByText("Sign out?")).toBeVisible();
-    expect(screen.queryByRole("switch", { name: "Also sign out Pi Dash on this computer" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Also sign out Open Dash on this computer" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await expect(pending).resolves.toEqual({ deleteChatHistory: false, signOutComputer: false });
   });

@@ -23,7 +23,7 @@ use clap::{Parser, Subcommand};
 use std::net::SocketAddr;
 
 #[derive(Debug, Parser)]
-#[command(name = "pidash-api", about = "Pi Dash Rust backend")]
+#[command(name = "pidash-api", about = "Open Dash Rust backend")]
 struct Cli {
     #[command(subcommand)]
     mode: Mode,

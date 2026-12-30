@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Root startup gate (parity/specs/workspace-settings.md §34-35,
@@ -12,7 +12,7 @@
 // until the single read settles; the gate then hands control to the router
 // and does not remount on navigation.
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { unreachableDesktopServer } from "./MaintenanceScreen.js";

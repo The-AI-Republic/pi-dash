@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -60,7 +60,7 @@ pub enum IssueCommand {
     },
     /// Create a new work item under a project. If `--project` is omitted,
     /// the CLI uses PIDASH_PROJECT_ID, local config default_project, or
-    /// the workspace default project from Pi Dash cloud. Prints the created
+    /// the workspace default project from Open Dash cloud. Prints the created
     /// work item as JSON: the server payload (`id`, `project`, `sequence_id`,
     /// `name`, `state`, …, and `url` when the deployment has a web base URL)
     /// plus `identifier` (`PROJ-123`). `--output id` prints only the
@@ -89,7 +89,7 @@ pub enum IssueCommand {
     /// starting similar work.
     Search(SearchArgs),
     /// Attach a GitHub pull request or GitLab merge request to a work item so
-    /// Pi Dash links it and tracks its status. Idempotent; one issue may have
+    /// Open Dash links it and tracks its status. Idempotent; one issue may have
     /// many code reviews, but one code review attaches to exactly one issue.
     AttachReview(AttachReviewArgs),
     /// Attach a GitHub pull request to a work item. Alias of `attach-review`
@@ -304,8 +304,8 @@ pub struct CreateArgs {
 
     /// Labels to attach — comma-separated names (case-insensitive) and/or
     /// UUIDs, e.g. `--label bug,frontend`. Every label must already exist in
-    /// the project; list them with `pidash label list` and create missing
-    /// ones with `pidash label create`.
+    /// the project; list them with `opendash label list` and create missing
+    /// ones with `opendash label create`.
     #[arg(long)]
     pub label: Option<String>,
 
@@ -324,7 +324,7 @@ pub struct CreateArgs {
 
     /// Assign a person — a UUID, display name, email or full name
     /// (case-insensitive). Repeatable for several assignees. Every value
-    /// must be a member of the project (`pidash member list`); an unknown
+    /// must be a member of the project (`opendash member list`); an unknown
     /// one is an error and nothing is created. Assigning a person never
     /// starts an agent run.
     #[arg(long = "assignee", value_name = "USER")]

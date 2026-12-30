@@ -849,7 +849,7 @@ const PROTECT_FKS: &[(&str, &str)] = &[
 ];
 
 /// `(child_table, fk_column)` pairs the hard-delete Collector emulation
-/// treats as CASCADE although Django declares them `PROTECT` (DIFF-80):
+/// treats as CASCADE although Django declares them `PROTECT` (DIFF-84):
 /// the pod-scoped non-nullable dependents. A tombstoned pod's project can
 /// never be hard-deleted while these block it — the nightly job fails on
 /// `agent_chat_session.pod_id`, then would fail the same way on
@@ -871,7 +871,7 @@ const HARD_DELETE_CASCADE_FKS: &[(&str, &str)] = &[
 ];
 
 /// `(child_table, fk_column)` pairs the hard-delete Collector emulation
-/// treats as SET_NULL although Django declares them `PROTECT` (DIFF-80):
+/// treats as SET_NULL although Django declares them `PROTECT` (DIFF-84):
 /// nullable pod references that must survive the pod. Unassigning a live
 /// issue from its deleted pod is the established shape
 /// (`scheduler_bindings.pod_id` is `SET_NULL` in `_meta` for exactly this
@@ -964,7 +964,7 @@ impl ReverseRelation {
     /// this (Python's `else` stamps through `PROTECT`); the hard-delete
     /// Collector emulation fails the model pass on any referencing row —
     /// except the [`HARD_DELETE_CASCADE_FKS`] / [`HARD_DELETE_SET_NULL_FKS`]
-    /// overrides (DIFF-80), which [`classify_delete_edges`] routes before
+    /// overrides (DIFF-84), which [`classify_delete_edges`] routes before
     /// consulting this.
     pub fn is_protect(&self) -> bool {
         PROTECT_FKS
@@ -972,7 +972,7 @@ impl ReverseRelation {
             .any(|(table, column)| *table == self.child_table && *column == self.fk_column)
     }
 
-    /// True for the [`HARD_DELETE_CASCADE_FKS`] pairs (DIFF-80):
+    /// True for the [`HARD_DELETE_CASCADE_FKS`] pairs (DIFF-84):
     /// pod-scoped `PROTECT` edges the hard-delete emulation collects as
     /// CASCADE. Hard-delete-only: consulted solely by
     /// [`classify_delete_edges`], never by the soft-delete walk (which
@@ -983,7 +983,7 @@ impl ReverseRelation {
             .any(|(table, column)| *table == self.child_table && *column == self.fk_column)
     }
 
-    /// True for the [`HARD_DELETE_SET_NULL_FKS`] pairs (DIFF-80):
+    /// True for the [`HARD_DELETE_SET_NULL_FKS`] pairs (DIFF-84):
     /// nullable `PROTECT` edges the hard-delete emulation nulls instead
     /// of blocking on. Hard-delete-only, like [`Self::is_hard_delete_cascade`].
     pub fn is_hard_delete_set_null(&self) -> bool {
@@ -1557,7 +1557,7 @@ pub async fn load_fk_details(pool: &PgPool) -> Result<Vec<FkEdge>, sqlx::Error> 
 
 /// Bucket every edge by Django `on_delete` as `(cascade, set_null,
 /// protect)`, using the [`ReverseRelation`] classifiers (the `_meta`
-/// mirrors, not the bare `NO ACTION` DDL) — with the DIFF-80 hard-delete
+/// mirrors, not the bare `NO ACTION` DDL) — with the DIFF-84 hard-delete
 /// overrides routed first: [`HARD_DELETE_CASCADE_FKS`] pod edges collect
 /// as CASCADE, [`HARD_DELETE_SET_NULL_FKS`] nullable edges null instead
 /// of blocking. `DO_NOTHING` edges are
@@ -1575,10 +1575,10 @@ pub fn classify_delete_edges(
         if relation.is_do_nothing() {
             continue;
         } else if relation.is_hard_delete_cascade() {
-            // DIFF-80: pod-scoped PROTECTs collect with the pod.
+            // DIFF-84: pod-scoped PROTECTs collect with the pod.
             cascade.push(edge.clone());
         } else if relation.is_hard_delete_set_null() || relation.is_set_null() {
-            // DIFF-80 nullable pod references null like any SET_NULL edge.
+            // DIFF-84 nullable pod references null like any SET_NULL edge.
             set_null.push(edge.clone());
         } else if relation.is_protect() {
             protect.push(edge.clone());
@@ -2678,7 +2678,7 @@ mod tests {
 
     #[test]
     fn classify_routes_pod_protect_overrides_to_delete_and_null() {
-        // NEWPIDASH-457 (DIFF-80): the pod-scoped PROTECT edges no longer
+        // NEWPIDASH-457 (DIFF-84): the pod-scoped PROTECT edges no longer
         // block hard-delete. Non-nullable dependents collect as CASCADE;
         // the nullable issue assignment nulls instead.
         let schema = SchemaInfo::default();
@@ -2710,7 +2710,7 @@ mod tests {
 
     #[test]
     fn pod_overrides_keep_protect_ground_truth_at_relation_level() {
-        // DIFF-80 routes in classify_delete_edges only: the `_meta` mirror
+        // DIFF-84 routes in classify_delete_edges only: the `_meta` mirror
         // still reports PROTECT, so the soft-delete walk keeps its parity
         // CASCADE branch for these edges.
         for (table, column) in HARD_DELETE_CASCADE_FKS

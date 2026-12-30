@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-183): AI dev machines, runner detail, agent
@@ -13,6 +13,7 @@
 // REST endpoints. Empty/loading/error surfaces use test-only network
 // shaping; the scratch stack runs no live runner daemon.
 import { test, expect } from "../fixtures";
+import { PRODUCT_NAME } from "../../../src/features/instance/brand";
 import type { ParityDriver, ParitySeedFacts } from "../drivers/parity-driver";
 import {
   signInSession,
@@ -506,7 +507,7 @@ test(
           // The rebuild's copy names both credentials and the engine.
           expect(modal?.title).toContain("Remove this computer");
           expect(modal?.body).toContain("revokes both");
-          expect(modal?.body).toContain("Pi Dash Agent");
+          expect(modal?.body).toContain(`${PRODUCT_NAME} Agent`);
           expect(modal?.body).toContain("Nothing is uninstalled");
         } else {
           expect(modal?.title).toContain("Delete");
@@ -620,7 +621,7 @@ test(
       expect(byLabel.get("macOS / Linux")?.downloadHref).toBeNull();
       expect(byLabel.get("Windows (PowerShell)")?.downloadHref).toBeNull();
       const msiHref = byLabel.get("Windows (MSI)")?.downloadHref ?? "";
-      expect(msiHref).toContain("releases/download/pidash-v");
+      expect(msiHref).toContain("releases/download/opendash-v");
       expect(msiHref.endsWith(".msi")).toBe(true);
     });
 

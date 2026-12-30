@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Delete confirmation for an already-shelved page
@@ -7,7 +7,7 @@
 // cancelling only closes. The body names the page and states the deletion
 // is permanent and cannot be undone; the oracle reads both literally.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { pageDisplayTitle } from "../lib/pageList.js";

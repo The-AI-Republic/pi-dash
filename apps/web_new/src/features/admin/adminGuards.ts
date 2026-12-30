@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Admin route-guard decider (ADM-009, from parity/specs/admin.md §1.9).
@@ -6,7 +6,7 @@
 // admin to general settings, the dashboard tree bounces anyone else to
 // the root. Guards adapt decisions to replace navigations; the loader
 // covers the unresolved check.
-import type { AdminSession } from "@pidash/api-client";
+import type { AdminSession } from "@open-dash/api-client";
 
 import { GOD_MODE_ENTRY } from "./adminErrors.js";
 

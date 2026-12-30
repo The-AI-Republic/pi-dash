@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // CLI device-approval card (AUTH-021, from parity/specs/auth.md). The
@@ -7,7 +7,7 @@
 // form for a confirmation naming the account and workspace, while a
 // failure keeps the form editable with the server detail.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { useApproveDeviceCode } from "../api.js";
@@ -117,7 +117,7 @@ export function DeviceApprovalCard({ initialCode = "" }: DeviceApprovalCardProps
         </Button>
       </form>
       <p className="text-body text-(--text-muted)">
-        Only approve a code you requested yourself by running <code>pidash auth login</code> on a device you control.
+        Only approve a code you requested yourself by running <code>opendash auth login</code> on a device you control.
       </p>
     </section>
   );

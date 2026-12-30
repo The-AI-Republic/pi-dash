@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Card flows (written from parity/specs/cloud.md §6,
@@ -18,7 +18,7 @@ import {
   type OpenhubApp,
   type OpenhubAuthStatus,
   type OpenhubStatus,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

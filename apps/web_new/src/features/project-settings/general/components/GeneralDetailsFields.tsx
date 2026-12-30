@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The General tab's identity fields (parity/specs/project-settings-general.md
@@ -7,7 +7,7 @@
 // list (NEWPIDASH-413). Visibility and timezone are pickers, so they live
 // with their own controls in the form.
 
-import { Button, Combobox, Input, Textarea } from "@pidash/kit";
+import { Button, Combobox, Input, Textarea } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Applied-filters strip (SPC-035/037): one shell per applied facet above
@@ -7,11 +7,11 @@
 // state ids the states fetch does not know render no pill but keep their
 // shell's clear. The strip renders nothing when no facet applies.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
 
-import type { SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardState } from "@open-dash/api-client";
 
 import { StateMarker } from "../layouts/StateMarker.js";
 import type { SpaceBoardFilters } from "../lib/address.js";

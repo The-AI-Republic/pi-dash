@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 const runtime = vi.hoisted(() => ({ client: null as unknown, queryClient: null as unknown }));
 vi.mock("../api/client.js", () => ({ spaceRuntime: runtime }));
 
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 
 import { SpaceBootGate } from "./SpaceBootGate.js";
 
@@ -45,7 +45,7 @@ const bootstrap = {
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",

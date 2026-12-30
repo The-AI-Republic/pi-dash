@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Contract unit tests: each contract parses a representative payload through
@@ -6328,7 +6328,7 @@ describe("cloud sign-in handoff contracts", () => {
 
   it("marks the desktop shell branch", () => {
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: true })).toBe(
-      "https://api.test/api/auth/sign-in/?return_to=%2F&desktop=1"
+      "https://api.test/api/auth/sign-in/?return_to=%2F&desktop=1&desktop_scheme=opendash"
     );
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/" })).not.toContain("desktop=");
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: false })).not.toContain("desktop=");

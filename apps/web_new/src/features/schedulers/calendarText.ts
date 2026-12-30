@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Reader-facing text for the firing calendar and its panel
@@ -6,7 +6,7 @@
 // zone its install stores, so the time shown is the time the schedule
 // means, not the viewer's own clock.
 
-import type { SchedulerBinding, SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerBinding, SchedulerOccurrence } from "@open-dash/api-client";
 
 import { describeStoredRrule } from "./schedule.js";
 

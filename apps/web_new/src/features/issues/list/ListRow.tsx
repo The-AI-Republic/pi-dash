@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One list row (parity/specs/issues.md §2, ISS-013). The row is a real
@@ -10,7 +10,7 @@
 // menu (ISS-060); children inherit the parent's menu context.
 
 import { useQuery } from "@tanstack/react-query";
-import type { IssueListItem, State } from "@pidash/api-client";
+import type { IssueListItem, State } from "@open-dash/api-client";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import * as React from "react";
 

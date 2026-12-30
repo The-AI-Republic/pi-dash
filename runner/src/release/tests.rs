@@ -11,6 +11,7 @@ pub(crate) const TARGET: &str = "x86_64-unknown-linux-gnu";
 pub(crate) const VERSION: &str = "0.1.31";
 pub(crate) const AGENT: &str = "0.153.4";
 pub(crate) const NEW_PIDASH: &[u8] = b"new pidash binary";
+pub(crate) const NEW_OPENDASH: &[u8] = b"new opendash binary";
 
 /// What goes into the fixture archive.
 #[derive(Clone, Copy)]
@@ -29,13 +30,33 @@ impl Payload {
 }
 
 /// Write `pidash-<TARGET>.tar.xz` into `dir`, laid out as cargo-dist does
-/// (`pidash-<target>/pidash` plus `pidash-<target>/engine/<v>/…`).
+/// (`pidash-<target>/pidash` plus `pidash-<target>/engine/<v>/…`): a
+/// `pidash-v` archive from before rev 5, with no `opendash`.
 pub(crate) fn write_archive(dir: &Path, payload: Payload) -> PathBuf {
+    write_line_archive(dir, Line::Pidash, &["pidash"], payload)
+}
+
+/// Write `line`'s archive into `dir` (`<line>-<target>/…`), holding the
+/// executables `commands` (when `payload.binary`) and the engine.
+pub(crate) fn write_line_archive(
+    dir: &Path,
+    line: Line,
+    commands: &[&str],
+    payload: Payload,
+) -> PathBuf {
     let src = dir.join("src");
-    let top = src.join(format!("pidash-{TARGET}"));
+    let top_name = format!("{}-{TARGET}", line.command());
+    let top = src.join(&top_name);
     fs::create_dir_all(&top).unwrap();
     if payload.binary {
-        fs::write(top.join("pidash"), NEW_PIDASH).unwrap();
+        for command in commands {
+            let bytes = if *command == "opendash" {
+                NEW_OPENDASH
+            } else {
+                NEW_PIDASH
+            };
+            fs::write(top.join(command), bytes).unwrap();
+        }
     }
     if payload.agent {
         let engine = top.join("engine").join(AGENT);
@@ -49,13 +70,13 @@ pub(crate) fn write_archive(dir: &Path, payload: Payload) -> PathBuf {
             }
         }
     }
-    let archive = dir.join(crate::pidash_agent::install::archive_name(TARGET));
+    let archive = dir.join(line.archive_name(TARGET));
     let status = Command::new("tar")
         .arg("-cJf")
         .arg(&archive)
         .arg("-C")
         .arg(&src)
-        .arg(format!("pidash-{TARGET}"))
+        .arg(&top_name)
         .status()
         .unwrap();
     assert!(status.success());
@@ -66,11 +87,23 @@ pub(crate) fn write_archive(dir: &Path, payload: Payload) -> PathBuf {
 /// A manifest over every regular file now in `dir` (except the manifest and
 /// its bundle), plus an empty bundle.
 pub(crate) fn write_manifest(dir: &Path, family: &str, repository: &str, tag: &str) {
+    write_line_manifest(dir, Line::Pidash, family, repository, tag)
+}
+
+/// [`write_manifest`] under `line`'s manifest and bundle names.
+pub(crate) fn write_line_manifest(
+    dir: &Path,
+    line: Line,
+    family: &str,
+    repository: &str,
+    tag: &str,
+) {
+    let (manifest_name, bundle_name) = manifest_files(line);
     let mut assets = serde_json::Map::new();
     for entry in fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().into_string().unwrap();
-        if name == MANIFEST_NAME || name == BUNDLE_NAME || !entry.file_type().unwrap().is_file() {
+        if name == manifest_name || name == bundle_name || !entry.file_type().unwrap().is_file() {
             continue;
         }
         let (sha256, size) = digest_file(&entry.path()).unwrap();
@@ -85,11 +118,11 @@ pub(crate) fn write_manifest(dir: &Path, family: &str, repository: &str, tag: &s
         "assets": assets,
     });
     fs::write(
-        dir.join(MANIFEST_NAME),
+        dir.join(manifest_name),
         serde_json::to_vec_pretty(&manifest).unwrap(),
     )
     .unwrap();
-    fs::write(dir.join(BUNDLE_NAME), b"{}").unwrap();
+    fs::write(dir.join(bundle_name), b"{}").unwrap();
 }
 
 /// A complete, consistent release for VERSION.
@@ -99,7 +132,7 @@ pub(crate) fn good_release(dir: &Path) {
 }
 
 async fn stage(dir: &Path, signatures: Signatures) -> Result<StagedRelease> {
-    stage_from_dir(dir, VERSION, TARGET, &signatures).await
+    stage_from_dir(dir, VERSION, TARGET, &signatures, Line::Pidash).await
 }
 
 fn assert_refused(result: Result<StagedRelease>, needle: &str) {
@@ -110,7 +143,13 @@ fn assert_refused(result: Result<StagedRelease>, needle: &str) {
 #[test]
 fn names_and_identity() {
     assert_eq!(repository(), "The-AI-Republic/pi-dash");
-    assert_eq!(tag_for("0.1.31"), "pidash-v0.1.31");
+    assert_eq!(tag_for("0.1.31"), "opendash-v0.1.31");
+    assert_eq!(legacy_tag_for("0.1.31"), "pidash-v0.1.31");
+    // Fetch order: the Open Dash tag, then the legacy tag.
+    assert_eq!(
+        tags_for("0.1.31"),
+        ["opendash-v0.1.31".to_string(), "pidash-v0.1.31".to_string()]
+    );
     assert_eq!(
         signer_identity("The-AI-Republic/pi-dash"),
         "https://github.com/The-AI-Republic/pi-dash/.github/workflows/release.yml@refs/heads/main"
@@ -130,9 +169,43 @@ async fn a_good_release_stages() {
     let tmp = tempfile::tempdir().unwrap();
     good_release(tmp.path());
     let staged = stage(tmp.path(), Signatures::AcceptAll).await.unwrap();
-    assert_eq!(staged.tag, "pidash-v0.1.31");
+    assert_eq!(staged.tag, "opendash-v0.1.31");
     assert_eq!(staged.agent_versions, vec![AGENT.to_string()]);
     assert_eq!(fs::read(&staged.binary).unwrap(), NEW_PIDASH);
+}
+
+#[tokio::test]
+async fn a_good_release_from_the_legacy_tag_stages() {
+    // Every release is also published as `pidash-v<version>`, with its own
+    // manifest naming that tag; install.sh from that release hands its
+    // files to the new pidash, which must accept them.
+    let tmp = tempfile::tempdir().unwrap();
+    write_archive(tmp.path(), Payload::GOOD);
+    write_manifest(tmp.path(), FAMILY, repository(), &legacy_tag_for(VERSION));
+    let staged = stage(tmp.path(), Signatures::AcceptAll).await.unwrap();
+    assert_eq!(staged.tag, "pidash-v0.1.31");
+    assert_eq!(fs::read(&staged.binary).unwrap(), NEW_PIDASH);
+}
+
+#[tokio::test]
+async fn an_older_legacy_manifest_never_passes_for_a_newer_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_archive(tmp.path(), Payload::GOOD);
+    write_manifest(tmp.path(), FAMILY, repository(), &legacy_tag_for("0.1.30"));
+    assert_refused(stage(tmp.path(), Signatures::AcceptAll).await, "wrong tag");
+}
+
+#[test]
+fn parse_manifest_wants_one_of_the_accepted_tags() {
+    let tmp = tempfile::tempdir().unwrap();
+    good_release(tmp.path());
+    let blob = fs::read(tmp.path().join(MANIFEST_NAME)).unwrap();
+    // Exactly the tag it was fetched from.
+    assert!(parse_manifest(&blob, &legacy_tag_for(VERSION), repository()).is_err());
+    let manifest = parse_manifest_for(&blob, &tags_for(VERSION), repository()).unwrap();
+    assert_eq!(manifest.tag, tag_for(VERSION));
+    let err = parse_manifest_for(&blob, &tags_for("0.1.30"), repository()).unwrap_err();
+    assert!(format!("{err:#}").contains("wrong tag"), "{err:#}");
 }
 
 #[tokio::test]
@@ -253,7 +326,7 @@ async fn a_symlinked_archive_is_refused() {
 
 #[tokio::test]
 async fn a_signed_archive_with_an_incomplete_agent_payload_is_refused() {
-    // The runner archive passes its digest check, but the Pi Dash Agent
+    // The runner archive passes its digest check, but the Open Dash Agent
     // payload inside it is missing its sandbox helper.
     let tmp = tempfile::tempdir().unwrap();
     write_archive(
@@ -266,7 +339,7 @@ async fn a_signed_archive_with_an_incomplete_agent_payload_is_refused() {
     write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
     assert_refused(
         stage(tmp.path(), Signatures::AcceptAll).await,
-        "Pi Dash Agent",
+        "Open Dash Agent",
     );
 }
 
@@ -283,7 +356,7 @@ async fn a_signed_archive_without_an_agent_payload_is_refused() {
     write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
     assert_refused(
         stage(tmp.path(), Signatures::AcceptAll).await,
-        "Pi Dash Agent",
+        "Open Dash Agent",
     );
 }
 
@@ -371,4 +444,116 @@ async fn the_real_verifier_refuses_a_bundle_that_is_not_a_signature() {
             .expect_err("an unsigned bundle must not verify");
         assert!(format!("{err:#}").contains("signature"), "{err:#}");
     }
+}
+
+#[tokio::test]
+async fn a_rev5_pidash_archive_stages_both_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_line_archive(
+        tmp.path(),
+        Line::Pidash,
+        &["pidash", "opendash"],
+        Payload::GOOD,
+    );
+    write_manifest(tmp.path(), FAMILY, repository(), &tag_for(VERSION));
+    let staged = stage(tmp.path(), Signatures::AcceptAll).await.unwrap();
+    assert_eq!(staged.line, Line::Pidash);
+    let names: Vec<&str> = staged.commands.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["pidash", "opendash"]);
+    assert_eq!(fs::read(&staged.binary).unwrap(), NEW_PIDASH);
+    assert_eq!(fs::read(&staged.commands[1].1).unwrap(), NEW_OPENDASH);
+}
+
+#[tokio::test]
+async fn an_opendash_release_stages_opendash_from_its_own_manifest() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_line_archive(tmp.path(), Line::Opendash, &["opendash"], Payload::GOOD);
+    write_line_manifest(
+        tmp.path(),
+        Line::Opendash,
+        FAMILY,
+        repository(),
+        &Line::Opendash.tag_for(VERSION),
+    );
+    assert!(tmp.path().join(OPENDASH_MANIFEST_NAME).is_file());
+    assert!(!tmp.path().join(MANIFEST_NAME).exists());
+    let staged = stage_from_dir(
+        tmp.path(),
+        VERSION,
+        TARGET,
+        &Signatures::AcceptAll,
+        Line::Opendash,
+    )
+    .await
+    .unwrap();
+    assert_eq!(staged.tag, Line::Opendash.tag_for(VERSION));
+    assert_eq!(staged.commands.len(), 1);
+    assert_eq!(fs::read(&staged.binary).unwrap(), NEW_OPENDASH);
+}
+
+#[tokio::test]
+async fn an_opendash_release_without_opendash_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_line_archive(tmp.path(), Line::Opendash, &[], Payload::GOOD);
+    write_line_manifest(
+        tmp.path(),
+        Line::Opendash,
+        FAMILY,
+        repository(),
+        &Line::Opendash.tag_for(VERSION),
+    );
+    let result = stage_from_dir(
+        tmp.path(),
+        VERSION,
+        TARGET,
+        &Signatures::AcceptAll,
+        Line::Opendash,
+    )
+    .await;
+    assert_refused(result, "holds no opendash executable");
+}
+
+#[tokio::test]
+async fn an_opendash_install_does_not_accept_a_pidash_tag() {
+    // A pidash-v manifest renamed to the opendash name must not pass as an
+    // opendash release: the signed tag decides.
+    let tmp = tempfile::tempdir().unwrap();
+    write_line_archive(tmp.path(), Line::Opendash, &["opendash"], Payload::GOOD);
+    write_line_manifest(
+        tmp.path(),
+        Line::Opendash,
+        FAMILY,
+        repository(),
+        &Line::Pidash.tag_for(VERSION),
+    );
+    let result = stage_from_dir(
+        tmp.path(),
+        VERSION,
+        TARGET,
+        &Signatures::AcceptAll,
+        Line::Opendash,
+    )
+    .await;
+    assert!(
+        result.is_err(),
+        "a pidash-v manifest must not stage for an opendash install"
+    );
+}
+
+#[test]
+fn each_line_reads_its_own_manifest_and_tags() {
+    assert_eq!(
+        sources_for(Line::Pidash, "1.0.0"),
+        vec![
+            ("opendash-v1.0.0".to_string(), MANIFEST_NAME),
+            ("pidash-v1.0.0".to_string(), MANIFEST_NAME),
+        ]
+    );
+    assert_eq!(
+        sources_for(Line::Opendash, "1.0.0"),
+        vec![("opendash-v1.0.0".to_string(), OPENDASH_MANIFEST_NAME)]
+    );
+    // Runners 0.1.39–0.1.40 request MANIFEST_NAME at opendash-v first; the
+    // opendash line must publish under another name so they get a 404.
+    assert_ne!(OPENDASH_MANIFEST_NAME, MANIFEST_NAME);
 }

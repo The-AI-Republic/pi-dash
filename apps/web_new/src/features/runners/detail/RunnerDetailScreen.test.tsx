@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -160,9 +160,9 @@ describe("RunnerDetailScreen", () => {
     expect(rows["Revoked reason"]).toBe("parity-probe-revoke");
   });
 
-  it("names a Pi Dash Agent by its machine, badges it and explains renaming", () => {
+  it("names an Open Dash Agent by its machine, badges it and explains renaming", () => {
     setup({ runner: runner({ provisioning: "desktop_bundled", pod_dispatch: "pinned_only", name: "builtin-x" }) });
-    expect(screen.getByRole("heading", { name: "Pi Dash Agent · build box" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Open Dash Agent · build box" })).toBeInTheDocument();
     expect(screen.getByTestId("runner-built-in-badge")).toHaveTextContent("Built-in");
     expect(screen.getByText(PIDASH_AGENT_RENAME_HINT)).toBeInTheDocument();
     expect(meta()["Pod work"]).toBe("Off");

@@ -468,13 +468,11 @@ mod tests {
     const EMPTY_CONTEXT_CLEAN: &[&str] = &[
         "autonomy",
         "default-posture",
-        "general.execute",
         "general.review",
         "general.test",
         "guardrails",
         "review",
         "scheduler-ending",
-        "session-framing",
         "test",
     ];
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // General settings page (ADM-013–017, from parity/specs/admin.md §2):
@@ -6,7 +6,7 @@
 // the instance ID, and the telemetry flag; the admins list carries
 // the read-only email. A loader covers the pending reads and an error
 // block with a retry covers failed ones.
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";
@@ -14,7 +14,7 @@ import { firstAdminEmail } from "../generalSettings.js";
 import { useInstanceAdmins, useInstanceBootstrap } from "../hooks.js";
 import { AdminGeneralSettingsForm } from "./AdminGeneralSettingsForm.js";
 
-export const GENERAL_SETTINGS_TITLE = "General settings — Pi Dash";
+export const GENERAL_SETTINGS_TITLE = "General settings — Open Dash";
 
 export function AdminGeneralSettingsPage(): React.ReactElement {
   useDocumentHead({ title: GENERAL_SETTINGS_TITLE, robots: "noindex, nofollow" });

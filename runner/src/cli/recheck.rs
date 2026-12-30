@@ -28,7 +28,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     let mut client = Client::connect(&socket).await.with_context(|| {
         format!(
             "connecting to the daemon at {socket:?}; is it running? Readiness is checked by the \
-             service, so start it with `pidash start` first."
+             service, so start it with `opendash start` first."
         )
     })?;
     let req = Request::ReadinessRecheck {
@@ -37,7 +37,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     let entries = match client.call(req).await? {
         Response::Readiness(entries) => entries,
         Response::Error(err) if err.code == 400 => anyhow::bail!(
-            "the running daemon is too old for `pidash recheck`; `pidash restart` loads the \
+            "the running daemon is too old for `opendash recheck`; `opendash restart` loads the \
              new version."
         ),
         Response::Error(err) => anyhow::bail!("daemon rejected recheck: {}", err.message),

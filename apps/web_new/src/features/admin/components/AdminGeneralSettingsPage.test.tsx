@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
@@ -34,7 +34,7 @@ function bootstrapBody(): Record<string, unknown> {
       created_by: null,
       updated_by: null,
       deleted_at: null,
-      instance_name: "Pi Dash",
+      instance_name: "Open Dash",
       whitelist_emails: null,
       instance_id: "instance-1",
       current_version: "1.0.0",
@@ -135,7 +135,7 @@ describe("AdminGeneralSettingsPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading general settings");
     expect(document.title).toBe(GENERAL_SETTINGS_TITLE);
     await waitFor(() => expect(screen.getByTestId("admin-general-form")).toBeInTheDocument());
-    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Pi Dash");
+    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Open Dash");
     expect(screen.getByRole("textbox", { name: "Administrator email" })).toHaveValue("ada@example.com");
     expect(screen.getByRole("textbox", { name: "Instance ID" })).toHaveValue("instance-1");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -147,7 +147,7 @@ describe("AdminGeneralSettingsPage", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("General settings failed to load."));
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.getByTestId("admin-general-form")).toBeInTheDocument());
-    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Pi Dash");
+    expect(screen.getByRole("textbox", { name: "Instance name" })).toHaveValue("Open Dash");
   });
 
   it("retries both reads after an admins failure", async () => {

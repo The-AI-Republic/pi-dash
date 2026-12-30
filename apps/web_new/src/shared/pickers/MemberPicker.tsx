@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member / assignee picker (parity/specs/issues.md §17, ISS-208).
@@ -10,7 +10,7 @@
 // stays open across picks and toggles. Reads resolve lazily on open; a
 // caller that has to name an existing selection before the popup opens
 // preloads them.
-import { Avatar, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Avatar, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { User } from "lucide-react";
 import * as React from "react";
 

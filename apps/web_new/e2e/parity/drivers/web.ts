@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle driver (NEWFRONT-19): implements the parity driver interface
@@ -58691,27 +58691,6 @@ export class WebDriver implements ParityDriver {
       .last()
       .locator("input")
       .evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
-  }
-
-  private cloudAppsToggleSwitch(): Locator {
-    return this.cloudAppsMain().locator('[role="switch"]').first();
-  }
-
-  async cloudAppsToggleState(): Promise<boolean | null> {
-    const toggle = this.cloudAppsToggleSwitch();
-    if ((await toggle.count()) === 0) return null;
-    return (await toggle.getAttribute("aria-checked")) === "true";
-  }
-
-  async cloudAppsToggleText(): Promise<string> {
-    const toggle = this.cloudAppsToggleSwitch();
-    const panel = toggle.locator("xpath=ancestor::div[./div][1]/..").first();
-    if ((await panel.count()) === 0) return "";
-    return ((await panel.innerText().catch(() => "")) ?? "").trim().replace(/\s+/g, " ");
-  }
-
-  async cloudAppsToggle(): Promise<void> {
-    await this.cloudAppsToggleSwitch().click({ timeout: WebDriver.actionTimeout });
   }
 
   async cloudAppsBodyText(): Promise<string> {

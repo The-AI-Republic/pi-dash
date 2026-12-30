@@ -96,7 +96,7 @@ struct Inner {
     /// ``runner_snapshot()`` doesn't lock ``cfg`` on every poll. Empty
     /// string when the connection has no runners yet.
     name: String,
-    project_slug: Option<String>,
+    project_slug: Mutex<Option<String>>,
     pod_id: Option<Uuid>,
     /// Cached at construction; the daemon doesn't reload `agent_observability_v1`
     /// at runtime in v1, so reading from `Inner` saves a `Mutex<Config>` lock
@@ -215,7 +215,7 @@ impl StateHandle {
             inner: Arc::new(Inner {
                 cfg: Mutex::new(cfg),
                 name,
-                project_slug,
+                project_slug: Mutex::new(project_slug),
                 pod_id,
                 agent_observability_v1,
                 agent_watchdog,
@@ -351,6 +351,48 @@ impl StateHandle {
     /// A run failed on the provider sign-in: unready until a recheck.
     pub fn mark_readiness_auth_failed(&self, detail: &str) {
         self.readiness().mark_auth_failed(detail);
+        self.tick();
+    }
+
+    /// Server refused session open with `409 project_mismatch` (`OPENDASH-510`):
+    /// mark readiness unready with the actionable message.
+    pub fn mark_readiness_project_mismatch(&self, expected: Option<&str>) {
+        self.readiness().mark_project_mismatch(expected);
+        self.tick();
+    }
+
+    /// Record a fatal disconnect with no further retry scheduled (e.g.
+    /// `409 project_mismatch`).
+    pub async fn note_fatal_disconnect(&self, reason: String) {
+        *self.inner.connected.lock().await = false;
+        *self.inner.retry.lock().await = RetryStatus {
+            next_retry_at: None,
+            reason: Some(reason),
+            cloud_deleted_confirmations: 0,
+        };
+        self.tick();
+    }
+
+    /// Live project identifier for this runner (updated in-place when the
+    /// server announces a project rename on session open).
+    pub async fn project_slug(&self) -> Option<String> {
+        self.inner.project_slug.lock().await.clone()
+    }
+
+    /// Update this runner's in-memory `project_slug` (both the cached
+    /// snapshot value and the runner entry in `cfg`).
+    pub async fn set_project_slug(&self, slug: String) {
+        *self.inner.project_slug.lock().await = Some(slug.clone());
+        let runner_id = *self.inner.runner_id.lock().await;
+        let mut cfg = self.inner.cfg.lock().await;
+        if let Some(rid) = runner_id {
+            if let Some(r) = cfg.runners.iter_mut().find(|r| r.runner_id == rid) {
+                r.project_slug = Some(slug);
+            }
+        } else if let Some(r) = cfg.runners.first_mut() {
+            r.project_slug = Some(slug);
+        }
+        drop(cfg);
         self.tick();
     }
 
@@ -667,10 +709,11 @@ impl StateHandle {
         } else {
             None
         };
+        let project_slug = self.inner.project_slug.lock().await.clone();
         RunnerStatusSnapshot {
             runner_id: runner_id.unwrap_or_else(Uuid::nil),
             name: self.inner.name.clone(),
-            project_slug: self.inner.project_slug.clone(),
+            project_slug,
             pod_id: self.inner.pod_id,
             status,
             connected,

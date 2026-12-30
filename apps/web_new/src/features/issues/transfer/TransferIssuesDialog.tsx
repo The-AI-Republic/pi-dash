@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Move-work dialog for a finished cycle (parity/specs/issues.md §18,
@@ -7,7 +7,7 @@
 // is never offered. A refused move notices through the mutation and
 // leaves the dialog open so the reader can try another target.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import { RefreshCw } from "lucide-react";
 import * as React from "react";
 

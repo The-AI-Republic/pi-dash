@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar progress reads (parity/specs/cycles.md §14 and §23, CYC-038).
@@ -10,7 +10,7 @@
 // analytics completion chart carry the same sidebar.
 
 import { queryOptions } from "@tanstack/react-query";
-import { getCycleAnalytics, getCycleProgress, type ApiClient, type CycleAnalyticsType } from "@pidash/api-client";
+import { getCycleAnalytics, getCycleProgress, type ApiClient, type CycleAnalyticsType } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { cycleKeys } from "./keys.js";
