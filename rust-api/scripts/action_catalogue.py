@@ -1687,6 +1687,7 @@ CURATED_MODULES = {
     "app_integrations",
     "app_issues",
     "app_modules",
+    "app_notifications",
     "app_pages",
     "app_project",
     "app_scheduler",
