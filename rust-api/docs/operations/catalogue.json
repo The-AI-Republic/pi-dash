@@ -6256,13 +6256,13 @@
           "method": "POST",
           "path": "/api/workspaces/{slug}/projects/{project_id}/members/leave/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 174,
+          "route_line": 177,
           "handler": "member_leave",
           "handler_ref": "member_leave",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            3247,
-            3253
+            3283,
+            3289
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -6290,13 +6290,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/project-members/me/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 185,
+          "route_line": 188,
           "handler": "member_me",
           "handler_ref": "member_me",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            3319,
-            3325
+            3355,
+            3361
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -6324,13 +6324,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/preferences/member/{member_id}/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 209,
+          "route_line": 212,
           "handler": "preference_get",
           "handler_ref": "preference_get",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            3479,
-            3492
+            3515,
+            3528
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -6358,13 +6358,13 @@
           "method": "PATCH",
           "path": "/api/workspaces/{slug}/projects/{project_id}/preferences/member/{member_id}/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 209,
+          "route_line": 212,
           "handler": "preference_patch",
           "handler_ref": "preference_patch",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            3541,
-            3565
+            3577,
+            3601
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -6392,13 +6392,13 @@
           "method": "GET",
           "path": "/api/users/me/workspaces/{slug}/project-roles/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 197,
+          "route_line": 200,
           "handler": "project_roles",
           "handler_ref": "project_roles",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            3364,
-            3370
+            3400,
+            3406
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -11645,8 +11645,8 @@
           "handler_ref": "post_machine_token",
           "handler_file": "crates/api/src/auth_oauth/device_session.rs",
           "handler_line_range": [
-            670,
-            782
+            694,
+            822
           ],
           "contract_suite": "auth_oauth",
           "test_files": []
@@ -11679,8 +11679,8 @@
           "handler_ref": "post_revoke",
           "handler_file": "crates/api/src/auth_oauth/device_session.rs",
           "handler_line_range": [
-            1180,
-            1315
+            1127,
+            1262
           ],
           "contract_suite": "auth_oauth",
           "test_files": []
@@ -11917,8 +11917,8 @@
           "handler_ref": "delete_desktop_enroll",
           "handler_file": "crates/api/src/runner_enroll/desktop.rs",
           "handler_line_range": [
-            598,
-            700
+            700,
+            802
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -11952,7 +11952,7 @@
           "handler_file": "crates/api/src/runner_enroll/desktop.rs",
           "handler_line_range": [
             369,
-            571
+            673
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -11980,13 +11980,13 @@
           "method": "POST",
           "path": "/api/v1/runner/runners/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2521,
+          "route_line": 2629,
           "handler": "create_runner",
           "handler_ref": "create_runner",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            1865,
-            1873
+            1929,
+            1937
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12014,13 +12014,13 @@
           "method": "POST",
           "path": "/api/v1/runner/runners/enroll/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2517,
+          "route_line": 2625,
           "handler": "enroll_runner",
           "handler_ref": "enroll_runner",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            1319,
-            1327
+            1326,
+            1334
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12048,13 +12048,13 @@
           "method": "GET",
           "path": "/api/v1/runner/health/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2516,
+          "route_line": 2624,
           "handler": "health",
           "handler_ref": "health",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            1297,
-            1299
+            1304,
+            1306
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12082,13 +12082,13 @@
           "method": "POST",
           "path": "/api/v1/runner/machine-tokens/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2525,
+          "route_line": 2633,
           "handler": "machine_token_redeem",
           "handler_ref": "machine_token_redeem",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            2284,
-            2292
+            2392,
+            2400
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12116,13 +12116,13 @@
           "method": "GET",
           "path": "/api/v1/runner/dev-machines/{dev_machine_id}/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2529,
+          "route_line": 2637,
           "handler": "daemon_machine_get",
           "handler_ref": "super::machine_identity::daemon_machine_get",
           "handler_file": "crates/api/src/runner_enroll/machine_identity.rs",
           "handler_line_range": [
-            189,
-            238
+            196,
+            245
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12150,13 +12150,13 @@
           "method": "PATCH",
           "path": "/api/v1/runner/dev-machines/{dev_machine_id}/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2529,
+          "route_line": 2637,
           "handler": "daemon_machine_patch",
           "handler_ref": "super::machine_identity::daemon_machine_patch",
           "handler_file": "crates/api/src/runner_enroll/machine_identity.rs",
           "handler_line_range": [
-            240,
-            356
+            247,
+            363
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12184,13 +12184,13 @@
           "method": "POST",
           "path": "/api/v1/runner/dev-machines/{dev_machine_id}/merge-into/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2544,
+          "route_line": 2652,
           "handler": "merge_into_post",
           "handler_ref": "super::machine_identity::merge_into_post",
           "handler_file": "crates/api/src/runner_enroll/machine_identity.rs",
           "handler_line_range": [
-            518,
-            759
+            525,
+            636
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12218,47 +12218,13 @@
           "method": "GET",
           "path": "/api/v1/runner/dev-machines/{dev_machine_id}/replace-candidates/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2537,
+          "route_line": 2645,
           "handler": "replace_candidates_get",
           "handler_ref": "super::machine_identity::replace_candidates_get",
           "handler_file": "crates/api/src/runner_enroll/machine_identity.rs",
           "handler_line_range": [
-            397,
-            471
-          ],
-          "contract_suite": "runner",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.runner_enroll.projects.get_projects",
-      "aggregate": "runner_enroll",
-      "action": "get_projects",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/runner_enroll/projects.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/runner/projects/",
-          "route_file": "crates/api/src/runner_enroll/projects.rs",
-          "route_line": 143,
-          "handler": "get_projects",
-          "handler_ref": "get_projects",
-          "handler_file": "crates/api/src/runner_enroll/projects.rs",
-          "handler_line_range": [
-            241,
-            251
+            404,
+            478
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -12286,7 +12252,7 @@
           "method": "POST",
           "path": "/api/v1/runner/runners/{runner_id}/refresh/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2792,
+          "route_line": 2803,
           "handler": "runner_refresh",
           "handler_ref": "runner_refresh",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
@@ -12320,7 +12286,7 @@
           "method": "DELETE",
           "path": "/api/v1/runner/runners/{runner_id}/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2796,
+          "route_line": 2807,
           "handler": "runner_self_revoke",
           "handler_ref": "runner_self_revoke",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
@@ -13073,8 +13039,8 @@
           "handler_ref": "machine::machine_session_delete",
           "handler_file": "crates/api/src/runner_sessions/machine.rs",
           "handler_line_range": [
-            514,
-            575
+            624,
+            685
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -13107,8 +13073,8 @@
           "handler_ref": "machine::machine_session_open",
           "handler_file": "crates/api/src/runner_sessions/machine.rs",
           "handler_line_range": [
-            380,
-            504
+            412,
+            614
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -13141,8 +13107,8 @@
           "handler_ref": "machine::machine_session_poll",
           "handler_file": "crates/api/src/runner_sessions/machine.rs",
           "handler_line_range": [
-            731,
-            934
+            841,
+            1044
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -13175,8 +13141,8 @@
           "handler_ref": "runner_open::runner_session_delete",
           "handler_file": "crates/api/src/runner_sessions/runner_open.rs",
           "handler_line_range": [
-            1582,
-            1591
+            1620,
+            1629
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -13209,8 +13175,8 @@
           "handler_ref": "runner_open::runner_session_open",
           "handler_file": "crates/api/src/runner_sessions/runner_open.rs",
           "handler_line_range": [
-            1376,
-            1385
+            1409,
+            1418
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -13247,40 +13213,6 @@
             1773
           ],
           "contract_suite": "runner",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_cli_auth.runner.list_runners",
-      "aggregate": "v1_cli_auth",
-      "action": "list_runners",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_cli_auth/runner.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/runners/",
-          "route_file": "crates/api/src/v1_cli_auth/mod.rs",
-          "route_line": 40,
-          "handler": "list_runners",
-          "handler_ref": "runner::list_runners",
-          "handler_file": "crates/api/src/v1_cli_auth/runner.rs",
-          "handler_line_range": [
-            563,
-            880
-          ],
-          "contract_suite": "v1_cli_auth",
           "test_files": []
         }
       ]
@@ -17164,13 +17096,13 @@
           "method": "POST",
           "path": "/api/runners/machine-tokens/{workspace_id}/tickets/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2562,
+          "route_line": 2670,
           "handler": "machine_token_ticket",
           "handler_ref": "machine_token_ticket",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            2182,
-            2192
+            2290,
+            2300
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17198,13 +17130,13 @@
           "method": "POST",
           "path": "/api/runners/invites/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2558,
+          "route_line": 2666,
           "handler": "runner_invite",
           "handler_ref": "runner_invite",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            2417,
-            2425
+            2525,
+            2533
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17232,13 +17164,13 @@
           "method": "POST",
           "path": "/api/runners/{runner_id}/revive/",
           "route_file": "crates/api/src/runner_enroll/enroll.rs",
-          "route_line": 2566,
+          "route_line": 2674,
           "handler": "runner_revive",
           "handler_ref": "runner_revive",
           "handler_file": "crates/api/src/runner_enroll/enroll.rs",
           "handler_line_range": [
-            2448,
-            2458
+            2556,
+            2566
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17271,8 +17203,8 @@
           "handler_ref": "super::manage::dev_machine_patch",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            1503,
-            1711
+            1508,
+            1729
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17300,13 +17232,13 @@
           "method": "GET",
           "path": "/api/runners/dev-machines/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2771,
+          "route_line": 2789,
           "handler": "dev_machines_list",
           "handler_ref": "dev_machines_list",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            1393,
-            1442
+            1398,
+            1447
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17334,13 +17266,13 @@
           "method": "DELETE",
           "path": "/api/runners/pods/{pod_id}/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2792,
+          "route_line": 2810,
           "handler": "pod_delete",
           "handler_ref": "pod_delete",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            2640,
-            2729
+            2658,
+            2747
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17368,13 +17300,13 @@
           "method": "GET",
           "path": "/api/runners/pods/{pod_id}/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2792,
+          "route_line": 2810,
           "handler": "pod_detail",
           "handler_ref": "pod_detail",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            2460,
-            2481
+            2478,
+            2499
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17402,13 +17334,13 @@
           "method": "PATCH",
           "path": "/api/runners/pods/{pod_id}/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2792,
+          "route_line": 2810,
           "handler": "pod_patch",
           "handler_ref": "pod_patch",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            2488,
-            2632
+            2506,
+            2650
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17436,13 +17368,13 @@
           "method": "POST",
           "path": "/api/runners/pods/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2788,
+          "route_line": 2806,
           "handler": "pods_create",
           "handler_ref": "pods_create",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            2319,
-            2422
+            2337,
+            2440
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17470,13 +17402,13 @@
           "method": "GET",
           "path": "/api/runners/pods/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2788,
+          "route_line": 2806,
           "handler": "pods_list",
           "handler_ref": "pods_list",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            2230,
-            2302
+            2248,
+            2320
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17504,13 +17436,13 @@
           "method": "GET",
           "path": "/api/runners/{runner_id}/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2776,
+          "route_line": 2794,
           "handler": "runner_detail",
           "handler_ref": "runner_detail",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            1900,
-            1921
+            1918,
+            1939
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17538,81 +17470,13 @@
           "method": "PATCH",
           "path": "/api/runners/{runner_id}/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2776,
+          "route_line": 2794,
           "handler": "runner_patch",
           "handler_ref": "runner_patch",
           "handler_file": "crates/api/src/runner_enroll/manage.rs",
           "handler_line_range": [
-            1931,
-            2219
-          ],
-          "contract_suite": "runner",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.runner_enroll.manage.runners_list",
-      "aggregate": "runner_enroll",
-      "action": "runners_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/runner_enroll/manage.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/runners/",
-          "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2775,
-          "handler": "runners_list",
-          "handler_ref": "runners_list",
-          "handler_file": "crates/api/src/runner_enroll/manage.rs",
-          "handler_line_range": [
-            1773,
-            1838
-          ],
-          "contract_suite": "runner",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.runner_enroll.projects.get_projects",
-      "aggregate": "runner_enroll",
-      "action": "get_projects",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/runner_enroll/projects.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/runners/projects/",
-          "route_file": "crates/api/src/runner_enroll/projects.rs",
-          "route_line": 134,
-          "handler": "get_projects",
-          "handler_ref": "get_projects",
-          "handler_file": "crates/api/src/runner_enroll/projects.rs",
-          "handler_line_range": [
-            241,
-            251
+            1949,
+            2237
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17640,7 +17504,7 @@
           "method": "POST",
           "path": "/api/runners/dev-machines/{machine_id}/revoke/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2809,
+          "route_line": 2820,
           "handler": "dev_machine_revoke",
           "handler_ref": "dev_machine_revoke",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
@@ -17674,7 +17538,7 @@
           "method": "POST",
           "path": "/api/runners/dev-machines/{machine_id}/rotate/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2813,
+          "route_line": 2824,
           "handler": "dev_machine_rotate",
           "handler_ref": "dev_machine_rotate",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
@@ -17708,13 +17572,13 @@
           "method": "POST",
           "path": "/api/runners/{runner_id}/pause/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2821,
+          "route_line": 2832,
           "handler": "runner_pause",
           "handler_ref": "runner_pause",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
           "handler_line_range": [
-            2026,
-            2084
+            2037,
+            2095
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17742,13 +17606,13 @@
           "method": "POST",
           "path": "/api/runners/{runner_id}/resume/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2825,
+          "route_line": 2836,
           "handler": "runner_resume",
           "handler_ref": "runner_resume",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
           "handler_line_range": [
-            2091,
-            2139
+            2102,
+            2150
           ],
           "contract_suite": "runner",
           "test_files": []
@@ -17776,7 +17640,7 @@
           "method": "POST",
           "path": "/api/runners/{runner_id}/revoke/",
           "route_file": "crates/api/src/runner_enroll/teardown.rs",
-          "route_line": 2817,
+          "route_line": 2828,
           "handler": "runner_revoke",
           "handler_ref": "runner_revoke",
           "handler_file": "crates/api/src/runner_enroll/teardown.rs",
@@ -24355,13 +24219,13 @@
           "method": "POST",
           "path": "/api/workspaces/{slug}/projects/{project_id}/members/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 150,
+          "route_line": 153,
           "handler": "member_create",
           "handler_ref": "member_create",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            2385,
-            2395
+            2388,
+            2398
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -24423,13 +24287,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/members/{pk}/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 162,
+          "route_line": 165,
           "handler": "member_retrieve",
           "handler_ref": "member_retrieve",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            2838,
-            2852
+            2841,
+            2855
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -24491,13 +24355,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/members/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 150,
+          "route_line": 153,
           "handler": "member_list",
           "handler_ref": "member_list",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            2219,
-            2225
+            2222,
+            2228
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -24559,13 +24423,13 @@
           "method": "DELETE",
           "path": "/api/workspaces/{slug}/projects/{project_id}/members/{pk}/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 162,
+          "route_line": 165,
           "handler": "member_destroy",
           "handler_ref": "member_destroy",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            3166,
-            3179
+            3202,
+            3215
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -24627,13 +24491,13 @@
           "method": "PATCH",
           "path": "/api/workspaces/{slug}/projects/{project_id}/members/{pk}/",
           "route_file": "crates/api/src/app_project/handlers_members.rs",
-          "route_line": 162,
+          "route_line": 165,
           "handler": "member_partial_update",
           "handler_ref": "member_partial_update",
           "handler_file": "crates/api/src/app_project/handlers_members.rs",
           "handler_line_range": [
-            2914,
-            2938
+            2917,
+            2941
           ],
           "contract_suite": "app_project",
           "test_files": []
@@ -24870,13 +24734,116 @@
           "method": "DELETE",
           "path": "/api/runners/{runner_id}/",
           "route_file": "crates/api/src/runner_enroll/manage.rs",
-          "route_line": 2776,
+          "route_line": 2794,
           "handler": "runner_delete",
           "handler_ref": "super::delete_cmds::runner_delete",
           "handler_file": "crates/api/src/runner_enroll/delete_cmds.rs",
           "handler_line_range": [
             1007,
             1075
+          ],
+          "contract_suite": "runner",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "runner.list",
+      "aggregate": "runner",
+      "action": "list",
+      "kind": "read",
+      "family": "runner",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/runner_enroll/manage.rs",
+        "crates/api/src/v1_cli_auth/runner.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/runners/",
+          "route_file": "crates/api/src/v1_cli_auth/mod.rs",
+          "route_line": 40,
+          "handler": "list_runners",
+          "handler_ref": "runner::list_runners",
+          "handler_file": "crates/api/src/v1_cli_auth/runner.rs",
+          "handler_line_range": [
+            563,
+            880
+          ],
+          "contract_suite": "v1_cli_auth",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/runners/",
+          "route_file": "crates/api/src/runner_enroll/manage.rs",
+          "route_line": 2793,
+          "handler": "runners_list",
+          "handler_ref": "runners_list",
+          "handler_file": "crates/api/src/runner_enroll/manage.rs",
+          "handler_line_range": [
+            1791,
+            1856
+          ],
+          "contract_suite": "runner",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "runner.list_projects",
+      "aggregate": "runner",
+      "action": "list_projects",
+      "kind": "read",
+      "family": "runner",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/runner_enroll/projects.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/runner/projects/",
+          "route_file": "crates/api/src/runner_enroll/projects.rs",
+          "route_line": 143,
+          "handler": "get_projects",
+          "handler_ref": "get_projects",
+          "handler_file": "crates/api/src/runner_enroll/projects.rs",
+          "handler_line_range": [
+            241,
+            251
+          ],
+          "contract_suite": "runner",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/runners/projects/",
+          "route_file": "crates/api/src/runner_enroll/projects.rs",
+          "route_line": 134,
+          "handler": "get_projects",
+          "handler_ref": "get_projects",
+          "handler_file": "crates/api/src/runner_enroll/projects.rs",
+          "handler_line_range": [
+            241,
+            251
           ],
           "contract_suite": "runner",
           "test_files": []

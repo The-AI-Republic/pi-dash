@@ -1910,6 +1910,14 @@ CURATED_READS = [
         "web HEAD /api/users/me/workspaces/",
         "v1 GET /api/v1/auth/workspaces/",
     ]),
+    ('runner.list', 'runner', 'list', 'runner', ['web', 'v1'], [
+        "web GET /api/runners/",
+        "v1 GET /api/v1/workspaces/{}/runners/",
+    ]),
+    ('runner.list_projects', 'runner', 'list_projects', 'runner', ['web', 'v1'], [
+        "web GET /api/runners/projects/",
+        "v1 GET /api/v1/runner/projects/",
+    ]),
 ]
 
 
