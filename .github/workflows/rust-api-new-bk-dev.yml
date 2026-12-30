@@ -83,6 +83,36 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     uses: ./.github/workflows/rust-api-github-sunset-guard.yml
 
+  layering-guard:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust-api-layering-guard.yml
+
+  tests-and-code-guard:
+    # Pull requests only: a push has no PR body in which to cite a DIFF row.
+    # Runs on every non-draft PR into new_bk_dev, so the required check
+    # reports even when nothing under rust-api/crates/ changed.
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Guard unit tests
+        run: python3 rust-api/scripts/test_tests_and_code_guard.py
+      - name: Refuse production code and contract tests in one PR
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          git diff --no-renames --name-only "$GITHUB_SHA^1" "$GITHUB_SHA" > "$RUNNER_TEMP/changed"
+          git diff --no-renames -U0 "$GITHUB_SHA^1" "$GITHUB_SHA" -- .ai_design/validation/differences.md > "$RUNNER_TEMP/ledger-diff" || true
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body"
+          python3 rust-api/scripts/tests_and_code_guard.py \
+            --changed-files "$RUNNER_TEMP/changed" \
+            --ledger-diff "$RUNNER_TEMP/ledger-diff" \
+            --pr-body-file "$RUNNER_TEMP/pr-body"
+
   migrations:
     needs: changes
     if: needs.changes.outputs.migrations == 'true'
@@ -100,7 +130,7 @@ jobs:
   required:
     # Another name on a draft, so its skipped run never counts as the check.
     name: ${{ github.event.pull_request.draft && 'new_bk_dev required (draft, not run)' || 'new_bk_dev required' }}
-    needs: [changes, rust-api, raw-sql-guard, write-guard, github-sunset-guard, migrations, contract-affected]
+    needs: [changes, rust-api, raw-sql-guard, write-guard, github-sunset-guard, layering-guard, tests-and-code-guard, migrations, contract-affected]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && always() }}
     runs-on: ubuntu-latest
     steps:
