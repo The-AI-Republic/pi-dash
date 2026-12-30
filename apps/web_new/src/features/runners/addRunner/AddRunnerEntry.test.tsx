@@ -22,6 +22,14 @@ vi.mock("./AddRunnerModal.js", () => ({
 import { ADD_RUNNER_LABEL, AddRunnerEntry } from "./AddRunnerEntry.js";
 
 describe("AddRunnerEntry", () => {
+  it("labels the control Add AI Worker (PDASHOSS01-141)", () => {
+    // Pinned literally: the constant would follow its own edit, and the
+    // user-facing name is the point of the change.
+    expect(ADD_RUNNER_LABEL).toBe("Add AI Worker");
+    render(<AddRunnerEntry />);
+    expect(screen.getByRole("button", { name: "Add AI Worker" })).toBeInTheDocument();
+  });
+
   it("opens the modal with the enclosing project id", async () => {
     render(<AddRunnerEntry />);
     const control = screen.getByRole("button", { name: ADD_RUNNER_LABEL });
