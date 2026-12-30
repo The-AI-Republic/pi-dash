@@ -515,26 +515,26 @@ pi_dash_wh_
 
 ### A11. Wire values: error source, error code, reserved slugs
 
-Owner: OSS. Reason: serialized values on the wire. Renaming the Rust
-variants would change the serialization; variant renames are forbidden.
-Slugs are a verbatim copy of the Django constants (parity-tested), kept
-including the bare `enterprise` entry, which is too generic to freeze as a
-substring.
-`pidash_cloud` is frozen as the exact value (not followed by `_`), so the
-`pidash_cloud_*` crate and lib names the code phase pins stay countable
-separately (they are not wire values).
+Owner: OSS. Error sources (`opendash_runner`, `opendash_cloud`) and the
+reconfigure error code (`opendash_agent_not_editable`) are now emitted under
+the Open Dash spelling (design §5 P6, OPENDASH-502). Legacy spellings are
+allowed only in their client-acceptance and serde-alias seams until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-pidash_runner
-```
-
-```frozen-re
-pidash_cloud[^_]
+#[serde(rename = "opendash_cloud", alias = "pidash_cloud")]
 ```
 
 ```frozen
-pidash_agent_not_editable
+#[serde(rename = "opendash_runner", alias = "pidash_runner")]
 ```
+
+```frozen
+case "pidash_agent_not_editable":
+```
+
+Reserved billing plan slugs stay frozen (design §5 P6: "Plan slugs stay:
+they are billing identifiers"):
 
 ```frozen
 pi-dash-pro
