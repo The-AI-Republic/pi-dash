@@ -704,8 +704,11 @@ pub(crate) fn exclude_pidash_from_git(workspace_dir: &Path) -> std::io::Result<(
     fs::write(&exclude_path, body)
 }
 
-/// Resolve the git directory for `workspace_dir`, handling both a `.git`
-/// directory and a `.git` *file* (worktree / submodule gitdir pointer).
+/// Resolve the git directory that owns `info/exclude` for `workspace_dir`,
+/// handling a normal `.git` directory, a submodule `.git` file, and a linked
+/// `git worktree` (whose `.git` file points at `<common>/worktrees/<name>`,
+/// where `commondir` points back to `<common>` because git reads
+/// `info/exclude` from `$GIT_COMMON_DIR/info/exclude`).
 fn resolve_git_dir(workspace_dir: &Path) -> Option<PathBuf> {
     let dot_git = workspace_dir.join(".git");
     let meta = fs::metadata(&dot_git).ok()?;
@@ -722,6 +725,17 @@ fn resolve_git_dir(workspace_dir: &Path) -> Option<PathBuf> {
         } else {
             workspace_dir.join(target)
         };
+        if let Ok(common) = fs::read_to_string(resolved.join("commondir")) {
+            let common = common.trim();
+            if !common.is_empty() {
+                let common_path = PathBuf::from(common);
+                return Some(if common_path.is_absolute() {
+                    common_path
+                } else {
+                    resolved.join(common_path)
+                });
+            }
+        }
         return Some(resolved);
     }
     None
@@ -1171,6 +1185,60 @@ mod tests {
         let exclude = fs::read_to_string(real_git.join("info/exclude")).unwrap();
         assert!(exclude.contains(".opendash/"));
         assert!(exclude.contains(".pidash/"));
+    }
+
+    #[test]
+    fn neither_folder_shows_up_in_git_worktree_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let main_repo = tmp.path().join("main");
+        fs::create_dir_all(&main_repo).unwrap();
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .expect("run git");
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+
+        run_git(&main_repo, &["init", "-q"]);
+        run_git(&main_repo, &["config", "user.email", "test@example.com"]);
+        run_git(&main_repo, &["config", "user.name", "Test"]);
+        fs::write(main_repo.join("README.md"), "hi\n").unwrap();
+        run_git(&main_repo, &["add", "README.md"]);
+        run_git(&main_repo, &["commit", "-q", "-m", "init"]);
+
+        let wt = tmp.path().join("wt");
+        run_git(
+            &main_repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "wt-branch",
+                wt.to_str().unwrap(),
+            ],
+        );
+
+        exclude_pidash_from_git(&wt).unwrap();
+        fs::create_dir_all(wt.join(".opendash")).unwrap();
+        fs::create_dir_all(wt.join(".pidash")).unwrap();
+        fs::write(wt.join(".opendash/workpad.md"), "new").unwrap();
+        fs::write(wt.join(".pidash/workpad.md"), "old").unwrap();
+
+        let status = run_git(&wt, &["status", "--porcelain"]);
+        assert_eq!(
+            status.trim(),
+            "",
+            "neither .opendash/ nor .pidash/ may show up in git status inside a linked worktree"
+        );
     }
 
     #[test]
