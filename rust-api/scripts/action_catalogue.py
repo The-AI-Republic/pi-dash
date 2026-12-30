@@ -1688,6 +1688,7 @@ CURATED_MODULES = {
     "app_pages",
     "app_project",
     "app_scheduler",
+    "app_workspace",
 }
 
 CURATED_READS = [
@@ -1875,6 +1876,35 @@ CURATED_READS = [
     ('scheduler.runs', 'scheduler', 'runs', 'scheduler', ['web', 'v1', 'mcp'], [
         "web GET /api/workspaces/{}/projects/{}/scheduler-bindings/{}/runs/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/schedulers/{}/runs/",
+    ]),
+    ('sticky.list', 'sticky', 'list', 'sticky', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/stickies/",
+        "v1 GET /api/v1/workspaces/{}/stickies/",
+    ]),
+    ('sticky.get', 'sticky', 'get', 'sticky', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/stickies/{}/",
+        "v1 GET /api/v1/workspaces/{}/stickies/{}/",
+    ]),
+    ('workspace_invitation.list', 'workspace_invitation', 'list', 'workspace_invitation', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/invitations/",
+        "v1 GET /api/v1/workspaces/{}/invitations/",
+    ]),
+    ('workspace_invitation.get', 'workspace_invitation', 'get', 'workspace_invitation', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/invitations/{}/",
+        "v1 GET /api/v1/workspaces/{}/invitations/{}/",
+    ]),
+    ('workspace_member.list', 'workspace_member', 'list', 'project_member', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/members/",
+        "v1 GET /api/v1/workspaces/{}/members/",
+    ]),
+    ('user.me', 'user', 'me', 'user', ['web', 'v1', 'mcp'], [
+        "web GET /api/users/me/",
+        "v1 GET /api/v1/users/me/",
+    ]),
+    ('workspace.list', 'workspace', 'list', 'workspace', ['web', 'v1'], [
+        "web GET /api/users/me/workspaces/",
+        "web HEAD /api/users/me/workspaces/",
+        "v1 GET /api/v1/auth/workspaces/",
     ]),
 ]
 
