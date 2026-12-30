@@ -1682,6 +1682,7 @@ SEED_ACTIONS = [
 CURATED_MODULES = {
     "app_cycles",
     "app_issues",
+    "app_modules",
     "app_project",
 }
 
@@ -1815,6 +1816,22 @@ CURATED_READS = [
     ('cycle.get_issue', 'cycle', 'get_issue', 'cycle', ['web', 'v1'], [
         "web GET /api/workspaces/{}/projects/{}/cycles/{}/cycle-issues/{}/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/cycles/{}/cycle-issues/{}/",
+    ]),
+    ('module.list', 'module', 'list', 'module', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/modules/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/modules/",
+    ]),
+    ('module.get', 'module', 'get', 'module', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/modules/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/modules/{}/",
+    ]),
+    ('module.archived_list', 'module', 'archived_list', 'module', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/archived-modules/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/archived-modules/",
+    ]),
+    ('module.list_issues', 'module', 'list_issues', 'module', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/modules/{}/issues/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/modules/{}/module-issues/",
     ]),
 ]
 
