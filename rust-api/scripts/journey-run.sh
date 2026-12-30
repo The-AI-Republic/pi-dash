@@ -559,7 +559,10 @@ else
 fi
 
 SEED_FILE="$RUN_DIR/seed.json"
+SEED_PASSWORD="journey-pass-${RUN_TOKEN}"
+API_TOKEN="pi_dash_api_journey_${RUN_TOKEN}"
 if ! env -i "${BASE_ENV[@]}" "JOURNEY_SEED_FILE=$SEED_FILE" "JOURNEY_TARGET_REPO=$TARGET_REPO" \
+  "JOURNEY_PASSWORD=$SEED_PASSWORD" "JOURNEY_SEED_API_TOKEN=$API_TOKEN" \
   "$PYTHON_BIN" "$SCRIPT_DIR/journey/seed.py" >"$LOG_DIR/seed.log" 2>&1; then
   tail_log "$LOG_DIR/seed.log"
   die "journey seed failed"
@@ -571,12 +574,11 @@ world() {
 }
 WS_SLUG="$(world workspace_slug)"
 EMAIL="$(world email)"
-PASSWORD_VALUE="$(world password)"
+PASSWORD_VALUE="$SEED_PASSWORD"
 MEMBER_NAME="$(world member_name)"
 PROJECT_ID="$(world project_id)"
 PROJECT_IDENTIFIER="$(world project_identifier)"
 OTHER_PROJECT_IDENTIFIER="$(world other_project_identifier)"
-API_TOKEN="$(world api_token)"
 
 # --- Services ----------------------------------------------------------------
 

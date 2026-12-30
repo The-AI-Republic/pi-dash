@@ -9,7 +9,6 @@ import { expect, type Page } from "@playwright/test";
 
 export interface JourneySeed {
   email: string;
-  password: string;
   member_name: string;
   workspace_slug: string;
   project_id: string;
@@ -34,7 +33,8 @@ export function unique(label: string): string {
 export async function signIn(page: Page): Promise<void> {
   const world = seed();
   const email = process.env["JOURNEY_EMAIL"] ?? world.email;
-  const password = process.env["JOURNEY_PASSWORD"] ?? world.password;
+  const password = process.env["JOURNEY_PASSWORD"];
+  if (password === undefined || password === "") throw new Error("JOURNEY_PASSWORD is not set");
   const ws = process.env["JOURNEY_WORKSPACE"] ?? world.workspace_slug;
   await page.goto("/sign-in");
   await expect(page.getByRole("heading", { name: "Sign in to Open Dash" })).toBeVisible();

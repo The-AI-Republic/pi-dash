@@ -88,14 +88,17 @@ def main() -> int:
     if not out_file:
         raise SystemExit("journey seed: JOURNEY_SEED_FILE is not set")
 
+    password = os.environ.get("JOURNEY_PASSWORD") or PASSWORD
+    seed_api_token = os.environ.get("JOURNEY_SEED_API_TOKEN")
+
     db = LazyDatabase(database_url)
     tracker = SeedTracker(db)
     seeder = Seeder(db, tracker, tag="jrn")
     try:
         seeder.ensure_instance()
 
-        admin = seeder.create_user(email=ADMIN_EMAIL, password=PASSWORD)
-        member = seeder.create_user(email=MEMBER_EMAIL, password=PASSWORD)
+        admin = seeder.create_user(email=ADMIN_EMAIL, password=password)
+        member = seeder.create_user(email=MEMBER_EMAIL, password=password)
         seed_profile(db, admin["id"])
         seed_profile(db, member["id"])
         db.execute("UPDATE users SET display_name = %s WHERE id = %s", (ADMIN_NAME, admin["id"]))
@@ -137,10 +140,11 @@ def main() -> int:
             )
 
         token = seeder.create_api_token(admin["id"], workspace["id"], label="journey")
+        if seed_api_token:
+            db.execute("UPDATE api_tokens SET token = %s WHERE id = %s", (seed_api_token, token["id"]))
 
         world = {
             "email": ADMIN_EMAIL,
-            "password": PASSWORD,
             "admin_name": ADMIN_NAME,
             "admin_id": admin["id"],
             "member_email": MEMBER_EMAIL,
@@ -156,7 +160,6 @@ def main() -> int:
             "other_project_identifier": other_project["identifier"],
             "other_project_name": "Journey Destination",
             "states": states,
-            "api_token": token["token"],
         }
         Path(out_file).write_text(json.dumps(world, indent=2) + "\n", encoding="utf-8")
         print(f"journey seed: seeded workspace {workspace['slug']} project {project['identifier']}")
