@@ -132,6 +132,7 @@ use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
 use pidash_services::operations;
 use pidash_services::read;
+use pidash_services::v1_work_items::issue_tree;
 use pidash_services::v1_work_items::queries_sub::{
     actual_relation, is_reverse_relation, union_ids,
 };
@@ -1459,12 +1460,12 @@ async fn issue_tree_body(
     recursive_raw: Option<&str>,
 ) -> Result<Response, Denial> {
     let _tz = activate_timezone(pre.actor.timezone.as_deref())?;
-    let Some(recursive) = operations::issue_tree::parse_recursive(recursive_raw) else {
+    let Some(recursive) = issue_tree::parse_recursive(recursive_raw) else {
         return Err(Denial::BadError(
             "recursive must be true or false".to_owned(),
         ));
     };
-    let out = operations::issue_tree::issue_tree(
+    let out = issue_tree::issue_tree(
         &pre.pool,
         slug,
         &pre.actor.id,

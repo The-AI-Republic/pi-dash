@@ -3,7 +3,7 @@
 # that migrates sites to SeaORM. Never raise one; mark a justified
 # exception with `// raw-sql: <reason>` instead.
 crates/api/src/v1_work_items/handlers_pr_links.rs 30
-crates/services/src/operations/pull_requests.rs 1
+crates/services/src/operations/legacy/pull_requests.rs 1
 crates/services/src/read/pr_links.rs 3
 
 [dup]
