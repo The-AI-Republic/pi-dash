@@ -163,7 +163,7 @@ mod tests {
             assert!(is_export_task(name), "{name} must be recognised");
         }
         assert!(!is_export_task(
-            "pi_dash.bgtasks.cleanup_task.delete_api_logs"
+            "open_dash.bgtasks.cleanup_task.delete_api_logs"
         ));
         assert!(!is_export_task(""));
     }

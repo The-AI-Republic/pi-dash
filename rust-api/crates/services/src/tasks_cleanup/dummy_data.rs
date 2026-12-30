@@ -32,7 +32,7 @@
 use serde_json::Value;
 
 /// Celery wire name, exactly as `.delay()` and the beat plane call it.
-pub const TASK_NAME: &str = "pi_dash.bgtasks.dummy_data_task.create_dummy_data";
+pub const TASK_NAME: &str = "open_dash.bgtasks.dummy_data_task.create_dummy_data";
 
 /// `create_dummy_data` call order (`dummy_data_task.py:488-553`).
 pub const CREATE_DUMMY_DATA_ORDER: [&str; 15] = [

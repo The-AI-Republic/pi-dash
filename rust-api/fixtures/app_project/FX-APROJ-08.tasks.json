@@ -3,7 +3,7 @@
   "_method": "Task payloads: Live captures against Django runserver (pi_dash.settings.test) from this checkout on scratch Postgres pidash_562_fixtures (own cluster 127.0.0.1:5434), BASE_URL http://127.0.0.1:8460, SECRET_KEY=562-fixtures-secret-not-for-prod, CLOUD_AGENT_ENABLED unset (False), redis db 14 as Celery broker. Django 4.2.30, djangorestframework 3.15.2. IDs/datetimes are live values (volatile); key sets, key order, statuses and error bodies are the pins. Each action was issued over HTTP with redis db 14 flushed first; the Celery protocol-v2 message was read off the 'celery' list (body is base64(json([args, kwargs, embed]))). UUIDs serialize as {__type__: uuid, __value__: {hex}}. JWT + 500-path proofs + handle_exception table: Django shell probes (pi_dash.settings.test) against scratch Postgres pidash_562_fixtures; ORM + serializer + queryset code executed directly. Django 4.2.30, djangorestframework 3.15.2.",
   "recent_visited_on_retrieve": [
     {
-      "task": "pi_dash.bgtasks.recent_visited_task.recent_visited_task",
+      "task": "open_dash.bgtasks.recent_visited_task.recent_visited_task",
       "args": [],
       "kwargs": {
         "slug": "fx08w-6923273a",
@@ -23,7 +23,7 @@
   ],
   "model_activity_on_create": [
     {
-      "task": "pi_dash.bgtasks.webhook_task.model_activity",
+      "task": "open_dash.bgtasks.webhook_task.model_activity",
       "args": [],
       "kwargs": {
         "model_name": "project",
@@ -48,7 +48,7 @@
   ],
   "model_activity_on_partial_update": [
     {
-      "task": "pi_dash.bgtasks.webhook_task.model_activity",
+      "task": "open_dash.bgtasks.webhook_task.model_activity",
       "args": [],
       "kwargs": {
         "model_name": "project",
@@ -72,7 +72,7 @@
   ],
   "project_add_user_email_on_member_create": [
     {
-      "task": "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email",
+      "task": "open_dash.bgtasks.project_add_user_email_task.project_add_user_email",
       "args": [
         "http://127.0.0.1:8460",
         {
@@ -97,7 +97,7 @@
     "status": 204,
     "tasks": [
       {
-        "task": "pi_dash.bgtasks.webhook_task.webhook_activity",
+        "task": "open_dash.bgtasks.webhook_task.webhook_activity",
         "args": [],
         "kwargs": {
           "event": "project",
@@ -126,7 +126,7 @@
         "kwargsrepr": "{'event': 'project', 'verb': 'deleted', 'field': None, 'old_value': None, 'new_value': None, 'actor_id': UUID('db5932ed-aebf-48e2-8757-499eb04dc52b'), 'slug': 'fx08w-6923273a', 'current_site': 'http://127.0.0.1:8460', 'event_id': UUID('16afe627-6029-41fc-bd59-4a6dcd8870ba'), 'old_identifier': None, 'new_identifier': None}"
       },
       {
-        "task": "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+        "task": "open_dash.bgtasks.deletion_task.soft_delete_related_objects",
         "args": [
           "db",
           "project",
@@ -166,7 +166,7 @@
       ],
       "tasks": [
         {
-          "task": "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+          "task": "open_dash.bgtasks.deletion_task.soft_delete_related_objects",
           "args": [
             "db",
             "estimatepoint",
@@ -191,7 +191,7 @@
       "body": [],
       "tasks": [
         {
-          "task": "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+          "task": "open_dash.bgtasks.deletion_task.soft_delete_related_objects",
           "args": [
             "db",
             "estimatepoint",
@@ -209,7 +209,7 @@
           "kwargsrepr": "{'using': None}"
         },
         {
-          "task": "pi_dash.bgtasks.issue_activities_task.issue_activity",
+          "task": "open_dash.bgtasks.issue_activities_task.issue_activity",
           "args": [],
           "kwargs": {
             "type": "issue.activity.updated",

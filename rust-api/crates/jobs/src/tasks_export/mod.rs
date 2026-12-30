@@ -323,10 +323,10 @@ mod tests {
         // Bare `@shared_task` default: module path + function name.
         assert_eq!(
             ISSUE_EXPORT_TASK,
-            "pi_dash.bgtasks.export_task.issue_export_task"
+            "open_dash.bgtasks.export_task.issue_export_task"
         );
         assert!(is_export_task(ISSUE_EXPORT_TASK));
-        assert!(!is_export_task("pi_dash.bgtasks.export_task.other"));
+        assert!(!is_export_task("open_dash.bgtasks.export_task.other"));
     }
 
     #[test]

@@ -31,7 +31,7 @@ use super::error::{Error, Outcome};
 
 /// The related-objects sweep enqueued by `SoftDeleteModel.delete()`
 /// (`db/mixins.py:72-78` over `bgtasks/deletion_task.py:18`).
-const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
+const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 /// Every relation type an agent may name, in display order
 /// (`orchestration/relations.py:55-66`) — also the grouped-response key

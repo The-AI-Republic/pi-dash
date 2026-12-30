@@ -68,18 +68,25 @@ pub type Handler = Arc<
         + Sync,
 >;
 
-/// Task-name namespace handlers are registered under.
-pub const TASK_NAMESPACE: &str = "pi_dash.";
-/// The same namespace under the Open Dash name. Rows carrying it are
-/// accepted (rename design P6: accept before emit); nothing enqueues it yet.
-pub const TASK_NAMESPACE_OPEN_DASH: &str = "open_dash.";
+/// Task-name namespace handlers are registered under (rename design §5 P6,
+/// OPENDASH-502).
+pub const TASK_NAMESPACE: &str = "open_dash.";
+/// Legacy task-name namespace kept so queued rows written under `pi_dash.*`
+/// still resolve to their `open_dash.*` handler until P6 step 3 (`OPENDASH-503`).
+pub const LEGACY_TASK_NAMESPACE: &str = "pi_dash.";
+/// Alias for [`TASK_NAMESPACE`].
+pub const TASK_NAMESPACE_OPEN_DASH: &str = TASK_NAMESPACE;
 
-/// The registered twin of a task name in the Open Dash namespace:
-/// `open_dash.bgtasks.x.y` -> `pi_dash.bgtasks.x.y`. `None` for any other
-/// name.
+/// The twin of a task name across the `open_dash.` and `pi_dash.` namespaces:
+/// `pi_dash.bgtasks.x.y` -> `open_dash.bgtasks.x.y` and
+/// `open_dash.bgtasks.x.y` -> `pi_dash.bgtasks.x.y`. `None` for any other name.
 pub fn registered_name(task: &str) -> Option<String> {
-    task.strip_prefix(TASK_NAMESPACE_OPEN_DASH)
-        .map(|rest| format!("{TASK_NAMESPACE}{rest}"))
+    if let Some(rest) = task.strip_prefix(LEGACY_TASK_NAMESPACE) {
+        Some(format!("{TASK_NAMESPACE}{rest}"))
+    } else {
+        task.strip_prefix(TASK_NAMESPACE)
+            .map(|rest| format!("{LEGACY_TASK_NAMESPACE}{rest}"))
+    }
 }
 
 /// The local handler table. Every Open Dash task name has a registered
@@ -548,20 +555,29 @@ mod tests {
     #[test]
     fn only_registered_tasks_are_owned() {
         let mut registry = Registry::new();
+        assert!(!registry.owns("open_dash.bgtasks.loop.scan_due_targets"));
         assert!(!registry.owns("pi_dash.bgtasks.loop.scan_due_targets"));
         registry.register("t", handler_for(Ok(Verdict::Ack)));
         assert!(registry.owns("t"));
         assert!(!registry.owns("other"));
 
-        // A handler registered under `pi_dash.` also answers to the same
-        // name under `open_dash.`; the reverse and other names do not.
-        registry.register("pi_dash.bgtasks.x.y", handler_for(Ok(Verdict::Ack)));
-        assert!(registry.owns("pi_dash.bgtasks.x.y"));
+        // A handler registered under `open_dash.` also answers to a legacy
+        // queued row under `pi_dash.` (and vice versa).
+        registry.register("open_dash.bgtasks.x.y", handler_for(Ok(Verdict::Ack)));
         assert!(registry.owns("open_dash.bgtasks.x.y"));
-        assert!(registry.get("open_dash.bgtasks.x.y").is_some());
-        assert!(!registry.owns("open_dash.bgtasks.x.z"));
+        assert!(registry.owns("pi_dash.bgtasks.x.y"));
+        assert!(registry.get("pi_dash.bgtasks.x.y").is_some());
+        assert!(!registry.owns("pi_dash.bgtasks.x.z"));
         assert!(!registry.owns("open_dash.t"));
-        assert_eq!(registered_name("pi_dash.bgtasks.x.y"), None);
+        assert_eq!(
+            registered_name("pi_dash.bgtasks.x.y").as_deref(),
+            Some("open_dash.bgtasks.x.y")
+        );
+        assert_eq!(
+            registered_name("open_dash.bgtasks.x.y").as_deref(),
+            Some("pi_dash.bgtasks.x.y")
+        );
+        assert_eq!(registered_name("other.task"), None);
     }
 
     #[test]

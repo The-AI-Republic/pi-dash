@@ -19,7 +19,7 @@ use pidash_db::tasks_cleanup::cleanup_queries::{
 /// and queryset.
 pub struct TaskSpec {
     /// Full Celery task name, e.g.
-    /// `pi_dash.bgtasks.cleanup_task.delete_api_logs`.
+    /// `open_dash.bgtasks.cleanup_task.delete_api_logs`.
     pub task: &'static str,
     /// Mongo collection the batch is archived to.
     pub collection: &'static str,
@@ -29,35 +29,35 @@ pub struct TaskSpec {
 }
 
 pub const DELETE_API_LOGS: TaskSpec = TaskSpec {
-    task: "pi_dash.bgtasks.cleanup_task.delete_api_logs",
+    task: "open_dash.bgtasks.cleanup_task.delete_api_logs",
     collection: "api_activity_logs",
     label: "API Activity Log",
     kind: CleanupTask::ApiLogs,
 };
 
 pub const DELETE_EMAIL_NOTIFICATION_LOGS: TaskSpec = TaskSpec {
-    task: "pi_dash.bgtasks.cleanup_task.delete_email_notification_logs",
+    task: "open_dash.bgtasks.cleanup_task.delete_email_notification_logs",
     collection: "email_notification_logs",
     label: "Email Notification Log",
     kind: CleanupTask::EmailLogs,
 };
 
 pub const DELETE_PAGE_VERSIONS: TaskSpec = TaskSpec {
-    task: "pi_dash.bgtasks.cleanup_task.delete_page_versions",
+    task: "open_dash.bgtasks.cleanup_task.delete_page_versions",
     collection: "page_versions",
     label: "Page Version",
     kind: CleanupTask::PageVersions,
 };
 
 pub const DELETE_ISSUE_DESCRIPTION_VERSIONS: TaskSpec = TaskSpec {
-    task: "pi_dash.bgtasks.cleanup_task.delete_issue_description_versions",
+    task: "open_dash.bgtasks.cleanup_task.delete_issue_description_versions",
     collection: "issue_description_versions",
     label: "Issue Description Version",
     kind: CleanupTask::IssueDescriptionVersions,
 };
 
 pub const DELETE_WEBHOOK_LOGS: TaskSpec = TaskSpec {
-    task: "pi_dash.bgtasks.cleanup_task.delete_webhook_logs",
+    task: "open_dash.bgtasks.cleanup_task.delete_webhook_logs",
     collection: "webhook_logs",
     label: "Webhook Log",
     kind: CleanupTask::WebhookLogs,
@@ -161,7 +161,7 @@ mod tests {
         for spec in TASKS {
             assert_eq!(spec_for(spec.task).unwrap().collection, spec.collection);
         }
-        assert!(spec_for("pi_dash.bgtasks.cleanup_task.nope").is_none());
+        assert!(spec_for("open_dash.bgtasks.cleanup_task.nope").is_none());
         assert!(spec_for("").is_none());
     }
 

@@ -256,12 +256,13 @@ const INVITES_SENT_BODY: &str = r#"{"message":"Email sent successfully"}"#;
 /// `bulk_create(..., batch_size=10)` (`invite.py:98-100`): one INSERT per
 /// 10 rows, each committed separately in autocommit.
 const INVITE_BULK_BATCH_SIZE: usize = 10;
-/// `pi_dash.bgtasks.project_invitation_task.project_invitation`: the
+/// `open_dash.bgtasks.project_invitation_task.project_invitation`: the
 /// `@shared_task` default name (module path + function name), enqueued
 /// once per created invitation (`invite.py:104-111`). Defined locally:
 /// the jobs crate is read-only for port agents and still records this
 /// task as dead code (no caller before `d656243d`).
-const PROJECT_INVITATION_TASK: &str = "pi_dash.bgtasks.project_invitation_task.project_invitation";
+const PROJECT_INVITATION_TASK: &str =
+    "open_dash.bgtasks.project_invitation_task.project_invitation";
 /// `ProjectJoinEndpoint.post` accept (`invite.py:236-239`).
 const JOIN_ACCEPTED_BODY: &str = r#"{"message":"Project Invitation Accepted"}"#;
 /// `ProjectJoinEndpoint.post` decline (`invite.py:241-244`).
@@ -4582,7 +4583,7 @@ mod tests {
         );
         assert_eq!(
             message.task,
-            "pi_dash.bgtasks.project_invitation_task.project_invitation"
+            "open_dash.bgtasks.project_invitation_task.project_invitation"
         );
         assert_eq!(
             message.args,
