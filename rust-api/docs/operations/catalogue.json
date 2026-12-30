@@ -4774,6 +4774,74 @@
       ]
     },
     {
+      "id": "app_scheduler.handlers_bind.binding_detail",
+      "aggregate": "app_scheduler",
+      "action": "handlers_bind.binding_detail",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_scheduler/handlers_bind.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/",
+          "route_file": "crates/api/src/app_scheduler/mod.rs",
+          "route_line": 190,
+          "handler": "binding_detail",
+          "handler_ref": "handlers_bind::binding_detail",
+          "handler_file": "crates/api/src/app_scheduler/handlers_bind.rs",
+          "handler_line_range": [
+            375,
+            419
+          ],
+          "contract_suite": "app_scheduler",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_scheduler.handlers_occ.occurrences_list",
+      "aggregate": "app_scheduler",
+      "action": "handlers_occ.occurrences_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_scheduler/handlers_occ.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/occurrences/",
+          "route_file": "crates/api/src/app_scheduler/handlers_occ.rs",
+          "route_line": 614,
+          "handler": "occurrences_list",
+          "handler_ref": "occurrences_list",
+          "handler_file": "crates/api/src/app_scheduler/handlers_occ.rs",
+          "handler_line_range": [
+            484,
+            581
+          ],
+          "contract_suite": "app_scheduler",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "attachment.create",
       "aggregate": "attachment",
       "action": "create",
@@ -7338,142 +7406,6 @@
       ]
     },
     {
-      "id": "auto.v1.v1_schedulers.handlers.project_scheduler_detail",
-      "aggregate": "v1_schedulers",
-      "action": "project_scheduler_detail",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_schedulers/handlers.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/",
-          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 81,
-          "handler": "project_scheduler_detail",
-          "handler_ref": "project_scheduler_detail",
-          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "handler_line_range": [
-            1120,
-            1143
-          ],
-          "contract_suite": "v1_schedulers",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_schedulers.handlers.project_scheduler_list",
-      "aggregate": "v1_schedulers",
-      "action": "project_scheduler_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_schedulers/handlers.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/",
-          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 74,
-          "handler": "project_scheduler_list",
-          "handler_ref": "project_scheduler_list",
-          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "handler_line_range": [
-            1032,
-            1041
-          ],
-          "contract_suite": "v1_schedulers",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_schedulers.handlers.project_scheduler_runs",
-      "aggregate": "v1_schedulers",
-      "action": "project_scheduler_runs",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_schedulers/handlers.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/runs/",
-          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 85,
-          "handler": "project_scheduler_runs",
-          "handler_ref": "project_scheduler_runs",
-          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "handler_line_range": [
-            1199,
-            1219
-          ],
-          "contract_suite": "v1_schedulers",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_schedulers.handlers.ws_scheduler_list",
-      "aggregate": "v1_schedulers",
-      "action": "ws_scheduler_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_schedulers/handlers.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/schedulers/",
-          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 67,
-          "handler": "ws_scheduler_list",
-          "handler_ref": "ws_scheduler_list",
-          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "handler_line_range": [
-            953,
-            960
-          ],
-          "contract_suite": "v1_schedulers",
-          "test_files": []
-        }
-      ]
-    },
-    {
       "id": "auto.v1.v1_work_items.handlers_actions.post_run_ai",
       "aggregate": "v1_work_items",
       "action": "post_run_ai",
@@ -9865,210 +9797,6 @@
             2056
           ],
           "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_scheduler.handlers_bind.binding_detail",
-      "aggregate": "app_scheduler",
-      "action": "binding_detail",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_scheduler/handlers_bind.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/",
-          "route_file": "crates/api/src/app_scheduler/mod.rs",
-          "route_line": 190,
-          "handler": "binding_detail",
-          "handler_ref": "handlers_bind::binding_detail",
-          "handler_file": "crates/api/src/app_scheduler/handlers_bind.rs",
-          "handler_line_range": [
-            375,
-            419
-          ],
-          "contract_suite": "app_scheduler",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_scheduler.handlers_bind.binding_list",
-      "aggregate": "app_scheduler",
-      "action": "binding_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_scheduler/handlers_bind.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/",
-          "route_file": "crates/api/src/app_scheduler/mod.rs",
-          "route_line": 182,
-          "handler": "binding_list",
-          "handler_ref": "handlers_bind::binding_list",
-          "handler_file": "crates/api/src/app_scheduler/handlers_bind.rs",
-          "handler_line_range": [
-            219,
-            257
-          ],
-          "contract_suite": "app_scheduler",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_scheduler.handlers_bind.binding_runs",
-      "aggregate": "app_scheduler",
-      "action": "binding_runs",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_scheduler/handlers_bind.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/runs/",
-          "route_file": "crates/api/src/app_scheduler/mod.rs",
-          "route_line": 199,
-          "handler": "binding_runs",
-          "handler_ref": "handlers_bind::binding_runs",
-          "handler_file": "crates/api/src/app_scheduler/handlers_bind.rs",
-          "handler_line_range": [
-            645,
-            782
-          ],
-          "contract_suite": "app_scheduler",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_scheduler.handlers_occ.occurrences_list",
-      "aggregate": "app_scheduler",
-      "action": "occurrences_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_scheduler/handlers_occ.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/occurrences/",
-          "route_file": "crates/api/src/app_scheduler/handlers_occ.rs",
-          "route_line": 614,
-          "handler": "occurrences_list",
-          "handler_ref": "occurrences_list",
-          "handler_file": "crates/api/src/app_scheduler/handlers_occ.rs",
-          "handler_line_range": [
-            484,
-            581
-          ],
-          "contract_suite": "app_scheduler",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_scheduler.handlers_sched.scheduler_detail",
-      "aggregate": "app_scheduler",
-      "action": "scheduler_detail",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_scheduler/handlers_sched.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/schedulers/{scheduler_id}/",
-          "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1291,
-          "handler": "scheduler_detail",
-          "handler_ref": "scheduler_detail",
-          "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "handler_line_range": [
-            988,
-            1033
-          ],
-          "contract_suite": "app_scheduler",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_scheduler.handlers_sched.scheduler_list",
-      "aggregate": "app_scheduler",
-      "action": "scheduler_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_scheduler/handlers_sched.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/schedulers/",
-          "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1284,
-          "handler": "scheduler_list",
-          "handler_ref": "scheduler_list",
-          "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "handler_line_range": [
-            837,
-            874
-          ],
-          "contract_suite": "app_scheduler",
           "test_files": []
         }
       ]
@@ -25736,6 +25464,112 @@
       ]
     },
     {
+      "id": "scheduler.get",
+      "aggregate": "scheduler",
+      "action": "get",
+      "kind": "read",
+      "family": "scheduler",
+      "frontends": [
+        "web",
+        "v1",
+        "mcp"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_scheduler/handlers_sched.rs",
+        "crates/api/src/v1_schedulers/handlers.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/",
+          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "route_line": 81,
+          "handler": "project_scheduler_detail",
+          "handler_ref": "project_scheduler_detail",
+          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "handler_line_range": [
+            1120,
+            1143
+          ],
+          "contract_suite": "v1_schedulers",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/schedulers/{scheduler_id}/",
+          "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
+          "route_line": 1291,
+          "handler": "scheduler_detail",
+          "handler_ref": "scheduler_detail",
+          "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
+          "handler_line_range": [
+            988,
+            1033
+          ],
+          "contract_suite": "app_scheduler",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "scheduler.list",
+      "aggregate": "scheduler",
+      "action": "list",
+      "kind": "read",
+      "family": "scheduler",
+      "frontends": [
+        "web",
+        "v1",
+        "mcp"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_scheduler/handlers_sched.rs",
+        "crates/api/src/v1_schedulers/handlers.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/schedulers/",
+          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "route_line": 67,
+          "handler": "ws_scheduler_list",
+          "handler_ref": "ws_scheduler_list",
+          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "handler_line_range": [
+            953,
+            960
+          ],
+          "contract_suite": "v1_schedulers",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/schedulers/",
+          "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
+          "route_line": 1284,
+          "handler": "scheduler_list",
+          "handler_ref": "scheduler_list",
+          "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
+          "handler_line_range": [
+            837,
+            874
+          ],
+          "contract_suite": "app_scheduler",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "scheduler.patch",
       "aggregate": "scheduler",
       "action": "patch",
@@ -25824,6 +25658,59 @@
       ]
     },
     {
+      "id": "scheduler.runs",
+      "aggregate": "scheduler",
+      "action": "runs",
+      "kind": "read",
+      "family": "scheduler",
+      "frontends": [
+        "web",
+        "v1",
+        "mcp"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_scheduler/handlers_bind.rs",
+        "crates/api/src/v1_schedulers/handlers.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/runs/",
+          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "route_line": 85,
+          "handler": "project_scheduler_runs",
+          "handler_ref": "project_scheduler_runs",
+          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "handler_line_range": [
+            1199,
+            1219
+          ],
+          "contract_suite": "v1_schedulers",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/runs/",
+          "route_file": "crates/api/src/app_scheduler/mod.rs",
+          "route_line": 199,
+          "handler": "binding_runs",
+          "handler_ref": "handlers_bind::binding_runs",
+          "handler_file": "crates/api/src/app_scheduler/handlers_bind.rs",
+          "handler_line_range": [
+            645,
+            782
+          ],
+          "contract_suite": "app_scheduler",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "scheduler_binding.install",
       "aggregate": "scheduler_binding",
       "action": "install",
@@ -25870,6 +25757,58 @@
           "handler_line_range": [
             262,
             326
+          ],
+          "contract_suite": "app_scheduler",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "scheduler_binding.list",
+      "aggregate": "scheduler_binding",
+      "action": "list",
+      "kind": "read",
+      "family": "scheduler",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_scheduler/handlers_bind.rs",
+        "crates/api/src/v1_schedulers/handlers.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/",
+          "route_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "route_line": 74,
+          "handler": "project_scheduler_list",
+          "handler_ref": "project_scheduler_list",
+          "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
+          "handler_line_range": [
+            1032,
+            1041
+          ],
+          "contract_suite": "v1_schedulers",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/",
+          "route_file": "crates/api/src/app_scheduler/mod.rs",
+          "route_line": 182,
+          "handler": "binding_list",
+          "handler_ref": "handlers_bind::binding_list",
+          "handler_file": "crates/api/src/app_scheduler/handlers_bind.rs",
+          "handler_line_range": [
+            219,
+            257
           ],
           "contract_suite": "app_scheduler",
           "test_files": []
