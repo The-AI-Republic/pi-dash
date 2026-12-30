@@ -34,9 +34,6 @@ const TERMS_HREF = "https://airepublic.com/terms";
 const PRIVACY_HREF = "https://airepublic.com/privacy";
 const HOME_HREF = "/home";
 const RESUME_FAILURE = "That attempt did not complete automatically. Start again below.";
-/** The desktop shell's error code when the callback could not reach the server. */
-const SERVER_UNREACHABLE = "server_unreachable";
-const SERVER_UNREACHABLE_FAILURE = "The server could not be reached. Check your connection, then start again below.";
 const BROWSER_OPEN_FAILURE = "The system browser could not be opened. Try again.";
 
 /** This tab's session storage, or null where the runtime exposes none. */
@@ -133,7 +130,7 @@ export function CloudLoginCard({ apiBase }: CloudLoginCardProps = {}): React.Rea
             <p className="text-body text-(--text-muted)">Use your AI Republic account to continue.</p>
             {visit.error === null ? null : (
               <p role="alert" className="text-body text-(--danger)">
-                {visit.error === SERVER_UNREACHABLE ? SERVER_UNREACHABLE_FAILURE : RESUME_FAILURE}
+                {RESUME_FAILURE}
               </p>
             )}
             {browserOpenFailed ? (

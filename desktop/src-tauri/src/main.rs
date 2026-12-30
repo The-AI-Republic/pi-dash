@@ -23,7 +23,10 @@ mod setup;
 mod system_proxy;
 mod updates;
 
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 
 use tauri::{
     Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
@@ -32,6 +35,7 @@ use tauri::{
     webview::NewWindowResponse,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 const ZOOM_STEP: f64 = 0.1;
@@ -345,17 +349,23 @@ async fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), Strin
 /// with a scheme of its own through a `--config` overlay. Otherwise the
 /// callback of one app can open the other.
 fn deep_link_schemes(config: &tauri::Config) -> Result<Vec<String>, String> {
-    let schemes = config
+    let desktop = config
         .plugins
         .0
         .get("deep-link")
-        .and_then(|plugin| plugin["desktop"]["schemes"].as_array())
-        .and_then(|list| {
-            list.iter()
-                .map(|scheme| scheme.as_str().map(str::to_owned))
-                .collect::<Option<Vec<_>>>()
-        })
-        .unwrap_or_default();
+        .map(|plugin| &plugin["desktop"]);
+    // The plugin takes one protocol entry or a list of them.
+    let entries = match desktop {
+        Some(serde_json::Value::Array(entries)) => entries.as_slice(),
+        Some(entry) => std::slice::from_ref(entry),
+        None => &[],
+    };
+    let schemes: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| entry["schemes"].as_array())
+        .flatten()
+        .filter_map(|scheme| scheme.as_str().map(str::to_owned))
+        .collect();
     if schemes.is_empty() {
         return Err("plugins.deep-link.desktop.schemes must list the callback schemes".into());
     }
@@ -410,13 +420,28 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         return;
     };
     show_main_window(app);
+    let attempt = app.state::<SignInAttempts>().begin();
 
     // The provider returns `?error=...&error_description=...` on user-aborted
     // or denied auth flows. Surface that in the webview's sign-in page
     // rather than navigating to /desktop-exchange/ with empty code/state
     // (which would just produce a generic missing_params redirect).
     if let Some(err) = oidc_error {
-        let error_url = sign_in_error_url(&config, &err, oidc_error_description.as_deref());
+        let mut error_url = match &config.bundle_root {
+            Some(root) => bundle_url(root, "/sign-in"),
+            None => {
+                let mut url = config.target_url.clone();
+                url.set_path("/sign-in");
+                url
+            }
+        };
+        {
+            let mut pairs = error_url.query_pairs_mut();
+            pairs.clear().append_pair("error", &err);
+            if let Some(desc) = oidc_error_description {
+                pairs.append_pair("error_description", &desc);
+            }
+        }
         if let Err(e) = window.navigate(error_url) {
             eprintln!("deep-link: navigate failed: {e}");
         }
@@ -440,30 +465,37 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         // The webview shows nothing while a top-level navigation waits, so
         // an unreachable server would leave the window loading with no way
         // back. Ask first, without the single-use code.
-        let destination = if app
+        let answers = app
             .state::<desktop_http::DesktopHttp>()
             .answers(&config.target_url, SIGN_IN_PROBE_TIMEOUT)
-            .await
-        {
-            // Unified sign-in (desktop_unified_signin §6.2): this is the
-            // app's own browser sign-in, so mark it fresh before the
-            // exchange lands. The sync supervisor stamps the app's sign-in
-            // event from the marker once the session loads (and drops it,
-            // unused, if no session ever appears within its window), so the
-            // CLI follows. Best-effort: the sign-in stands without it.
-            if let Err(e) = handoff::mark_fresh_sign_in(&app) {
-                eprintln!("deep-link: marking the fresh sign-in failed: {e}");
-            }
-            session_url
-        } else {
+            .await;
+        if !app.state::<SignInAttempts>().is_latest(attempt) {
+            eprintln!("deep-link: a newer sign-in replaced this one");
+            return;
+        }
+        if !answers {
             eprintln!("deep-link: {} did not answer", config.target_url);
-            sign_in_error_url(
-                &config,
-                "server_unreachable",
-                Some("Open Dash could not reach its server. Check your connection and try again."),
-            )
-        };
-        if let Err(e) = window.navigate(destination) {
+            // A native dialog over the page already on screen: any page
+            // loaded now would wait for the same server before it rendered.
+            app.dialog()
+                .message(
+                    "The server could not be reached. Check your connection, then sign in again.",
+                )
+                .title("Could not finish signing in")
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+            return;
+        }
+        // Unified sign-in (desktop_unified_signin §6.2): this is the app's
+        // own browser sign-in, so mark it fresh before the exchange lands.
+        // The sync supervisor stamps the app's sign-in event from the marker
+        // once the session loads (and drops it, unused, if no session ever
+        // appears within its window), so the CLI follows. Best-effort: the
+        // sign-in stands without it.
+        if let Err(e) = handoff::mark_fresh_sign_in(&app) {
+            eprintln!("deep-link: marking the fresh sign-in failed: {e}");
+        }
+        if let Err(e) = window.navigate(session_url) {
             eprintln!("deep-link: navigate failed: {e}");
         }
     });
@@ -472,24 +504,19 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
 /// How long the sign-in callback waits for the server before it gives up.
 const SIGN_IN_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// The sign-in page with a failure on it.
-fn sign_in_error_url(config: &AppConfig, error: &str, description: Option<&str>) -> Url {
-    let mut url = match &config.bundle_root {
-        Some(root) => bundle_url(root, "/sign-in"),
-        None => {
-            let mut url = config.target_url.clone();
-            url.set_path("/sign-in");
-            url
-        }
-    };
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs.clear().append_pair("error", error);
-        if let Some(description) = description {
-            pairs.append_pair("error_description", description);
-        }
+/// Counts sign-in callbacks, so one still waiting on the server when a newer
+/// one arrives cannot take the window away from it.
+#[derive(Default)]
+struct SignInAttempts(AtomicU64);
+
+impl SignInAttempts {
+    fn begin(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
     }
-    url
+
+    fn is_latest(&self, attempt: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == attempt
+    }
 }
 
 /// Wipe the webview's own session state — cookies first of all.
@@ -687,6 +714,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .manage(ZoomState(Mutex::new(1.0)))
+        .manage(SignInAttempts::default())
         .manage(desktop_http)
         .manage(AppConfig {
             target_url,
@@ -1113,6 +1141,24 @@ mod tests {
         assert!(accepts("opendash-test://auth/callback?code=a&state=b"));
         assert!(!accepts("opendash://auth/callback?code=a&state=b"));
         assert!(!accepts("pidash://auth/callback?code=a&state=b"));
+    }
+
+    #[test]
+    fn schemes_are_read_from_a_list_of_protocols_too() {
+        let mut config = default_config();
+        config["plugins"]["deep-link"]["desktop"] =
+            serde_json::json!([{ "schemes": ["one"] }, { "schemes": ["two"] }]);
+        assert_eq!(schemes_of(config).unwrap(), ["one", "two"]);
+    }
+
+    #[test]
+    fn only_the_latest_sign_in_attempt_may_use_the_window() {
+        let attempts = SignInAttempts::default();
+        let first = attempts.begin();
+        assert!(attempts.is_latest(first));
+        let second = attempts.begin();
+        assert!(!attempts.is_latest(first));
+        assert!(attempts.is_latest(second));
     }
 
     #[test]
