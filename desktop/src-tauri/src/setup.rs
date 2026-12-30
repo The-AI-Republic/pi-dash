@@ -222,6 +222,14 @@ async fn wait_for_hello(socket: &Path, deadline: Duration) -> bool {
     false
 }
 
+/// The server the installed CLI is bound to, whether or not the daemon runs.
+/// The set-up asks before moving a computer to another server; the CLI would
+/// refuse without `--force`.
+#[tauri::command]
+pub async fn daemon_bound_cloud() -> Result<Option<String>, String> {
+    blocking(|| Ok(DaemonPaths::standard()?.bound_cloud())).await
+}
+
 /// Step 3: install the user service with the login-shell `PATH`, start it,
 /// and wait for the daemon to answer. Run only after the user accepted the
 /// consent screen; the CLI must be installed and signed in already.

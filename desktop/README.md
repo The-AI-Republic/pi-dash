@@ -74,8 +74,8 @@ desktop/
   scripts/            dev-prep.sh (bundle the SPA), prepare-agent.sh (stage the
                       bundled CLI: a runner release, as the official app ships),
                       bundle_agents.py (release staging: `--runner-tag
-                      opendash-vX.Y.Z`, verifies that release's signed manifest
-                      with cosign before staging anything)
+                      opendash-vX.Y.Z`, checks that release against GitHub's
+                      record of it before staging anything)
   tests/              packaging tests
 apps/web_new/         the frontend this app ships (built for the desktop target)
 ```
@@ -111,12 +111,13 @@ fails `cargo` early with the same context.
 ### The bundled CLI
 
 A local build bundles the same CLI the official desktop release does: a
-published runner release, downloaded and checked against its signed manifest
-by `bundle_agents.py`, as `release-desktop.yml` does. So a locally built app is
+published runner release, downloaded and checked against GitHub's record of
+it (uploaded by our release workflow, SHA-256 digests match) by
+`bundle_agents.py`, as `release-desktop.yml` does. So a locally built app is
 tested with the CLI users get. `prepare-agent.sh` takes
 `PIDASH_BUNDLE_VERSION`, or the newest `opendash-v` release, and the release
 workflow's target (one universal macOS binary, x64 Windows, x64 Linux); it
-needs `gh` (to find that release) and `cosign`. A rebuild against the same
+needs `gh` (to find and download that release). A rebuild against the same
 release reuses what is staged.
 
 The app carries one command: `opendash` from an `opendash-v` release from
@@ -225,8 +226,8 @@ PIDASH_SKIP_DEV_PREP=1 \
 | `PIDASH_SKIP_DEV_PREP`           | `=1` makes dev-prep.sh reuse whatever `dist/` already contains (CI that pre-populates dist/, or a hand-managed dist/).                                                       | unset                                                                        |
 | `PIDASH_DESKTOP_VERIFY_HOOK`     | Script dev-prep.sh runs with the built client directory after its own checks.                                                                                                | unset                                                                        |
 | `PIDASH_DESKTOP_EXTERNAL_SIGNIN` | `=1` makes the release `build.rs` require that the bundled sign-in screen hands off to the system browser (`open_in_browser`).                                               | unset                                                                        |
-| `PIDASH_BUNDLE_VERSION`          | Runner release prepare-agent.sh bundles (`opendash-vX.Y.Z`), as the release workflow's variable of the same name does.                                                      | the newest `opendash-v` release                                              |
-| `PIDASH_BUNDLE_FROM_SOURCE`      | `=1` bundles this checkout's runner instead of a release, to test unreleased runner changes. The app's CLI then differs from every release.                                   | unset (a release)                                                            |
+| `PIDASH_BUNDLE_VERSION`          | Runner release prepare-agent.sh bundles (`opendash-vX.Y.Z`), as the release workflow's variable of the same name does.                                                       | the newest `opendash-v` release                                              |
+| `PIDASH_BUNDLE_FROM_SOURCE`      | `=1` bundles this checkout's runner instead of a release, to test unreleased runner changes. The app's CLI then differs from every release.                                  | unset (a release)                                                            |
 | `PIDASH_RUNNER_PROFILE`          | Cargo profile for the runner built with `PIDASH_BUNDLE_FROM_SOURCE=1`. Ignored otherwise.                                                                                    | `release` in a release `cargo tauri build`, else `dev`                       |
 
 Set `VITE_API_BASE_URL` and `VITE_WEB_BASE_URL` together for non-default
@@ -291,7 +292,11 @@ Signing in from the desktop requires a server that implements the desktop
 sign-in hand-off: the identity provider redirects to
 `opendash://auth/callback?code=…&state=…` (or `pidash://…`, which the server
 sends unless the hand-off carries `desktop_scheme=opendash` and the server has
-the Open Dash redirect enabled; the app registers and accepts both), and
+the Open Dash redirect enabled; the app registers and accepts both. A build
+installed next to the released app must replace
+`plugins.deep-link.desktop.schemes` with a scheme of its own through
+`--config`, because the OS sends a shared scheme to only one of them; the last
+scheme in the list is the one the sign-in asks for), and
 `main.rs` navigates the webview
 to `PI_DASH_URL/api/auth/desktop-exchange/?code=…&state=…`, which must set the
 session cookies and mark the session as a desktop session (see

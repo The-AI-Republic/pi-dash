@@ -57,10 +57,26 @@ export function sameAccount(
   return false;
 }
 
-/** Same cloud: scheme, host and port, whatever the path or a trailing slash. */
+/**
+ * The two addresses of each hosted cloud since the Open Dash rename: one
+ * server, one set of accounts. Mirror of the runner's `util/hosted_cloud.rs`.
+ */
+const RENAMED_ORIGINS: Readonly<Record<string, string>> = {
+  "https://pidash.airepublic.com": "https://opendash.airepublic.com",
+  "https://testpidash.airepublic.com": "https://testopendash.airepublic.com",
+};
+
+/**
+ * Same cloud: scheme, host and port, whatever the path or a trailing slash.
+ * The two addresses of a hosted cloud are the same one.
+ */
 export function sameCloud(a: string, b: string): boolean {
+  const originOf = (url: string): string => {
+    const origin = new URL(url.trim()).origin;
+    return RENAMED_ORIGINS[origin] ?? origin;
+  };
   try {
-    return new URL(a.trim()).origin === new URL(b.trim()).origin;
+    return originOf(a) === originOf(b);
   } catch {
     return a.trim().replace(/\/+$/, "").toLowerCase() === b.trim().replace(/\/+$/, "").toLowerCase();
   }

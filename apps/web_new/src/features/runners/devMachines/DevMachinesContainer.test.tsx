@@ -105,6 +105,7 @@ describe("DevMachinesContainer", () => {
           runner_count: 0,
           online_runner_count: 0,
           control_online: false,
+          status: "registered",
           last_seen_at: null,
           last_heartbeat_at: null,
           revoked_at: null,
@@ -144,8 +145,24 @@ describe("DevMachinesContainer", () => {
     };
     useDevMachines.mockReturnValue({
       data: [
-        { ...base, id: "old-id", host_label: "box", label: "old box", online_runner_count: 0, control_online: false },
-        { ...base, id: "new-id", host_label: "box", label: "new box", online_runner_count: 1, control_online: true },
+        {
+          ...base,
+          id: "old-id",
+          host_label: "box",
+          label: "old box",
+          online_runner_count: 0,
+          control_online: false,
+          status: "offline",
+        },
+        {
+          ...base,
+          id: "new-id",
+          host_label: "box",
+          label: "new box",
+          online_runner_count: 1,
+          control_online: true,
+          status: "online",
+        },
       ],
       isPending: false,
       isError: false,

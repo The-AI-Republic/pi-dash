@@ -206,6 +206,9 @@ async fn enroll(args: EnrollArgs, paths: &Paths) -> Result<()> {
     )
     .await
     .context("registering the managed runner with Open Dash")?;
+    if let Some(resolved_id) = resp.dev_machine_id.filter(|id| *id != dev_machine_id) {
+        let _ = runner_ops::set_dev_machine_id(paths, resolved_id);
+    }
 
     let applied = runner_ops::apply_enroll_response(
         paths,

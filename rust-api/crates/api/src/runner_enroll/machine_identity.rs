@@ -13,7 +13,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use pidash_db::entity::{dev_machine, pod, projects, runner as runner_entity, workspaces};
-use pidash_services::runner_enroll::{machine_controls, machine_merge, serializers::shapes};
+use pidash_services::runner_enroll::{
+    machine_controls, machine_merge, queries::manage_reads, serializers::shapes,
+};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 
 use super::auth::{authenticate_machine_token, MachineAuth, ALLOW_GET};
@@ -49,7 +51,11 @@ async fn daemon_payload(
     workspace_id: Uuid,
 ) -> Result<String, Response> {
     let db = pidash_db::pool::sea_orm_connection(pool);
-    let now = Utc::now();
+    let now = now_micros();
+    let cutoff = now - chrono::Duration::seconds(manage_reads::CONTROL_PRESENCE_WINDOW_SECS);
+    let conn_state = manage_reads::machine_connection_state(&db, machine.id, cutoff)
+        .await
+        .map_err(|_| server_error())?;
     let sign_in_state =
         pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
             &machine.engine_sign_in_state,
@@ -91,7 +97,8 @@ async fn daemon_payload(
         provisioning: &machine.provisioning,
         runner_count: None,
         online_runner_count: None,
-        control_online: Some(false),
+        control_online: conn_state.control_online,
+        has_connected: conn_state.has_connected,
         engine_paused_by_owner: machine.engine_paused_by_owner,
         engine_auto_pause_reason: &machine.engine_auto_pause_reason,
         engine_team_runs: machine.engine_team_runs,
@@ -621,7 +628,36 @@ pub async fn merge_into_post(
     // publishes (per finalized run) → handoffs → drains → bounces →
     // recreates → cleanup (the revoke bundle's firing order; the
     // §23.4 bounces/recreates mirror `fire_revoke_bundle`).
-    let ports = crate::runner_runs::LivePorts::new(pool.clone(), &state);
+    fire_merge_outcome(&pool, &state, user_id, &outcome).await;
+    json_response(
+        StatusCode::OK,
+        serde_json::to_string(&outcome.result).expect("renders"),
+    )
+}
+
+/// Fire post-commit side effects for one or more machine merges
+/// (shared by manual `merge-into` and automatic fingerprint merges).
+pub async fn fire_merge_outcomes(
+    pool: &sqlx::PgPool,
+    state: &AppState,
+    user_id: Uuid,
+    outcomes: &[machine_merge::MergeOutcome],
+) {
+    for outcome in outcomes {
+        fire_merge_outcome(pool, state, user_id, outcome).await;
+    }
+}
+
+/// Fire post-commit side effects for one `MergeOutcome` in Django
+/// registration order: publishes → handoffs → drains → bounces →
+/// recreates → stream cleanup.
+pub async fn fire_merge_outcome(
+    pool: &sqlx::PgPool,
+    state: &AppState,
+    user_id: Uuid,
+    outcome: &machine_merge::MergeOutcome,
+) {
+    let ports = crate::runner_runs::LivePorts::new(pool.clone(), state);
     for run_id in &outcome.publish_run_ids {
         for effect in [
             pidash_services::runner_runs::LifecycleEffect::PublishTerminalEffects {
@@ -633,7 +669,7 @@ pub async fn merge_into_post(
         ] {
             let _ = pidash_jobs::orchestration::drain_publish_effects(vec![effect], |one| {
                 crate::runner_runs::run_endpoints::drain_lifecycle_effects(
-                    &pool,
+                    pool,
                     &ports,
                     vec![one],
                     Some(user_id),
@@ -644,8 +680,8 @@ pub async fn merge_into_post(
     }
     for (_runner_id, run_id) in &outcome.handoff_pairs {
         if crate::project_move_handoff::complete_project_move_handoff(
-            &pool,
-            &state,
+            pool,
+            state,
             *run_id,
             Some(user_id),
         )
@@ -662,7 +698,7 @@ pub async fn merge_into_post(
     for pod_id in &outcome.drain_pod_ids {
         let redis = pidash_db::redis::client_from_settings(state.settings());
         let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
-            &pool,
+            pool,
             redis.as_ref(),
             &state.settings().runner,
             *pod_id,
@@ -679,8 +715,8 @@ pub async fn merge_into_post(
             .unwrap_or_else(|| "the dedicated runner".to_owned());
         let now = chrono::Utc::now();
         match crate::v1_work_items::handlers_actions::dispatch_deps_for_ids(
-            &state,
-            &pool,
+            state,
+            pool,
             uuid::Uuid::nil(),
             bounce.issue_id,
             now.timestamp(),
@@ -689,7 +725,7 @@ pub async fn merge_into_post(
         {
             Ok((deps, _)) => {
                 if let Err(error) = pidash_jobs::orchestration::bounce_issue_no_eligible_runner(
-                    &pool,
+                    pool,
                     deps,
                     now,
                     0.0,
@@ -712,8 +748,8 @@ pub async fn merge_into_post(
     for recreate in &outcome.recreate_effects {
         let now = chrono::Utc::now();
         match crate::v1_work_items::handlers_actions::dispatch_deps_for_ids(
-            &state,
-            &pool,
+            state,
+            pool,
             recreate.creator.unwrap_or(uuid::Uuid::nil()),
             recreate.issue_id,
             now.timestamp(),
@@ -722,7 +758,7 @@ pub async fn merge_into_post(
         {
             Ok((deps, matcher)) => {
                 if let Err(error) = pidash_jobs::orchestration::dispatch_continuation_run(
-                    &pool,
+                    pool,
                     deps,
                     &matcher,
                     now,
@@ -752,8 +788,4 @@ pub async fn merge_into_post(
         )
         .await;
     }
-    json_response(
-        StatusCode::OK,
-        serde_json::to_string(&outcome.result).expect("renders"),
-    )
 }

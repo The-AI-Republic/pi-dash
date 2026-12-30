@@ -98,12 +98,13 @@ describe("validateValues", () => {
 
 describe("machine picker", () => {
   const machines = [
-    { id: "m1", label: "", host_label: "host-one", id2: "x", control_online: true, revoked_at: null },
-    { id: "m2", label: "offline", host_label: "host-two", control_online: false, revoked_at: null },
-    { id: "m3", label: "revoked", host_label: "host-three", control_online: true, revoked_at: "2024-01-01" },
+    { id: "m1", label: "", host_label: "host-one", id2: "x", status: "online" },
+    { id: "m2", label: "offline", host_label: "host-two", status: "offline" },
+    { id: "m3", label: "revoked", host_label: "host-three", status: "revoked" },
+    { id: "m4", label: "registered", host_label: "host-four", status: "registered" },
   ];
 
-  it("filters to online, non-revoked machines", () => {
+  it("filters to online machines", () => {
     expect(connectedMachines(machines).map((row) => row.id)).toEqual(["m1"]);
     expect(connectedMachines(undefined)).toEqual([]);
   });

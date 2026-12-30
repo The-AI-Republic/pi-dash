@@ -752,6 +752,74 @@ pub async fn revoke_tokens_for_dev_machine(
     revoke_machine(db, Expr::value(now), dev_machines_filter(&[dev_machine_id])).await
 }
 
+/// Move `source_id`'s live machine tokens to `target_id` when `target_id`
+/// does not already hold a live token for that workspace; revoke the rest
+/// (preserves `machine_token_one_active_per_ws_dev_machine` during a dev
+/// machine merge, OPENDASH-516).
+pub async fn transfer_or_revoke_tokens_on_merge(
+    db: &impl ConnectionTrait,
+    source_id: Uuid,
+    target_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(u64, u64), sqlx::Error> {
+    use sea_orm::{QueryOrder, QuerySelect};
+    let target_rows: Vec<Uuid> = machine_token::Entity::find()
+        .select_only()
+        .column(machine_token::Column::WorkspaceId)
+        .filter(machine_token::Column::DevMachineId.eq(Some(target_id)))
+        .filter(machine_token::Column::RevokedAt.is_null())
+        .lock_exclusive()
+        .into_tuple()
+        .all(db)
+        .await
+        .map_err(into_sqlx)?;
+    let mut taken: std::collections::HashSet<Uuid> = target_rows.into_iter().collect();
+
+    let source_rows: Vec<(Uuid, Uuid)> = machine_token::Entity::find()
+        .select_only()
+        .columns([
+            machine_token::Column::Id,
+            machine_token::Column::WorkspaceId,
+        ])
+        .filter(machine_token::Column::DevMachineId.eq(Some(source_id)))
+        .filter(machine_token::Column::RevokedAt.is_null())
+        .order_by_desc(machine_token::Column::CreatedAt)
+        .lock_exclusive()
+        .into_tuple()
+        .all(db)
+        .await
+        .map_err(into_sqlx)?;
+
+    let mut moved = 0u64;
+    let mut revoked = 0u64;
+    for (token_id, workspace_id) in source_rows {
+        if taken.contains(&workspace_id) {
+            machine_token::Entity::update_many()
+                .col_expr(machine_token::Column::RevokedAt, Expr::value(now))
+                .filter(machine_token::Column::Id.eq(token_id))
+                .filter(machine_token::Column::RevokedAt.is_null())
+                .exec(db)
+                .await
+                .map_err(into_sqlx)?;
+            revoked += 1;
+        } else {
+            machine_token::Entity::update_many()
+                .col_expr(
+                    machine_token::Column::DevMachineId,
+                    Expr::value(Some(target_id)),
+                )
+                .filter(machine_token::Column::Id.eq(token_id))
+                .filter(machine_token::Column::RevokedAt.is_null())
+                .exec(db)
+                .await
+                .map_err(into_sqlx)?;
+            taken.insert(workspace_id);
+            moved += 1;
+        }
+    }
+    Ok((moved, revoked))
+}
+
 /// Revoke live tokens for several dev machines (desktop sign-out).
 /// The only caller returns 204 before reaching here with an empty
 /// list; an empty list here panics (Django raises `EmptyResultSet`:

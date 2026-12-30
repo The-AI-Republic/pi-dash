@@ -401,6 +401,14 @@ async fn post_desktop_enroll(
         Ok(raw) => raw,
         Err(failure) => return failure,
     };
+    let fingerprint_raw = match data_get(&data, "machine_fingerprint") {
+        Ok(raw) => raw,
+        Err(failure) => return failure,
+    };
+    let dev_machine_id_raw = match data_get(&data, "dev_machine_id") {
+        Ok(raw) => raw,
+        Err(failure) => return failure,
+    };
     let workspace_slug = match or_empty_lossy(workspace_raw) {
         Ok(slug) => slug,
         Err(failure) => return failure,
@@ -415,6 +423,53 @@ async fn post_desktop_enroll(
     {
         Ok(version) => version,
         Err(failure) => return failure,
+    };
+    let machine_fingerprint = match fingerprint_raw {
+        None | Some(JVal::Null) => String::new(),
+        Some(JVal::Str(text)) => {
+            match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint(Some(
+                &text.to_lossy_string(),
+            )) {
+                Ok(fp) => fp,
+                Err(_) => {
+                    return json_response(
+                        StatusCode::BAD_REQUEST,
+                        r#"{"error":"invalid_machine_fingerprint"}"#.to_owned(),
+                    );
+                }
+            }
+        }
+        Some(_) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"invalid_machine_fingerprint"}"#.to_owned(),
+            );
+        }
+    };
+    let requested_dev_machine_id = match dev_machine_id_raw {
+        None | Some(JVal::Null) => None,
+        Some(JVal::Str(text)) => {
+            let trimmed = py_strip(&text.to_lossy_string()).to_owned();
+            if trimmed.is_empty() {
+                None
+            } else {
+                match trimmed.parse::<Uuid>() {
+                    Ok(id) => Some(id),
+                    Err(_) => {
+                        return json_response(
+                            StatusCode::BAD_REQUEST,
+                            r#"{"error":"invalid_dev_machine_id"}"#.to_owned(),
+                        );
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"invalid_dev_machine_id"}"#.to_owned(),
+            );
+        }
     };
 
     if workspace_slug.is_empty() {
@@ -457,18 +512,64 @@ async fn post_desktop_enroll(
         return json_response(StatusCode::NOT_FOUND, WORKSPACE_NOT_FOUND_BODY.to_owned());
     }
 
-    // K1 + K2 inside one transaction (`:107-149`).
+    // K1 + K2 inside one transaction (`:107-149`). When `machine_fingerprint`
+    // or `dev_machine_id` is supplied, route through the shared hardware
+    // identity resolver (OPENDASH-516); legacy desktop builds without either
+    // keep the historical K1 bundled-machine lookup.
     let host_label =
         match or_empty_clean(host_raw).map(|host| catalog_reads::truncate_chars(&host, 255)) {
             Ok(host) => host,
             Err(failure) => return failure,
         };
+    let use_shared_resolver = !machine_fingerprint.is_empty() || requested_dev_machine_id.is_some();
+    let system_actor = if use_shared_resolver {
+        match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+            Ok(actor) => Some(actor),
+            Err(_) => return server_error(),
+        }
+    } else {
+        None
+    };
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
         Err(_) => return server_error(),
     };
-    // K1 lookup, touch-or-insert on the transaction (SeaORM over `TxConn`).
-    let dev_machine_id = {
+    let mut merge_outcomes = Vec::new();
+    // K1 lookup / shared resolver on the transaction.
+    let dev_machine_id = if use_shared_resolver {
+        use pidash_services::runner_enroll::machine_identity::{
+            resolve_dev_machine, ResolveError, ResolveMachineInput,
+        };
+        match resolve_dev_machine(
+            &mut tx,
+            &ResolveMachineInput {
+                user_id,
+                dev_machine_id: requested_dev_machine_id,
+                host_label: &host_label,
+                fingerprint: &machine_fingerprint,
+                provisioning: Some(
+                    pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+                ),
+                actor_id: system_actor.expect("resolved above"),
+                now: now_micros(),
+            },
+        )
+        .await
+        {
+            Ok(Some(resolved)) => {
+                merge_outcomes = resolved.merge_outcomes;
+                resolved.machine.id
+            }
+            Ok(None) => return server_error(),
+            Err(ResolveError::Ownership) => {
+                return json_response(
+                    StatusCode::NOT_FOUND,
+                    r#"{"error":"dev_machine_not_found"}"#.to_owned(),
+                );
+            }
+            Err(ResolveError::Db(_)) => return server_error(),
+        }
+    } else {
         let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
         let found = match catalog_reads::bundled_machine_for_update(
             &conn,
@@ -552,6 +653,7 @@ async fn post_desktop_enroll(
     if tx.commit().await.is_err() {
         return server_error();
     }
+    super::machine_identity::fire_merge_outcomes(&pool, &state, user_id, &merge_outcomes).await;
 
     tracing::info!(
         user_id = %user_id,

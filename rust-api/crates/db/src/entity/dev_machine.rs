@@ -27,6 +27,7 @@ pub struct Model {
     pub merged_into_id: Option<Uuid>,
     #[sea_orm(column_type = "JsonBinary")]
     pub merge_result: Json,
+    pub fingerprint: String,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

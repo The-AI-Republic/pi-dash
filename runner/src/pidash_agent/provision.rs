@@ -141,6 +141,9 @@ pub async fn add_engine_runner(
     )
     .await
     .map_err(|e| anyhow::anyhow!("the server refused to turn the engine on: {e}"))?;
+    if let Some(resolved_id) = resp.dev_machine_id.filter(|id| *id != dev_machine_id) {
+        let _ = crate::cli::runner_ops::set_dev_machine_id(paths, resolved_id);
+    }
 
     let local = async {
         let project_id = if resp.project_identifier.is_empty() {
@@ -252,8 +255,8 @@ pub async fn status_without_daemon(paths: &Paths) -> Result<EngineStatusInfo> {
 mod tests {
     use super::*;
     use crate::config::schema::{CliSection, Config, DaemonConfig, PidashAgentCredential};
-    use crate::pidash_agent::test_server::{self, Handler};
     use crate::ipc::protocol::EngineSignInState;
+    use crate::pidash_agent::test_server::{self, Handler};
     use std::sync::Arc;
 
     fn paths(root: &std::path::Path) -> Paths {

@@ -3137,6 +3137,7 @@ mod tests {
             engine_state_reported_at: None,
             merged_into_id: None,
             merge_result: serde_json::json!({}),
+            fingerprint: String::new(),
         }
     }
 

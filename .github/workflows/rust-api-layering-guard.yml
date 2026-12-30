@@ -1,0 +1,52 @@
+name: rust-api-layering-guard
+
+# Layering ratchet (rust-api/scripts/layering_guard.py): handler modules in
+# crates/api/src may not gain direct entity/transaction/domain/read/storage
+# access, and existing counts may only fall. Pure Python, no DB. Runs on push
+# to main and on pull requests into main; the new_bk_dev gate calls it through
+# workflow_call.
+on:
+  # Called by rust-api-new-bk-dev.yml for pull requests into new_bk_dev.
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - "rust-api/**"
+      - ".github/workflows/rust-api-layering-guard.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths:
+      - "rust-api/**"
+      - ".github/workflows/rust-api-layering-guard.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  # A literal name: in a called run github.workflow is the caller.
+  group: rust-api-layering-guard-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  layering-guard:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard unit tests
+        run: python3 rust-api/scripts/test_layering_guard.py
+      - name: Run layering guard
+        run: |
+          set -o pipefail
+          python3 rust-api/scripts/layering_guard.py --check | tee /tmp/layering_guard.out
+      - name: Layering counts
+        if: always()
+        run: |
+          {
+            echo "## Layering guard counts"
+            echo
+            echo '```'
+            grep -E '^layering_guard' /tmp/layering_guard.out || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

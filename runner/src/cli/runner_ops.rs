@@ -18,6 +18,7 @@ use crate::config::schema::{
     CursorAgentSection, DaemonConfig, GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig,
     WorkspaceSection,
 };
+use crate::util::hosted_cloud::same_cloud;
 use crate::util::paths::Paths;
 use std::io::IsTerminal;
 use uuid::Uuid;
@@ -269,7 +270,7 @@ pub fn write_cli_token(paths: &Paths, cloud_url: &str, token: &str, force: bool)
     };
     // Pre-existing config? Don't quietly rebind it to a different cloud
     // unless the caller explicitly forces it (`pidash auth login --force`).
-    if !cfg.daemon.cloud_url.is_empty() && cfg.daemon.cloud_url != cloud_url {
+    if !cfg.daemon.cloud_url.is_empty() && !same_cloud(&cfg.daemon.cloud_url, cloud_url) {
         if !force {
             anyhow::bail!(
                 "this host is already enrolled with cloud {} — refusing to overwrite [cli] for a different cloud {} (pass --force to re-enroll against the new cloud)",
@@ -411,7 +412,7 @@ fn bootstrap_config(cloud_url: &str) -> Config {
 }
 
 fn apply_cloud_binding(cfg: &mut Config, cloud_url: &str, force: bool) -> Result<()> {
-    if !cfg.daemon.cloud_url.is_empty() && cfg.daemon.cloud_url != cloud_url {
+    if !cfg.daemon.cloud_url.is_empty() && !same_cloud(&cfg.daemon.cloud_url, cloud_url) {
         if !force {
             anyhow::bail!(
                 "this host is already enrolled with cloud {} — refusing to sign in to a different cloud {} (pass --force to re-enroll against the new cloud)",
@@ -561,6 +562,19 @@ pub fn ensure_dev_machine_id(paths: &Paths) -> Result<Uuid> {
         .ok_or_else(|| anyhow::anyhow!("dev_machine_id was not persisted to config.toml"))
 }
 
+/// Persist the surviving `dev_machine_id` returned by the server (e.g.
+/// when hardware-fingerprint resolution reused an existing record or when
+/// the server answered `409 dev_machine_merged`). No-op if already equal.
+pub fn set_dev_machine_id(paths: &Paths, dev_machine_id: Uuid) -> Result<()> {
+    file::mutate_config(paths, |cfg| {
+        if cfg.daemon.dev_machine_id != Some(dev_machine_id) {
+            cfg.daemon.dev_machine_id = Some(dev_machine_id);
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Read `[cli].workspace_slug` from `config.toml`.
 ///
 /// Returns `Ok(None)` if no config exists, the `[cli]` section is
@@ -607,7 +621,9 @@ pub fn load_cli_default_project(paths: &Paths) -> Result<Option<String>> {
 
 pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
     if !paths.config_path().exists() {
-        anyhow::bail!("no config.toml — run `opendash auth login` before setting a default project");
+        anyhow::bail!(
+            "no config.toml — run `opendash auth login` before setting a default project"
+        );
     }
     let mut cfg = file::load_config(paths)?;
     let mut cli = cfg.cli.unwrap_or_default();
@@ -893,7 +909,7 @@ pub async fn apply_enroll_response(
     let mut is_first_runner = false;
     let mut already_present = false;
     let cfg_after = file::mutate_config_or_init(paths, init_cfg, |cfg| {
-        if !cfg.daemon.cloud_url.is_empty() && cfg.daemon.cloud_url != cloud_url {
+        if !cfg.daemon.cloud_url.is_empty() && !same_cloud(&cfg.daemon.cloud_url, cloud_url) {
             anyhow::bail!(
                 "this host is enrolled with cloud {} — refusing to add a runner pointing at {}",
                 cfg.daemon.cloud_url,
@@ -1276,6 +1292,7 @@ mod tests {
             machine_token: None,
             machine_token_minted: false,
             created: None,
+            dev_machine_id: None,
         }
     }
 
@@ -1572,6 +1589,19 @@ mod tests {
     }
 
     #[test]
+    fn set_dev_machine_id_persists_surviving_id() {
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        write_cli_token(&paths, "https://example.com", "pi_dash_api_xxx", false).unwrap();
+        let initial = ensure_dev_machine_id(&paths).unwrap();
+        let survivor = Uuid::new_v4();
+        assert_ne!(initial, survivor);
+        set_dev_machine_id(&paths, survivor).unwrap();
+        let cfg = file::load_config(&paths).unwrap();
+        assert_eq!(cfg.daemon.dev_machine_id, Some(survivor));
+    }
+
+    #[test]
     fn write_then_load_cli_workspace_roundtrips() {
         let tmp = tempdir().unwrap();
         let paths = paths_for(tmp.path());
@@ -1754,6 +1784,23 @@ mod tests {
         assert!(check_cloud_binding(&paths, "https://other.example.com", false).is_err());
         assert!(check_cloud_binding(&paths, "https://other.example.com", true).is_ok());
         assert!(check_cloud_binding(&paths, "https://example.com", false).is_ok());
+    }
+
+    /// A computer signed in before the Open Dash rename keeps the address it
+    /// saved, and its tokens, when a sign-in names the new one.
+    #[test]
+    fn the_hosted_clouds_other_address_is_not_another_cloud() {
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let old = "https://pidash.airepublic.com";
+        let new = "https://opendash.airepublic.com";
+        store_workspace_token(&paths, old, "acme", "mt_a", true, false).unwrap();
+        check_cloud_binding(&paths, new, false).unwrap();
+        bind_cloud(&paths, new, false).unwrap();
+        bind_cloud(&paths, new, true).unwrap();
+        assert_eq!(file::load_config(&paths).unwrap().daemon.cloud_url, old);
+        assert_eq!(load_cli_token(&paths).unwrap().as_deref(), Some("mt_a"));
+        assert!(check_cloud_binding(&paths, "https://testpidash.airepublic.com", false).is_err());
     }
 
     #[test]

@@ -57,6 +57,7 @@ interface TauriEventApi {
 interface TauriWindow {
   __PIDASH_NATIVE_HTTP__?: unknown;
   __PIDASH_NATIVE_SESSION__?: { refresh?: unknown; strict?: unknown };
+  __PIDASH_SIGN_IN_SCHEME__?: unknown;
   __TAURI__?: { core?: TauriInvokeCore; event?: TauriEventApi };
 }
 
@@ -684,6 +685,10 @@ const desktopShellSignIn: ShellSignInApi = {
     const advertised = tauriWindow()?.__PIDASH_NATIVE_HTTP__;
     return typeof advertised === "string" ? advertised : undefined;
   },
+  get callbackScheme() {
+    const advertised = tauriWindow()?.__PIDASH_SIGN_IN_SCHEME__;
+    return typeof advertised === "string" ? advertised : undefined;
+  },
   openSystemBrowser: (url) => {
     if (!isWebAddress(url)) {
       return Promise.reject(new Error("refusing to open a non-web address"));
@@ -898,6 +903,7 @@ const desktopCliSetup: CliSetupApi = {
       stop?.();
     };
   },
+  boundCloud: async () => (await invokeNative<string | null>("daemon_bound_cloud")) ?? null,
   login: (input) =>
     invokeNative("pidash_cli_login", {
       deviceCode: input.deviceCode,

@@ -523,14 +523,15 @@ gate confirms the boundary.
 ## 10. Dev machines and runner detail (RUN-037–043; slice NEWFRONT-555)
 
 The dev-machines page (RUN-037) tables machines that authenticated or host
-runners: display name plus host label or short id, a client-derived status
-(revoked when a revocation timestamp exists, else active with a positive
-online runner count, else offline with any runners at all, else
-registered), active-over-total runner counts and last-seen and
-last-heartbeat times. Loading, load-error and empty states each get a
-full-width row. Rows refresh every few seconds. The page also carries its
-own Add-runner button opening the modal owned by slice NEWFRONT-543 (§3).
-Oracle: `dev-machines-detail.spec.ts`.
+runners: display name plus host label or short id, a backend-owned `status`
+field (`revoked` when `revoked_at` is set, else `online` when the machine
+has a live control session, else `offline` when it has connected before,
+else `registered` when it has never connected — runners never affect it,
+OPENDASH-515; the frontend displays the status as sent), active-over-total
+runner counts and last-seen and last-heartbeat times. Loading, load-error
+and empty states each get a full-width row. Rows refresh every few seconds.
+The page also carries its own Add-runner button opening the modal owned by
+slice NEWFRONT-543 (§3). Oracle: `dev-machines-detail.spec.ts`.
 
 Rotate (RUN-038) warns the token is invalidated and hosted runners stop
 connecting until login repeats; revoke (RUN-039) warns of permanent
