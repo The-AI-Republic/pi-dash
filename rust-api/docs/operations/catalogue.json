@@ -4876,6 +4876,414 @@
       ]
     },
     {
+      "id": "app_notifications.mod.archive",
+      "aggregate": "app_notifications",
+      "action": "mod.archive",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/archive/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 401,
+          "handler": "archive",
+          "handler_ref": "archive",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1809,
+            1829
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.destroy",
+      "aggregate": "app_notifications",
+      "action": "mod.destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 385,
+          "handler": "destroy",
+          "handler_ref": "destroy",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1520,
+            1551
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.list",
+      "aggregate": "app_notifications",
+      "action": "mod.list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/users/notifications/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 381,
+          "handler": "list",
+          "handler_ref": "list",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1186,
+            1301
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.mark_all_read_create",
+      "aggregate": "app_notifications",
+      "action": "mod.mark_all_read_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/users/notifications/mark-all-read/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 412,
+          "handler": "mark_all_read_create",
+          "handler_ref": "mark_all_read_create",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            2121,
+            2224
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.mark_read",
+      "aggregate": "app_notifications",
+      "action": "mod.mark_read",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/read/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 394,
+          "handler": "mark_read",
+          "handler_ref": "mark_read",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1761,
+            1781
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.mark_unread",
+      "aggregate": "app_notifications",
+      "action": "mod.mark_unread",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/read/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 394,
+          "handler": "mark_unread",
+          "handler_ref": "mark_unread",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1785,
+            1805
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.partial_update",
+      "aggregate": "app_notifications",
+      "action": "mod.partial_update",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 385,
+          "handler": "partial_update",
+          "handler_ref": "partial_update",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1691,
+            1753
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.preference_get",
+      "aggregate": "app_notifications",
+      "action": "mod.preference_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/users/me/notification-preferences/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 419,
+          "handler": "preference_get",
+          "handler_ref": "preference_get",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            2356,
+            2376
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.preference_patch",
+      "aggregate": "app_notifications",
+      "action": "mod.preference_patch",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/users/me/notification-preferences/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 419,
+          "handler": "preference_patch",
+          "handler_ref": "preference_patch",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            2731,
+            2775
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.retrieve",
+      "aggregate": "app_notifications",
+      "action": "mod.retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 385,
+          "handler": "retrieve",
+          "handler_ref": "retrieve",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1488,
+            1512
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.unarchive",
+      "aggregate": "app_notifications",
+      "action": "mod.unarchive",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/users/notifications/{pk}/archive/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 401,
+          "handler": "unarchive",
+          "handler_ref": "unarchive",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1833,
+            1853
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_notifications.mod.unread_get",
+      "aggregate": "app_notifications",
+      "action": "mod.unread_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_notifications/mod.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/users/notifications/unread/",
+          "route_file": "crates/api/src/app_notifications/mod.rs",
+          "route_line": 408,
+          "handler": "unread_get",
+          "handler_ref": "unread_get",
+          "handler_file": "crates/api/src/app_notifications/mod.rs",
+          "handler_line_range": [
+            1986,
+            2056
+          ],
+          "contract_suite": "app_notifications",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "app_pages.handlers_versions.duplicate",
       "aggregate": "app_pages",
       "action": "handlers_versions.duplicate",
@@ -13297,414 +13705,6 @@
             1415
           ],
           "contract_suite": "v1_work_items",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.archive",
-      "aggregate": "app_notifications",
-      "action": "archive",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/archive/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 401,
-          "handler": "archive",
-          "handler_ref": "archive",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1809,
-            1829
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.destroy",
-      "aggregate": "app_notifications",
-      "action": "destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 385,
-          "handler": "destroy",
-          "handler_ref": "destroy",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1520,
-            1551
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.list",
-      "aggregate": "app_notifications",
-      "action": "list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/users/notifications/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 381,
-          "handler": "list",
-          "handler_ref": "list",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1186,
-            1301
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.mark_all_read_create",
-      "aggregate": "app_notifications",
-      "action": "mark_all_read_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/users/notifications/mark-all-read/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 412,
-          "handler": "mark_all_read_create",
-          "handler_ref": "mark_all_read_create",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            2121,
-            2224
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.mark_read",
-      "aggregate": "app_notifications",
-      "action": "mark_read",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/read/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 394,
-          "handler": "mark_read",
-          "handler_ref": "mark_read",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1761,
-            1781
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.mark_unread",
-      "aggregate": "app_notifications",
-      "action": "mark_unread",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/read/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 394,
-          "handler": "mark_unread",
-          "handler_ref": "mark_unread",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1785,
-            1805
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.partial_update",
-      "aggregate": "app_notifications",
-      "action": "partial_update",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 385,
-          "handler": "partial_update",
-          "handler_ref": "partial_update",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1691,
-            1753
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.preference_get",
-      "aggregate": "app_notifications",
-      "action": "preference_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/users/me/notification-preferences/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 419,
-          "handler": "preference_get",
-          "handler_ref": "preference_get",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            2356,
-            2376
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.preference_patch",
-      "aggregate": "app_notifications",
-      "action": "preference_patch",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/users/me/notification-preferences/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 419,
-          "handler": "preference_patch",
-          "handler_ref": "preference_patch",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            2731,
-            2775
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.retrieve",
-      "aggregate": "app_notifications",
-      "action": "retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 385,
-          "handler": "retrieve",
-          "handler_ref": "retrieve",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1488,
-            1512
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.unarchive",
-      "aggregate": "app_notifications",
-      "action": "unarchive",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/users/notifications/{pk}/archive/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 401,
-          "handler": "unarchive",
-          "handler_ref": "unarchive",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1833,
-            1853
-          ],
-          "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_notifications.unread_get",
-      "aggregate": "app_notifications",
-      "action": "unread_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_notifications/mod.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/users/notifications/unread/",
-          "route_file": "crates/api/src/app_notifications/mod.rs",
-          "route_line": 408,
-          "handler": "unread_get",
-          "handler_ref": "unread_get",
-          "handler_file": "crates/api/src/app_notifications/mod.rs",
-          "handler_line_range": [
-            1986,
-            2056
-          ],
-          "contract_suite": "app_notifications",
           "test_files": []
         }
       ]
