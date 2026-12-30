@@ -82,6 +82,20 @@ guard also fails on a new hand-written `SELECT` with two output columns of
 one name; sqlx resolves a duplicated name to the last column.
 `--report` prints the totals.
 
+## Action migration operations
+
+The rules and procedure for migrating an action onto a shared operation are in
+[docs/operations/recipe.md](docs/operations/recipe.md). It covers the layer
+rules, the actor and grant rules, role-only fields, which layer may call
+outside systems, the scope test, and the default drift rules.
+
+The action catalogue is [docs/operations/catalogue.md](docs/operations/catalogue.md)
+(with its machine-readable source in
+[docs/operations/catalogue.json](docs/operations/catalogue.json)); it is
+generated and checked by `scripts/action_catalogue.py`. The difference ledger
+for frontend copies of an action is
+[docs/operations/drift.md](docs/operations/drift.md).
+
 ## Run the contract suite
 
 Contract suites run against the Rust binary with every `PIDASH_RUST_*` flag on. Runs against live Django (the oracle) are paused because Django is officially deprecated. The suites need a live backend plus Postgres:
