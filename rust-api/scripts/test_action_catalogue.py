@@ -345,6 +345,19 @@ class RealRepository(unittest.TestCase):
             self.assertEqual(rec["kind"], "write")
             self.assertEqual(rec["state"], "inventoried")
 
+    def test_scope_matches_frontend_count(self):
+        root = Path(__file__).resolve().parent.parent
+        cat_path = root / ac.CATALOGUE_REL
+        if not cat_path.is_file():
+            self.skipTest("catalogue has not been generated")
+        data = json.loads(cat_path.read_text())
+        for rec in data["actions"]:
+            self.assertEqual(
+                rec["in_scope"],
+                len(set(rec["frontends"])) >= 2,
+                rec["id"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
