@@ -305,8 +305,27 @@ DJ_URL="http://127.0.0.1:$DJ_PORT"
 WEB_URL="http://127.0.0.1:$WEB_PORT"
 LIVE_URL="http://127.0.0.1:$LIVE_PORT"
 S3_ENDPOINT=""
+S3_PROXY_PORT="$S3_PORT"
 if [ -n "${JOURNEY_S3_ENDPOINT_URL:-}" ]; then
   S3_ENDPOINT="$JOURNEY_S3_ENDPOINT_URL"
+  S3_PARTS="$("$PYTHON_BIN" -c '
+import sys
+from urllib.parse import urlsplit
+
+url = urlsplit(sys.argv[1])
+if url.scheme not in ("http", "https") or not url.hostname:
+    raise SystemExit(1)
+port = url.port or (443 if url.scheme == "https" else 80)
+print(url.scheme, url.hostname, port)
+' "$S3_ENDPOINT")" || die "JOURNEY_S3_ENDPOINT_URL must be an http(s) URL"
+  read -r S3_SCHEME S3_HOST S3_PROXY_PORT <<< "$S3_PARTS"
+  case "$S3_HOST" in
+    localhost|127.0.0.1|::1) ;;
+    *) echo "journey-run: warning: JOURNEY_S3_ENDPOINT_URL host $S3_HOST is not loopback; the web e2e server proxies /parity19-assets to localhost:$S3_PROXY_PORT" >&2 ;;
+  esac
+  if [ "$S3_SCHEME" != "http" ]; then
+    echo "journey-run: warning: JOURNEY_S3_ENDPOINT_URL is not plain http; the web e2e /parity19-assets proxy speaks http to localhost:$S3_PROXY_PORT" >&2
+  fi
 else
   S3_ENDPOINT="http://127.0.0.1:$S3_PORT"
 fi
@@ -656,7 +675,7 @@ start_web() {
   ( cd "$TARGET_WEB_DIR" && exec env -i \
     "PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-C.UTF-8}" "TMPDIR=$RUN_DIR/tmp" \
     "PARITY_NEW_PORT=$WEB_PORT" "PIDASH_API_ORIGIN=$API_URL" \
-    "PARITY_MINIO_PORT=$S3_PORT" "PARITY_LIVE_PORT=$LIVE_PORT" \
+    "PARITY_MINIO_PORT=$S3_PROXY_PORT" "PARITY_LIVE_PORT=$LIVE_PORT" \
     node "$TARGET_WEB_DIR/e2e/parity/stack/serve-new-prod.mjs" ) >"$log" 2>&1 &
   WEB_PID=$!
   CHILD_PIDS+=("$WEB_PID")
@@ -743,6 +762,11 @@ run_cli_journeys() {
   local exit_code=$?
   set -e
   collect_results "$cli_log"
+  if ! grep -qE '^JOURNEY_RESULT ' "$cli_log"; then
+    echo "JOURNEY_RESULT cli cli-harness FAIL" >> "$RESULTS_FILE"
+  elif [ "$exit_code" -ne 0 ] && ! grep -qE '^JOURNEY_RESULT .* FAIL$' "$cli_log"; then
+    echo "JOURNEY_RESULT cli cli-harness FAIL" >> "$RESULTS_FILE"
+  fi
   if [ "$exit_code" -ne 0 ]; then
     tail_log "$cli_log"
   fi
