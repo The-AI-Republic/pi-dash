@@ -7,12 +7,12 @@ this file.
 
 ## Totals
 
-- Actions: 702
-- In scope: 108 (write: 77, read: 31)
-- Out of scope: 594
+- Actions: 700
+- In scope: 110 (write: 77, read: 33)
+- Out of scope: 590
 - Endpoints: 894
 - Actions per frontend: mcp: 26, v1: 188, web: 619
-- States: inventoried: 702
+- States: inventoried: 700
 
 ## Actions
 
@@ -86,6 +86,18 @@ this file.
 | `app_modules.handlers_module_links.link_update` | write | - | web | out | inventoried | `web PUT /api/workspaces/{slug}/projects/{project_id}/modules/{module_id}/module-links/{pk}/` -> `link_update` (crates/api/src/app_modules/handlers_module_links.rs:2040-2064) |
 | `app_modules.handlers_module_links.user_props_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/modules/{module_id}/user-properties/` -> `user_props_get` (crates/api/src/app_modules/handlers_module_links.rs:2662-2765) |
 | `app_modules.handlers_module_links.user_props_patch` | write | - | web | out | inventoried | `web PATCH /api/workspaces/{slug}/projects/{project_id}/modules/{module_id}/user-properties/` -> `user_props_patch` (crates/api/src/app_modules/handlers_module_links.rs:2772-2883) |
+| `app_pages.handlers_versions.duplicate` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/duplicate/` -> `duplicate` (crates/api/src/app_pages/handlers_versions.rs:601-786) |
+| `app_pages.handlers_versions.version_detail` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/{pk}/` -> `version_detail` (crates/api/src/app_pages/handlers_versions.rs:492-505) |
+| `app_pages.handlers_versions.versions_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/` -> `versions_list` (crates/api/src/app_pages/handlers_versions.rs:478-488) |
+| `app_pages.mod.access_page` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/access/` -> `access_page` (crates/api/src/app_pages/mod.rs:2433-2554) |
+| `app_pages.mod.description_partial_update` | write | - | web | out | inventoried | `web PATCH /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/description/` -> `description_partial_update` (crates/api/src/app_pages/mod.rs:2984-3160) |
+| `app_pages.mod.description_retrieve` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/description/` -> `description_retrieve` (crates/api/src/app_pages/mod.rs:2653-2722) |
+| `app_pages.mod.favorite_create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/favorite-pages/{page_id}/` -> `favorite_create` (crates/api/src/app_pages/mod.rs:1722-1811) |
+| `app_pages.mod.favorite_destroy` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/favorite-pages/{page_id}/` -> `favorite_destroy` (crates/api/src/app_pages/mod.rs:1817-1878) |
+| `app_pages.mod.lock_page` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/lock/` -> `lock_page` (crates/api/src/app_pages/mod.rs:2321-2337) |
+| `app_pages.mod.page_destroy` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `page_destroy` (crates/api/src/app_pages/mod.rs:5047-5210) |
+| `app_pages.mod.pages_summary` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages-summary/` -> `pages_summary` (crates/api/src/app_pages/mod.rs:1658-1714) |
+| `app_pages.mod.unlock_page` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/lock/` -> `unlock_page` (crates/api/src/app_pages/mod.rs:2341-2357) |
 | `app_project.handlers_invites.board_create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/` -> `board_create` (crates/api/src/app_project/handlers_invites.rs:3361-3542) |
 | `app_project.handlers_invites.board_destroy` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/{pk}/` -> `board_destroy` (crates/api/src/app_project/handlers_invites.rs:3592-3628) |
 | `app_project.handlers_invites.board_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/project-deploy-boards/` -> `board_list` (crates/api/src/app_project/handlers_invites.rs:3315-3347) |
@@ -203,8 +215,6 @@ this file.
 | `auto.v1.v1_work_items.handlers_actions.post_yield` | write | - | v1 | out | inventoried | `v1 POST /api/v1/workspaces/{slug}/agent-runs/{run_id}/yield/` -> `post_yield` (crates/api/src/v1_work_items/handlers_actions.rs:1919-1938) |
 | `auto.v1.v1_work_items.handlers_activity.get_activity_detail` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/activities/{pk}/` -> `get_activity_detail` (crates/api/src/v1_work_items/handlers_activity.rs:4576-4595)<br>`v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/activities/{pk}/` -> `get_activity_detail` (crates/api/src/v1_work_items/handlers_activity.rs:4576-4595) |
 | `auto.v1.v1_work_items.handlers_finish.post_finish` | write | - | v1 | out | inventoried | `v1 POST /api/v1/workspaces/{slug}/agent-runs/{run_id}/finish/` -> `post_finish` (crates/api/src/v1_work_items/handlers_finish.rs:504-523) |
-| `auto.v1.v1_work_items.handlers_labels_pages.get_page_detail` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `get_page_detail` (crates/api/src/v1_work_items/handlers_labels_pages.rs:3772-3787) |
-| `auto.v1.v1_work_items.handlers_labels_pages.get_page_list` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/pages/` -> `get_page_list` (crates/api/src/v1_work_items/handlers_labels_pages.rs:3176-3186) |
 | `auto.v1.v1_work_items.handlers_move_search.get_search_advanced` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/work-items/search/advanced/` -> `get_search_advanced` (crates/api/src/v1_work_items/handlers_move_search.rs:1056-1066) |
 | `auto.v1.v1_work_items.handlers_relations.get_issue_tree` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/tree/` -> `get_issue_tree` (crates/api/src/v1_work_items/handlers_relations.rs:1390-1415) |
 | `auto.web.app_analytics.export.create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/export-issues/` -> `create` (crates/api/src/app_analytics/export.rs:632-653) |
@@ -296,20 +306,6 @@ this file.
 | `auto.web.app_notifications.retrieve` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/users/notifications/{pk}/` -> `retrieve` (crates/api/src/app_notifications/mod.rs:1488-1512) |
 | `auto.web.app_notifications.unarchive` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/users/notifications/{pk}/archive/` -> `unarchive` (crates/api/src/app_notifications/mod.rs:1833-1853) |
 | `auto.web.app_notifications.unread_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/users/notifications/unread/` -> `unread_get` (crates/api/src/app_notifications/mod.rs:1986-2056) |
-| `auto.web.app_pages.access_page` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/access/` -> `access_page` (crates/api/src/app_pages/mod.rs:2433-2554) |
-| `auto.web.app_pages.description_partial_update` | write | - | web | out | inventoried | `web PATCH /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/description/` -> `description_partial_update` (crates/api/src/app_pages/mod.rs:2984-3160) |
-| `auto.web.app_pages.description_retrieve` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/description/` -> `description_retrieve` (crates/api/src/app_pages/mod.rs:2653-2722) |
-| `auto.web.app_pages.favorite_create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/favorite-pages/{page_id}/` -> `favorite_create` (crates/api/src/app_pages/mod.rs:1722-1811) |
-| `auto.web.app_pages.favorite_destroy` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/favorite-pages/{page_id}/` -> `favorite_destroy` (crates/api/src/app_pages/mod.rs:1817-1878) |
-| `auto.web.app_pages.handlers_versions.duplicate` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/duplicate/` -> `duplicate` (crates/api/src/app_pages/handlers_versions.rs:601-786) |
-| `auto.web.app_pages.handlers_versions.version_detail` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/{pk}/` -> `version_detail` (crates/api/src/app_pages/handlers_versions.rs:492-505) |
-| `auto.web.app_pages.handlers_versions.versions_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/versions/` -> `versions_list` (crates/api/src/app_pages/handlers_versions.rs:478-488) |
-| `auto.web.app_pages.list_pages` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/` -> `list_pages` (crates/api/src/app_pages/mod.rs:1426-1528) |
-| `auto.web.app_pages.lock_page` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/lock/` -> `lock_page` (crates/api/src/app_pages/mod.rs:2321-2337) |
-| `auto.web.app_pages.page_destroy` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `page_destroy` (crates/api/src/app_pages/mod.rs:5047-5210) |
-| `auto.web.app_pages.pages_summary` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages-summary/` -> `pages_summary` (crates/api/src/app_pages/mod.rs:1658-1714) |
-| `auto.web.app_pages.retrieve_page` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `retrieve_page` (crates/api/src/app_pages/mod.rs:1536-1653) |
-| `auto.web.app_pages.unlock_page` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/lock/` -> `unlock_page` (crates/api/src/app_pages/mod.rs:2341-2357) |
 | `auto.web.app_scheduler.handlers_bind.binding_detail` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/` -> `binding_detail` (crates/api/src/app_scheduler/handlers_bind.rs:375-419) |
 | `auto.web.app_scheduler.handlers_bind.binding_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/` -> `binding_list` (crates/api/src/app_scheduler/handlers_bind.rs:219-257) |
 | `auto.web.app_scheduler.handlers_bind.binding_runs` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/runs/` -> `binding_runs` (crates/api/src/app_scheduler/handlers_bind.rs:645-782) |
@@ -673,6 +669,8 @@ this file.
 | `module.update` | write | module | web, v1 | in | inventoried | `v1 PATCH /api/v1/workspaces/{slug}/projects/{project_id}/modules/{pk}/` -> `patch_module` (crates/api/src/v1_cycles_modules/module.rs:5601-5616)<br>`web PATCH /api/workspaces/{slug}/projects/{project_id}/modules/{pk}/` -> `module_partial_update` (crates/api/src/app_modules/handlers_modules.rs:3573-3691)<br>`web PUT /api/workspaces/{slug}/projects/{project_id}/modules/{pk}/` -> `module_update` (crates/api/src/app_modules/handlers_modules.rs:3487-3570) |
 | `page.archive` | write | page | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/archive/` -> `post_page_archive` (crates/api/src/v1_work_items/handlers_labels_pages.rs:4082-4096)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/archive/` -> `archive_page` (crates/api/src/app_pages/mod.rs:2119-2204) |
 | `page.create` | write | page | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/pages/` -> `post_page` (crates/api/src/v1_work_items/handlers_labels_pages.rs:3393-3407)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/pages/` -> `page_create` (crates/api/src/app_pages/mod.rs:4364-4606) |
+| `page.get` | read | page | web, v1 | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `get_page_detail` (crates/api/src/v1_work_items/handlers_labels_pages.rs:3772-3787)<br>`web GET /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `retrieve_page` (crates/api/src/app_pages/mod.rs:1536-1653) |
+| `page.list` | read | page | web, v1 | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/pages/` -> `get_page_list` (crates/api/src/v1_work_items/handlers_labels_pages.rs:3176-3186)<br>`web GET /api/workspaces/{slug}/projects/{project_id}/pages/` -> `list_pages` (crates/api/src/app_pages/mod.rs:1426-1528) |
 | `page.move` | write | page | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/` -> `post_page_move` (crates/api/src/v1_work_items/handlers_labels_pages.rs:4122-4141)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/move/` -> `page_move` (crates/api/src/app_pages/mod.rs:5219-5475) |
 | `page.unarchive` | write | page | web, v1 | in | inventoried | `v1 DELETE /api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/archive/` -> `delete_page_archive` (crates/api/src/v1_work_items/handlers_labels_pages.rs:4101-4115)<br>`web DELETE /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/archive/` -> `unarchive_page` (crates/api/src/app_pages/mod.rs:2209-2317) |
 | `page.update` | write | page | web, v1 | in | inventoried | `v1 PATCH /api/v1/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `patch_page` (crates/api/src/v1_work_items/handlers_labels_pages.rs:3836-3855)<br>`web PATCH /api/workspaces/{slug}/projects/{project_id}/pages/{page_id}/` -> `page_partial_update` (crates/api/src/app_pages/mod.rs:4785-5026) |
