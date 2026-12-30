@@ -7,17 +7,32 @@ this file.
 
 ## Totals
 
-- Actions: 700
-- In scope: 110 (write: 77, read: 33)
-- Out of scope: 590
+- Actions: 698
+- In scope: 111 (write: 77, read: 34)
+- Out of scope: 587
 - Endpoints: 894
-- Actions per frontend: mcp: 26, v1: 188, web: 619
-- States: inventoried: 700
+- Actions per frontend: mcp: 26, v1: 188, web: 618
+- States: inventoried: 698
 
 ## Actions
 
 | Action | Kind | Family | Frontends | Scope | State | Endpoints |
 | --- | --- | --- | --- | --- | --- | --- |
+| `app_assets.handlers_v1.user_get` | read | - | web | out | inventoried | `web GET /api/users/file-assets/{asset_key}/` -> `user_get` (crates/api/src/app_assets/handlers_v1.rs:593-623) |
+| `app_assets.handlers_v1.workspace_delete` | write | - | web | out | inventoried | `web DELETE /api/workspaces/file-assets/{workspace_id}/{asset_key}/` -> `workspace_delete` (crates/api/src/app_assets/handlers_v1.rs:554-568) |
+| `app_assets.handlers_v1.workspace_restore` | write | - | web | out | inventoried | `web POST /api/workspaces/file-assets/{workspace_id}/{asset_key}/restore/` -> `workspace_restore` (crates/api/src/app_assets/handlers_v1.rs:571-585) |
+| `app_assets.handlers_v2_project.delete_project_asset` | write | - | web | out | inventoried | `web DELETE /api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/` -> `delete_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1309-1357) |
+| `app_assets.handlers_v2_project.get_check_asset` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/check/{asset_id}/` -> `get_check_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1760-1798) |
+| `app_assets.handlers_v2_project.get_project_asset` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/` -> `get_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1364-1444) |
+| `app_assets.handlers_v2_project.get_project_download` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/projects/{project_id}/download/{asset_id}/` -> `get_project_download` (crates/api/src/app_assets/handlers_v2_project.rs:2057-2094) |
+| `app_assets.handlers_v2_project.get_workspace_download` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/download/{asset_id}/` -> `get_workspace_download` (crates/api/src/app_assets/handlers_v2_project.rs:2033-2054) |
+| `app_assets.handlers_v2_project.patch_project_asset` | write | - | web | out | inventoried | `web PATCH /api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/` -> `patch_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1212-1302) |
+| `app_assets.handlers_v2_project.post_bulk_asset` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/projects/{project_id}/{entity_id}/bulk/` -> `post_bulk_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1519-1682) |
+| `app_assets.handlers_v2_project.post_duplicate_asset` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/duplicate-assets/{asset_id}/` -> `post_duplicate_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1805-2026) |
+| `app_assets.handlers_v2_project.post_project_asset` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/projects/{project_id}/` -> `post_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1023-1183) |
+| `app_assets.handlers_v2_user_workspace.restore_post` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/restore/{asset_id}/` -> `restore_post` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1873-1933) |
+| `app_assets.handlers_v2_user_workspace.static_get` | read | - | web | out | inventoried | `web GET /api/assets/v2/static/{asset_id}/` -> `static_get` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1784-1853) |
+| `app_assets.handlers_v2_user_workspace.workspace_delete` | write | - | web | out | inventoried | `web DELETE /api/assets/v2/workspaces/{slug}/{asset_id}/` -> `workspace_delete` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1648-1689) |
 | `app_cycles.handlers_analytics.analytics_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/analytics/` -> `analytics_get` (crates/api/src/app_cycles/handlers_analytics.rs:1054-1395) |
 | `app_cycles.handlers_archive.archived_retrieve` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/archived-cycles/{pk}/` -> `archived_retrieve` (crates/api/src/app_cycles/handlers_archive.rs:1525-1657) |
 | `app_cycles.handlers_favorites.favorite_create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/user-favorite-cycles/` -> `favorite_create` (crates/api/src/app_cycles/handlers_favorites.rs:129-214) |
@@ -191,7 +206,6 @@ this file.
 | `auto.v1.runner_sessions.runner_open.runner_session_delete` | write | - | v1 | out | inventoried | `v1 DELETE /api/v1/runner/runners/{runner_id}/sessions/{sid}/` -> `runner_session_delete` (crates/api/src/runner_sessions/runner_open.rs:1582-1591) |
 | `auto.v1.runner_sessions.runner_open.runner_session_open` | write | - | v1 | out | inventoried | `v1 POST /api/v1/runner/runners/{runner_id}/sessions/` -> `runner_session_open` (crates/api/src/runner_sessions/runner_open.rs:1376-1385) |
 | `auto.v1.runner_sessions.runner_poll.runner_session_poll` | write | - | v1 | out | inventoried | `v1 POST /api/v1/runner/runners/{runner_id}/sessions/{sid}/poll` -> `runner_session_poll` (crates/api/src/runner_sessions/runner_poll.rs:1515-1773) |
-| `auto.v1.v1_assets.asset_generic.generic_get` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/assets/{asset_id}/` -> `generic_get` (crates/api/src/v1_assets/asset_generic.rs:1022-1133) |
 | `auto.v1.v1_assets.intake.intake_list` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/intake-issues/` -> `intake_list` (crates/api/src/v1_assets/intake.rs:4484-4649) |
 | `auto.v1.v1_assets.intake.intake_retrieve` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/intake-issues/{issue_id}/` -> `intake_retrieve` (crates/api/src/v1_assets/intake.rs:4775-4877) |
 | `auto.v1.v1_assets.sticky.sticky_list` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/stickies/` -> `sticky_list` (crates/api/src/v1_assets/sticky.rs:1916-1926) |
@@ -235,23 +249,6 @@ this file.
 | `auto.web.app_analytics.render.project_advance_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/advance-analytics/` -> `project_advance_get` (crates/api/src/app_analytics/render.rs:2149-2174) |
 | `auto.web.app_analytics.render.project_advance_stats_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/advance-analytics-stats/` -> `project_advance_stats_get` (crates/api/src/app_analytics/render.rs:2225-2257) |
 | `auto.web.app_analytics.render.stats_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/advance-analytics-stats/` -> `stats_get` (crates/api/src/app_analytics/render.rs:1213-1240) |
-| `auto.web.app_assets.handlers_v1.user_get` | read | - | web | out | inventoried | `web GET /api/users/file-assets/{asset_key}/` -> `user_get` (crates/api/src/app_assets/handlers_v1.rs:593-623) |
-| `auto.web.app_assets.handlers_v1.workspace_delete` | write | - | web | out | inventoried | `web DELETE /api/workspaces/file-assets/{workspace_id}/{asset_key}/` -> `workspace_delete` (crates/api/src/app_assets/handlers_v1.rs:554-568) |
-| `auto.web.app_assets.handlers_v1.workspace_get` | read | - | web | out | inventoried | `web GET /api/workspaces/file-assets/{workspace_id}/{asset_key}/` -> `workspace_get` (crates/api/src/app_assets/handlers_v1.rs:413-468) |
-| `auto.web.app_assets.handlers_v1.workspace_restore` | write | - | web | out | inventoried | `web POST /api/workspaces/file-assets/{workspace_id}/{asset_key}/restore/` -> `workspace_restore` (crates/api/src/app_assets/handlers_v1.rs:571-585) |
-| `auto.web.app_assets.handlers_v2_project.delete_project_asset` | write | - | web | out | inventoried | `web DELETE /api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/` -> `delete_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1309-1357) |
-| `auto.web.app_assets.handlers_v2_project.get_check_asset` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/check/{asset_id}/` -> `get_check_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1760-1798) |
-| `auto.web.app_assets.handlers_v2_project.get_project_asset` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/` -> `get_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1364-1444) |
-| `auto.web.app_assets.handlers_v2_project.get_project_download` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/projects/{project_id}/download/{asset_id}/` -> `get_project_download` (crates/api/src/app_assets/handlers_v2_project.rs:2057-2094) |
-| `auto.web.app_assets.handlers_v2_project.get_workspace_download` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/download/{asset_id}/` -> `get_workspace_download` (crates/api/src/app_assets/handlers_v2_project.rs:2033-2054) |
-| `auto.web.app_assets.handlers_v2_project.patch_project_asset` | write | - | web | out | inventoried | `web PATCH /api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/` -> `patch_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1212-1302) |
-| `auto.web.app_assets.handlers_v2_project.post_bulk_asset` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/projects/{project_id}/{entity_id}/bulk/` -> `post_bulk_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1519-1682) |
-| `auto.web.app_assets.handlers_v2_project.post_duplicate_asset` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/duplicate-assets/{asset_id}/` -> `post_duplicate_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1805-2026) |
-| `auto.web.app_assets.handlers_v2_project.post_project_asset` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/projects/{project_id}/` -> `post_project_asset` (crates/api/src/app_assets/handlers_v2_project.rs:1023-1183) |
-| `auto.web.app_assets.handlers_v2_user_workspace.restore_post` | write | - | web | out | inventoried | `web POST /api/assets/v2/workspaces/{slug}/restore/{asset_id}/` -> `restore_post` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1873-1933) |
-| `auto.web.app_assets.handlers_v2_user_workspace.static_get` | read | - | web | out | inventoried | `web GET /api/assets/v2/static/{asset_id}/` -> `static_get` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1784-1853) |
-| `auto.web.app_assets.handlers_v2_user_workspace.workspace_delete` | write | - | web | out | inventoried | `web DELETE /api/assets/v2/workspaces/{slug}/{asset_id}/` -> `workspace_delete` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1648-1689) |
-| `auto.web.app_assets.handlers_v2_user_workspace.workspace_get` | read | - | web | out | inventoried | `web GET /api/assets/v2/workspaces/{slug}/{asset_id}/` -> `workspace_get` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1692-1768) |
 | `auto.web.app_intake.intakes.create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/inboxes/` -> `create` (crates/api/src/app_intake/intakes.rs:915-951)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/intakes/` -> `create` (crates/api/src/app_intake/intakes.rs:915-951) |
 | `auto.web.app_intake.intakes.destroy` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/` -> `destroy` (crates/api/src/app_intake/intakes.rs:1160-1218)<br>`web DELETE /api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/` -> `destroy` (crates/api/src/app_intake/intakes.rs:1160-1218) |
 | `auto.web.app_intake.intakes.list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/inboxes/` -> `list` (crates/api/src/app_intake/intakes.rs:865-904)<br>`web GET /api/workspaces/{slug}/projects/{project_id}/intakes/` -> `list` (crates/api/src/app_intake/intakes.rs:865-904) |
@@ -714,6 +711,7 @@ this file.
 | `workpad.get` | read | workpad | v1, mcp | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/workpad/` -> `get_workpad` (crates/api/src/v1_work_items/handlers_relations.rs:1620-1634) |
 | `workpad.update` | write | workpad | v1, mcp | in | inventoried | `v1 PATCH /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/workpad/` -> `patch_workpad` (crates/api/src/v1_work_items/handlers_relations.rs:1689-1708) |
 | `workspace_asset.create` | write | asset | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/assets/` -> `generic_post` (crates/api/src/v1_assets/asset_generic.rs:1141-1322)<br>`web POST /api/assets/v2/workspaces/{slug}/` -> `workspace_post` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1425-1581)<br>`web POST /api/workspaces/{slug}/file-assets/` -> `workspace_post` (crates/api/src/app_assets/handlers_v1.rs:473-514) |
+| `workspace_asset.get` | read | asset | web, v1 | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/assets/{asset_id}/` -> `generic_get` (crates/api/src/v1_assets/asset_generic.rs:1022-1133)<br>`web GET /api/assets/v2/workspaces/{slug}/{asset_id}/` -> `workspace_get` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1692-1768)<br>`web GET /api/workspaces/file-assets/{workspace_id}/{asset_key}/` -> `workspace_get` (crates/api/src/app_assets/handlers_v1.rs:413-468) |
 | `workspace_asset.patch` | write | asset | web, v1 | in | inventoried | `v1 PATCH /api/v1/workspaces/{slug}/assets/{asset_id}/` -> `generic_patch` (crates/api/src/v1_assets/asset_generic.rs:1331-1416)<br>`web PATCH /api/assets/v2/workspaces/{slug}/{asset_id}/` -> `workspace_patch` (crates/api/src/app_assets/handlers_v2_user_workspace.rs:1584-1645) |
 | `workspace_invitation.create` | write | workspace_invitation | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/invitations/` -> `inv_create` (crates/api/src/v1_projects/handlers_members.rs:2684-2705)<br>`web POST /api/workspaces/{slug}/invitations/` -> `invite_create` (crates/api/src/app_workspace/handlers_invites.rs:2711-2947) |
 | `workspace_invitation.delete` | write | workspace_invitation | web, v1 | in | inventoried | `v1 DELETE /api/v1/workspaces/{slug}/invitations/{pk}/` -> `inv_detail_delete` (crates/api/src/v1_projects/handlers_members.rs:3006-3019)<br>`web DELETE /api/workspaces/{slug}/invitations/{pk}/` -> `invite_destroy` (crates/api/src/app_workspace/handlers_invites.rs:3150-3209) |
