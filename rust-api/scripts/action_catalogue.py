@@ -841,18 +841,18 @@ def auto_record_for(ep):
     }
 
 
-def new_seed_record(defn):
+def new_definition_record(defn, kind, origin):
     aid, aggregate, action, family, frontends, _ = defn
     return {
         "id": aid,
         "aggregate": aggregate,
         "action": action,
-        "kind": "write",
+        "kind": kind,
         "family": family,
         "frontends": list(frontends),
-        "in_scope": True,
+        "in_scope": len(frontends) >= 2,
         "state": "inventoried",
-        "origin": "seed",
+        "origin": origin,
         "handler_files": [],
         "endpoints": [],
     }
@@ -864,19 +864,57 @@ def refresh_record_derived(record):
     record["endpoints"] = eps
     files = sorted({e["handler_file"] for e in eps if e.get("handler_file")})
     record["handler_files"] = files
-    if not eps and record.get("origin") == "auto":
+    if not eps and record.get("origin") in ("auto", "module"):
         return False
     return True
 
 
-def seed_records_from_routes(seed_defs, parsed):
-    """Build fresh seed records for selectors that match parsed routes."""
+def record_for_endpoint(ep):
+    """Return the record id and record skeleton for a leftover endpoint."""
+    module = ep["route_file"][len("crates/api/src/"):].split("/")[0]
+    if module.endswith(".rs"):
+        module = module[:-3]
+    kind = kind_for(ep)
+    frontend = ep["frontend"]
+    if module in CURATED_MODULES:
+        hf = ep.get("handler_file") or ""
+        stem = hf[len("crates/api/src/"):] if hf.startswith("crates/api/src/") else hf
+        if stem.startswith(module + "/"):
+            stem = stem[len(module) + 1:]
+        stem = stem[:-3] if stem.endswith(".rs") else stem
+        stem = stem.replace("/mod", "").strip("/").replace("/", ".")
+        handler = ep.get("handler") or ep["method"].lower()
+        aggr_action = f"{stem}.{handler}" if stem else handler
+        aid = f"{module}.{aggr_action}"
+        return aid, {
+            "id": aid,
+            "aggregate": module,
+            "action": aggr_action,
+            "kind": kind,
+            "family": None,
+            "frontends": [frontend],
+            "in_scope": False,
+            "state": "inventoried",
+            "origin": "module",
+            "handler_files": [],
+            "endpoints": [],
+        }
+    rec = auto_record_for(ep)
+    return rec["id"], rec
+
+
+def definition_records_from_routes(parsed, include_seeds=True):
+    """Build fresh seed/curated records for selectors that match parsed routes."""
     by_norm = defaultdict(list)
     for ep in parsed:
         by_norm[(ep["frontend"], ep["method"], normalize_path(ep["path"]))].append(ep)
     claimed = set()
     records = []
-    for defn in seed_defs:
+    defs = []
+    if include_seeds:
+        defs.extend((defn, "write", "seed") for defn in SEED_ACTIONS)
+    defs.extend((defn, "read", "curated") for defn in CURATED_READS)
+    for defn, kind, origin in defs:
         aid, aggregate, action, family, frontends, selectors = defn
         matched = []
         for sel in selectors:
@@ -885,14 +923,14 @@ def seed_records_from_routes(seed_defs, parsed):
                 idx = id(ep)
                 if idx in claimed:
                     raise ParseError(
-                        f"seed action {aid} selector {sel} also matches an endpoint "
-                        "claimed by another seed action"
+                        f"action {aid} selector {sel} also matches an endpoint "
+                        "claimed by another action"
                     )
                 claimed.add(idx)
                 matched.append(ep)
         if not matched:
             continue
-        rec = new_seed_record(defn)
+        rec = new_definition_record(defn, kind, origin)
         rec["endpoints"] = [dict(ep) for ep in matched]
         records.append(rec)
     return records, claimed
@@ -917,110 +955,65 @@ def load_catalogue(root):
 
 def build_catalogue(root, existing=None, include_seeds=True):
     parsed, dynamic, diagnostics = parse_routes(root)
-    if existing is None:
-        if include_seeds:
-            records, claimed = seed_records_from_routes(SEED_ACTIONS, parsed)
-        else:
-            records, claimed = [], set()
-        leftover = [ep for ep in parsed if id(ep) not in claimed]
-        by_id = {r["id"]: r for r in records}
-        for ep in leftover:
-            _, _, aid = auto_group_key(ep)
-            rec = by_id.get(aid)
-            if rec is None:
-                rec = auto_record_for(ep)
-                records.append(rec)
-                by_id[aid] = rec
-            rec["endpoints"].append(dict(ep))
-        records = [r for r in records if refresh_record_derived(r)]
-        # Only actions that own at least one route remain in a fresh
-        # catalogue; seed actions with no routes are not real actions here.
-        records.sort(key=lambda r: r["id"])
-        return {
-            "schema": SCHEMA_VERSION,
-            "actions": records,
-        }, parsed, dynamic, diagnostics
-
-    records = existing["actions"]
-    # Map existing endpoints for matching.
-    existing_eps = []
-    for rec in records:
-        for ep in rec.get("endpoints", []):
-            existing_eps.append((rec, ep))
-    exact = defaultdict(list)
-    norm = defaultdict(list)
-    for rec, ep in existing_eps:
-        exact[endpoint_key(ep)].append((rec, ep))
-        norm[endpoint_norm_key(ep)].append((rec, ep))
-    matched_ids = set()
-    unmatched_parsed = []
-
-    def match_ep(ep):
-        keys = exact.get(endpoint_key(ep), [])
-        if len(keys) == 1:
-            return keys[0][1]
-        nkeys = norm.get(endpoint_norm_key(ep), [])
-        if len(nkeys) == 1:
-            return nkeys[0][1]
-        # If multiple old entries share a normalized key, prefer one not
-        # already updated in this pass if only one is free.
-        free = [pair for pair in nkeys if id(pair[1]) not in matched_ids]
-        if len(free) == 1:
-            return free[0][1]
-        return None
-
-    for ep in parsed:
-        old = match_ep(ep)
-        if old is not None and id(old) not in matched_ids:
-            # Preserve any extra per-endpoint metadata, refresh route data.
-            suite = ep["contract_suite"]
-            old_test_files = old.get("test_files", [])
-            old.clear()
-            old.update(dict(ep))
-            if old_test_files:
-                old["test_files"] = old_test_files
-            if suite is None:
-                old["contract_suite"] = None
-            matched_ids.add(id(old))
-        else:
-            unmatched_parsed.append(ep)
-
-    # Remove stale endpoints from records.
-    for rec in records:
-        rec["endpoints"] = [
-            ep for ep in rec.get("endpoints", []) if id(ep) in matched_ids
-        ]
-
-    if unmatched_parsed:
-        by_id = {r["id"]: r for r in records}
-        seed_by_id = {d[0]: d for d in SEED_ACTIONS}
-        for ep in unmatched_parsed:
-            _, _, aid = auto_group_key(ep)
-            # A new endpoint for a seeded action that exists in the
-            # catalogue joins that action when its selector matches.
-            target = None
-            for defn in SEED_ACTIONS:
-                if defn[0] not in by_id:
-                    continue
-                if ep["frontend"] not in defn[4]:
-                    continue
-                for sel in defn[5]:
-                    if parse_selector(sel) == (
-                        ep["frontend"], ep["method"], normalize_path(ep["path"])
-                    ):
-                        target = by_id[defn[0]]
-                        break
-                if target is not None:
-                    break
-            if target is None:
-                target = by_id.get(aid)
-            if target is None:
-                target = auto_record_for(ep)
-                records.append(target)
-                by_id[target["id"]] = target
-            target["endpoints"].append(dict(ep))
-
-    records[:] = [r for r in records if refresh_record_derived(r)]
+    records, claimed = definition_records_from_routes(parsed, include_seeds=include_seeds)
+    leftover = [ep for ep in parsed if id(ep) not in claimed]
+    # Group leftover routes. A curated module gets stable module.action
+    # records; other modules keep provisional auto records.
+    prepared = []
+    base_kinds = defaultdict(set)
+    for ep in leftover:
+        aid, rec = record_for_endpoint(ep)
+        if rec.get("origin") == "module":
+            base_kinds[aid].add(rec["kind"])
+        prepared.append((aid, rec, ep))
+    by_id = {r["id"]: r for r in records}
+    for aid, rec_template, ep in prepared:
+        if rec_template.get("origin") == "module" and len(base_kinds[aid]) > 1:
+            rec_template = dict(rec_template)
+            rec_template["id"] = f"{aid}.{rec_template['kind']}"
+            rec_template["action"] = f"{rec_template['action']}.{rec_template['kind']}"
+            aid = rec_template["id"]
+        rec = by_id.get(aid)
+        if rec is None:
+            rec = rec_template
+            records.append(rec)
+            by_id[aid] = rec
+        rec["endpoints"].append(dict(ep))
+    records = [r for r in records if refresh_record_derived(r)]
+    if existing is not None:
+        old_by_id = {
+            r.get("id"): r
+            for r in existing.get("actions", [])
+            if isinstance(r, dict) and r.get("id")
+        }
+        old_eps_exact = {}
+        old_eps_norm = {}
+        for old in existing.get("actions", []):
+            if not isinstance(old, dict):
+                continue
+            for ep in old.get("endpoints", []):
+                if ep.get("test_files"):
+                    old_eps_exact.setdefault(endpoint_key(ep), ep["test_files"])
+                    old_eps_norm.setdefault(endpoint_norm_key(ep), ep["test_files"])
+        metadata_fields = (
+            "aggregate", "action", "kind", "family", "frontends",
+            "in_scope", "state", "origin",
+        )
+        for rec in records:
+            old = old_by_id.get(rec["id"])
+            if old is not None:
+                for field in metadata_fields:
+                    if field in old:
+                        rec[field] = old[field]
+            for ep in rec.get("endpoints", []):
+                files = (
+                    old_eps_exact.get(endpoint_key(ep))
+                    or old_eps_norm.get(endpoint_norm_key(ep))
+                )
+                if files:
+                    ep["test_files"] = list(files)
+    # Only actions that own at least one route remain in a fresh
+    # catalogue; actions with no routes are not real actions here.
     records.sort(key=lambda r: r["id"])
     return {
         "schema": SCHEMA_VERSION,
@@ -1674,6 +1667,104 @@ SEED_ACTIONS = [
     ('issue.retick', 'issue', 'retick', 'issue', ['web', 'v1'], [
         "web POST /api/runners/re-tick/",
         "v1 POST /api/v1/workspaces/{}/projects/{}/work-items/{}/re-tick/",
+    ]),
+]
+
+
+# ---------------------------------------------------------------------------
+# Curated module actions (UOP-08). Each web module named in CURATED_MODULES
+# has had its routes reviewed: its in-scope reads are listed in CURATED_READS
+# (writes beyond the seeds are out of scope), and any remaining out-of-scope
+# route of the module becomes a stable module.* record instead of a
+# provisional auto record. CURATED_READS entries use the same shape as
+# SEED_ACTIONS: id, aggregate, action, family, frontends, selectors.
+
+CURATED_MODULES = {
+    "app_issues",
+}
+
+CURATED_READS = [
+    ('issue.list', 'issue', 'list', 'issue', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/",
+        "web GET /api/workspaces/{}/projects/{}/issues/list/",
+        "web GET /api/workspaces/{}/projects/{}/issues-detail/",
+        "web GET /api/workspaces/{}/projects/{}/v2/issues/",
+        "web GET /api/workspaces/{}/issues/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/",
+    ]),
+    ('issue.get', 'issue', 'get', 'issue', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/",
+        "web GET /api/workspaces/{}/work-items/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/",
+        "v1 GET /api/v1/workspaces/{}/issues/{}/",
+        "v1 GET /api/v1/workspaces/{}/work-items/{}/",
+    ]),
+    ('issue.search', 'issue', 'search', 'issue', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/search-issues/",
+        "v1 GET /api/v1/workspaces/{}/issues/search/",
+        "v1 GET /api/v1/workspaces/{}/work-items/search/",
+    ]),
+    ('issue.activity_list', 'issue', 'activity_list', 'issue', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/history/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/activities/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/activities/",
+    ]),
+    ('comment.list', 'comment', 'list', 'comment', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/comments/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/comments/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/comments/",
+    ]),
+    ('comment.get', 'comment', 'get', 'comment', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/comments/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/comments/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/comments/{}/",
+    ]),
+    ('relation.list', 'relation', 'list', 'relation', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/issue-relation/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/relations/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/relations/grouped/",
+    ]),
+    ('workpad.get', 'workpad', 'get', 'workpad', ['v1', 'mcp'], [
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/workpad/",
+    ]),
+    ('pr_link.list', 'pr_link', 'list', 'pr_link', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/github-pull-requests/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/github/pull-requests/",
+    ]),
+    ('code_review_link.list', 'code_review_link', 'list', 'code_review_link', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/code-reviews/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/code-reviews/",
+    ]),
+    ('issue_link.list', 'issue_link', 'list', 'issue_link', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/issue-links/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/links/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/links/",
+    ]),
+    ('issue_link.get', 'issue_link', 'get', 'issue_link', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/issue-links/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/links/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/links/{}/",
+    ]),
+    ('label.list', 'label', 'list', 'label', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issue-labels/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/labels/",
+    ]),
+    ('label.get', 'label', 'get', 'label', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issue-labels/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/labels/{}/",
+    ]),
+    ('attachment.list', 'attachment', 'list', 'attachment', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/issues/{}/issue-attachments/",
+        "web GET /api/assets/v2/workspaces/{}/projects/{}/issues/{}/attachments/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/issue-attachments/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/attachments/",
+    ]),
+    ('attachment.get', 'attachment', 'get', 'attachment', ['web', 'v1'], [
+        "web GET /api/assets/v2/workspaces/{}/projects/{}/issues/{}/attachments/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/issues/{}/issue-attachments/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/work-items/{}/attachments/{}/",
     ]),
 ]
 

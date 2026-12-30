@@ -251,6 +251,44 @@ class ParseAndEmit(unittest.TestCase):
             self.assertIn(first["id"], out)
             self.assertIn("handler files:", out)
 
+    def test_curated_module_and_read_actions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(root, BASE_FILES)
+            reads = [
+                (
+                    "demo.list",
+                    "demo",
+                    "list",
+                    "demo",
+                    ["web", "v1"],
+                    ["web GET /api/demo/"],
+                )
+            ]
+            with mock.patch.object(ac, "CURATED_MODULES", {"demo"}), mock.patch.object(
+                ac, "CURATED_READS", reads
+            ):
+                rc, out, err = run_cli(
+                    ["--emit", "--reset", "--root", str(root)]
+                )
+            self.assertEqual(rc, 0, err)
+            data = json.loads((root / ac.CATALOGUE_REL).read_text())
+            by_id = {a["id"]: a for a in data["actions"]}
+            self.assertIn("demo.list", by_id)
+            rec = by_id["demo.list"]
+            self.assertEqual(rec["kind"], "read")
+            self.assertEqual(rec["origin"], "curated")
+            self.assertEqual(rec["family"], "demo")
+            self.assertTrue(rec["in_scope"])
+            self.assertEqual(rec["frontends"], ["web", "v1"])
+            self.assertEqual(rec["endpoints"][0]["method"], "GET")
+            mod = by_id["demo.handlers.create"]
+            self.assertEqual(mod["origin"], "module")
+            self.assertEqual(mod["kind"], "write")
+            self.assertFalse(mod["in_scope"])
+            self.assertIsNone(mod["family"])
+            self.assertFalse(any(a["origin"] == "auto" for a in data["actions"]))
+
     def test_seed_ids_and_frontend_pairing(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
