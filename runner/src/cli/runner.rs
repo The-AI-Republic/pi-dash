@@ -281,7 +281,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     };
     if let Some(url) = args.url.as_deref() {
         let requested = url.trim_end_matches('/');
-        if cloud_url != requested {
+        if !crate::util::hosted_cloud::same_cloud(&cloud_url, requested) {
             anyhow::bail!(
                 "this host is already configured for cloud {cloud_url} — refusing --url {requested}"
             );
