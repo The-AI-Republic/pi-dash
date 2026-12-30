@@ -784,6 +784,324 @@
       ]
     },
     {
+      "id": "app_intake.intakes.create",
+      "aggregate": "app_intake",
+      "action": "intakes.create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/intakes.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 227,
+          "handler": "create",
+          "handler_ref": "intakes::create",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            915,
+            951
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 204,
+          "handler": "create",
+          "handler_ref": "intakes::create",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            915,
+            951
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_intake.intakes.destroy",
+      "aggregate": "app_intake",
+      "action": "intakes.destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/intakes.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 234,
+          "handler": "destroy",
+          "handler_ref": "intakes::destroy",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            1160,
+            1218
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 218,
+          "handler": "destroy",
+          "handler_ref": "intakes::destroy",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            1160,
+            1218
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_intake.intakes.list",
+      "aggregate": "app_intake",
+      "action": "intakes.list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/intakes.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 227,
+          "handler": "list",
+          "handler_ref": "intakes::list",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            865,
+            904
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 204,
+          "handler": "list",
+          "handler_ref": "intakes::list",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            865,
+            904
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_intake.intakes.partial_update",
+      "aggregate": "app_intake",
+      "action": "intakes.partial_update",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/intakes.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 234,
+          "handler": "partial_update",
+          "handler_ref": "intakes::partial_update",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            1013,
+            1154
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 218,
+          "handler": "partial_update",
+          "handler_ref": "intakes::partial_update",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            1013,
+            1154
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_intake.intakes.retrieve",
+      "aggregate": "app_intake",
+      "action": "intakes.retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/intakes.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 234,
+          "handler": "retrieve",
+          "handler_ref": "intakes::retrieve",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            960,
+            1002
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 218,
+          "handler": "retrieve",
+          "handler_ref": "intakes::retrieve",
+          "handler_file": "crates/api/src/app_intake/intakes.rs",
+          "handler_line_range": [
+            960,
+            1002
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_intake.versions.detail",
+      "aggregate": "app_intake",
+      "action": "versions.detail",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/versions.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-work-items/{work_item_id}/description-versions/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 265,
+          "handler": "detail",
+          "handler_ref": "versions::detail",
+          "handler_file": "crates/api/src/app_intake/versions.rs",
+          "handler_line_range": [
+            259,
+            317
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_intake.versions.list",
+      "aggregate": "app_intake",
+      "action": "versions.list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_intake/versions.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-work-items/{work_item_id}/description-versions/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 261,
+          "handler": "list",
+          "handler_ref": "versions::list",
+          "handler_file": "crates/api/src/app_intake/versions.rs",
+          "handler_line_range": [
+            337,
+            519
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "app_issues.handlers_archive.archive_issue",
       "aggregate": "app_issues",
       "action": "handlers_archive.archive_issue",
@@ -6612,74 +6930,6 @@
       ]
     },
     {
-      "id": "auto.v1.v1_assets.intake.intake_list",
-      "aggregate": "v1_assets",
-      "action": "intake_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_assets/intake.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/intake-issues/",
-          "route_file": "crates/api/src/v1_assets/intake.rs",
-          "route_line": 132,
-          "handler": "intake_list",
-          "handler_ref": "intake_list",
-          "handler_file": "crates/api/src/v1_assets/intake.rs",
-          "handler_line_range": [
-            4484,
-            4649
-          ],
-          "contract_suite": "api_assets_stickies_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.v1.v1_assets.intake.intake_retrieve",
-      "aggregate": "v1_assets",
-      "action": "intake_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_assets/intake.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/intake-issues/{issue_id}/",
-          "route_file": "crates/api/src/v1_assets/intake.rs",
-          "route_line": 142,
-          "handler": "intake_retrieve",
-          "handler_ref": "intake_retrieve",
-          "handler_file": "crates/api/src/v1_assets/intake.rs",
-          "handler_line_range": [
-            4775,
-            4877
-          ],
-          "contract_suite": "api_assets_stickies_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
       "id": "auto.v1.v1_assets.sticky.sticky_list",
       "aggregate": "v1_assets",
       "action": "sticky_list",
@@ -8085,424 +8335,6 @@
             1240
           ],
           "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.intakes.create",
-      "aggregate": "app_intake",
-      "action": "create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/intakes.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 227,
-          "handler": "create",
-          "handler_ref": "intakes::create",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            915,
-            951
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 204,
-          "handler": "create",
-          "handler_ref": "intakes::create",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            915,
-            951
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.intakes.destroy",
-      "aggregate": "app_intake",
-      "action": "destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/intakes.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 234,
-          "handler": "destroy",
-          "handler_ref": "intakes::destroy",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            1160,
-            1218
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 218,
-          "handler": "destroy",
-          "handler_ref": "intakes::destroy",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            1160,
-            1218
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.intakes.list",
-      "aggregate": "app_intake",
-      "action": "list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/intakes.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 227,
-          "handler": "list",
-          "handler_ref": "intakes::list",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            865,
-            904
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 204,
-          "handler": "list",
-          "handler_ref": "intakes::list",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            865,
-            904
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.intakes.partial_update",
-      "aggregate": "app_intake",
-      "action": "partial_update",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/intakes.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 234,
-          "handler": "partial_update",
-          "handler_ref": "intakes::partial_update",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            1013,
-            1154
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 218,
-          "handler": "partial_update",
-          "handler_ref": "intakes::partial_update",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            1013,
-            1154
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.intakes.retrieve",
-      "aggregate": "app_intake",
-      "action": "retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/intakes.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inboxes/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 234,
-          "handler": "retrieve",
-          "handler_ref": "intakes::retrieve",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            960,
-            1002
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intakes/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 218,
-          "handler": "retrieve",
-          "handler_ref": "intakes::retrieve",
-          "handler_file": "crates/api/src/app_intake/intakes.rs",
-          "handler_line_range": [
-            960,
-            1002
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.issues.collection_list",
-      "aggregate": "app_intake",
-      "action": "collection_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/issues.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inbox-issues/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 211,
-          "handler": "collection_list",
-          "handler_ref": "issues::collection_list",
-          "handler_file": "crates/api/src/app_intake/issues.rs",
-          "handler_line_range": [
-            4442,
-            4593
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-issues/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 197,
-          "handler": "collection_list",
-          "handler_ref": "issues::collection_list",
-          "handler_file": "crates/api/src/app_intake/issues.rs",
-          "handler_line_range": [
-            4442,
-            4593
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.issues.retrieve",
-      "aggregate": "app_intake",
-      "action": "retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/issues.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/inbox-issues/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 252,
-          "handler": "retrieve",
-          "handler_ref": "issues::retrieve",
-          "handler_file": "crates/api/src/app_intake/issues.rs",
-          "handler_line_range": [
-            3850,
-            3924
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        },
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-issues/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 243,
-          "handler": "retrieve",
-          "handler_ref": "issues::retrieve",
-          "handler_file": "crates/api/src/app_intake/issues.rs",
-          "handler_line_range": [
-            3850,
-            3924
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.versions.detail",
-      "aggregate": "app_intake",
-      "action": "detail",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/versions.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-work-items/{work_item_id}/description-versions/{pk}/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 265,
-          "handler": "detail",
-          "handler_ref": "versions::detail",
-          "handler_file": "crates/api/src/app_intake/versions.rs",
-          "handler_line_range": [
-            259,
-            317
-          ],
-          "contract_suite": "app_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_intake.versions.list",
-      "aggregate": "app_intake",
-      "action": "list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_intake/versions.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-work-items/{work_item_id}/description-versions/",
-          "route_file": "crates/api/src/app_intake/mod.rs",
-          "route_line": 261,
-          "handler": "list",
-          "handler_ref": "versions::list",
-          "handler_file": "crates/api/src/app_intake/versions.rs",
-          "handler_line_range": [
-            337,
-            519
-          ],
-          "contract_suite": "app_intake",
           "test_files": []
         }
       ]
@@ -22164,6 +21996,142 @@
           "handler_line_range": [
             3927,
             4001
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "intake_issue.get",
+      "aggregate": "intake_issue",
+      "action": "get",
+      "kind": "read",
+      "family": "intake_issue",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_intake/issues.rs",
+        "crates/api/src/v1_assets/intake.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/intake-issues/{issue_id}/",
+          "route_file": "crates/api/src/v1_assets/intake.rs",
+          "route_line": 142,
+          "handler": "intake_retrieve",
+          "handler_ref": "intake_retrieve",
+          "handler_file": "crates/api/src/v1_assets/intake.rs",
+          "handler_line_range": [
+            4775,
+            4877
+          ],
+          "contract_suite": "api_assets_stickies_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inbox-issues/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 252,
+          "handler": "retrieve",
+          "handler_ref": "issues::retrieve",
+          "handler_file": "crates/api/src/app_intake/issues.rs",
+          "handler_line_range": [
+            3850,
+            3924
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-issues/{pk}/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 243,
+          "handler": "retrieve",
+          "handler_ref": "issues::retrieve",
+          "handler_file": "crates/api/src/app_intake/issues.rs",
+          "handler_line_range": [
+            3850,
+            3924
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "intake_issue.list",
+      "aggregate": "intake_issue",
+      "action": "list",
+      "kind": "read",
+      "family": "intake_issue",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_intake/issues.rs",
+        "crates/api/src/v1_assets/intake.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/projects/{project_id}/intake-issues/",
+          "route_file": "crates/api/src/v1_assets/intake.rs",
+          "route_line": 132,
+          "handler": "intake_list",
+          "handler_ref": "intake_list",
+          "handler_file": "crates/api/src/v1_assets/intake.rs",
+          "handler_line_range": [
+            4484,
+            4649
+          ],
+          "contract_suite": "api_assets_stickies_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/inbox-issues/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 211,
+          "handler": "collection_list",
+          "handler_ref": "issues::collection_list",
+          "handler_file": "crates/api/src/app_intake/issues.rs",
+          "handler_line_range": [
+            4442,
+            4593
+          ],
+          "contract_suite": "app_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/intake-issues/",
+          "route_file": "crates/api/src/app_intake/mod.rs",
+          "route_line": 197,
+          "handler": "collection_list",
+          "handler_ref": "issues::collection_list",
+          "handler_file": "crates/api/src/app_intake/issues.rs",
+          "handler_line_range": [
+            4442,
+            4593
           ],
           "contract_suite": "app_intake",
           "test_files": []

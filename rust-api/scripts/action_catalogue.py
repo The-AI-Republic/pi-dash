@@ -1682,6 +1682,7 @@ SEED_ACTIONS = [
 CURATED_MODULES = {
     "app_assets",
     "app_cycles",
+    "app_intake",
     "app_issues",
     "app_modules",
     "app_pages",
@@ -1847,6 +1848,16 @@ CURATED_READS = [
         "web GET /api/assets/v2/workspaces/{}/{}/",
         "web GET /api/workspaces/file-assets/{}/{}/",
         "v1 GET /api/v1/workspaces/{}/assets/{}/",
+    ]),
+    ('intake_issue.list', 'intake_issue', 'list', 'intake_issue', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/intake-issues/",
+        "web GET /api/workspaces/{}/projects/{}/inbox-issues/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/intake-issues/",
+    ]),
+    ('intake_issue.get', 'intake_issue', 'get', 'intake_issue', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/intake-issues/{}/",
+        "web GET /api/workspaces/{}/projects/{}/inbox-issues/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/intake-issues/{}/",
     ]),
 ]
 
