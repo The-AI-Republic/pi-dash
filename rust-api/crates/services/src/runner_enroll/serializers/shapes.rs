@@ -109,8 +109,9 @@ pub const LIVE_STATE_WIRE_FIELDS: [&str; 16] = [
 ];
 
 /// `DevMachineSerializer.Meta.fields` (`serializers.py:120-148`), wire
-/// order (engine trio #2903 + `provisioning` + #2910 engine state).
-pub const DEV_MACHINE_WIRE_FIELDS: [&str; 22] = [
+/// order (engine trio #2903 + `provisioning` + #2910 engine state +
+/// backend-computed `status` OPENDASH-515).
+pub const DEV_MACHINE_WIRE_FIELDS: [&str; 23] = [
     "id",
     "host_label",
     "label",
@@ -119,6 +120,7 @@ pub const DEV_MACHINE_WIRE_FIELDS: [&str; 22] = [
     "runner_count",
     "online_runner_count",
     "control_online",
+    "status",
     "engine_paused_by_owner",
     "engine_auto_pause_reason",
     "engine_paused",
@@ -338,14 +340,42 @@ pub fn dev_machine_mini_to_representation<'a>(
     }
 }
 
+pub const DEV_MACHINE_STATUS_REVOKED: &str = "revoked";
+pub const DEV_MACHINE_STATUS_ONLINE: &str = "online";
+pub const DEV_MACHINE_STATUS_OFFLINE: &str = "offline";
+pub const DEV_MACHINE_STATUS_REGISTERED: &str = "registered";
+
+/// Canonical dev-machine status derived solely from the machine's own
+/// revocation and control-session state (OPENDASH-515). Runner counts
+/// never affect it. First match wins:
+/// 1. `revoked`: `revoked_at` is set.
+/// 2. `online`: the machine has a live control session (`control_online`).
+/// 3. `offline`: not connected now, but it has connected before (`has_connected`).
+/// 4. `registered`: it has never connected.
+pub fn dev_machine_status(
+    revoked: bool,
+    control_online: bool,
+    has_connected: bool,
+) -> &'static str {
+    if revoked {
+        DEV_MACHINE_STATUS_REVOKED
+    } else if control_online {
+        DEV_MACHINE_STATUS_ONLINE
+    } else if has_connected {
+        DEV_MACHINE_STATUS_OFFLINE
+    } else {
+        DEV_MACHINE_STATUS_REGISTERED
+    }
+}
+
 /// A `DevMachine` row for full rendering (`serializers.py:104-130`).
 /// `runner_count` / `online_runner_count` / `last_heartbeat_at` are
 /// queryset annotations, not columns: `None` means the queryset did not
 /// annotate them and the key is OMITTED (DRF `SkipField` — no default).
 /// `last_heartbeat_at` is tri-state: omitted when unannotated, `null`
 /// when `Max()` over zero rows, else the rendered datetime.
-/// `control_online` defaults to `false` when unannotated
-/// (`BooleanField(default=False)`).
+/// `control_online` and `has_connected` are always computed from
+/// `machine_session` so every endpoint reports an accurate `status`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DevMachineRow<'a> {
     pub id: &'a str,
@@ -355,7 +385,8 @@ pub struct DevMachineRow<'a> {
     pub provisioning: &'a str,
     pub runner_count: Option<i64>,
     pub online_runner_count: Option<i64>,
-    pub control_online: Option<bool>,
+    pub control_online: bool,
+    pub has_connected: bool,
     pub engine_paused_by_owner: bool,
     pub engine_auto_pause_reason: &'a str,
     pub engine_team_runs: bool,
@@ -384,6 +415,7 @@ pub struct DevMachineView<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub online_runner_count: Option<i64>,
     pub control_online: bool,
+    pub status: &'static str,
     pub engine_paused_by_owner: bool,
     pub engine_auto_pause_reason: &'a str,
     pub engine_paused: bool,
@@ -403,6 +435,11 @@ pub struct DevMachineView<'a> {
 
 /// Port of `DevMachineSerializer` (`serializers.py:104-130`).
 pub fn dev_machine_to_representation<'a>(row: &'a DevMachineRow<'a>) -> DevMachineView<'a> {
+    let status = dev_machine_status(
+        row.revoked_at.is_some(),
+        row.control_online,
+        row.has_connected,
+    );
     DevMachineView {
         id: row.id,
         host_label: row.host_label,
@@ -411,7 +448,8 @@ pub fn dev_machine_to_representation<'a>(row: &'a DevMachineRow<'a>) -> DevMachi
         provisioning: row.provisioning,
         runner_count: row.runner_count,
         online_runner_count: row.online_runner_count,
-        control_online: row.control_online.unwrap_or(false),
+        control_online: row.control_online,
+        status,
         engine_paused_by_owner: row.engine_paused_by_owner,
         engine_auto_pause_reason: row.engine_auto_pause_reason,
         engine_paused: row.engine_paused_by_owner || !row.engine_auto_pause_reason.is_empty(),
@@ -1355,7 +1393,8 @@ mod tests {
             visibility: 0,
             runner_count: Some(2),
             online_runner_count: Some(1),
-            control_online: Some(true),
+            control_online: true,
+            has_connected: true,
             engine_paused_by_owner: false,
             engine_auto_pause_reason: "",
             engine_team_runs: false,
@@ -1376,11 +1415,12 @@ mod tests {
         assert_eq!(body["visibility"], json!(0));
         assert_eq!(body["runner_count"], json!(2));
         assert_eq!(body["control_online"], json!(true));
+        assert_eq!(body["status"], json!("online"));
         assert_eq!(body["revoked_at"], Value::Null);
     }
 
     #[test]
-    fn dev_machine_shape_unannotated_omits_and_defaults() {
+    fn dev_machine_shape_unannotated_omits_counts_and_emits_status() {
         let row = DevMachineRow {
             id: "44444444-4444-4444-8444-444444444444",
             host_label: "mac-mini",
@@ -1388,7 +1428,8 @@ mod tests {
             visibility: 0,
             runner_count: None,
             online_runner_count: None,
-            control_online: None,
+            control_online: false,
+            has_connected: false,
             engine_paused_by_owner: false,
             engine_auto_pause_reason: "",
             engine_team_runs: false,
@@ -1414,6 +1455,7 @@ mod tests {
                 "visibility",
                 "provisioning",
                 "control_online",
+                "status",
                 "engine_paused_by_owner",
                 "engine_auto_pause_reason",
                 "engine_paused",
@@ -1429,8 +1471,8 @@ mod tests {
                 "updated_at"
             ]
         );
-        // `control_online` renders false (declared default), never omitted.
         assert_eq!(body["control_online"], json!(false));
+        assert_eq!(body["status"], json!("registered"));
     }
 
     #[test]
@@ -1442,7 +1484,8 @@ mod tests {
             visibility: 0,
             runner_count: Some(0),
             online_runner_count: Some(0),
-            control_online: Some(false),
+            control_online: false,
+            has_connected: false,
             engine_paused_by_owner: false,
             engine_auto_pause_reason: "",
             engine_team_runs: false,
@@ -1462,6 +1505,107 @@ mod tests {
         let body = serde_json::to_value(dev_machine_to_representation(&row)).unwrap();
         assert_eq!(keys(&body), DEV_MACHINE_WIRE_FIELDS);
         assert_eq!(body["last_heartbeat_at"], Value::Null);
+        assert_eq!(body["status"], json!("registered"));
+    }
+
+    #[test]
+    fn dev_machine_status_precedence_and_runner_independence() {
+        // Pure precedence table: revoked > online > offline > registered.
+        assert_eq!(dev_machine_status(true, true, true), "revoked");
+        assert_eq!(dev_machine_status(true, false, true), "revoked");
+        assert_eq!(dev_machine_status(true, false, false), "revoked");
+        assert_eq!(dev_machine_status(false, true, true), "online");
+        assert_eq!(dev_machine_status(false, true, false), "online");
+        assert_eq!(dev_machine_status(false, false, true), "offline");
+        assert_eq!(dev_machine_status(false, false, false), "registered");
+
+        let empty = json!({});
+        let make = |revoked_at: Option<&'static str>,
+                    control_online: bool,
+                    has_connected: bool,
+                    runner_count: i64,
+                    online_runner_count: i64,
+                    last_seen_at: Option<&'static str>| {
+            let row = DevMachineRow {
+                id: "44444444-4444-4444-8444-444444444444",
+                host_label: "mac-mini",
+                label: "",
+                visibility: 0,
+                provisioning: "manual",
+                runner_count: Some(runner_count),
+                online_runner_count: Some(online_runner_count),
+                control_online,
+                has_connected,
+                engine_paused_by_owner: false,
+                engine_auto_pause_reason: "",
+                engine_team_runs: false,
+                engine_sign_in_state: "never",
+                engine_credential_expires_at: None,
+                engine_state: &empty,
+                engine_state_reported_at: None,
+                merged_into: None,
+                last_seen_at,
+                last_heartbeat_at: Some(None),
+                revoked_at,
+                created_at: "2026-10-01T00:00:00+00:00",
+                updated_at: "2026-10-02T01:02:03+00:00",
+            };
+            dev_machine_to_representation(&row).status
+        };
+
+        // Connected machine is always online regardless of runners:
+        // no runners, only offline runners, and online runners.
+        assert_eq!(
+            make(None, true, true, 0, 0, Some("2026-10-02T01:02:03Z")),
+            "online"
+        );
+        assert_eq!(
+            make(None, true, true, 10, 0, Some("2026-10-02T01:02:03Z")),
+            "online"
+        );
+        assert_eq!(
+            make(None, true, true, 10, 3, Some("2026-10-02T01:02:03Z")),
+            "online"
+        );
+
+        // Disconnected machine that connected before is offline even with online runners.
+        assert_eq!(
+            make(None, false, true, 0, 0, Some("2026-10-02T01:02:03Z")),
+            "offline"
+        );
+        assert_eq!(
+            make(None, false, true, 5, 0, Some("2026-10-02T01:02:03Z")),
+            "offline"
+        );
+        assert_eq!(
+            make(None, false, true, 5, 2, Some("2026-10-02T01:02:03Z")),
+            "offline"
+        );
+
+        // Never-connected machine stays registered even if sign-in/enrolment set
+        // last_seen_at or runners were recorded.
+        assert_eq!(make(None, false, false, 0, 0, None), "registered");
+        assert_eq!(
+            make(None, false, false, 0, 0, Some("2026-10-02T01:02:03Z")),
+            "registered"
+        );
+        assert_eq!(
+            make(None, false, false, 4, 2, Some("2026-10-02T01:02:03Z")),
+            "registered"
+        );
+
+        // Revoked always wins.
+        assert_eq!(
+            make(
+                Some("2026-10-02T01:02:03Z"),
+                true,
+                true,
+                4,
+                4,
+                Some("2026-10-02T01:02:03Z")
+            ),
+            "revoked"
+        );
     }
 
     #[test]

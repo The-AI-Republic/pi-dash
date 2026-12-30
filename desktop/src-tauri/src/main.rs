@@ -7,6 +7,7 @@
 mod about;
 mod account_settings;
 mod app_paths;
+mod bundle_rename;
 mod chat;
 mod chat_history;
 mod daemon;
@@ -462,6 +463,13 @@ async fn desktop_clear_web_data<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> 
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A Mac that updated from Pi Dash still has `Pi Dash.app`: rename it
+    // and start again from `Open Dash.app` before anything else runs.
+    #[cfg(target_os = "macos")]
+    if bundle_rename::rename_legacy_bundle_and_relaunch() {
+        return Ok(());
+    }
+
     // `target_url` is the server origin that the deep-link sign-in handler
     // navigates the webview to during sign-in (see handle_deep_link). It is
     // *not* always the URL the main webview opens at startup — see HOT_RELOAD

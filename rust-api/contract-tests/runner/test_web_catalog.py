@@ -245,9 +245,9 @@ def test_web_catalog_runner_payloads_carry_engine_fields(user_client, daemon_wor
     machines = user_client.get(f"{WEB}/dev-machines/", params={"workspace": daemon_world["workspace"]["id"]})
     assert machines.status_code == 200, machines.text
     row = machines.json()[0]
-    assert list(row.keys())[:13] == [
+    assert list(row.keys())[:14] == [
         "id", "host_label", "label", "visibility", "provisioning",
-        "runner_count", "online_runner_count", "control_online",
+        "runner_count", "online_runner_count", "control_online", "status",
         "engine_paused_by_owner", "engine_auto_pause_reason", "engine_paused",
         "engine_team_runs", "engine_sign_in_state",
     ]

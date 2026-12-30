@@ -1,9 +1,9 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Dev-machines table (NEWFRONT-555, RUN-037; Pi Dash Agent design §4.11,
-// §11). One row per computer with the derived status, the built-in
-// engine's state, its runner counts and the row actions. Expanding a row
+// Dev-machines table (NEWFRONT-555, RUN-037, OPENDASH-515; Pi Dash Agent
+// design §4.11, §11). One row per computer with the backend-owned status,
+// the built-in engine's state, its runner counts and the row actions. Expanding a row
 // lists the computer's Pi Dash Agent (one entry per project) and its
 // own-agent runners, with the computer's engine settings. Loading,
 // failure and empty each occupy a full-width row inside the same table,
@@ -21,7 +21,6 @@ import {
   DEV_MACHINE_STATUS_LABELS,
   DEV_MACHINE_STATUS_TONES,
   devMachineName,
-  devMachineStatus,
   devMachineSubline,
   pidashAgentState,
   machineActions,
@@ -348,7 +347,6 @@ export function DevMachinesTable({
         </thead>
         <tbody>
           {rows.map((machine) => {
-            const status = devMachineStatus(machine);
             const engine = pidashAgentState(
               machine,
               { hasPidashAgent: (grouped.get(machine.id)?.engines.length ?? 0) > 0 },
@@ -365,7 +363,7 @@ export function DevMachinesTable({
                     <div className="text-meta font-mono text-(--text-muted)">{devMachineSubline(machine)}</div>
                   </td>
                   <td className={CELL}>
-                    <DevMachineStatusBadge status={status} />
+                    <DevMachineStatusBadge status={machine.status} />
                     {engine === null ? null : (
                       <span data-testid="dev-machine-engine-state" className="mt-(--space-1) block">
                         <Badge tone={engine.tone}>{engine.label}</Badge>
