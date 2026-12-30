@@ -140,20 +140,28 @@ class LayeringGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("R3_READ count 3 is above allowlist 1", result.stderr)
 
-    def test_operations_rules_are_zero_when_enabled(self):
+    def test_operations_rules_are_zero_outside_legacy(self):
         self._seed()
         ops = self.root / "crates" / "services" / "src" / "operations"
         (ops / "legacy").mkdir(parents=True)
         (ops / "issue.rs").write_text(
-            "use axum::http::StatusCode;\nuse crate::app_issues::render;\n",
+            "use axum::StatusCode;\nuse crate::app_issues::render;\n",
             encoding="utf-8")
         (ops / "legacy" / "old.rs").write_text(
-            "use axum::http::StatusCode;\nuse crate::app_issues::render;\n",
+            "use axum::StatusCode;\nuse crate::app_issues::render;\n",
             encoding="utf-8")
         result = run(self.root, self.allow, "--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("issue.rs: R5_HTTP count 2 (must be zero)", result.stderr)
+        self.assertIn("issue.rs: R6_FRONTEND count 1 (must be zero)", result.stderr)
+        self.assertNotIn("legacy/old.rs", result.stderr)
+        self.assertIn("layering_guard_operations_rules=on", result.stdout)
+        # Once the offending file moves under legacy/, the check passes.
+        (ops / "legacy" / "issue.rs").write_text(
+            (ops / "issue.rs").read_text(encoding="utf-8"), encoding="utf-8")
+        (ops / "issue.rs").unlink()
+        result = run(self.root, self.allow, "--check")
         self.assertEqual(result.returncode, 0, result.stderr)
-        text = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("OPERATIONS_RULES_ENABLED = False", text)
 
 
 if __name__ == "__main__":

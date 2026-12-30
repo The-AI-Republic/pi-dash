@@ -35,9 +35,9 @@ use pidash_db::entity::{agent_run, issue_assignees, issues, projects, states, us
 
 use crate::app_issues::serializers_create::ACTIVE_RUN_STATUSES;
 
-use super::common::db_error;
-use super::error::Error;
-use super::relations::{live_manager_scope, visible_pool_query};
+use crate::operations::legacy::common::db_error;
+use crate::operations::legacy::error::Error;
+use crate::operations::legacy::relations::{live_manager_scope, visible_pool_query};
 
 /// Cap on listed children, all depths together (`issue_tree.NODE_LIMIT`).
 pub const NODE_LIMIT: usize = 1000;

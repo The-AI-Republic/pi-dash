@@ -33,9 +33,9 @@ Two rules apply to `crates/services/src/operations/` (outside `legacy/`):
   * R5_HTTP      no `axum`, `http::`, `StatusCode`, `HeaderMap`
   * R6_FRONTEND  no `crate::app_*` or `crate::v1_*` import
 
-They cannot be met until today's operation modules move under `legacy/`,
-so they are off in this first version and switched on by the change that
-moves them (UOP-10). While off they are reported as disabled.
+They are switched on (UOP-10) now that today's operation modules live
+under `legacy/`; every production file under `operations/` outside
+`legacy/` must have zero of both.
 
 Test code (`#[cfg(test)]` items and sibling test files) is masked out the
 same way `write_guard.py` does. Pure stdlib, no DB.
@@ -53,8 +53,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from write_guard import lex, mask_cfg_test  # noqa: E402
 
-# Switched on by UOP-10, when operations/* move below operations/legacy/.
-OPERATIONS_RULES_ENABLED = False
+# Switched on by UOP-10, when operations/* moved below operations/legacy/.
+OPERATIONS_RULES_ENABLED = True
 
 HANDLER_ROOT = "crates/api/src"
 HANDLER_EXEMPT_DIRS = ("surface", "middleware", "startup", "ops")
@@ -402,7 +402,7 @@ def main(argv=None):
     print("layering_guard_files=%d" % files)
     print("layering_guard_allowlist_entries=%d" % len(listed))
     print("layering_guard_operations_rules=%s"
-          % ("on" if OPERATIONS_RULES_ENABLED else "off (enabled by UOP-10)"))
+          % ("on" if OPERATIONS_RULES_ENABLED else "off"))
     if errors:
         for error in errors:
             print("error: " + error, file=sys.stderr)
