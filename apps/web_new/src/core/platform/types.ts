@@ -564,6 +564,8 @@ export interface CliSetupApi {
   install(): Promise<CliStatus>;
   /** Subscribe to installer output; render each line verbatim, in order. */
   onInstallLog(callback: (progress: CliInstallProgress) => void): Unsubscribe;
+  /** The server the tool on this computer is bound to, running or not; null when none. */
+  boundCloud?(): Promise<string | null>;
   /**
    * Hand an approved device code to the tool, which owns the credential.
    * `workspace: ""` signs in the computer's default workspace. `force`

@@ -9,7 +9,7 @@ const setup = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("./service.js", () => ({ setUpDaemon: setup }));
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { DaemonSetupStatus } from "./DaemonSetupStatus.js";
-import { publishSetupStatus } from "./setupStatus.js";
+import { OtherServerError, publishSetupStatus } from "./setupStatus.js";
 afterEach(() => {
   publishSetupStatus(null);
   resetAppClient();
@@ -31,6 +31,15 @@ describe("DaemonSetupStatus", () => {
     render(<DaemonSetupStatus workspaceSlug="ws" />);
     expect(screen.getByRole("alert")).toHaveTextContent("download failed");
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
-    expect(setup).toHaveBeenCalledWith(expect.objectContaining({ workspaceSlug: "ws" }));
+    expect(setup).toHaveBeenCalledWith(expect.objectContaining({ workspaceSlug: "ws", switchServer: false }));
+  });
+  it("names the other server and switches only on the user's click", async () => {
+    createAppClient("https://api.test");
+    publishSetupStatus({ kind: "failed", error: new OtherServerError("https://old.test", "https://app.test") });
+    render(<DaemonSetupStatus workspaceSlug="ws" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("signed in to old.test");
+    expect(setup).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Switch to app.test" }));
+    expect(setup).toHaveBeenCalledWith(expect.objectContaining({ workspaceSlug: "ws", switchServer: true }));
   });
 });

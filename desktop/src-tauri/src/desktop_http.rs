@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::{
@@ -32,6 +33,9 @@ pub struct DesktopHttp {
     refresh_url: Option<Url>,
     refresh_timeout: Duration,
     client: Client,
+    // Whether the session of the server's address before the Open Dash rename
+    // has been moved to `api_url` (see `renamed_host_cookies`).
+    cookies_moved: AtomicBool,
     // Serialize cookie writes with logout, and discard responses from the old
     // session so an in-flight refresh cannot sign the user back in.
     pub generation: Mutex<u64>,
@@ -83,6 +87,7 @@ impl DesktopHttp {
                 Client::builder().redirect(reqwest::redirect::Policy::none()),
             )
             .build()?,
+            cookies_moved: AtomicBool::new(false),
             generation: Mutex::new(0),
             refresh: Arc::new(Mutex::new(RefreshState {
                 epoch: 0,
@@ -335,6 +340,57 @@ fn cookie_header(mut cookies: Vec<Cookie<'static>>, url: &Url) -> Option<header:
     jar.cookies(url)
 }
 
+/// A cookie of the old address, and the same one for the new address.
+type MovedCookie = (Cookie<'static>, Option<Cookie<'static>>);
+
+/// The live cookies held for the address `api` had before the Open Dash
+/// rename, each as `(old, moved to api's host)`. Both addresses are one
+/// server, so moving them keeps a user of an older app signed in. `None` in
+/// place of the moved cookie when `api`'s host already has its own.
+fn renamed_host_cookies(cookies: &[Cookie<'static>], api: &Url) -> Vec<MovedCookie> {
+    let (Some(old), Some(new)) = (crate::daemon::host_before_rename(api), api.host_str()) else {
+        return Vec::new();
+    };
+    let on = |cookie: &Cookie<'_>, host: &str| {
+        cookie
+            .domain()
+            .is_some_and(|d| d.trim_start_matches('.').eq_ignore_ascii_case(host))
+    };
+    cookies
+        .iter()
+        .filter(|cookie| on(cookie, old) && !cookie_expired(cookie))
+        .map(|cookie| {
+            let taken = cookies
+                .iter()
+                .any(|c| c.name() == cookie.name() && on(c, new) && !cookie_expired(c));
+            let moved = (!taken).then(|| {
+                let mut moved = cookie.clone();
+                moved.set_domain(new.to_owned());
+                moved
+            });
+            (cookie.clone(), moved)
+        })
+        .collect()
+}
+
+/// Move them in the webview's store and in `cookies`, just read from it. One
+/// that cannot be stored stays where it was; the user signs in again at worst.
+fn move_renamed_host_cookies(
+    window: &tauri::WebviewWindow,
+    cookies: &mut Vec<Cookie<'static>>,
+    api: &Url,
+) {
+    for (old, moved) in renamed_host_cookies(cookies, api) {
+        if let Some(moved) = moved {
+            if window.set_cookie(moved.clone()).is_err() {
+                continue;
+            }
+            cookies.push(moved);
+        }
+        let _ = window.delete_cookie(old);
+    }
+}
+
 fn response_cookie(raw: &str, url: &Url) -> Option<Cookie<'static>> {
     let mut cookie = Cookie::parse(raw.to_owned()).ok()?.into_owned();
     let host = url.host_str()?;
@@ -463,12 +519,14 @@ async fn fetch_once(
             if *guard != generation {
                 return Err(SESSION_CHANGED.into());
             }
-            if let Some(cookies) = cookie_header(
-                window
-                    .cookies()
-                    .map_err(|_| "cannot read session cookies")?,
-                &url,
-            ) {
+            let mut cookies = window
+                .cookies()
+                .map_err(|_| "cannot read session cookies")?;
+            // Once per start, under the lock sign-out takes.
+            if !state.cookies_moved.swap(true, Ordering::Relaxed) {
+                move_renamed_host_cookies(window, &mut cookies, &state.api_url);
+            }
+            if let Some(cookies) = cookie_header(cookies, &url) {
                 request = request.header(header::COOKIE, cookies);
             }
         }
@@ -909,6 +967,31 @@ mod tests {
         );
         assert_eq!(header(vec![c.clone()], "/api/auth/refresh/"), "session=s");
         assert_eq!(header(vec![c], "/api/authentication/"), "");
+    }
+
+    #[test]
+    fn a_session_from_before_the_rename_moves_to_the_new_address() {
+        let new = Url::parse("https://opendash.airepublic.com").unwrap();
+        let cookies = vec![
+            cookie("access=a; Domain=pidash.airepublic.com; Path=/; Secure; HttpOnly"),
+            cookie("csrf=old; Domain=.pidash.airepublic.com; Path=/"),
+            cookie("csrf=own; Domain=opendash.airepublic.com; Path=/"),
+            cookie("gone=x; Domain=pidash.airepublic.com; Path=/; Max-Age=0"),
+            cookie("test=x; Domain=testpidash.airepublic.com; Path=/"),
+            cookie("site=x; Domain=.airepublic.com; Path=/"),
+        ];
+        let moved = renamed_host_cookies(&cookies, &new);
+        assert_eq!(moved.len(), 2);
+        let access = moved[0].1.as_ref().unwrap();
+        assert_eq!(access.value(), "a");
+        assert_eq!(access.domain(), Some("opendash.airepublic.com"));
+        assert_eq!(access.http_only(), Some(true));
+        assert_eq!(moved[1].0.value(), "old");
+        assert!(moved[1].1.is_none(), "the new address keeps its own");
+
+        let old = Url::parse("https://pidash.airepublic.com").unwrap();
+        assert!(renamed_host_cookies(&cookies, &old).is_empty());
+        assert!(renamed_host_cookies(&cookies, &api()).is_empty());
     }
 
     #[test]

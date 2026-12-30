@@ -348,5 +348,7 @@ describe("sameAccount / sameCloud", () => {
     expect(sameCloud(CLOUD, "https://cloud.test/")).toBe(true);
     expect(sameCloud("https://cloud.test:8443", CLOUD)).toBe(false);
     expect(sameCloud("http://cloud.test", CLOUD)).toBe(false);
+    expect(sameCloud("https://pidash.airepublic.com/", "https://opendash.airepublic.com")).toBe(true);
+    expect(sameCloud("https://testpidash.airepublic.com", "https://opendash.airepublic.com")).toBe(false);
   });
 });

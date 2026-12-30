@@ -899,6 +899,10 @@ pub async fn pidash_cli_login<R: Runtime>(
     // A daemon signed in as another account is switched, not refused
     // (desktop_unified_signin U-2): the CLI signs the old account out,
     // parks its identity and restores the new account's own.
+    let bound = crate::daemon::DaemonPaths::standard()
+        .ok()
+        .and_then(|paths| paths.bound_cloud());
+    let cloud_url = cli_cloud_url(bound, cloud_url);
     let (args, stdin) = login_invocation(device_code, cloud_url, workspace, force.unwrap_or(false));
     let app_clone = app.clone();
     match tauri::async_runtime::spawn_blocking(move || {
@@ -909,6 +913,16 @@ pub async fn pidash_cli_login<R: Runtime>(
         Ok(result) => result,
         Err(e) => Err(format!("login task panicked: {e}")),
     }
+}
+
+/// The server address to give the CLI: the one it saved when that is the
+/// app's own server under its other address. A CLI from before both were
+/// known as one server refuses any address but the one it saved.
+fn cli_cloud_url(bound: Option<String>, app: String) -> String {
+    bound
+        .filter(|bound| crate::daemon::same_cloud(bound, &app))
+        .map(|bound| bound.trim_end_matches('/').to_string())
+        .unwrap_or(app)
 }
 
 /// The argv and stdin for the `pidash auth login` child of [`pidash_cli_login`].
@@ -1177,7 +1191,11 @@ pub(crate) fn run_streaming<R: Runtime>(
     let app_stderr = app.clone();
     let seq_stderr = Arc::clone(&seq);
     let stderr_thread = std::thread::spawn(move || {
+        let mut reason = None;
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if let Some(text) = failure_reason(&line) {
+                reason = Some(text);
+            }
             let _ = app_stderr.emit(
                 "pidash-install-log",
                 InstallLogLine {
@@ -1187,6 +1205,7 @@ pub(crate) fn run_streaming<R: Runtime>(
                 },
             );
         }
+        reason
     });
 
     let status = child
@@ -1199,24 +1218,30 @@ pub(crate) fn run_streaming<R: Runtime>(
     if let Err(e) = stdout_thread.join() {
         eprintln!("pidash install: stdout reader panicked: {e:?}");
     }
-    if let Err(e) = stderr_thread.join() {
+    let reason = stderr_thread.join().unwrap_or_else(|e| {
         eprintln!("pidash install: stderr reader panicked: {e:?}");
-    }
+        None
+    });
 
     if !status.success() {
-        return Err(format!(
-            "{} exited with status {} — see the log for details",
-            program
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            status
-                .code()
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "<signal>".to_string())
-        ));
+        return Err(reason.unwrap_or_else(|| {
+            format!(
+                "The Open Dash command-line tool stopped unexpectedly (status {}).",
+                status
+                    .code()
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "<signal>".to_string())
+            )
+        }));
     }
     Ok(())
+}
+
+/// Why the CLI failed, from its `Error: …` line. The full output reaches only
+/// the set-up log, which not every screen shows.
+fn failure_reason(line: &str) -> Option<String> {
+    let reason = line.strip_prefix("Error: ")?.trim();
+    (!reason.is_empty()).then(|| reason.to_string())
 }
 
 #[cfg(test)]
@@ -1232,6 +1257,28 @@ mod login_tests {
             Some("acme".to_string()),
             false,
         )
+    }
+
+    #[test]
+    fn the_cli_is_given_the_address_it_saved_for_the_same_server() {
+        let app = "https://opendash.airepublic.com";
+        let url = |bound: Option<&str>| cli_cloud_url(bound.map(str::to_string), app.into());
+        assert_eq!(
+            url(Some("https://pidash.airepublic.com/")),
+            "https://pidash.airepublic.com"
+        );
+        assert_eq!(url(Some("https://testpidash.airepublic.com")), app);
+        assert_eq!(url(None), app);
+    }
+
+    #[test]
+    fn a_failure_is_reported_with_the_clis_own_reason() {
+        assert_eq!(
+            failure_reason("Error: this host is already enrolled").as_deref(),
+            Some("this host is already enrolled")
+        );
+        assert_eq!(failure_reason("warning: Error: x"), None);
+        assert_eq!(failure_reason("Error: "), None);
     }
 
     #[test]
@@ -1450,8 +1497,16 @@ mod tests {
         let paths = known_install_paths();
         // ~/.local/bin (OSS installer) is probed first for priority, and in
         // each directory opendash comes before pidash.
-        assert!(paths.first().is_some_and(|p| p.ends_with(".local/bin/opendash")));
-        assert!(paths.get(1).is_some_and(|p| p.ends_with(".local/bin/pidash")));
+        assert!(
+            paths
+                .first()
+                .is_some_and(|p| p.ends_with(".local/bin/opendash"))
+        );
+        assert!(
+            paths
+                .get(1)
+                .is_some_and(|p| p.ends_with(".local/bin/pidash"))
+        );
         assert!(paths.contains(&PathBuf::from("/usr/local/bin/pidash")));
         assert!(paths.contains(&PathBuf::from("/home/linuxbrew/.linuxbrew/bin/pidash")));
     }

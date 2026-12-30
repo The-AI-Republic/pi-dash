@@ -501,10 +501,12 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
         anyhow::anyhow!("this computer is not signed in; run `opendash auth login` first")
     })?;
     let cloud_url = match args.url.as_deref() {
-        Some(u) if u.trim_end_matches('/') != cfg.daemon.cloud_url => anyhow::bail!(
-            "this computer is signed in to {}; `--url {u}` does not match",
-            cfg.daemon.cloud_url
-        ),
+        Some(u) if !crate::util::hosted_cloud::same_cloud(u, &cfg.daemon.cloud_url) => {
+            anyhow::bail!(
+                "this computer is signed in to {}; `--url {u}` does not match",
+                cfg.daemon.cloud_url
+            )
+        }
         _ => cfg.daemon.cloud_url.clone(),
     };
     let machine_token = cfg

@@ -102,6 +102,16 @@ impl DaemonPaths {
         })
     }
 
+    /// The server the installed CLI is bound to (`[daemon].cloud_url`), from
+    /// its config: known while the daemon is not running too. `None` when
+    /// there is no readable config or it names none.
+    pub fn bound_cloud(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.config_dir.join("config.toml")).ok()?;
+        let config: toml::Table = text.parse().ok()?;
+        let url = config.get("daemon")?.get("cloud_url")?.as_str()?.trim();
+        (!url.is_empty()).then(|| url.to_string())
+    }
+
     /// `<runtime_dir>/pidash.sock`, byte-identical to the daemon's
     /// `Paths::ipc_socket_path` (a named pipe derived from it on Windows).
     pub fn socket(&self) -> PathBuf {
@@ -407,11 +417,38 @@ pub fn evaluate(probe: HelloProbe, app: &AppIdentity, cli: CliInfo) -> Discovery
     Discovery::Compatible { hello }
 }
 
+/// The two addresses of each hosted cloud since the Open Dash rename,
+/// `[current, before]`: one server, one set of accounts and sessions. Mirror
+/// of the runner's `util/hosted_cloud.rs`.
+const RENAMED_HOSTS: [[&str; 2]; 2] = [
+    ["opendash.airepublic.com", "pidash.airepublic.com"],
+    ["testopendash.airepublic.com", "testpidash.airepublic.com"],
+];
+
+/// The address `url`'s hosted cloud had before the rename, when `url` is the
+/// current one.
+pub fn host_before_rename(url: &Url) -> Option<&'static str> {
+    if url.scheme() != "https" || url.port().is_some() {
+        return None;
+    }
+    RENAMED_HOSTS
+        .iter()
+        .find(|[new, _]| url.host_str() == Some(*new))
+        .map(|[_, old]| *old)
+}
+
 /// Same Open Dash cloud: scheme, host and port, whatever the path or a
-/// trailing slash.
+/// trailing slash. The two addresses of a hosted cloud are the same one.
 pub fn same_cloud(a: &str, b: &str) -> bool {
     match (Url::parse(a.trim()), Url::parse(b.trim())) {
-        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        (Ok(a), Ok(b)) => {
+            let renamed = |new: &Url, old: &Url| {
+                old.scheme() == "https"
+                    && old.port().is_none()
+                    && host_before_rename(new).is_some_and(|host| old.host_str() == Some(host))
+            };
+            a.origin() == b.origin() || renamed(&a, &b) || renamed(&b, &a)
+        }
         _ => a
             .trim()
             .trim_end_matches('/')
@@ -1026,6 +1063,39 @@ mod tests {
         let json = serde_json::to_value(&out).unwrap();
         assert_eq!(json["kind"], "no_daemon");
         assert_eq!(json["cli"]["installed"], false);
+    }
+
+    #[test]
+    fn the_two_hosted_addresses_are_one_cloud() {
+        let (new, old) = (
+            "https://opendash.airepublic.com",
+            "https://pidash.airepublic.com/",
+        );
+        assert!(same_cloud(new, old) && same_cloud(old, new));
+        for other in [
+            "http://pidash.airepublic.com",
+            "https://pidash.airepublic.com:8443",
+            "https://testpidash.airepublic.com",
+            "https://pidash.airepublic.com.evil.test",
+        ] {
+            assert!(!same_cloud(new, other), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_bound_cloud_is_read_from_the_cli_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = DaemonPaths {
+            config_dir: tmp.path().into(),
+            data_dir: tmp.path().into(),
+            runtime_dir: tmp.path().into(),
+        };
+        assert_eq!(paths.bound_cloud(), None);
+        let file = tmp.path().join("config.toml");
+        std::fs::write(&file, "version = 2\n[daemon]\ncloud_url = \"\"\n").unwrap();
+        assert_eq!(paths.bound_cloud(), None);
+        std::fs::write(&file, "[daemon]\ncloud_url = \"https://a.test\"\n").unwrap();
+        assert_eq!(paths.bound_cloud().as_deref(), Some("https://a.test"));
     }
 
     #[test]

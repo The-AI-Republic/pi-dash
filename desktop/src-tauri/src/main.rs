@@ -767,6 +767,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             handoff::auth_sync_mark_sign_in,
             // Set-up, update and sign-in, each through the installed CLI and
             // only on the user's say-so.
+            setup::daemon_bound_cloud,
             setup::daemon_install_service,
             setup::daemon_ensure_engine,
             setup::daemon_update_cli,

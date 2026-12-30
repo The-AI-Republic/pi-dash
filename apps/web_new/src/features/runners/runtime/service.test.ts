@@ -61,6 +61,7 @@ import {
   turnOnPidashAgentForProject,
   type DaemonSetUpStep,
 } from "./service.js";
+import { OtherServerError } from "./setupStatus.js";
 
 const CLOUD = "https://cloud.test";
 const client = { baseUrl: CLOUD } as unknown as ApiClient;
@@ -463,6 +464,43 @@ describe("setUpDaemon", () => {
     expect(cli.install).not.toHaveBeenCalled();
     expect(cli.login).not.toHaveBeenCalled();
     expect(runtime.installService).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before moving a computer bound to another server, then forces it", async () => {
+    const runtime = fakeRuntime(NO_DAEMON);
+    const cli = { ...fakeCli(true), boundCloud: vi.fn(async () => "https://other.test") };
+    resume(runtime);
+    const input = { client, runtime, cli, workspaceSlug: "ws" };
+    await expect(setUpDaemon(input)).rejects.toBeInstanceOf(OtherServerError);
+    expect(cli.login).not.toHaveBeenCalled();
+    await setUpDaemon({ ...input, switchServer: true });
+    expect(cli.login).toHaveBeenCalledWith({
+      deviceCode: "device-1",
+      cloudUrl: CLOUD,
+      workspace: "ws",
+      force: true,
+    });
+  });
+
+  it("asks when the running daemon is on another server, but not for another account", async () => {
+    const mismatch = (daemon_cloud_url: string): DaemonDiscovery => ({
+      kind: "account_mismatch",
+      daemon_account: "u2@test",
+      daemon_cloud_url,
+      hosts_runners: false,
+    });
+    const other = fakeRuntime(mismatch("https://other.test"));
+    const cli = fakeCli(true);
+    resume(other);
+    await expect(setUpDaemon({ client, runtime: other, cli, workspaceSlug: "ws" })).rejects.toBeInstanceOf(
+      OtherServerError
+    );
+    const same = fakeRuntime(mismatch(CLOUD));
+    resume(same);
+    await expect(setUpDaemon({ client, runtime: same, cli, workspaceSlug: "ws", switchServer: true })).rejects.toThrow(
+      "signed in as u2@test"
+    );
+    expect(cli.login).not.toHaveBeenCalled();
   });
 
   it("refuses without the command-line capability or before resume", async () => {
