@@ -122,9 +122,9 @@ async fn handle_conn(
             api_key = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("x-api-key: ") {
             api_key = Some(rest.to_string());
-        } else if let Some(rest) = line.strip_prefix("X-Pi-Dash-Run-Id: ") {
+        } else if let Some(rest) = line.strip_prefix("X-Open-Dash-Run-Id: ") {
             run_id = Some(rest.to_string());
-        } else if let Some(rest) = line.strip_prefix("x-pi-dash-run-id: ") {
+        } else if let Some(rest) = line.strip_prefix("x-open-dash-run-id: ") {
             run_id = Some(rest.to_string());
         }
     }
@@ -745,7 +745,7 @@ async fn http_500_maps_to_exit_server() {
 }
 
 // ---------------------------------------------------------------------------
-// Run identity: every write from inside an agent run carries X-Pi-Dash-Run-Id
+// Run identity: every write from inside an agent run carries X-Open-Dash-Run-Id
 // ---------------------------------------------------------------------------
 
 #[tokio::test]

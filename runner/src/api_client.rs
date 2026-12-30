@@ -107,9 +107,9 @@ pub struct CliEnv {
     pub run_id: Option<String>,
 }
 
-/// Header carrying [`CliEnv::run_id`]. Mirrors
-/// `pi_dash.api.views.issue.RUN_ID_HEADER` on the cloud.
-pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
+/// Header carrying [`CliEnv::run_id`]. The server accepts both this name and
+/// the legacy `X-Pi-Dash-Run-Id` spelling (rename design §5 P6).
+pub const RUN_ID_HEADER: &str = "X-Open-Dash-Run-Id";
 
 /// Environment variable the daemon sets on the agent process with the
 /// current `AgentRun` id. See `util::shell::RunEnv`.

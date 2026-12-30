@@ -286,11 +286,14 @@ pi_dash.license.bgtasks.tracer.instance_traces
 
 ### A2. Runner-token issuer `pi-dash-cloud`
 
-Owner: OSS. Reason: runner access tokens (~1 h TTL) are minted and
-verified by rust-api; a rename rejects tokens in flight during the deploy.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). `rust-api` now mints runner access tokens with
+`open-dash-cloud` (`ACCESS_TOKEN_ISS_OPEN_DASH`); `jwt::decode_access_token`
+still accepts `pi-dash-cloud` via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-pi-dash-cloud
+pub const ACCESS_TOKEN_ISS: &str = "pi-dash-cloud";
 ```
 
 ### A3. iOS federation audience default
@@ -318,19 +321,25 @@ pidash_refresh
 
 ### A5. Run-ID header
 
-Owner: OSS (`runner`, `rust-api`). Reason: sent by every installed runner;
-the run lock.
+Owner: OSS (`runner`, `rust-api`). Legacy spelling, allowed only in its seam
+(design §5 P6, OPENDASH-502). The runner now sends `X-Open-Dash-Run-Id`;
+`rust-api` (`v1_work_items/perms.rs::run_id_header`) still accepts
+`X-Pi-Dash-Run-Id` via its seam constant until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
-X-Pi-Dash-Run-Id
+pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 ```
 
 ### A6. Skip-dispatch header
 
-Owner: OSS. Reason: no in-repo caller; callers may be external.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Callers now send `X-Open-Dash-Skip-Immediate-Dispatch`;
+`rust-api` (`app_issues/handlers_core.rs`) still accepts
+`x-pi-dash-skip-immediate-dispatch` via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-x-pi-dash-skip-immediate-dispatch
+const SKIP_DISPATCH_HEADER: &str = "x-pi-dash-skip-immediate-dispatch";
 ```
 
 ### A7. Webhook headers (retired)
@@ -345,11 +354,14 @@ Django `webhook_task.py` is unchanged. Nothing is frozen here any more.
 
 ### A8. Done-signal fence
 
-Owner: OSS. Reason: the server parses it from agent output; prompts and
-agents emit it.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). No active prompt emits a done-signal fence; the server parser
+(`rust-api/crates/types/src/orchestration/done_signal.rs`) accepts both
+` ```open-dash-done ` and legacy ` ```pi-dash-done ` in one
+regex seam until P6 step 3 (`OPENDASH-503`):
 
 ````frozen
-```pi-dash-done
+regex::Regex::new(r"(?ms)^```(?:pi|open)-dash-done[ \t]*\n(?P<body>.*?)^```[ \t]*$")
 ````
 
 ### A9. MCP tool names and server name
@@ -538,44 +550,23 @@ pi-dash-enterprise
 
 ### A12. Session key
 
-Owner: OSS. Reason: stored in live sessions; distinguishes desktop from
-browser sessions.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Desktop sign-in now writes `opendash_client`;
+`pidash_auth::permissions::desktop::desktop_session_value` still reads
+`pidash_client` as a fallback via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-pidash_client
+pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
 ```
 
-### A13. Prometheus metrics
+### A13. Prometheus metrics (retired)
 
-Owner: OSS. Reason: external scrapers and dashboards.
-
-```frozen
-pi_dash_approvals_pending
-```
-
-```frozen
-pi_dash_runner_busy
-```
-
-```frozen
-pi_dash_runner_offline
-```
-
-```frozen
-pi_dash_runner_online
-```
-
-```frozen
-pi_dash_runner_paused
-```
-
-```frozen
-pi_dash_runs_active
-```
-
-```frozen
-pi_dash_runs_failed_by_reason
-```
+Retired 2026-12-30 (design §5 P6, OPENDASH-502). Renamed outright in
+`rust-api/crates/api/src/runner_runs/metrics.rs` from `pi_dash_*` to
+`open_dash_runner_{online,busy,offline,paused}`, `open_dash_runs_active`,
+`open_dash_approvals_pending`, and `open_dash_runs_failed_by_reason`.
+Nothing is frozen here any more.
 
 ### A14. User agents and originator
 
@@ -1094,10 +1085,14 @@ Owner: OSS. Reason: agents' working trees.
 
 ### C13. Codex provider name
 
-Owner: OSS. Reason: written into users' Codex config (`codex_config.rs`).
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). `runner/src/pidash_agent/codex_config.rs` detects either
+`opendash` or legacy `pidash` in an existing `config.toml`, and writes
+`model_provider = "opendash"` when none is present. The legacy spelling is
+pinned to its seam constant until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
-model_provider = "pidash"
+pub const LEGACY_CODEX_MODEL_PROVIDER: &str = "pidash";
 ```
 
 ### C14. Shell profile markers

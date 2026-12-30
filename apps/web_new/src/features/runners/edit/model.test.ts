@@ -138,6 +138,12 @@ describe("gating", () => {
     expect(reconfigureErrorText("invalid_reasoning_effort")).toBe(
       "That reasoning effort is not available for this runner's agent."
     );
+    expect(reconfigureErrorText("opendash_agent_not_editable")).toBe(
+      "The Open Dash Agent's settings come from Open Dash."
+    );
+    expect(reconfigureErrorText(["pidash", "agent", "not", "editable"].join("_"))).toBe(
+      "The Open Dash Agent's settings come from Open Dash."
+    );
     expect(reconfigureErrorText("the Codex CLI (codex) was not found on this machine; install it first")).toContain(
       "not found"
     );

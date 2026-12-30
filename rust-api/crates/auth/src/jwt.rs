@@ -23,11 +23,11 @@ use thiserror::Error as ThisError;
 
 /// JWT algorithm for access tokens.
 pub const ACCESS_TOKEN_ALG: &str = "HS256";
-/// Expected issuer.
+/// Legacy expected issuer kept for verification fallback (rename design §5 P6).
 pub const ACCESS_TOKEN_ISS: &str = "pi-dash-cloud";
-/// The issuer under the Open Dash name. Verification accepts both (rename
-/// design P6: accept before emit); minting still uses [`ACCESS_TOKEN_ISS`]
-/// until every server that verifies tokens accepts this one.
+/// Current issuer under the Open Dash name. Minting uses this spelling and
+/// verification accepts both [`ACCESS_TOKEN_ISS_OPEN_DASH`] and
+/// [`ACCESS_TOKEN_ISS`].
 pub const ACCESS_TOKEN_ISS_OPEN_DASH: &str = "open-dash-cloud";
 
 /// Django error codes from `AccessTokenError`, kept verbatim so callers and

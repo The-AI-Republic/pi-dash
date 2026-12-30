@@ -133,7 +133,7 @@ async function moveSeededIssue(
         headers: {
           "content-type": "application/json",
           cookie: world.owner.cookie,
-          "X-Pi-Dash-Skip-Immediate-Dispatch": "1",
+          "X-Open-Dash-Skip-Immediate-Dispatch": "1",
         },
         body: JSON.stringify({ state_id: stateId }),
       }
