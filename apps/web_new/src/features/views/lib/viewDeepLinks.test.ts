@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One contract for every views deep link (VIEW-045, from
@@ -28,7 +28,7 @@ describe("views deep links (VIEW-045)", () => {
     expect(everyViewsHref()).toEqual({
       projectDetail: "/acme/projects/project-1/views/view-9",
       projectList: "/acme/projects/project-1/views",
-      projectFeatureLeaf: "/acme/settings/projects/project-1/features/views",
+      projectFeatureLeaf: "/acme/settings/projects/project-1/features",
       workspaceDefault: "/acme/workspace-views/assigned",
       workspaceCustom: "/acme/workspace-views/view-9",
       workspaceList: "/acme/workspace-views",

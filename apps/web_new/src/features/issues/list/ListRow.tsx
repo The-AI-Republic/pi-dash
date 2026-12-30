@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One list row (parity/specs/issues.md §2, ISS-013). The row is a real
@@ -10,7 +10,7 @@
 // menu (ISS-060); children inherit the parent's menu context.
 
 import { useQuery } from "@tanstack/react-query";
-import type { IssueListItem, State } from "@pidash/api-client";
+import type { IssueListItem, State } from "@open-dash/api-client";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import * as React from "react";
 
@@ -87,7 +87,7 @@ export interface ListRowProps {
   hrefFor: (issue: IssueListItem) => string;
   /** Row density from the layout search param (list vs compact). */
   compact?: boolean;
-  /** Mount the property pickers on first interaction (virtualized rows). */
+  /** Mount the property pickers and row menu on first interaction (virtualized rows). */
   deferPickers?: boolean;
   /** Show the sub-work-item expander (Display → Show sub-work items). */
   showSubIssues?: boolean;
@@ -346,6 +346,7 @@ function ListRowImpl(props: ListRowProps): React.ReactElement {
         <RowMenuButton
           state={menu}
           issueKey={key}
+          defer={props.deferPickers ?? false}
           className="opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100"
         />
       )}

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Build-time platform selection. The bundler (and vitest) resolve
@@ -11,21 +11,25 @@ export type {
   AboutInfo,
   AgentAppIdentity,
   AgentRuntimeApi,
+  AuthSyncEvent,
+  AuthSyncRecord,
   BundledNotice,
   DesktopNotices,
   CliInstallProgress,
   CliSetupApi,
   CliStatus,
+  DaemonAuthEvent,
+  DaemonAuthState,
   DaemonCliInfo,
   DaemonDiscovery,
-  DaemonEngineRunner,
-  DaemonEngineSignInState,
-  DaemonEngineState,
-  DaemonEngineStatus,
+  DaemonPidashAgentRunner,
+  DaemonPidashAgentSignInState,
+  DaemonPidashAgentState,
+  DaemonPidashAgentStatus,
   DaemonHello,
   DaemonLocalRunner,
   DeepLinkApi,
-  LegacyEngineRunner,
+  LegacyPidashAgentRunner,
   LegacyFolderNotice,
   LegacyTree,
   NoticesView,
@@ -53,6 +57,7 @@ export type {
   UpdaterApi,
 } from "./types.js";
 export { platform } from "@pidash/platform-target";
+
 export {
   bakedHostedOrigin,
   desktopShareUrl,

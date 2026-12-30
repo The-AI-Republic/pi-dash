@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Regression for an expanded row's children staying fresh: the layout caches
 // the first child list, but the row must keep observing its sub-issues query
 // so a lifecycle invalidation refetches it (parity/specs/issues.md §2).
 import { QueryClientProvider } from "@tanstack/react-query";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

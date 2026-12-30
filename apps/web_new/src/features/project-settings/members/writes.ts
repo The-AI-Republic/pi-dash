@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Write-side rules of the Members tab (parity/specs/project-settings-members.md
@@ -8,7 +8,7 @@
 // role cell, and which members a defaults picker lists. Nothing here touches
 // React or the network.
 
-import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@pidash/api-client";
+import type { ProjectMemberList, WorkspaceMember, WorkspaceMemberList } from "@open-dash/api-client";
 
 import { ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER } from "../../../core/session/permissions.js";
 import { MEMBER_ROLE_OPTIONS, type MemberRoleOption, type MemberRosterRow } from "./roster.js";

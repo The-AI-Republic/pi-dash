@@ -60,6 +60,7 @@ mapped to rows. Endpoint paths below are backend contracts as observed from the 
 | `apps/web/app/(all)/settings/profile/[profileTabId]/page.tsx` (tab router and validator)                                                            | PROF-009, PROF-010                     |
 | `apps/web/app/routes/redirects/core/workspace-account-settings.tsx` (`settings/account/*` forward)                                                  | PROF-026                               |
 | `apps/web/app/routes/redirects/core/profile-settings.tsx` (legacy profile-settings forward, same family)                                            | PROF-026                               |
+| `apps/web/app/routes/redirects/core/legacy-profile-settings.tsx` (second `settings/profile/*` route entry re-exporting the same forward)            | PROF-026                               |
 | `apps/web/app/routes/redirects/core/api-tokens.tsx` (old workspace api-tokens address forwards into the profile api-tokens tab)                     | PROF-026                               |
 | `apps/web/app/routes/redirects/core/settings.tsx` (bare `/settings` lands on the default profile tab, keeping query params)                         | PROF-026                               |
 

@@ -136,14 +136,16 @@
     },
     "run_count": "runs.count() — total runs for the issue, all statuses",
     "runs_base": "AgentRun.objects.filter(work_item=obj) (:1384)",
-    "ticker_source": "obj.agent_ticker reverse OneToOne; ObjectDoesNotExist -> None (:1275-1281)"
+    "ticker_source": "obj.agent_ticker reverse OneToOne; ObjectDoesNotExist -> None (:1275-1281)",
+    "total_tokens": "runs.aggregate(total=Sum('total_tokens'))['total'] or 0 — cumulative tokens over every run for the issue; NULL (never-reported) rows skipped, 0 when none (:1415-1421, PDASHOSS01-189)"
   },
   "agent_status_shape": {
     "envelope": {
       "active_run": "serialized run or None (include_live_state=True)",
       "latest_run": "serialized run or None (include_live_state = active_run is None)",
       "run_count": "int",
-      "ticker": "agent_ticker block or None"
+      "ticker": "agent_ticker block or None",
+      "total_tokens": "int (never None; 0 when no run reported usage)"
     },
     "null_when": "ticker is None AND latest_run is None -> get_agent_status returns None (:1404-1405)",
     "run_keys": [
@@ -202,10 +204,10 @@
       "summary": "<first non-empty line>"
     },
     "matched_inputs": {
-      "'... authentication_failed ...'|'invalid authentication credentials'|'failed to authenticate'": "{source:agent, source_label:<agent label from enriched error or 'Agent CLI'>, kind:agent_authentication, summary, action:'Re-authenticate <agent or the agent CLI> on the runner machine, then restart the Pi Dash runner.'}",
+      "'... authentication_failed ...'|'invalid authentication credentials'|'failed to authenticate'": "{source:agent, source_label:<agent label from enriched error or 'Agent CLI'>, kind:agent_authentication, summary, action:'Re-authenticate <agent or the agent CLI> on the runner machine, then restart the Open Dash runner.'}",
       "'...selected model...may not exist|may not have access'": "{source:agent, source_label:'Agent CLI', kind:agent_model_access, action:'Choose a model the agent account can access, then retry the run.'}",
-      "'...runner_not_found|run_not_owned_by_runner'": "{source:pidash_cloud, source_label:'Pi Dash cloud', kind:runner_registration, action:'Remove or re-add the stale local runner registration.'}",
-      "'daemon shutdown requested|runner revoked|session_evicted'": "{source:pidash_runner, source_label:'Pi Dash runner', kind:runner_lifecycle, action:'Check runner service status and restart the runner if it should still accept work.'}",
+      "'...runner_not_found|run_not_owned_by_runner'": "{source:pidash_cloud, source_label:'Open Dash cloud', kind:runner_registration, action:'Remove or re-add the stale local runner registration.'}",
+      "'daemon shutdown requested|runner revoked|session_evicted'": "{source:pidash_runner, source_label:'Open Dash runner', kind:runner_lifecycle, action:'Check runner service status and restart the runner if it should still accept work.'}",
       "'agent stalled|without new agent events'": "{source:agent, source_label:'Agent CLI', kind:agent_stalled, action:'Inspect the runner machine for a stuck agent process or long-running tool call.'}"
     },
     "matching": "case-insensitive substring on the stripped error; first matching branch wins, in the order above (:173-244)",

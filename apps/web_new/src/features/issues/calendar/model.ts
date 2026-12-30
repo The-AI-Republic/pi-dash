@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar layout model (parity/specs/issues.md §4, ISS-021–027). Pure
@@ -6,7 +6,7 @@
 // title, and the drag rule. Week rows honor the profile's first day and
 // drop weekend columns when the option is off.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { isIsoDay, parseIsoDay, toIsoDay } from "../dropdowns/calendar.js";
 

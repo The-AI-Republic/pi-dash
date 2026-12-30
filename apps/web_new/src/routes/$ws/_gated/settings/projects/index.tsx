@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Bare project-settings path (PSET-002, from
@@ -8,7 +8,7 @@
 // project-creation dialog. The forward reads the cached project
 // collection only — no extra request fires.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import * as React from "react";

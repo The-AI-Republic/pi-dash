@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The archived work-item detail (parity/specs/archives.md §3.4–3.5,
@@ -382,5 +382,17 @@ describe("ArchivedIssueDetail", () => {
       .map((item) => item.textContent ?? "")
       .filter((title) => title !== "");
     expect(titles).toEqual(["Open in new tab", "Copy link"]);
+  });
+
+  it("places Properties above Activity (NEWPIDASH-233)", async () => {
+    renderDetail();
+    await screen.findByTestId("archived-detail-banner");
+    const layout = screen.getByTestId("archived-detail-layout");
+    const properties = screen.getByRole("region", { name: "Properties" });
+    const activity = document.querySelector('[data-slot="activity"]') as HTMLElement;
+    expect(properties.compareDocumentPosition(activity)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(layout).toHaveStyle({
+      gridTemplateAreas: '"main sidebar" "activity sidebar"',
+    });
   });
 });

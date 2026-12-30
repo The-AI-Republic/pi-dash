@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Byte leg for attachment uploads (parity/specs/issues.md §15, ISS-188).
@@ -6,7 +6,7 @@
 // report a live percentage; the contract's default fetch upload cannot
 // observe progress.
 
-import type { AttachmentByteUpload, AttachmentByteUploadResponse } from "@pidash/api-client";
+import type { AttachmentByteUpload, AttachmentByteUploadResponse } from "@open-dash/api-client";
 
 /** Live percentage of the bytes leg, 0–100. */
 export type UploadProgress = (percent: number) => void;

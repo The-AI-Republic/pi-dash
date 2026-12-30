@@ -291,6 +291,7 @@ pub const FIELDS_IN_ORDER: &[&str] = &[
     "description_markdown",
     "assigned_runner_detail",
     "dispatch_wait",
+    "state_detail",
     "created_at",
     "updated_at",
     "deleted_at",
@@ -312,6 +313,7 @@ pub const FIELDS_IN_ORDER: &[&str] = &[
     "git_work_branch",
     "created_via",
     "agent_executor",
+    "work_type",
     "created_by",
     "updated_by",
     "project",
@@ -357,6 +359,7 @@ pub const READABLE_FIELDS_IN_ORDER: &[&str] = &[
     "url",
     "assigned_runner_detail",
     "dispatch_wait",
+    "state_detail",
     "created_at",
     "updated_at",
     "deleted_at",
@@ -378,6 +381,7 @@ pub const READABLE_FIELDS_IN_ORDER: &[&str] = &[
     "git_work_branch",
     "created_via",
     "agent_executor",
+    "work_type",
     "created_by",
     "updated_by",
     "project",
@@ -452,6 +456,19 @@ pub const POD_WRONG_PROJECT_BODY: &str = r#"{"assigned_pod":["pod is in a differ
 /// `validate()` pod-reassign guard (`:211-216`).
 pub const POD_REASSIGN_ACTIVE_RUN_BODY: &str =
     r#"{"assigned_pod":["cannot reassign pod while the issue has an active run"]}"#;
+/// `validate()` work-type registry check (PDASHOSS01-234): a truthy
+/// `work_type` that names no registered work type. Raised with a dict, so
+/// DRF list-wraps the message under the field key.
+pub static UNKNOWN_WORK_TYPE_BODY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    serde_json::json!({
+        "work_type": [crate::prompting::work_types::unknown_work_type_message()]
+    })
+    .to_string()
+});
+/// `IssueDetailAPIEndpoint.patch` work-type lock (PDASHOSS01-234): an
+/// agent-attributed PATCH (explicit run-id header) changing `work_type`
+/// while the issue sits in a ticking stage (started / review / test).
+pub const WORK_TYPE_LOCKED_BODY: &str = r#"{"error":"work_type is locked while the issue is being worked; only a human can change it"}"#;
 /// The dedicated-runner E-checks (`validate_execution_target`, design
 /// §7.1): one variant per code, each Django's `ErrorDetail` — every
 /// one keyed on `assigned_runner` (both serializers carry the runner
@@ -596,6 +613,8 @@ pub enum ValidateError {
     PodReassignActiveRun,
     /// lxml round-trip raised, or empty-string input (`:222-229`).
     InvalidHtml,
+    /// `work_type` is truthy but not a registered work type.
+    UnknownWorkType,
     /// `validate_html_content` rejected the round-tripped HTML (`:232-235`).
     HtmlContentInvalid,
     /// `validate_binary_data` rejected the blob (`:240-243`). Dead via this
@@ -640,6 +659,7 @@ impl ValidateError {
             ValidateError::PodWrongProject => POD_WRONG_PROJECT_BODY,
             ValidateError::PodReassignActiveRun => POD_REASSIGN_ACTIVE_RUN_BODY,
             ValidateError::InvalidHtml => INVALID_HTML_BODY,
+            ValidateError::UnknownWorkType => UNKNOWN_WORK_TYPE_BODY.as_str(),
             ValidateError::HtmlContentInvalid => HTML_CONTENT_INVALID_BODY,
             ValidateError::BinaryInvalid => BINARY_INVALID_BODY,
             ValidateError::StateWrongProject => STATE_WRONG_PROJECT_BODY,
@@ -733,6 +753,27 @@ pub fn check_description_html<'a>(
         }
     }
     Ok(HtmlOutcome::Replaced(effective))
+}
+
+/// Port of the `work_type` branch of `validate()` (PDASHOSS01-234):
+/// a present-but-falsy value (`""` / `None`) normalizes to `None` — the
+/// "inherit the project default" state — and a truthy value must name a
+/// registered work type. `None` (key absent) passes through untouched.
+pub fn normalize_work_type(
+    value: Option<Option<String>>,
+) -> Result<Option<Option<String>>, ValidateError> {
+    match value {
+        None => Ok(None),
+        Some(None) => Ok(Some(None)),
+        Some(Some(key)) if key.is_empty() => Ok(Some(None)),
+        Some(Some(key)) => {
+            if crate::prompting::work_types::is_known(&key) {
+                Ok(Some(Some(key)))
+            } else {
+                Err(ValidateError::UnknownWorkType)
+            }
+        }
+    }
 }
 
 /// Validated `assigned_pod` value: the pod's project (`runner/models.py`),
@@ -1183,6 +1224,44 @@ pub struct BlockerSummary<'a> {
     pub has_open_blockers: bool,
 }
 
+/// One attached code review (NEWPIDASH-366): a `git_code_review_links`
+/// row for the issue, rendered newest-first. `state` is the stored value
+/// (`merged` carries the merged flag separately); soft-deleted rows are
+/// excluded by the fetch, never rendered. Serializable in wire order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CodeReviewItem {
+    pub url: String,
+    pub title: String,
+    pub state: String,
+    pub merged: bool,
+    pub draft: bool,
+    pub provider: String,
+    pub external_iid: String,
+}
+
+/// The issue-detail `active_run` key (NEWPIDASH-251): the newest run
+/// occupying the one-active-run slot, with the assigned runner's last
+/// heartbeat, so coordinators can tell "really running" from "stuck".
+/// `runner_id` and `runner_last_heartbeat_at` are `null` unless the reader
+/// may view that runner (`can_view_runner`, PDASHOSS01-407).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ActiveRunSummary {
+    pub id: String,
+    pub status: String,
+    pub runner_id: Option<String>,
+    pub created_at: String,
+    pub assigned_at: Option<String>,
+    pub started_at: Option<String>,
+    pub age_seconds: i64,
+    pub runner_last_heartbeat_at: Option<String>,
+    /// The run's working branch (PDASHOSS01-407), `null` when unknown:
+    /// before the run starts, the branch pinned in its `run_config` at
+    /// dispatch (else the issue's `git_work_branch`); once running, the
+    /// issue's `git_work_branch` (else the pin). Lets an outside agent
+    /// see the branch is owned before pushing to it.
+    pub branch: Option<String>,
+}
+
 /// Caller-resolved grouped relations (`grouped_relations(instance,
 /// member_project_issues(viewer, slug))` at `issue.py:492`), one list per
 /// [`RELATION_TYPES`] entry in order. `..Default::default()` fills the rest
@@ -1260,6 +1339,7 @@ pub struct IssueRow<'a> {
     pub git_work_branch: &'a str,
     pub created_via: Option<&'a str>,
     pub agent_executor: Option<&'a str>,
+    pub work_type: Option<&'a str>,
     pub created_by: Option<&'a str>,
     pub updated_by: Option<&'a str>,
     pub project: &'a str,
@@ -1278,6 +1358,29 @@ pub struct IssueRow<'a> {
     /// when no QUEUED pinned run exists — renders `null` (Django
     /// `get_dispatch_wait` returns `None` for list parents).
     pub dispatch_wait: Option<&'a Value>,
+    /// The issue's state name and group (`get_state_detail`,
+    /// PDASHOSS01-404), `None` when the issue has no state — renders
+    /// `null`. List and detail reads take it from the `states` join.
+    pub state_detail: Option<StateDetail<'a>>,
+}
+
+/// `state_detail` (`serializers/issue.py` `get_state_detail`,
+/// PDASHOSS01-404): `{"name", "group"}` of the issue's state, read
+/// through the FK descriptor (base manager, so no soft-delete filter).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateDetail<'a> {
+    pub name: &'a str,
+    pub group: &'a str,
+}
+
+impl StateDetail<'_> {
+    /// The wire object, keys in Django dict order (`name`, `group`).
+    pub fn to_value(self) -> Value {
+        let mut out = Map::with_capacity(2);
+        out.insert("name".to_string(), Value::String(self.name.to_string()));
+        out.insert("group".to_string(), Value::String(self.group.to_string()));
+        Value::Object(out)
+    }
 }
 
 /// Failure modes of [`render_issue`]: caller-contract violations and the two
@@ -1337,6 +1440,18 @@ pub struct RepresentationInput<'a> {
     /// `relations_viewer` context key is set AND the payload is single AND the
     /// fields gate passes); `None` omits the block.
     pub relations: Option<&'a GroupedRelations<'a>>,
+    /// Attached code reviews (NEWPIDASH-366): `Some` on the two single
+    /// GET reads (viewer present, single payload, fields gate passes);
+    /// `None` omits the block. Renders as an array, empty when the issue
+    /// has no reviews.
+    pub code_reviews: Option<&'a [CodeReviewItem]>,
+    /// Newest active run (NEWPIDASH-251): rendered as `active_run`
+    /// on single payloads when `?fields=` requests it (or no `fields=`
+    /// given). `Some(Some(run))` renders the block, `Some(None)` renders
+    /// `null` (fetched, idle — PDASHOSS01-407: lets a client tell an idle
+    /// issue from a server without the block), `None` (not fetched)
+    /// omits the key.
+    pub active_run: Option<Option<&'a ActiveRunSummary>>,
     /// Rendered values for map-hit `expand` names (`state`, `project`,
     /// `workspace`, `created_by`, `updated_by`, `parent`, `estimate_point`
     /// among this serializer's fields): `Some(value)` renders the object,
@@ -1464,6 +1579,7 @@ pub fn render_issue(input: &RepresentationInput<'_>) -> Result<Map<String, Value
             "git_work_branch" => Value::String(row.git_work_branch.to_string()),
             "created_via" => opt_str(row.created_via),
             "agent_executor" => opt_str(row.agent_executor),
+            "work_type" => opt_str(row.work_type),
             "created_by" => opt_str(row.created_by),
             "updated_by" => opt_str(row.updated_by),
             "project" => Value::String(row.project.to_string()),
@@ -1479,6 +1595,10 @@ pub fn render_issue(input: &RepresentationInput<'_>) -> Result<Map<String, Value
             },
             "dispatch_wait" => match row.dispatch_wait {
                 Some(value) => value.clone(),
+                None => Value::Null,
+            },
+            "state_detail" => match row.state_detail {
+                Some(detail) => detail.to_value(),
                 None => Value::Null,
             },
             // `filter_fields` only ever yields `FIELDS_IN_ORDER` names, and
@@ -1595,12 +1715,39 @@ pub fn render_issue(input: &RepresentationInput<'_>) -> Result<Map<String, Value
         }
     }
 
+    // Attached code reviews (NEWPIDASH-366): the issue's
+    // `git_code_review_links` rows, newest first, soft-deleted excluded.
+    // `Some` on the input already folds the viewer/single/`?fields=`
+    // gate (like `relations` above); always an array, empty when the
+    // issue has no reviews.
+    if let Some(reviews) = input.code_reviews {
+        if !input.is_list && (requested.is_empty() || requested.contains(&"code_reviews")) {
+            out.insert(
+                "code_reviews".to_string(),
+                serde_json::to_value(reviews).expect("CodeReviewItem is always serializable"),
+            );
+        }
+    }
+
+    // Newest active run (NEWPIDASH-251): single payloads,
+    // `?fields=`-gated like the blocker summary above. Fetched and idle
+    // renders `null` (PDASHOSS01-407); not fetched omits the key.
+    if let Some(run) = input.active_run {
+        if !input.is_list && (requested.is_empty() || requested.contains(&"active_run")) {
+            out.insert(
+                "active_run".to_string(),
+                serde_json::to_value(run).expect("ActiveRunSummary is always serializable"),
+            );
+        }
+    }
+
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const F18_01: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -1721,7 +1868,7 @@ mod tests {
     fn field_names_match_fixture_in_order() {
         let fx = fixture();
         let expected = str_list(&fx["units"]["serializer_field_names"]["fields_in_order"]);
-        assert_eq!(FIELDS_IN_ORDER.len(), 39);
+        assert_eq!(FIELDS_IN_ORDER.len(), 41);
         assert_eq!(FIELDS_IN_ORDER, expected.as_slice());
         // Both spellings of the type FK are present (declared + auto).
         assert!(FIELDS_IN_ORDER.contains(&"type_id"));
@@ -1730,6 +1877,8 @@ mod tests {
         // (Django `serializers/issue.py:156,165` declared order).
         let pos = |name: &str| FIELDS_IN_ORDER.iter().position(|f| *f == name).unwrap();
         assert_eq!(pos("dispatch_wait"), pos("assigned_runner_detail") + 1);
+        // state_detail follows dispatch_wait (PDASHOSS01-404 declared order).
+        assert_eq!(pos("state_detail"), pos("dispatch_wait") + 1);
     }
 
     #[test]
@@ -1739,7 +1888,7 @@ mod tests {
             .filter(|name| !WRITE_ONLY_FIELDS.contains(name))
             .copied()
             .collect();
-        assert_eq!(READABLE_FIELDS_IN_ORDER.len(), 36);
+        assert_eq!(READABLE_FIELDS_IN_ORDER.len(), 38);
         assert_eq!(READABLE_FIELDS_IN_ORDER, derived.as_slice());
         assert!(READABLE_FIELDS_IN_ORDER.contains(&"dispatch_wait"));
         assert_eq!(
@@ -2636,6 +2785,7 @@ mod tests {
             git_work_branch: "",
             created_via: None,
             agent_executor: None,
+            work_type: None,
             created_by: None,
             updated_by: None,
             project: PROJECT,
@@ -2647,6 +2797,10 @@ mod tests {
             assigned_runner: None,
             assigned_runner_detail: None,
             dispatch_wait: None,
+            state_detail: Some(StateDetail {
+                name: "Todo",
+                group: "unstarted",
+            }),
         }
     }
 
@@ -2690,6 +2844,8 @@ mod tests {
             expanded_labels,
             blockers,
             relations,
+            code_reviews: None,
+            active_run: None,
             expansions: no_expansions,
         })
         .expect("render succeeds")
@@ -2714,7 +2870,7 @@ mod tests {
         );
         let keys: Vec<&str> = out.keys().map(String::as_str).collect();
         assert_eq!(keys, str_list(&goldens["single_keys_in_order"]));
-        assert_eq!(keys.len(), 40);
+        assert_eq!(keys.len(), 42);
         // `scalars` spot values.
         let scalars = &goldens["scalars"];
         assert_eq!(
@@ -2788,9 +2944,183 @@ mod tests {
             expanded_labels: &[],
             blockers: None,
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: no_expansions,
         });
         assert_eq!(err, Err(RenderError::MissingBlockers));
+    }
+
+    #[test]
+    fn render_active_run_block_gated() {
+        // NEWPIDASH-251: the newest active run rides single payloads
+        // with the heartbeat; `fields=`-gated and absent on lists.
+        let row = full_row();
+        let blockers = empty_blockers();
+        let run = ActiveRunSummary {
+            id: "a7509d00-345f-47fb-bee3-6bcf7d3339e2".to_string(),
+            status: "running".to_string(),
+            runner_id: Some("b71fe111-2222-3333-4444-555566667777".to_string()),
+            created_at: "2026-10-02T23:00:00+00:00".to_string(),
+            assigned_at: Some("2026-10-02T23:00:01+00:00".to_string()),
+            started_at: Some("2026-10-02T23:00:05+00:00".to_string()),
+            age_seconds: 720,
+            runner_last_heartbeat_at: Some("2026-10-02T23:10:00+00:00".to_string()),
+            branch: Some("pi-dash/eng-7".to_string()),
+        };
+        let no_rows: &[UserLiteRow] = &[];
+        let no_expansions: &[(&str, Option<Value>)] = &[];
+        let render = |fields: Option<&[FieldSpec]>, is_list: bool| {
+            render_issue(&RepresentationInput {
+                row: &row,
+                fields,
+                expand: &[],
+                is_list,
+                assignee_ids: &[],
+                assignee_rows: no_rows,
+                label_ids: &[],
+                expanded_labels: &[],
+                blockers: Some(&blockers),
+                relations: None,
+                code_reviews: None,
+                active_run: Some(Some(&run)),
+                expansions: no_expansions,
+            })
+            .expect("render succeeds")
+        };
+        let out = render(None, false);
+        let block = &out["active_run"];
+        assert_eq!(
+            block["id"].as_str().unwrap(),
+            "a7509d00-345f-47fb-bee3-6bcf7d3339e2"
+        );
+        assert_eq!(block["status"].as_str().unwrap(), "running");
+        assert_eq!(block["age_seconds"].as_i64().unwrap(), 720);
+        assert_eq!(
+            block["runner_last_heartbeat_at"].as_str().unwrap(),
+            "2026-10-02T23:10:00+00:00"
+        );
+        // PDASHOSS01-407: the run's working branch, so an outside agent
+        // can tell the branch is owned before pushing.
+        assert_eq!(block["branch"].as_str().unwrap(), "pi-dash/eng-7");
+        // `?fields=id,name` excludes the block; explicit
+        // `?fields=active_run` includes it on single payloads.
+        let restricted = render(Some(&includes(&["id", "name"])), false);
+        assert!(!restricted.contains_key("active_run"));
+        let explicit = render(Some(&includes(&["active_run"])), false);
+        assert!(explicit.contains_key("active_run"));
+        // Lists never carry it (like the blocker keys).
+        let list = render(None, true);
+        assert!(!list.contains_key("active_run"));
+        // PDASHOSS01-407: fetched and idle renders `null`, not absence.
+        let idle = render_issue(&RepresentationInput {
+            row: &row,
+            fields: None,
+            expand: &[],
+            is_list: false,
+            assignee_ids: &[],
+            assignee_rows: no_rows,
+            label_ids: &[],
+            expanded_labels: &[],
+            blockers: Some(&blockers),
+            relations: None,
+            code_reviews: None,
+            active_run: Some(None),
+            expansions: no_expansions,
+        })
+        .expect("render succeeds");
+        assert_eq!(idle.get("active_run"), Some(&Value::Null));
+    }
+
+    #[test]
+    fn render_code_reviews_block_gated() {
+        // NEWPIDASH-366: attached reviews ride single payloads as an
+        // array, newest first (the fetch orders them); `?fields=`-gated
+        // and absent on lists. Empty stays `[]`, never omitted.
+        let row = full_row();
+        let blockers = empty_blockers();
+        let reviews = vec![
+            CodeReviewItem {
+                url: "https://github.com/acme/web/pull/2".to_string(),
+                title: "Second".to_string(),
+                state: "open".to_string(),
+                merged: false,
+                draft: false,
+                provider: "github".to_string(),
+                external_iid: "2".to_string(),
+            },
+            CodeReviewItem {
+                url: "https://github.com/acme/web/pull/1".to_string(),
+                title: "First".to_string(),
+                state: "merged".to_string(),
+                merged: true,
+                draft: false,
+                provider: "github".to_string(),
+                external_iid: "1".to_string(),
+            },
+        ];
+        let no_rows: &[UserLiteRow] = &[];
+        let no_expansions: &[(&str, Option<Value>)] = &[];
+        let render =
+            |fields: Option<&[FieldSpec]>, is_list: bool, reviews: Option<&[CodeReviewItem]>| {
+                render_issue(&RepresentationInput {
+                    row: &row,
+                    fields,
+                    expand: &[],
+                    is_list,
+                    assignee_ids: &[],
+                    assignee_rows: no_rows,
+                    label_ids: &[],
+                    expanded_labels: &[],
+                    blockers: Some(&blockers),
+                    relations: None,
+                    code_reviews: reviews,
+                    active_run: None,
+                    expansions: no_expansions,
+                })
+                .expect("render succeeds")
+            };
+        let out = render(None, false, Some(&reviews));
+        let block = out["code_reviews"].as_array().expect("array");
+        assert_eq!(block.len(), 2);
+        assert_eq!(block[0]["url"].as_str().unwrap(), reviews[0].url);
+        assert_eq!(block[0]["state"].as_str().unwrap(), "open");
+        assert!(!block[0]["merged"].as_bool().unwrap());
+        assert_eq!(block[1]["state"].as_str().unwrap(), "merged");
+        assert!(block[1]["merged"].as_bool().unwrap());
+        let key_names: Vec<&str> = block[1]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            key_names,
+            vec![
+                "url",
+                "title",
+                "state",
+                "merged",
+                "draft",
+                "provider",
+                "external_iid"
+            ]
+        );
+        // No reviews still renders the key as `[]`.
+        let empty = render(None, false, Some(&[]));
+        assert_eq!(empty["code_reviews"], Value::Array(Vec::new()));
+        // `None` (list-adjacent writers) omits the key.
+        let omitted = render(None, false, None);
+        assert!(!omitted.contains_key("code_reviews"));
+        // `?fields=id,name` excludes the block; explicit
+        // `?fields=code_reviews` includes it on single payloads.
+        let restricted = render(Some(&includes(&["id", "name"])), false, Some(&reviews));
+        assert!(!restricted.contains_key("code_reviews"));
+        let explicit = render(Some(&includes(&["code_reviews"])), false, Some(&reviews));
+        assert!(explicit.contains_key("code_reviews"));
+        // Lists never carry it (like the blocker keys).
+        let list = render(None, true, Some(&reviews));
+        assert!(!list.contains_key("code_reviews"));
     }
 
     #[test]
@@ -2888,6 +3218,8 @@ mod tests {
             expanded_labels: &[],
             blockers: Some(&blockers),
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: no_expansions,
         })
         .expect("assignee expand renders");
@@ -2959,9 +3291,57 @@ mod tests {
             expanded_labels: &[],
             blockers: None,
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: no_expansions,
         });
         assert!(matches!(err, Err(RenderError::Fields(_))));
+    }
+
+    #[test]
+    fn render_state_detail_name_and_group() {
+        // PDASHOSS01-404: `{name, group}` next to the bare `state` UUID,
+        // on list rows too, and `fields=state_detail` keeps only that key.
+        let row = full_row();
+        let out = render_with(&row, None, &[], true, &[], &[], &[], None, None);
+        assert_eq!(
+            out["state_detail"],
+            json!({"name": "Todo", "group": "unstarted"})
+        );
+        assert_eq!(out["state"], json!("97b22834-b823-4109-a527-b39aa310ceae"));
+        let keys: Vec<&str> = out.keys().map(String::as_str).collect();
+        let at = keys.iter().position(|key| *key == "state_detail").unwrap();
+        assert_eq!(keys[at - 1], "dispatch_wait");
+        assert_eq!(keys[at + 1], "created_at");
+
+        let fields = includes(&["state_detail"]);
+        let out = render_with(&row, Some(&fields), &[], true, &[], &[], &[], None, None);
+        assert_eq!(
+            Value::Object(out),
+            json!({"state_detail": {"name": "Todo", "group": "unstarted"}})
+        );
+
+        let stateless = IssueRow {
+            state: None,
+            state_detail: None,
+            ..full_row()
+        };
+        let fields = includes(&["state", "state_detail"]);
+        let out = render_with(
+            &stateless,
+            Some(&fields),
+            &[],
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(
+            Value::Object(out),
+            json!({"state": null, "state_detail": null})
+        );
     }
 
     #[test]
@@ -3111,6 +3491,8 @@ mod tests {
             expanded_labels: &[],
             blockers: Some(&blockers),
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: &expansions,
         })
         .expect("map hits render");
@@ -3129,6 +3511,8 @@ mod tests {
             expanded_labels: &[],
             blockers: Some(&blockers),
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: &[],
         });
         assert_eq!(err, Err(RenderError::MissingExpansion("state".to_string())));
@@ -3174,6 +3558,8 @@ mod tests {
             expanded_labels: &[],
             blockers: Some(&blockers),
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: no_expansions,
         });
         assert_eq!(err, Err(RenderError::BinaryNotUtf8));
@@ -3191,6 +3577,8 @@ mod tests {
             expanded_labels: &[],
             blockers: Some(&blockers),
             relations: None,
+            code_reviews: None,
+            active_run: None,
             expansions: no_expansions,
         });
         assert_eq!(err, Err(RenderError::NonFiniteFloat));
@@ -3244,6 +3632,39 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&item).unwrap(),
             "{\"id\":\"a7509d00-345f-47fb-bee3-6bcf7d3339e2\",\"identifier\":\"CT00003-3\",\"name\":\"Renamed again\",\"state\":null,\"state_group\":null}"
+        );
+    }
+
+    /// PDASHOSS01-234: `work_type` normalization + registry check, and the
+    /// two wire bodies (list-wrapped field error, view-inline 403).
+    #[test]
+    fn work_type_validate_and_bodies() {
+        assert_eq!(normalize_work_type(None), Ok(None));
+        assert_eq!(normalize_work_type(Some(None)), Ok(Some(None)));
+        assert_eq!(
+            normalize_work_type(Some(Some(String::new()))),
+            Ok(Some(None))
+        );
+        assert_eq!(
+            normalize_work_type(Some(Some("general".to_owned()))),
+            Ok(Some(Some("general".to_owned())))
+        );
+        assert_eq!(
+            normalize_work_type(Some(Some("software".to_owned()))),
+            Ok(Some(Some("software".to_owned())))
+        );
+        assert_eq!(
+            normalize_work_type(Some(Some("bogus".to_owned()))),
+            Err(ValidateError::UnknownWorkType)
+        );
+        assert_eq!(
+            ValidateError::UnknownWorkType.body(),
+            r#"{"work_type":["unknown work type; expected one of ['general', 'software']"]}"#
+        );
+        assert_eq!(ValidateError::UnknownWorkType.status(), 400);
+        assert_eq!(
+            WORK_TYPE_LOCKED_BODY,
+            r#"{"error":"work_type is locked while the issue is being worked; only a human can change it"}"#
         );
     }
 }

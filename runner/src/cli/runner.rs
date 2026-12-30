@@ -79,6 +79,7 @@ pub async fn set_working_dir(args: SetWorkingDirArgs, paths: &Paths) -> Result<(
                 runner: args.runner.clone(),
                 changes: RunnerChanges {
                     working_dir: Some(path.clone()),
+                    ..Default::default()
                 },
             }),
         )
@@ -151,8 +152,8 @@ fn use_package(args: UsePackageArgs, paths: &Paths) -> Result<()> {
 
 #[derive(Debug, Clone, ClapArgs)]
 pub struct AddArgs {
-    /// Pi Dash cloud base URL. Used when this host is not logged in yet
-    /// and `runner add` needs to start `pidash auth login` first.
+    /// Open Dash cloud base URL. Used when this host is not logged in yet
+    /// and `runner add` needs to start `opendash auth login` first.
     #[arg(long)]
     pub url: Option<String>,
 
@@ -160,11 +161,11 @@ pub struct AddArgs {
     #[arg(long)]
     pub name: Option<String>,
 
-    /// Pi Dash project this runner serves.
+    /// Open Dash project this runner serves.
     #[arg(long)]
     pub project: String,
 
-    /// Pi Dash workspace slug. Optional in single-workspace setups;
+    /// Open Dash workspace slug. Optional in single-workspace setups;
     /// required if the caller belongs to multiple workspaces.
     #[arg(long)]
     pub workspace: Option<String>,
@@ -191,14 +192,17 @@ pub struct AddArgs {
     #[arg(long)]
     pub model: Option<String>,
 
-    /// Codex reasoning-effort tier (`low` / `medium` / `high` / `xhigh`).
-    /// Only applies when `--agent codex`; ignored for other agents.
+    /// Reasoning-effort tier, used together with `--model`. Codex takes
+    /// `low` / `medium` / `high` / `xhigh`; Claude Code takes `low` /
+    /// `medium` / `high` / `xhigh` / `max`; Muse Code takes `none` /
+    /// `minimal` / `low` / `medium` / `high` / `xhigh` / `max` / `ultra`.
+    /// Ignored for other agents.
     #[arg(long)]
     pub reasoning_effort: Option<String>,
 
     /// Don't auto-install the selected agent's CLI when it's missing. Use this
     /// if you manage agent installs yourself. The runner is still registered;
-    /// `pidash doctor` reports the agent as missing until you install it.
+    /// `opendash doctor` reports the agent as missing until you install it.
     #[arg(long)]
     pub skip_agent_install: bool,
 }
@@ -234,11 +238,11 @@ pub async fn run(args: RunnerArgs, paths: &Paths) -> Result<()> {
 /// Library entry point: exposed so the TUI's add-runner form can reuse the
 /// same enrollment logic without going through clap.
 ///
-/// Uses the shared dev-machine token written by `pidash auth login` to ask
+/// Uses the shared dev-machine token written by `opendash auth login` to ask
 /// the cloud to create a runner under this host. Older configs with a
 /// user-scoped API token are upgraded when the cloud returns a machine token.
 pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
-    if args.agent == AgentKind::Engine {
+    if args.agent == AgentKind::PidashAgent {
         return add_engine(&args, paths).await;
     }
     let runner_name = args
@@ -249,7 +253,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     if let Some(name) = runner_name {
         runner_name::validate(name).with_context(|| {
             format!(
-                "invalid --name {name:?}; use an identifier like `test-runner`, or omit --name to let Pi Dash assign one"
+                "invalid --name {name:?}; use an identifier like `test-runner`, or omit --name to let Open Dash assign one"
             )
         })?;
     }
@@ -272,7 +276,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
         file::load_config(paths)?.daemon.cloud_url
     } else {
         anyhow::bail!(
-            "no [daemon].cloud_url configured — run `pidash auth login --url <URL>` first"
+            "no [daemon].cloud_url configured — run `opendash auth login --url <URL>` first"
         )
     };
     if let Some(url) = args.url.as_deref() {
@@ -315,6 +319,9 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     )
     .await
     .with_context(|| format!("cloud rejected runner creation against {cloud_url}"))?;
+    if let Some(resolved_id) = resp.dev_machine_id.filter(|id| *id != dev_machine_id) {
+        let _ = runner_ops::set_dev_machine_id(paths, resolved_id);
+    }
 
     // Local persistence under the branch's rollback umbrella: if anything
     // between the cloud mint above and the on-disk write fails, we delete
@@ -428,7 +435,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
             if let Some(warning) = crate::service::reload::outdated_daemon_warning(paths).await {
                 println!("{warning}");
             }
-            println!("The runner block was written; `pidash restart` loads it.");
+            println!("The runner block was written; `opendash restart` loads it.");
         }
     }
 
@@ -450,17 +457,19 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
 }
 
 /// `pidash runner add --agent engine --project <p> [--working-dir <d>]`:
-/// turn the built-in engine on for a project (design §5). Through the
+/// turn the Open Dash Agent on for a project (design §5). Through the
 /// running daemon (`EngineRunnerAdd`, no restart) when one answers;
 /// otherwise enrolled here and loaded when the service starts.
 async fn add_engine(args: &AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     use crate::ipc::protocol::{Request, Response};
     if args.name.is_some() {
-        eprintln!("note: --name is ignored for the built-in engine; Pi Dash names engine runners");
+        eprintln!(
+            "note: --name is ignored for the Open Dash Agent; Open Dash names Open Dash Agent runners"
+        );
     }
     if args.model.is_some() || args.reasoning_effort.is_some() {
         eprintln!(
-            "note: --model / --reasoning-effort are ignored for the built-in engine; its model comes from Pi Dash"
+            "note: --model / --reasoning-effort are ignored for the Open Dash Agent; its model comes from Open Dash"
         );
     }
     if args.pod.is_some() {
@@ -508,14 +517,14 @@ async fn add_engine(args: &AddArgs, paths: &Paths) -> Result<RunnerConfig> {
             }
         }
         Err(_) => {
-            let status = crate::engine::provision::status_without_daemon(paths).await?;
-            let req = crate::engine::provision::AddEngineRunner {
+            let status = crate::pidash_agent::provision::status_without_daemon(paths).await?;
+            let req = crate::pidash_agent::provision::AddPidashAgentRunner {
                 workspace: workspace.clone(),
                 project: args.project.clone(),
                 working_dir,
             };
             let (_, info) =
-                crate::engine::provision::add_engine_runner(paths, &req, &status).await?;
+                crate::pidash_agent::provision::add_engine_runner(paths, &req, &status).await?;
             let first = file::load_config(paths)?.runners.len() == 1;
             if first {
                 println!("Installing the service so the daemon starts automatically.");
@@ -559,9 +568,9 @@ async fn ensure_cli_token(
 
     match workspace {
         Some(slug) => println!(
-            "Workspace {slug:?} is not signed in on this computer; starting `pidash auth login --workspace {slug}` first."
+            "Workspace {slug:?} is not signed in on this computer; starting `opendash auth login --workspace {slug}` first."
         ),
-        None => println!("No Pi Dash auth token found; starting `pidash auth login` first."),
+        None => println!("No Open Dash auth token found; starting `opendash auth login` first."),
     }
     crate::cli::auth::login::run_auth_only(
         crate::cli::auth::login::Args {
@@ -659,7 +668,7 @@ enum FallbackReason {
     /// out within the configured window.
     CloudUnreachable,
     /// `[cli].token` in `config.toml` is absent; the v1 delete endpoint
-    /// requires it. Operator needs to run `pidash auth login` first.
+    /// requires it. Operator needs to run `opendash auth login` first.
     MissingApiToken,
     /// Mode is not `OfflineFallback`; field is meaningless. Used in
     /// place of `Option` to keep the destructuring tuple flat.
@@ -727,7 +736,7 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
                 args.name
             ),
             FallbackReason::MissingApiToken => format!(
-                "No CLI token configured (run `pidash auth login` to authenticate \
+                "No CLI token configured (run `opendash auth login` to authenticate \
                  this host with the cloud); cloud-side deregistration is not \
                  possible from this CLI. Only the local runner instance for '{}' \
                  can be deleted — delete the cloud row from the web UI. Continue?",
@@ -776,8 +785,9 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
     // The server row of a local-only or offline removal stays live; record
     // it before the block goes so the engine reconcile loop doesn't re-add
     // the runner (it would otherwise see a live engine row with no block).
-    if !matches!(mode, RemoveMode::Cascade) && cfg.runners[idx].agent.kind == AgentKind::Engine {
-        crate::engine::tombstones::add(
+    if !matches!(mode, RemoveMode::Cascade) && cfg.runners[idx].agent.kind == AgentKind::PidashAgent
+    {
+        crate::pidash_agent::tombstones::add(
             paths,
             runner_id,
             cfg.runners[idx].workspace_slug.as_deref(),
@@ -815,7 +825,7 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
             FallbackReason::MissingApiToken => {
                 println!(
                     "Removed runner {} locally. The cloud row remains; \
-                     delete it from the web UI, or run `pidash auth login` \
+                     delete it from the web UI, or run `opendash auth login` \
                      and re-run this command to enable cloud-side delete.",
                     args.name
                 );

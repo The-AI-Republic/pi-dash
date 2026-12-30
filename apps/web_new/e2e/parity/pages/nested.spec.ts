@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // web_new-only scenarios for nested pages (D17). The old app cannot show
@@ -669,6 +669,10 @@ test(
       expect(await driver.pagesNestedDeleteDialogText()).toContain("1 sub-page will move to the top level.");
       await driver.pagesNestedDeleteConfirm();
       await driver.pagesNestedWaitToast("Page deleted successfully.");
+
+      // The deleted row leaves the Archived tab at once: the delete write
+      // re-reads the forest, so no reload is needed (NEWPIDASH-347).
+      await expect.poll(() => driver.pagesNestedRowTitles(), { timeout: 30_000 }).not.toContain(parentName);
 
       // The child survives, detached to the top level and otherwise intact.
       const child = await serverPageRecord(seed.workspaceSlug, projectId, childId, session);

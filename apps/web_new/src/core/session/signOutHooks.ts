@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runtime sign-out hooks (RUN-047). The runners feature owns the desktop
@@ -11,7 +11,7 @@
 /** What the user chose when confirming a desktop sign-out. */
 export interface RuntimeSignOutChoice {
   deleteChatHistory: boolean;
-  /** "Also sign out Pi Dash on this computer": `pidash auth logout`. */
+  /** "Also sign out Open Dash on this computer": `pidash auth logout`. */
   signOutComputer: boolean;
 }
 

@@ -373,9 +373,10 @@ fn is_unique_violation_db(err: &sea_orm::DbErr) -> bool {
 
 fn silent_refusal_description(state: &str) -> &'static str {
     match state {
-        "never" => "The built-in engine is not turned on for this computer; turn it on explicitly.",
+        "revoked" => "The built-in engine was revoked on this computer; sign it in again.",
         "active" => "The built-in engine credential on this computer is not due for renewal yet.",
-        _ => "The built-in engine was signed out on this computer; sign it in explicitly.",
+        "signed_out" => "The built-in engine was signed out on this computer and this computer holds no daemon credential; sign in on this computer first.",
+        _ => "The built-in engine is not signed in for this computer; sign in on this computer first.",
     }
 }
 
@@ -420,13 +421,62 @@ pub fn canonical_user_code(raw: &str) -> Result<String, UserCodeRejection> {
 
 /// `base_host(request=request)` (`authentication/utils/host.py:28-64`)
 /// for the device flow: `settings.WEB_URL or settings.APP_BASE_URL`.
-fn verification_base(state: &AppState) -> String {
+fn configured_verification_base(state: &AppState) -> String {
     let urls = &state.settings().urls;
     urls.web_url
         .clone()
         .filter(|s| !s.is_empty())
         .or_else(|| urls.app_base_url.clone().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "http://localhost".to_owned())
+}
+
+/// Where the CLI is sent to approve its code. A deployment served on more
+/// than one web host (an old and a new domain on one server) must answer
+/// on the host the CLI asked: the CLI refuses a verification page that is
+/// not on the `--url` it was given (anti-phishing), so a single configured
+/// `WEB_URL` breaks sign-in on every other host. The request's `Host` is
+/// used only when `https?://{host}` (scheme taken from the configured
+/// base) is one of the operator's trusted origins (`CSRF_TRUSTED_ORIGINS`
+/// / `CORS_ALLOWED_ORIGINS`); anything else, or no `Host`, falls back to
+/// the configured base exactly as before.
+fn verification_base(state: &AppState, headers: &HeaderMap) -> String {
+    let configured = configured_verification_base(state);
+    request_trusted_origin(state, headers, &configured).unwrap_or(configured)
+}
+
+/// `{scheme}://{host}` for the request's `Host` when it is a trusted
+/// origin; `None` otherwise.
+fn request_trusted_origin(
+    state: &AppState,
+    headers: &HeaderMap,
+    configured: &str,
+) -> Option<String> {
+    let host = headers
+        .get(header::HOST)?
+        .to_str()
+        .ok()?
+        .trim()
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || host
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | '@' | '?' | '#'))
+    {
+        return None;
+    }
+    let scheme = configured
+        .split_once("://")
+        .map(|(scheme, _)| scheme)
+        .filter(|scheme| matches!(*scheme, "http" | "https"))
+        .unwrap_or("https");
+    let origin = format!("{scheme}://{host}");
+    let settings = state.settings();
+    let trusted = settings
+        .csrf_trusted_origins
+        .iter()
+        .chain(settings.cors_allowed_origins.iter())
+        .any(|o| o.trim().trim_end_matches('/').eq_ignore_ascii_case(&origin));
+    trusted.then_some(origin)
 }
 
 // ---------------------------------------------------------------------------
@@ -668,7 +718,7 @@ async fn post_start(
         serde_json::json!({
             "device_code": device_code,
             "user_code": user_code,
-            "verification_uri": verification_uri(&verification_base(&state)),
+            "verification_uri": verification_uri(&verification_base(&state, &headers)),
             "expires_in": DEVICE_CODE_TTL_SECS,
             "interval": DEVICE_CODE_POLL_INTERVAL_SECS,
             "scope": scope_val,
@@ -812,7 +862,7 @@ async fn post_approve(
     if expires_at <= now {
         return Denial::error(
             StatusCode::GONE,
-            "This code has expired. Run `pidash auth login` again.",
+            "This code has expired. Run `opendash auth login` (or `pidash auth login`) again.",
         )
         .into_response();
     }
@@ -909,7 +959,7 @@ async fn post_approve(
             // Interactive or no machine passes; otherwise check silent.
             if !interactive {
                 let state =
-                    pidash_services::domain::engine_credential::current_engine_sign_in_state(
+                    pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                         &machine.engine_sign_in_state,
                         machine.engine_credential_expires_at.as_ref().map(
                             |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -918,17 +968,18 @@ async fn post_approve(
                         ),
                         now,
                     );
-                let allowed = pidash_services::domain::engine_credential::silent_issue_allowed(
-                    &db, machine.id, now,
-                )
-                .await
-                .unwrap_or(false);
+                let allowed =
+                    pidash_services::domain::pidash_agent_credential::silent_issue_allowed(
+                        &db, machine.id, now, "engine",
+                    )
+                    .await
+                    .unwrap_or(false);
                 if !allowed {
                     let desc = silent_refusal_description(&state);
                     return Denial::Error(
                         StatusCode::CONFLICT,
                         serde_json::json!({
-                            "error": pidash_services::domain::engine_credential::SILENT_RENEWAL_REFUSED,
+                            "error": pidash_services::domain::pidash_agent_credential::SILENT_RENEWAL_REFUSED,
                             "engine_sign_in_state": state,
                             "error_description": desc,
                         })
@@ -939,7 +990,7 @@ async fn post_approve(
                 machine_state = Some(state);
             } else {
                 machine_state = Some(
-                    pidash_services::domain::engine_credential::current_engine_sign_in_state(
+                    pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                         &machine.engine_sign_in_state,
                         machine.engine_credential_expires_at.as_ref().map(
                             |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1224,15 +1275,15 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         // Silent grant with !silent_issue_allowed => 409.
         let db_conn = pidash_db::pool::sea_orm_connection(&pool);
         if !row_interactive {
-            let state = pidash_services::domain::engine_credential::current_engine_sign_in_state(
+            let state = pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
                 ),
                 now,
             );
-            let allowed = pidash_services::domain::engine_credential::silent_issue_allowed(
-                &db_conn, machine.id, now,
+            let allowed = pidash_services::domain::pidash_agent_credential::silent_issue_allowed(
+                &db_conn, machine.id, now, "engine",
             )
             .await
             .unwrap_or(false);
@@ -1241,7 +1292,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 return Denial::Error(
                     StatusCode::CONFLICT,
                     serde_json::json!({
-                        "error": pidash_services::domain::engine_credential::SILENT_RENEWAL_REFUSED,
+                        "error": pidash_services::domain::pidash_agent_credential::SILENT_RENEWAL_REFUSED,
                         "engine_sign_in_state": state,
                         "error_description": desc,
                     })
@@ -1252,11 +1303,12 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         }
         // Engine profile unavailable => 409 engine_unavailable.
         let (available, pause_reason) =
-            pidash_services::domain::engine_credential::engine_profile_for_user_available(
-                state.settings(),
-            );
+            match crate::pidash_agent::endpoints::device_grant_availability(&state, user_id).await {
+                Ok(availability) => availability,
+                Err(response) => return response,
+            };
         if !available {
-            let state = pidash_services::domain::engine_credential::current_engine_sign_in_state(
+            let state = pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
@@ -1269,7 +1321,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                     "error": "engine_unavailable",
                     "reason_code": pause_reason,
                     "engine_sign_in_state": state,
-                    "error_description": "This Pi Dash instance cannot serve the built-in engine for this account.",
+                    "error_description": "This Open Dash instance cannot serve the built-in engine for this account.",
                 })
                 .to_string(),
             )
@@ -1277,18 +1329,22 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         }
         // Issue engine credential (silent = !interactive).
         let secret = state.settings().secret_key.clone();
-        let issued = pidash_services::domain::engine_credential::issue_engine_credential(
-            &db_conn,
-            secret.as_bytes(),
-            user_id,
-            machine_id,
-            !row_interactive,
-            now,
-        )
-        .await;
+        let issued =
+            pidash_services::domain::pidash_agent_credential::issue_pidash_agent_credential(
+                &db_conn,
+                secret.as_bytes(),
+                user_id,
+                machine_id,
+                !row_interactive,
+                "engine",
+                now,
+            )
+            .await;
         let issued = match issued {
             Ok(i) => i,
-            Err(pidash_services::domain::engine_credential::IssueError::SilentRenewalRefused) => {
+            Err(
+                pidash_services::domain::pidash_agent_credential::IssueError::SilentRenewalRefused,
+            ) => {
                 // Lost race: reuse silent-refused body with fresh state.
                 let fresh = {
                     use sea_orm::EntityTrait;
@@ -1299,7 +1355,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 };
                 let state = fresh
                     .map(|m| {
-                        pidash_services::domain::engine_credential::current_engine_sign_in_state(
+                        pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                             &m.engine_sign_in_state,
                             m.engine_credential_expires_at.as_ref().map(
                                 |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1314,7 +1370,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 return Denial::Error(
                     StatusCode::CONFLICT,
                     serde_json::json!({
-                        "error": pidash_services::domain::engine_credential::SILENT_RENEWAL_REFUSED,
+                        "error": pidash_services::domain::pidash_agent_credential::SILENT_RENEWAL_REFUSED,
                         "engine_sign_in_state": state,
                         "error_description": desc,
                     })
@@ -1358,7 +1414,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 .await
                 .unwrap_or(None);
             m.map(|m| {
-                pidash_services::domain::engine_credential::current_engine_sign_in_state(
+                pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                     &m.engine_sign_in_state,
                     m.engine_credential_expires_at.as_ref().map(
                         |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1545,14 +1601,9 @@ async fn resolve_machine_token_for_engine(
     let Some(token_row) = row else {
         return Err(invalid_client("machine_token_invalid"));
     };
-    if token_row.revoked_at.is_some() {
-        return Err(invalid_client("machine_token_revoked"));
-    }
-    if let Some(exp) = token_row.expires_at {
-        if exp.with_timezone(&chrono::Utc) <= now {
-            return Err(invalid_client("machine_token_expired"));
-        }
-    }
+    // The machine first: removing a computer on the web revokes its tokens
+    // too, and the daemon must read that as removed (`dev_machine_revoked`),
+    // not a plain token revoke (desktop_unified_signin §12 rule 1).
     // Revoked (or missing) dev machine -> dev_machine_revoked. Unbound
     // (NULL) skips this gate; redemption 403s below (device.py:258-262).
     if let Some(mid) = token_row.dev_machine_id {
@@ -1565,6 +1616,14 @@ async fn resolve_machine_token_for_engine(
         };
         if machine.revoked_at.is_some() {
             return Err(invalid_client("dev_machine_revoked"));
+        }
+    }
+    if token_row.revoked_at.is_some() {
+        return Err(invalid_client("machine_token_revoked"));
+    }
+    if let Some(exp) = token_row.expires_at {
+        if exp.with_timezone(&chrono::Utc) <= now {
+            return Err(invalid_client("machine_token_expired"));
         }
     }
     // Workspace membership (`is_workspace_member`): a lapsed token is
@@ -1588,6 +1647,14 @@ async fn resolve_machine_token_for_engine(
                     .await;
             return Err(invalid_client("membership_revoked"));
         }
+    }
+    // A deactivated owner (OPENDASH-512) reads as a revoked token, like the
+    // runner plane (`runner_enroll::auth`).
+    if !pidash_services::read::is_user_active(pool, token_row.user_id)
+        .await
+        .map_err(|_| Denial::ServerError)?
+    {
+        return Err(invalid_client("machine_token_revoked"));
     }
     // Touch: last_used_at + 60-day idle-expiry renewal.
     let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_id(
@@ -1617,14 +1684,89 @@ mod tests {
     /// a separate, deliberate-looking deviation — out of scope.)
     #[test]
     fn verification_base_falls_through_empty_strings() {
+        let none = HeaderMap::new();
         let app = "https://app.example.invalid";
         let state = origin_state(Some(app), Some(""));
-        assert_eq!(verification_base(&state), app);
+        assert_eq!(verification_base(&state, &none), app);
         let web = "https://web.example.invalid";
         let state = origin_state(Some(app), Some(web));
-        assert_eq!(verification_base(&state), web);
+        assert_eq!(verification_base(&state, &none), web);
         let state = origin_state(Some(""), Some(""));
-        assert_eq!(verification_base(&state), "http://localhost");
+        assert_eq!(verification_base(&state, &none), "http://localhost");
+    }
+
+    fn host(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, value.parse().expect("host header"));
+        headers
+    }
+
+    fn two_host_state() -> AppState {
+        let mut settings = pidash_db::config::Settings::test_defaults();
+        settings.urls.web_url = Some("https://old.example.invalid".to_owned());
+        settings.cors_allowed_origins = vec![
+            "https://old.example.invalid".to_owned(),
+            "https://new.example.invalid/".to_owned(),
+        ];
+        settings.csrf_trusted_origins = settings.cors_allowed_origins.clone();
+        AppState::with_settings("test", settings)
+    }
+
+    /// A deployment on two web hosts sends the CLI to approve on the host
+    /// it asked, so the CLI's same-site check passes on both.
+    #[test]
+    fn verification_base_follows_a_trusted_request_host() {
+        let state = two_host_state();
+        assert_eq!(
+            verification_base(&state, &host("new.example.invalid")),
+            "https://new.example.invalid"
+        );
+        assert_eq!(
+            verification_base(&state, &host("NEW.Example.Invalid")),
+            "https://new.example.invalid"
+        );
+        assert_eq!(
+            verification_base(&state, &host("old.example.invalid")),
+            "https://old.example.invalid"
+        );
+    }
+
+    /// Anything not on the trusted list keeps the configured base: an
+    /// unknown or forged host, a host with a port the list does not name,
+    /// junk in the header, or no list at all.
+    #[test]
+    fn verification_base_ignores_untrusted_hosts() {
+        let state = two_host_state();
+        for value in [
+            "evil.example.invalid",
+            "new.example.invalid:8443",
+            "new.example.invalid@evil.example.invalid",
+            "",
+        ] {
+            assert_eq!(
+                verification_base(&state, &host(value)),
+                "https://old.example.invalid",
+                "{value:?}"
+            );
+        }
+        let state = origin_state(None, Some("https://old.example.invalid"));
+        assert_eq!(
+            verification_base(&state, &host("new.example.invalid")),
+            "https://old.example.invalid"
+        );
+    }
+
+    /// The scheme comes from the configured base, never the request.
+    #[test]
+    fn verification_base_keeps_the_configured_scheme() {
+        let mut settings = pidash_db::config::Settings::test_defaults();
+        settings.urls.web_url = Some("http://localhost:3000".to_owned());
+        settings.csrf_trusted_origins = vec!["http://127.0.0.1:3000".to_owned()];
+        let state = AppState::with_settings("test", settings);
+        assert_eq!(
+            verification_base(&state, &host("127.0.0.1:3000")),
+            "http://127.0.0.1:3000"
+        );
     }
 
     #[test]
@@ -1778,7 +1920,7 @@ mod tests {
             (
                 "row.expires_at <= now",
                 StatusCode::GONE,
-                &error_body("This code has expired. Run `pidash auth login` again."),
+                &error_body("This code has expired. Run `opendash auth login` (or `pidash auth login`) again."),
             ),
             (
                 "row.approved and row.user_id set and != requester",

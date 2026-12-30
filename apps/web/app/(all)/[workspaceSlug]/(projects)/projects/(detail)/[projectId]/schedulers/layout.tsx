@@ -1,8 +1,11 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { Link, Outlet, useLocation, useParams } from "react-router";
 import { CalendarClock, List as ListIcon } from "lucide-react";
@@ -10,6 +13,7 @@ import { useTranslation } from "@pi-dash/i18n";
 import { cn } from "@pi-dash/utils";
 import { AppHeader } from "@/components/core/app-header";
 import { ContentWrapper } from "@/components/core/content-wrapper";
+import { NewSchedulerButton } from "@/components/project/scheduler-bindings/new-scheduler-button";
 import { ProjectSchedulersHeader } from "./header";
 
 export default function ProjectSchedulersLayout() {
@@ -31,7 +35,8 @@ export default function ProjectSchedulersLayout() {
       <AppHeader header={<ProjectSchedulersHeader />} />
       <ContentWrapper>
         <div className="flex h-full w-full flex-col">
-          {/* Tab bar: List | Calendar. Single sidebar entry, internal toggle. */}
+          {/* Tab bar: List | Calendar, plus the admin-only "New Scheduler"
+              control right-aligned so it shows on every tab. */}
           <div className="flex items-center gap-1 border-b border-subtle px-4 pt-3">
             <SchedulerTabLink to={`${basePath}/list`} active={isListActive} icon={<ListIcon className="size-4" />}>
               {t("List")}
@@ -43,6 +48,9 @@ export default function ProjectSchedulersLayout() {
             >
               {t("Calendar")}
             </SchedulerTabLink>
+            <div className="ml-auto pb-2">
+              {workspaceSlug && projectId && <NewSchedulerButton workspaceSlug={workspaceSlug} projectId={projectId} />}
+            </div>
           </div>
           <div className="flex-1 overflow-auto">
             <Outlet />

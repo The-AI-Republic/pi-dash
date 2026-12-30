@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module progress section (parity/specs/modules.md §9.2, MOD-034). The
@@ -9,15 +9,15 @@
 // entry toggles that value as a rich filter on the module's work-item
 // list; the peek and archived mounts render the same data read-only.
 
-import { Combobox } from "@pidash/kit";
-import type { ApiClient } from "@pidash/api-client";
+import { Combobox } from "@open-dash/kit";
+import type { ApiClient } from "@open-dash/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";
 import { useResolvedScheme } from "../../../../core/theme/index.js";
-import { useProjectRoles } from "../../../auth/index.js";
+import { useProjectRoles, useProjectRow } from "../../../auth/index.js";
 import { useRichFilters, useUpdateRichFilters } from "../../../issues/index.js";
 import { isProjectAuthorized } from "../../../projects/index.js";
 import { AreaChart, chartSlotColor, resolveChartScheme } from "../../../../shared/charts/index.js";
@@ -97,6 +97,7 @@ export function ModuleProgressSection({
 
   const detail = useQuery(moduleSidebarDetailQueryOptions(client, workspaceSlug, projectId, moduleId, archived));
   const estimates = useQuery(moduleSidebarEstimatesQueryOptions(client, workspaceSlug, projectId));
+  const project = useProjectRow(workspaceSlug, projectId);
 
   if (detail.data === undefined) return null;
   return (
@@ -108,7 +109,7 @@ export function ModuleProgressSection({
       readOnly={readOnly}
       archived={archived}
       editor={editor}
-      showPoints={showsModulePoints(estimates.data)}
+      showPoints={showsModulePoints(estimates.data, project.data?.estimate ?? null)}
       onRefetchDetails={() => {
         void detail.refetch();
       }}

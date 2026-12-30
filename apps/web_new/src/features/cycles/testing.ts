@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycles test fixtures. Tests only; never imported by production code.
@@ -13,7 +13,7 @@ import type {
   ProjectDetails,
   TransportResponse,
   WorkspaceMemberList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 export const CYCLES_WS_ID = "123e4567-e89b-12d3-a456-426614174000";
 export const CYCLES_PROJECT_ID = "223e4567-e89b-12d3-a456-426614174001";

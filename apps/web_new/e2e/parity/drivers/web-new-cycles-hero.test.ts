@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Unit tests for the WebNewDriver cycles hero methods (NEWFRONT-716 gate,
@@ -527,6 +527,16 @@ describe("cyclesHeroClickBreakdownEntry", () => {
     await script.driver().cyclesHeroClickBreakdownEntry(0);
     expect(script.callsIncluding("hero-breakdown-entry", "click")).toHaveLength(1);
     expect(script.waitedUrls).toHaveLength(1);
+  });
+});
+
+describe("cyclesHeroTapBreakdownEntryByText", () => {
+  it("clicks the entry carrying the text without waiting for navigation", async () => {
+    const script = new Recorder();
+    await script.driver().cyclesHeroTapBreakdownEntryByText("No assignee");
+    expect(script.callsIncluding("hero-breakdown-entry", "click")).toHaveLength(1);
+    expect(script.callsIncluding("No assignee", "click")).toHaveLength(1);
+    expect(script.waitedUrls).toHaveLength(0);
   });
 });
 

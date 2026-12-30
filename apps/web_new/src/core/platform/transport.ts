@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Adapts the active platform transport to the api-client Transport shape
 // so the HTTP client never touches globals or the build target directly.
 
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 
 import type { Platform } from "./types.js";
 

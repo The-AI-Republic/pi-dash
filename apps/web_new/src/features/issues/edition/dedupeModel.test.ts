@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail de-dupe shaping (ISS-231): the view's near-duplicate rows, the
 // viewed item excluded, capped, and addressed by their own project key.
-import type { IssueSearchHit } from "@pidash/api-client";
+import type { IssueSearchHit } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { DUPLICATE_ROW_CAP, duplicateHref, duplicateRows } from "./dedupeModel.js";

@@ -23,7 +23,12 @@
 //! own transaction and locks the same ticker row — a held lock would
 //! deadlock the request. Autocommit per ticker statement mirrors Django's
 //! own separate `reconcile` atomic (which commits before preflight) and
-//! the shipped v1 ticker seam (PIDASHCONV-856).
+//! the shipped v1 ticker seam (PIDASHCONV-856). To serialize concurrent
+//! transition follow-ups on the same issue — including when no ticker row
+//! exists yet (`OPENDASH-513`) — [`LiveTransitionSeam::lock_issue_transition`]
+//! takes a transaction-scoped `pg_advisory_xact_lock` on `fire_transition`'s
+//! `tx`, which does not contend with the row locks `LivePreflight` takes on
+//! its separate transaction.
 //!
 //! Post-commit work mirrors `_create_and_dispatch_run`'s `on_commit` drain
 //! (`creation.py:148-152`): dispatch each created run, drain a pod for a
@@ -34,20 +39,17 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use pidash_db::config::{CloudAgentSettings, ManagedRunnerSettings, RunnerSettings};
+use pidash_db::config::{PidashAgentSettings, RunnerSettings};
 use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
 use pidash_db::tx::Transaction;
-use pidash_services::dispatch::admission::AdmissionCache;
-use pidash_services::dispatch::policy::UserFlags;
-use pidash_services::dispatch::LlmProfile;
 use pidash_services::domain::activity::TaskEnqueueHook;
 use pidash_services::domain::clock::apply_clock_write;
 use pidash_services::domain::identity::AgentUserCollisionError;
 use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::extensions::{AssistantModelSeam, CloudAgentToolsetsSeam};
+use pidash_services::extensions::AssistantModelSeam;
 use pidash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
 use pidash_services::orchestration::creation::{
-    AdmissionError, CreationError, CreationSeam, DedicatedPinArgs, ExecutionError, ExecutionFields,
+    CreationError, CreationSeam, DedicatedPinArgs, ExecutionError, ExecutionFields,
     ExecutionRequest, FinalizeAgentRunSeam, IssueView, LockedIssue, NewAgentRun, NewSystemComment,
     PinOutcome, PodView, ProjectView, RenderBundle, RenderedTurn, RunView, RunnerView, StateView,
 };
@@ -57,15 +59,16 @@ use pidash_services::orchestration::entries::{
     PreflightSeam, ProjectRoleFacts, SchedulerView, WorkspaceView,
 };
 use pidash_services::prompting::composer::{OverrideIndex, OverrideRow};
+use pidash_services::run_creation::executor_policy::UserFlags;
+use pidash_services::run_creation::LlmProfile;
 use pidash_services::runner_runs::LifecycleEffect;
-use pidash_types::dispatch::AgentExecutorKind;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::dispatch::{dispatch_agent_run, DispatchDecision};
 use crate::orchestration::{LiveCreationStore, StoreDeps};
+use crate::run_dispatch::{dispatch_agent_run, DispatchDecision};
 
 /// Drain finalized runs' publish pairs in order. The api binary implements
 /// this over its `project_move_handoff` drain; a jobs-context caller passes
@@ -110,18 +113,16 @@ fn fire_erased<E: std::fmt::Display>(error: E, site: &str, request: &FireRequest
     );
 }
 #[allow(clippy::too_many_arguments, clippy::result_unit_err)]
-pub async fn fire_transition<C, H, P, M>(
+pub async fn fire_transition<H, P, M>(
     pool: &PgPool,
-    store_deps: StoreDeps<C, H, P>,
-    preflight_deps: StoreDeps<C, H, P>,
+    store_deps: StoreDeps<H, P>,
+    preflight_deps: StoreDeps<H, P>,
     matcher: M,
-    cloud: &CloudAgentSettings,
     request: FireRequest,
     publish_drain: &dyn PublishEffectsDrain,
     pod_drain: &dyn PodDrain,
 ) -> Result<FireOutcome, ()>
 where
-    C: AdmissionCache,
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
     M: PodRunnerMatcher,
@@ -145,7 +146,7 @@ where
     };
 
     let outcome = fire_state_transition(&mut seam, &mut preflight, &request).await;
-    let (tx, _pool, cache, dispatches, deferred, terminal_effects) = seam.store.into_parts();
+    let (tx, _pool, dispatches, terminal_effects) = seam.store.into_parts();
 
     let outcome = match outcome {
         Ok(outcome) => outcome,
@@ -172,7 +173,7 @@ where
         publish_drain.drain(pairs).await;
     }
     for run_id in dispatches {
-        match dispatch_agent_run(pool, cloud, run_id, request.now).await {
+        match dispatch_agent_run(pool, run_id, request.now).await {
             Ok(DispatchDecision::PodDrain { pod_id }) => {
                 if let Err(()) = pod_drain.drain_pod(pod_id).await {
                     // The drain logs its own cause where the storage error
@@ -200,9 +201,7 @@ where
             }
         }
     }
-    for consume in &deferred {
-        pidash_services::dispatch::admission::consume_admission_token(&cache, consume);
-    }
+
     Ok(outcome)
 }
 
@@ -260,12 +259,12 @@ pub(crate) async fn completion_comment_job(
 
 /// The ticker/clock seam methods run pool-direct (autocommit); everything
 /// else delegates to the tx-backed [`LiveCreationStore`].
-struct LiveTransitionSeam<'a, C, H, P> {
+struct LiveTransitionSeam<'a, H, P> {
     pool: &'a PgPool,
-    store: LiveCreationStore<'a, C, H, P>,
+    store: LiveCreationStore<'a, H, P>,
 }
 
-impl<C, H, P> LiveTransitionSeam<'_, C, H, P> {
+impl<H, P> LiveTransitionSeam<'_, H, P> {
     fn db(error: sqlx::Error) -> CreationError {
         CreationError::Db(error.to_string())
     }
@@ -302,17 +301,16 @@ fn orm_error_text(error: sea_orm::DbErr) -> String {
 /// the driver takes them by value while the seam only lends `&mut self`; the
 /// driver consults preflight at most once per fire, so the `None` arm is
 /// defensive.
-struct LivePreflight<C, H, P, M> {
+struct LivePreflight<H, P, M> {
     pool: PgPool,
-    deps: Option<StoreDeps<C, H, P>>,
+    deps: Option<StoreDeps<H, P>>,
     matcher: M,
     now: chrono::DateTime<chrono::Utc>,
     jitter_secs: f64,
 }
 
-impl<C, H, P, M> PreflightSeam for LivePreflight<C, H, P, M>
+impl<H, P, M> PreflightSeam for LivePreflight<H, P, M>
 where
-    C: AdmissionCache,
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
     M: PodRunnerMatcher,
@@ -323,6 +321,7 @@ where
         creator_id: Uuid,
         pod_id: Uuid,
         triggered_by: &str,
+        preserve_state: bool,
     ) -> Result<bool, CreationError> {
         let Some(deps) = self.deps.take() else {
             return Err(CreationError::Db(
@@ -339,6 +338,7 @@ where
             Some(creator_id),
             pod_id,
             triggered_by,
+            preserve_state,
         )
         .await
         .map_err(|error| CreationError::Db(error.to_string()))?;
@@ -435,13 +435,14 @@ fn lock_ticker_select(
 /// agent_test_default_interval_seconds FROM projects WHERE id = $1`,
 /// `dispatch.rs:183`). `Option` decode keeps the `getattr`-default rows
 /// the old `map_policy` read; the cadence columns widen `i32 → i64` there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sea_orm::FromQueryResult)]
+#[derive(Debug, Clone, PartialEq, Eq, sea_orm::FromQueryResult)]
 struct ClockPolicyRow {
     agent_ticking_enabled: Option<bool>,
     agent_default_max_ticks: Option<i32>,
     agent_default_interval_seconds: Option<i32>,
     agent_review_default_interval_seconds: Option<i32>,
     agent_test_default_interval_seconds: Option<i32>,
+    settings: serde_json::Value,
 }
 
 impl From<ClockPolicyRow> for ProjectClockPolicy {
@@ -456,7 +457,9 @@ impl From<ClockPolicyRow> for ProjectClockPolicy {
             agent_test_default_interval_seconds: row
                 .agent_test_default_interval_seconds
                 .map(i64::from),
+            ..Default::default()
         }
+        .with_stages(&row.settings)
     }
 }
 
@@ -471,6 +474,7 @@ fn clock_policy_select(project_id: Uuid) -> sea_orm::Select<pidash_db::entity::p
             projects::Column::AgentDefaultIntervalSeconds,
             projects::Column::AgentReviewDefaultIntervalSeconds,
             projects::Column::AgentTestDefaultIntervalSeconds,
+            projects::Column::Settings,
         ])
 }
 
@@ -478,9 +482,8 @@ fn clock_policy_select(project_id: Uuid) -> sea_orm::Select<pidash_db::entity::p
 // Seam impls
 // ---------------------------------------------------------------------------
 
-impl<C, H, P> CreationSeam for LiveTransitionSeam<'_, C, H, P>
+impl<H, P> CreationSeam for LiveTransitionSeam<'_, H, P>
 where
-    C: AdmissionCache,
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
 {
@@ -605,17 +608,6 @@ where
         self.store.execution_fields(req).await
     }
 
-    async fn lock_cloud_creation_capacity(
-        &mut self,
-        workspace_id: Uuid,
-        executor_kind: AgentExecutorKind,
-        automatic: bool,
-    ) -> Result<Option<AdmissionError>, CreationError> {
-        self.store
-            .lock_cloud_creation_capacity(workspace_id, executor_kind, automatic)
-            .await
-    }
-
     fn dispatch_after_commit(&mut self, run_id: Uuid) {
         self.store.dispatch_after_commit(run_id)
     }
@@ -632,15 +624,10 @@ where
             .render_bundle(issue_id, run_id, parent_run_id, trigger, created_by_id)
             .await
     }
-
-    fn extra_toolsets_schema_tool(&self) -> String {
-        self.store.extra_toolsets_schema_tool()
-    }
 }
 
-impl<C, H, P> FinalizeAgentRunSeam for LiveTransitionSeam<'_, C, H, P>
+impl<H, P> FinalizeAgentRunSeam for LiveTransitionSeam<'_, H, P>
 where
-    C: AdmissionCache,
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
 {
@@ -657,9 +644,8 @@ where
     }
 }
 
-impl<C, H, P> EntriesSeam for LiveTransitionSeam<'_, C, H, P>
+impl<H, P> EntriesSeam for LiveTransitionSeam<'_, H, P>
 where
-    C: AdmissionCache,
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
 {
@@ -671,6 +657,13 @@ where
             .await
             .map_err(Self::db_orm)?;
         Ok(row.and_then(|row| row.state_id))
+    }
+
+    async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError> {
+        // Executed on `self.store`'s transaction (`fire_transition`'s `tx`),
+        // so `pg_advisory_xact_lock` holds until commit/rollback without
+        // contending with `LivePreflight`'s separate-tx row locks.
+        self.store.lock_issue_transition(issue_id).await
     }
 
     async fn queued_follow_up(&mut self, issue_id: Uuid) -> Result<Option<RunView>, CreationError> {
@@ -815,11 +808,9 @@ impl WorkerTransitionHook {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         pool: PgPool,
-        cloud: CloudAgentSettings,
-        managed: ManagedRunnerSettings,
+        managed: PidashAgentSettings,
         redis: Option<redis::Client>,
         runner: RunnerSettings,
-        toolsets: Arc<dyn CloudAgentToolsetsSeam>,
         assistant_seam: Arc<dyn AssistantModelSeam>,
     ) -> Self {
         use crate::hooks::{
@@ -831,12 +822,9 @@ impl WorkerTransitionHook {
         let terminal = Arc::new(QueueTerminalEffectsDrain::new(&pool));
         let deps = HookDeps {
             pool,
-            cloud,
             managed,
-            cache: crate::admission::RedisAdmissionCache::from_env(),
             redis,
             runner,
-            toolsets,
             assistant_seam,
             publish,
             pods,
@@ -1118,8 +1106,11 @@ mod ticker_orch_orm_tests {
             agent_default_interval_seconds: Some(10800),
             agent_review_default_interval_seconds: Some(3600),
             agent_test_default_interval_seconds: Some(7200),
+            settings: serde_json::json!({"agent_stages": {"mode": "custom", "review": false}}),
         };
         let policy: ProjectClockPolicy = row.into();
+        assert!(!policy.review_enabled);
+        assert!(policy.test_enabled);
         assert_eq!(policy.agent_ticking_enabled, Some(true));
         assert_eq!(policy.agent_default_max_ticks, Some(-1));
         assert_eq!(policy.agent_default_interval_seconds, Some(10800));
@@ -1132,5 +1123,87 @@ mod ticker_orch_orm_tests {
         let inner = sqlx::Error::RowNotFound;
         let err = sea_orm::DbErr::Query(sea_orm::RuntimeErr::SqlxError(inner));
         assert_eq!(orm_error_text(err), sqlx::Error::RowNotFound.to_string());
+    }
+
+    /// Live Postgres proof for `OPENDASH-513`: two concurrent transactions
+    /// taking `transition_lock_stmt(issue_id)` serialize strictly, and the
+    /// waiter unblocks only after the first commits. Skips when
+    /// `DATABASE_URL` is unset.
+    #[tokio::test]
+    async fn live_transition_advisory_lock_serializes_two_transactions() {
+        use sea_orm::ConnectionTrait;
+
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping live-db test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(3)
+            .connect(&url)
+            .await
+            .expect("connect to scratch DATABASE_URL");
+
+        let issue_id = Uuid::new_v4();
+        let stmt = crate::orchestration::scheduler_dispatch::transition_lock_stmt(issue_id);
+        let statement = sea_orm::DbBackend::Postgres.build(&stmt);
+
+        let mut tx1 = Transaction::begin(&pool).await.expect("begin tx1");
+        pidash_db::orm_tx::TxConn::new(tx1.inner())
+            .execute(statement.clone())
+            .await
+            .expect("tx1 acquires advisory lock");
+
+        let waiter_acquired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waiter_acquired_bg = std::sync::Arc::clone(&waiter_acquired);
+        let waiter_started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let waiter_started_bg = std::sync::Arc::clone(&waiter_started);
+        let pool_bg = pool.clone();
+
+        let waiter = tokio::spawn(async move {
+            let mut tx2 = Transaction::begin(&pool_bg).await.expect("begin tx2");
+            waiter_started_bg.notify_one();
+            pidash_db::orm_tx::TxConn::new(tx2.inner())
+                .execute(statement)
+                .await
+                .expect("tx2 acquires advisory lock after tx1 commits");
+            waiter_acquired_bg.store(true, std::sync::atomic::Ordering::SeqCst);
+            tx2.commit().await.expect("commit tx2");
+        });
+
+        waiter_started.notified().await;
+        // Confirm tx2 is actually waiting on our advisory lock in pg_locks
+        // (deterministic DB state check — no sleep).
+        let key = pidash_services::orchestration::entries::transition_advisory_lock_key(issue_id);
+        loop {
+            // raw-sql: pg_locks catalog probe in live test
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS( \
+                    SELECT 1 FROM pg_locks \
+                    WHERE locktype = 'advisory' \
+                      AND objsubid = 1 \
+                      AND NOT granted \
+                      AND ((classid::bigint << 32) | objid::bigint) = $1 \
+                )",
+            )
+            .bind(key)
+            .fetch_one(&pool)
+            .await
+            .expect("query pg_locks");
+            if waiting {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !waiter_acquired.load(std::sync::atomic::Ordering::SeqCst),
+            "tx2 must block while tx1 holds the advisory lock"
+        );
+
+        tx1.commit().await.expect("commit tx1");
+        waiter.await.expect("waiter joins");
+        assert!(
+            waiter_acquired.load(std::sync::atomic::Ordering::SeqCst),
+            "tx2 must proceed once tx1 commits"
+        );
     }
 }

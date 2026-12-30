@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Scheduler definition data for parity/specs/agents.md §1 (AGT-001–004).
@@ -16,7 +16,7 @@ import {
   type Scheduler,
   type SchedulerCreateInput,
   type SchedulerUpdateInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../core/query/client.js";

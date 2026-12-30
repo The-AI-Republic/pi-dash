@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Legacy forwards land inside a workspace (parity/specs/profile.md §5,
 // PROF-026; main#670): the reader's current workspace for the
 // workspace-less families, the query string and fragment kept, and the
 // creation flow when the reader belongs nowhere.
-import type { WorkspaceList } from "@pidash/api-client";
+import type { WorkspaceList } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { CREATE_WORKSPACE_PATH } from "../../../core/session/index.js";

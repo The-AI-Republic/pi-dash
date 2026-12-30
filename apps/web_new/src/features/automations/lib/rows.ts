@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Row shaping for the automations page (parity/specs/agents.md §8,
@@ -7,7 +7,7 @@
 // row shows. The components stay and render; the rules live here so
 // every arm is unit-tested without a DOM.
 
-import type { ProjectUpdateInput, State } from "@pidash/api-client";
+import type { ProjectUpdateInput, State } from "@open-dash/api-client";
 
 /** Cancelled-group states, in server order, as the close picker shows them. */
 export function selectCancelledStates(states: readonly State[]): State[] {

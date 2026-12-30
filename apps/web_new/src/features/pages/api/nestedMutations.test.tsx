@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Nested tree writes (parity/specs/pages.md §11.7, PAGE-084/087/088): the
@@ -10,7 +10,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import { ApiError, PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
+import { ApiError, PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,13 +23,14 @@ const contracts = vi.hoisted(() => ({
 
 const shell = vi.hoisted(() => ({ notifySuccess: vi.fn(), notifyError: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   ...contracts,
 }));
 vi.mock("../../../shared/shell/toaster.js", () => shell);
 
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
+import { sidebarKeys } from "../../sidebar/index.js";
 import { pageKeys } from "./keys.js";
 import {
   moveFailureMessage,
@@ -186,6 +187,24 @@ describe("usePageSubtreeArchive", () => {
     expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_ARCHIVED_TITLE);
     expect(onChange).toHaveBeenCalledWith(true);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
+    // Shelving clears the favourite, so the sidebar favourites the old app
+    // drops at once must be re-read too (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: sidebarKeys.favorites(SLUG) });
+  });
+
+  it("leaves the sidebar favourites alone when restoring", async () => {
+    const client = newClient();
+    contracts.restorePage.mockResolvedValue(undefined);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const hook = renderHook(() => usePageSubtreeArchive(SLUG, PAGES_PROJECT_ID, [archivedParent, child]), {
+      wrapper: wrapper(client),
+    });
+    await act(async () => {
+      hook.result.current.mutate({ pageId: child.id, row: child, archived: false });
+      await settle();
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: sidebarKeys.favorites(SLUG) });
   });
 
   it("says a restore went to the top level when the parent is still archived", async () => {

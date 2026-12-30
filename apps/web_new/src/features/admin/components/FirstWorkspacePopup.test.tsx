@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { Transport } from "@pidash/api-client";
+import type { Transport } from "@open-dash/api-client";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -97,6 +97,7 @@ describe("FirstWorkspacePopup", () => {
       "href",
       "/god-mode/workspace/create/"
     );
+    expect(screen.getByRole("link", { name: "Open the setup checklist" })).toHaveAttribute("href", "/god-mode/setup/");
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 

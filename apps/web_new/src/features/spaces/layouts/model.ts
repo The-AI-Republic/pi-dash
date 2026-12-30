@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public-board layout and paging model (parity/specs/space.md §3.4). Pure
@@ -6,7 +6,7 @@
 // how each group's first page becomes renderable groups, and how a later
 // page appends to one group without touching the others.
 
-import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardIssueQuery, SpaceBoardState } from "@pidash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssuePage, SpaceBoardIssueQuery, SpaceBoardState } from "@open-dash/api-client";
 
 import type { SpaceBoardFilters, SpaceLayout } from "../lib/address.js";
 import { SPACE_LAYOUTS, facetValuesOf } from "../lib/address.js";

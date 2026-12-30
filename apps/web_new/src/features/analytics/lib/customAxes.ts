@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Custom-insights picker model (parity/specs/analytics.md §10,
@@ -6,7 +6,7 @@
 // the settled single count metric, the opening values, and the
 // mutual-exclusion option selectors. Components render these;
 // nothing here touches React, the router, or the network.
-import type { AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
+import type { AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
 
 /** One custom-chart dimension: picker label plus request value. */
 export interface CustomAxisDef {

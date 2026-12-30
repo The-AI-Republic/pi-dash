@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Scheduler } from "@pidash/api-client";
+import type { Scheduler } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,8 +17,8 @@ const { contracts } = vi.hoisted(() => ({
   contracts: { deleteScheduler: vi.fn(), listSchedulers: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../shared/shell/toaster.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
@@ -38,6 +38,7 @@ function row(overrides: Partial<Scheduler> = {}): Scheduler {
     prompt: "Review the week",
     color: "#5e6ad2",
     source: "builtin",
+    is_builtin: false,
     is_enabled: true,
     active_binding_count: 2,
     created_at: "2026-10-01T00:00:00Z",
@@ -68,20 +69,21 @@ afterEach(() => resetAppClient());
 
 describe("SchedulerCatalog", () => {
   it("formats source and timestamps, including invalid timestamps", () => {
-    expect(schedulerSourceLabel("builtin")).toBe("Built in");
-    expect(schedulerSourceLabel("manifest")).toBe("Manifest");
+    expect(schedulerSourceLabel(true)).toBe("Built in");
+    expect(schedulerSourceLabel(false)).toBe("Custom");
     expect(formatSchedulerUpdatedAt("bad")).toBe("Unknown");
     expect(formatSchedulerUpdatedAt("2026-10-02T12:30:00Z")).not.toBe("Unknown");
   });
 
   it("lists definition metadata and admin controls", async () => {
     setup(ROLE_ADMIN, [
-      row(),
+      row({ is_builtin: true }),
       row({
         id: "s2",
         name: "Imported",
         slug: "imported",
         source: "manifest",
+        is_builtin: false,
         is_enabled: false,
         active_binding_count: 0,
       }),
@@ -90,7 +92,7 @@ describe("SchedulerCatalog", () => {
     expect(within(table).getByText("Weekly report")).toBeInTheDocument();
     expect(within(table).getByText("weekly-report")).toBeInTheDocument();
     expect(within(table).getByText("Built in")).toBeInTheDocument();
-    expect(within(table).getByText("Manifest")).toBeInTheDocument();
+    expect(within(table).getByText("Custom")).toBeInTheDocument();
     expect(within(table).getByText("Enabled")).toBeInTheDocument();
     expect(within(table).getByText("Disabled")).toBeInTheDocument();
     expect(within(table).getAllByTestId("scheduler-row")).toHaveLength(2);

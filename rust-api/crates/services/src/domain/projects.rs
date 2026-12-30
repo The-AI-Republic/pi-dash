@@ -54,13 +54,18 @@ use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use sea_orm::sea_query::{
-    Alias, Expr, InsertStatement, OnConflict, Query, SelectStatement, SimpleExpr,
+    Alias, Expr, Func, InsertStatement, OnConflict, Query, SelectStatement, SimpleExpr,
 };
-use sea_orm::{ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Set, UpdateMany};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QuerySelect, Set, UpdateMany,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::{project_members, project_user_properties, projects, workspaces};
+use pidash_db::entity::{
+    project_identifier_history, project_members, project_user_properties, projects,
+    scheduler_bindings, workspaces,
+};
 use pidash_db::orm_tx::{into_sqlx, TxConn};
 
 /// Run a sea-query statement on the connection; rows affected.
@@ -146,6 +151,10 @@ pub struct NewProject<'a> {
     pub default_executor: &'a str,
     pub dedicated_runner_lost_action: &'a str,
     pub members_can_edit_states: bool,
+    /// `Project.default_work_type` (PDASHOSS01-234), already resolved
+    /// by the caller (`Project.save()` fills a blank one from the repo
+    /// binding via `work_types::default_for_new_project`).
+    pub default_work_type: &'a str,
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -221,6 +230,11 @@ fn project_row(id: Uuid, p: &NewProject<'_>) -> projects::ActiveModel {
         // Django field default (db 0173 drops the DB default); the
         // writable project serializers may override it on create.
         dedicated_runner_lost_action: Set(p.dedicated_runner_lost_action.to_owned()),
+        default_work_type: Set(p.default_work_type.to_owned()),
+        // New projects start with the all-defaults bag (the DB default
+        // would fill `{}` too; named explicitly like every other
+        // column — NEWPIDASH-278).
+        settings: Set(Value::Object(Default::default())),
     }
 }
 
@@ -418,10 +432,81 @@ fn project_patch_stmt(
         .filter(projects::Column::DeletedAt.is_null()))
 }
 
+/// Record a project identifier rename in `project_identifier_history`
+/// inside the caller's transaction (`OPENDASH-510`).
+///
+/// Identifiers are compared after trimming and upper-casing (matching
+/// project identifier validation). A no-op (equal or empty) writes
+/// nothing and returns `Ok(false)`.
+pub async fn record_identifier_rename(
+    db: &impl ConnectionTrait,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    old_identifier: &str,
+    new_identifier: &str,
+    changed_at: DateTime<Utc>,
+    changed_by_id: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let old_norm = old_identifier.trim().to_uppercase();
+    let new_norm = new_identifier.trim().to_uppercase();
+    if old_norm.is_empty() || new_norm.is_empty() || old_norm == new_norm {
+        return Ok(false);
+    }
+    let row = project_identifier_history::ActiveModel {
+        id: Set(Uuid::new_v4()),
+        workspace_id: Set(workspace_id),
+        project_id: Set(project_id),
+        old_identifier: Set(old_norm),
+        new_identifier: Set(new_norm),
+        changed_at: Set(changed_at.into()),
+        changed_by_id: Set(changed_by_id),
+    };
+    project_identifier_history::Entity::insert(row)
+        .exec_without_returning(db)
+        .await
+        .map_err(into_sqlx)?;
+    Ok(true)
+}
+
+/// True when `candidate` is a retired `old_identifier` in
+/// `project_identifier_history` for `project_id` (`OPENDASH-510`).
+///
+/// Always scoped by `project_id` (never by identifier text alone) so a
+/// reused identifier belonging to another project in the same workspace
+/// never matches. Follows rename chains `AA -> BB -> CC` because every
+/// step inserts a row for `project_id` with its retired `old_identifier`.
+pub async fn project_had_identifier(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+    candidate: &str,
+) -> Result<bool, sqlx::Error> {
+    if candidate.is_empty() {
+        return Ok(false);
+    }
+    let upper = candidate.to_uppercase();
+    let hit: Option<Uuid> = project_identifier_history::Entity::find()
+        .select_only()
+        .column(project_identifier_history::Column::Id)
+        .filter(project_identifier_history::Column::ProjectId.eq(project_id))
+        .filter(
+            Expr::expr(Func::upper(Expr::col(
+                project_identifier_history::Column::OldIdentifier,
+            )))
+            .eq(upper),
+        )
+        .limit(1)
+        .into_tuple()
+        .one(db)
+        .await
+        .map_err(into_sqlx)?;
+    Ok(hit.is_some())
+}
+
 /// The PATCH write (`ProjectUpdateSerializer.update` + `Project.save`,
 /// `views/project.py`): the audit pair plus one assignment per
 /// provided field. Conflict arms stay at the driver (23505 → the 409
-/// name body).
+/// name body). When `identifier` changes, records the rename in
+/// `project_identifier_history` in the same transaction.
 pub async fn apply_project_patch(
     db: &impl ConnectionTrait,
     sets: &[ProjectPatchSet],
@@ -429,11 +514,48 @@ pub async fn apply_project_patch(
     actor: Uuid,
     id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    project_patch_stmt(sets, now, actor, id)?
+    let new_identifier = sets.iter().find_map(|s| {
+        if s.column == "identifier" {
+            match &s.value {
+                ProjectPatchBind::Str(v) => Some(v.as_str()),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    });
+    let before: Option<(Uuid, String)> = if new_identifier.is_some() {
+        projects::Entity::find()
+            .select_only()
+            .columns([projects::Column::WorkspaceId, projects::Column::Identifier])
+            .filter(projects::Column::Id.eq(id))
+            .filter(projects::Column::DeletedAt.is_null())
+            .into_tuple()
+            .one(db)
+            .await
+            .map_err(into_sqlx)?
+    } else {
+        None
+    };
+    let updated = project_patch_stmt(sets, now, actor, id)?
         .exec(db)
         .await
-        .map(|_| ())
-        .map_err(into_sqlx)
+        .map_err(into_sqlx)?;
+    if updated.rows_affected > 0 {
+        if let (Some((workspace_id, old_identifier)), Some(new_ident)) = (before, new_identifier) {
+            record_identifier_rename(
+                db,
+                workspace_id,
+                id,
+                &old_identifier,
+                new_ident,
+                now,
+                Some(actor),
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// `DELETE workspaces/<slug>/projects/<pk>/` (`views/project.py:480-508`,
@@ -557,6 +679,9 @@ pub struct ProjectUpdate<'a> {
     pub default_executor: &'a str,
     pub dedicated_runner_lost_action: &'a str,
     pub members_can_edit_states: bool,
+    /// `Project.default_work_type` (PDASHOSS01-234): `None` when the
+    /// request omitted the field, so the column is left as stored.
+    pub default_work_type: Option<&'a str>,
     pub workspace_id: Uuid,
     pub deleted_at: Option<DateTime<Utc>>,
     pub updated_at: DateTime<Utc>,
@@ -564,11 +689,15 @@ pub struct ProjectUpdate<'a> {
     pub created_by: Option<Uuid>,
 }
 
-/// The app PATCH/PUT statement: all 44 setter columns for one row.
+/// The app PATCH/PUT statement: the 45 setter columns for one row, plus
+/// `default_work_type` when the request supplied it.
 fn project_update_stmt(project_id: Uuid, upd: &ProjectUpdate<'_>) -> UpdateMany<projects::Entity> {
     use projects::Column as C;
-    projects::Entity::update_many()
-        .col_expr(C::Name, Expr::value(upd.name))
+    let mut stmt = projects::Entity::update_many();
+    if let Some(work_type) = upd.default_work_type {
+        stmt = stmt.col_expr(C::DefaultWorkType, Expr::value(work_type));
+    }
+    stmt.col_expr(C::Name, Expr::value(upd.name))
         .col_expr(C::Description, Expr::value(upd.description))
         .col_expr(
             C::DescriptionText,
@@ -647,18 +776,41 @@ fn project_update_stmt(project_id: Uuid, upd: &ProjectUpdate<'_>) -> UpdateMany<
 }
 
 /// The app project PATCH/PUT write (`ProjectSerializer.update()` +
-/// `save()`): all 44 setter columns for one row. Runs on the
+/// `save()`): all setter columns for one row. Runs on the
 /// caller's connection (the update tx also holds the default-clear).
+/// When `identifier` changes, records the rename in
+/// `project_identifier_history` in the same transaction.
 pub async fn apply_update(
     db: &impl ConnectionTrait,
     project_id: Uuid,
     upd: &ProjectUpdate<'_>,
 ) -> Result<(), sqlx::Error> {
-    project_update_stmt(project_id, upd)
+    let old_identifier: Option<String> = projects::Entity::find_by_id(project_id)
+        .select_only()
+        .column(projects::Column::Identifier)
+        .into_tuple()
+        .one(db)
+        .await
+        .map_err(into_sqlx)?;
+    let updated = project_update_stmt(project_id, upd)
         .exec(db)
         .await
-        .map(|_| ())
-        .map_err(into_sqlx)
+        .map_err(into_sqlx)?;
+    if updated.rows_affected > 0 {
+        if let Some(old_ident) = old_identifier {
+            record_identifier_rename(
+                db,
+                upd.workspace_id,
+                project_id,
+                &old_ident,
+                upd.identifier,
+                upd.updated_at,
+                Some(*upd.updated_by),
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -727,6 +879,35 @@ pub async fn unarchive(
     actor_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     stamp_archived_at(db, project_id, None, now, actor_id).await
+}
+
+/// NEWPIDASH-239: disable every live scheduler binding of a project
+/// (`scheduler_bindings.enabled = false` plus the save stamps). Runs in
+/// the caller's transaction beside the `archived_at` stamp, so the two
+/// commit or roll back together. Bindings stay installed (no uninstall
+/// or delete) and the workspace-level `schedulers` definitions are
+/// untouched. Already-disabled rows are left alone (no `updated_at`
+/// bump). Returns the rows disabled.
+pub async fn disable_project_bindings(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+    now: DateTime<Utc>,
+    actor_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    scheduler_bindings::Entity::update_many()
+        .col_expr(scheduler_bindings::Column::Enabled, Expr::value(false))
+        .col_expr(scheduler_bindings::Column::UpdatedAt, Expr::value(now))
+        .col_expr(
+            scheduler_bindings::Column::UpdatedById,
+            Expr::value(Some(actor_id)),
+        )
+        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
+        .filter(scheduler_bindings::Column::Enabled.eq(true))
+        .filter(scheduler_bindings::Column::DeletedAt.is_null())
+        .exec(db)
+        .await
+        .map(|done| done.rows_affected)
+        .map_err(into_sqlx)
 }
 
 /// `WorkspaceFileAssetEndpoint.entity_asset_save`
@@ -885,6 +1066,11 @@ fn seed_project_row(id: Uuid, p: &SeedProject<'_>) -> projects::ActiveModel {
         default_agent_executor: Set(p.default_agent_executor.to_owned()),
         members_can_edit_states: Set(true),
         dedicated_runner_lost_action: Set(DEDICATED_RUNNER_LOST_ACTION_DEFAULT.to_owned()),
+        // `Project.save()` fills a blank one from the repo binding; the
+        // seed's repo_url is empty, so `general`.
+        default_work_type: Set("general".to_owned()),
+        // All-defaults bag (NEWPIDASH-278).
+        settings: Set(Value::Object(Default::default())),
     }
 }
 
@@ -970,6 +1156,11 @@ fn demo_project_row(id: Uuid, p: &DemoProject<'_>) -> projects::ActiveModel {
         agent_ticking_enabled: Set(true),
         default_agent_executor: Set(p.default_agent_executor.to_owned()),
         dedicated_runner_lost_action: Set(DEDICATED_RUNNER_LOST_ACTION_DEFAULT.to_owned()),
+        // `Project.save()` fills a blank one from the repo binding; the
+        // dummy project has no repo_url, so `general`.
+        default_work_type: Set("general".to_owned()),
+        // All-defaults bag (NEWPIDASH-278).
+        settings: Set(Value::Object(Default::default())),
         ..Default::default()
     }
 }
@@ -2175,9 +2366,10 @@ pub mod states {
     use pidash_db::entity::states as tbl;
 
     /// One state row: every column without a DB default. The app
-    /// endpoint passes `is_triage == false`, no externals and no
-    /// `updated_by`; the v1 endpoint passes its validated values. Both
-    /// store the one row shape.
+    /// endpoint passes `is_triage == false` (and `is_hidden == false` —
+    /// hidden states are never created through the app API), no
+    /// externals and no `updated_by`; the v1 endpoint passes its
+    /// validated values. Both store the one row shape.
     pub struct NewState<'a> {
         pub project_id: Uuid,
         pub workspace_id: Uuid,
@@ -2189,6 +2381,7 @@ pub mod states {
         pub sequence: f64,
         pub group: &'a str,
         pub is_triage: bool,
+        pub is_hidden: bool,
         pub default: bool,
         pub external_source: Option<&'a str>,
         pub external_id: Option<&'a str>,
@@ -2214,6 +2407,7 @@ pub mod states {
             sequence: Set(s.sequence),
             group: Set(s.group.to_owned()),
             is_triage: Set(s.is_triage),
+            is_hidden: Set(s.is_hidden),
             default: Set(s.default),
             external_source: Set(s.external_source.map(str::to_owned)),
             external_id: Set(s.external_id.map(str::to_owned)),
@@ -2235,20 +2429,21 @@ pub mod states {
         Ok(id)
     }
 
-    /// The default-flip side effect (`state.py:21-22`):
+    /// The default-flip side effect (`api/serializers/state.py:22`):
     /// `State.objects.filter(project_id=...).update(default=False)`.
     ///
     /// The queryset starts from `StateManager.get_queryset`, which is the
     /// soft-delete filter (`deleted_at IS NULL`, `db/mixins.py:49-51`) plus
-    /// the triage exclusion (`db/models/state.py:82-84`) — so triage and
-    /// soft-deleted siblings keep their `default`. Moved from
-    /// `v1_projects::ser_workflow` (PIDASHCONV-1630).
+    /// the triage and hidden exclusions (`db/models/state.py:104-110`) —
+    /// so triage, hidden and soft-deleted siblings keep their `default`.
+    /// Moved from `v1_projects::ser_workflow` (PIDASHCONV-1630).
     pub(crate) fn clear_project_defaults_stmt(project_id: Uuid) -> UpdateMany<tbl::Entity> {
         tbl::Entity::update_many()
             .col_expr(tbl::Column::Default, Expr::value(false))
             .filter(tbl::Column::ProjectId.eq(project_id))
             .filter(tbl::Column::DeletedAt.is_null())
             .filter(tbl::Column::Group.ne("triage"))
+            .filter(tbl::Column::IsHidden.eq(false))
     }
 
     /// Clear `default` on every sibling state in the project
@@ -2268,8 +2463,8 @@ pub mod states {
     }
 
     /// One `DEFAULT_STATES` row: `description`/`slug` `\"\"`,
-    /// `is_triage` false, nullables `NULL` (`bulk_create` calls no
-    /// `save()`).
+    /// `is_triage` false, `is_hidden` from the seed tuple, nullables
+    /// `NULL` (`bulk_create` calls no `save()`).
     pub struct NewDefaultState<'a> {
         pub project_id: Uuid,
         pub workspace_id: Uuid,
@@ -2278,6 +2473,7 @@ pub mod states {
         pub sequence: f64,
         pub group: &'a str,
         pub default: bool,
+        pub is_hidden: bool,
         pub created_by: Uuid,
         pub now: DateTime<Utc>,
     }
@@ -2299,6 +2495,7 @@ pub mod states {
             sequence: Set(s.sequence),
             group: Set(s.group.to_owned()),
             is_triage: Set(false),
+            is_hidden: Set(s.is_hidden),
             default: Set(s.default),
             external_source: Set(None),
             external_id: Set(None),
@@ -2321,7 +2518,7 @@ pub mod states {
 
     /// The intake triage row: `name 'Triage'`, `description ''`,
     /// `slug 'triage'`, `color '#4E5355'`, `group 'triage'`,
-    /// `default`/`is_triage` false, externals `NULL`.
+    /// `default`/`is_triage`/`is_hidden` false, externals `NULL`.
     fn triage_row(
         id: Uuid,
         project_id: Uuid,
@@ -2347,6 +2544,7 @@ pub mod states {
             sequence: Set(sequence),
             group: Set("triage".to_owned()),
             is_triage: Set(false),
+            is_hidden: Set(false),
             default: Set(false),
             external_source: Set(None),
             external_id: Set(None),
@@ -2386,7 +2584,7 @@ pub mod states {
 
     /// The v1 state PATCH save (`views/state.py`): supplied fields only
     /// (merged driver-side), the slug recomputed unconditionally
-    /// (`db/models/state.py:132`), `updated_by` stamped (crum) plus
+    /// (`db/models/state.py:160`), `updated_by` stamped (crum) plus
     /// `updated_at` (auto_now). Conflict arms stay at the driver
     /// (unique violation → 400).
     pub struct SaveState<'a> {
@@ -2400,6 +2598,7 @@ pub mod states {
         pub sequence: f64,
         pub group: &'a str,
         pub is_triage: bool,
+        pub is_hidden: bool,
         pub default: bool,
         pub external_source: Option<&'a str>,
         pub external_id: Option<&'a str>,
@@ -2418,6 +2617,7 @@ pub mod states {
             .col_expr(C::Sequence, Expr::value(v.sequence))
             .col_expr(C::Group, Expr::value(v.group))
             .col_expr(C::IsTriage, Expr::value(v.is_triage))
+            .col_expr(C::IsHidden, Expr::value(v.is_hidden))
             .col_expr(C::Default, Expr::value(v.default))
             .col_expr(C::ExternalSource, Expr::value(v.external_source))
             .col_expr(C::ExternalId, Expr::value(v.external_id))
@@ -2468,6 +2668,7 @@ pub mod states {
             sequence: Set(state.sequence),
             group: Set(state.group.to_owned()),
             is_triage: Set(false),
+            is_hidden: Set(false),
             default: Set(state.is_default),
             external_source: Set(None),
             external_id: Set(None),
@@ -2514,6 +2715,7 @@ pub mod states {
             description: Set(String::new()),
             slug: Set(String::new()),
             is_triage: Set(false),
+            is_hidden: Set(false),
             ..Default::default()
         })
         .exec_without_returning(db)
@@ -2603,7 +2805,7 @@ pub mod states {
     /// `StateViewSet.mark_as_default` (`state/base.py:111-119`): the
     /// clear leg — plain `.update()`, no `updated_at`/`updated_by`
     /// touch (queryset updates bypass `save()`). Clears every live
-    /// non-triage default in the project.
+    /// non-triage, non-hidden default in the project.
     pub async fn clear_defaults(
         db: &impl ConnectionTrait,
         slug: &str,
@@ -2616,6 +2818,7 @@ pub mod states {
             .filter(tbl::Column::Default.eq(true))
             .filter(tbl::Column::DeletedAt.is_null())
             .filter(tbl::Column::Group.ne("triage"))
+            .filter(tbl::Column::IsHidden.eq(false))
             .exec(db)
             .await
             .map(|_| ())
@@ -2624,7 +2827,7 @@ pub mod states {
 
     /// `StateViewSet.mark_as_default` (`state/base.py:111-119`): the
     /// set leg — same scoping plus the `pk`. Marks one live
-    /// non-triage state the default.
+    /// non-triage, non-hidden state the default.
     pub async fn mark_default(
         db: &impl ConnectionTrait,
         slug: &str,
@@ -2638,6 +2841,7 @@ pub mod states {
             .filter(tbl::Column::Id.eq(state_id))
             .filter(tbl::Column::DeletedAt.is_null())
             .filter(tbl::Column::Group.ne("triage"))
+            .filter(tbl::Column::IsHidden.eq(false))
             .exec(db)
             .await
             .map(|_| ())
@@ -2706,13 +2910,14 @@ mod tests {
             "\"members_can_edit_states\"",
             "\"agent_test_default_interval_seconds\"",
             "\"dedicated_runner_lost_action\"",
+            "\"settings\"",
         ] {
             assert!(insert.contains(column), "{column} named in {insert}");
         }
         assert_eq!(
             insert.matches(", ").count(),
-            2 * 46,
-            "47 columns, 47 values"
+            2 * 48,
+            "49 columns, 49 values"
         );
     }
 
@@ -2818,6 +3023,7 @@ mod tests {
             default_executor: "x",
             dedicated_runner_lost_action: "fail_to_backlog",
             members_can_edit_states: false,
+            default_work_type: Some("software"),
             workspace_id: ws,
             deleted_at: None,
             updated_at: now,
@@ -2827,9 +3033,30 @@ mod tests {
         let update = sql(&project_update_stmt(id, &upd));
         assert_eq!(
             update.matches(" = ").count(),
-            45 + 1,
-            "45 setters plus the id filter"
+            46 + 1,
+            "46 setters plus the id filter"
         );
+        assert!(update.contains("\"default_work_type\" = 'software'"));
+        // An omitted work type writes nothing, so a concurrent write
+        // to the column is not overwritten with the pre-tx read; an
+        // explicit blank is still a write.
+        let omitted = sql(&project_update_stmt(
+            id,
+            &ProjectUpdate {
+                default_work_type: None,
+                ..upd
+            },
+        ));
+        assert_eq!(omitted.matches(" = ").count(), 45 + 1);
+        assert!(!omitted.contains("default_work_type"));
+        let blank = sql(&project_update_stmt(
+            id,
+            &ProjectUpdate {
+                default_work_type: Some(""),
+                ..upd
+            },
+        ));
+        assert!(blank.contains("\"default_work_type\" = ''"));
         assert!(update.contains(&format!("\"created_by_id\" = '{actor}'")));
         assert!(update.contains("\"deleted_at\" = NULL"));
         assert!(update.ends_with(&format!("WHERE \"projects\".\"id\" = '{id}'")));
@@ -3115,7 +3342,7 @@ mod tests {
             flip,
             format!(
                 "UPDATE \"states\" SET \"default\" = FALSE WHERE \"states\".\"project_id\" = \
-                 '{project}' AND \"states\".\"deleted_at\" IS NULL AND \"states\".\"group\" <> 'triage'"
+                 '{project}' AND \"states\".\"deleted_at\" IS NULL AND \"states\".\"group\" <> 'triage' AND \"states\".\"is_hidden\" = FALSE"
             )
         );
     }
@@ -3130,6 +3357,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp project_identifier_history");
         let id = Uuid::new_v4();
         let ws = Uuid::new_v4();
         let t0: DateTime<Utc> = "2026-10-28T12:00:00+00:00".parse().expect("T0");
@@ -3141,10 +3372,11 @@ mod tests {
              guest_view_all_features, archive_in, close_in, logo_props, is_default, timezone, \
              repo_url, base_branch, agent_default_interval_seconds, agent_default_max_ticks, \
              agent_review_default_interval_seconds, agent_test_default_interval_seconds, \
-             agent_ticking_enabled, default_agent_executor, members_can_edit_states) \
+             agent_ticking_enabled, default_agent_executor, members_can_edit_states, \
+             dedicated_runner_lost_action, default_work_type, settings) \
              VALUES ($1, $2, $2, 'Bind', '', 2, $3, 'BIND', false, false, false, true, false, \
              false, false, false, 30, 30, '{}', false, 'UTC', $4, $5, 60, 10, 60, 60, true, \
-             'local_runner', true)",
+             'local_runner', true, 'fail_to_backlog', 'general', '{}')",
         )
         .bind(id)
         .bind(t0)
@@ -3252,10 +3484,17 @@ mod tests {
         agent_review_default_interval_seconds INTEGER NOT NULL,
         agent_test_default_interval_seconds INTEGER NOT NULL,
         agent_ticking_enabled BOOLEAN NOT NULL, default_agent_executor TEXT NOT NULL,
-        members_can_edit_states BOOLEAN NOT NULL)";
+        members_can_edit_states BOOLEAN NOT NULL,
+        dedicated_runner_lost_action TEXT NOT NULL, default_work_type TEXT NOT NULL,
+        settings JSONB NOT NULL)";
 
     const WORKSPACES_DDL: &str = "CREATE TEMPORARY TABLE workspaces (
         id UUID PRIMARY KEY, slug TEXT NOT NULL)";
+
+    const IDENTIFIER_HISTORY_DDL: &str = "CREATE TEMPORARY TABLE project_identifier_history (
+        id UUID PRIMARY KEY, workspace_id UUID NOT NULL, project_id UUID NOT NULL,
+        old_identifier TEXT NOT NULL, new_identifier TEXT NOT NULL,
+        changed_at TIMESTAMPTZ NOT NULL, changed_by_id UUID)";
 
     const PMEMBERS_DDL: &str = "CREATE TEMPORARY TABLE project_members (
         id UUID PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
@@ -3279,7 +3518,7 @@ mod tests {
         project_id UUID NOT NULL, workspace_id UUID NOT NULL, name TEXT NOT NULL,
         description TEXT NOT NULL, color TEXT NOT NULL, slug TEXT NOT NULL,
         sequence DOUBLE PRECISION NOT NULL, \"group\" TEXT NOT NULL,
-        is_triage BOOLEAN NOT NULL, \"default\" BOOLEAN NOT NULL,
+        is_triage BOOLEAN NOT NULL, is_hidden BOOLEAN NOT NULL, \"default\" BOOLEAN NOT NULL,
         external_source TEXT, external_id TEXT)";
 
     fn props() -> serde_json::Value {
@@ -3339,6 +3578,7 @@ mod tests {
             default_executor: "local_runner",
             dedicated_runner_lost_action: "fail_to_backlog",
             members_can_edit_states: true,
+            default_work_type: "software",
             created_by: actor,
             created_at: now,
             updated_at: now,
@@ -3357,6 +3597,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp project_identifier_history");
         let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
         let ws = Uuid::new_v4();
         let actor = Uuid::new_v4();
@@ -3412,6 +3656,10 @@ mod tests {
             .execute(&pool)
             .await
             .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp project_identifier_history");
         let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
         let ws = Uuid::new_v4();
         let actor = Uuid::new_v4();
@@ -3469,6 +3717,7 @@ mod tests {
             default_executor: "x",
             dedicated_runner_lost_action: "fail_to_backlog",
             members_can_edit_states: false,
+            default_work_type: Some("software"),
             workspace_id: ws,
             deleted_at: None,
             updated_at: now,
@@ -3476,6 +3725,28 @@ mod tests {
             created_by: Some(actor),
         };
         apply_update(&db, id, &upd).await.expect("update");
+        let hist: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT old_identifier, new_identifier, changed_by_id \
+             FROM project_identifier_history WHERE project_id = $1",
+        )
+        .bind(id)
+        .fetch_all(&pool)
+        .await
+        .expect("history rows");
+        assert_eq!(
+            hist,
+            vec![("WEB".to_owned(), "REN".to_owned(), Some(actor))]
+        );
+        // Re-applying the same identifier is a no-op for the rename log.
+        apply_update(&db, id, &upd).await.expect("no-op update");
+        let hist_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM project_identifier_history WHERE project_id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("history count");
+        assert_eq!(hist_count, 1);
         let row: (String, String, bool, i32, String) = sqlx::query_as(
             "SELECT name, identifier, module_view, archive_in, repo_url FROM projects WHERE id = $1",
         )
@@ -4389,6 +4660,7 @@ mod tests {
             sequence: 25000.0,
             group: "unstarted",
             is_triage: false,
+            is_hidden: false,
             default: false,
             external_source: None,
             external_id: None,
@@ -4428,6 +4700,7 @@ mod tests {
             sequence: 15000.0,
             group: "backlog",
             default: true,
+            is_hidden: false,
             created_by: actor,
             now,
         };
@@ -4544,6 +4817,7 @@ mod tests {
             sequence: state.sequence,
             group: state.group,
             is_triage: state.is_triage,
+            is_hidden: state.is_hidden,
             default: state.default,
             external_source: state.external_source,
             external_id: state.external_id,
@@ -4564,8 +4838,150 @@ mod tests {
             sequence: state.sequence,
             group: state.group,
             default: state.default,
+            is_hidden: state.is_hidden,
             created_by: state.created_by,
             now: state.now,
         }
+    }
+
+    /// OPENDASH-510: renaming via `apply_project_patch` writes one
+    /// history row; no-op updates (same identifier or identifier omitted)
+    /// write none; chains `AA -> BB -> CC` record every step; lookups are
+    /// scoped strictly to `project_id` so another project's identifiers
+    /// (current or retired) never match.
+    #[tokio::test]
+    async fn live_identifier_rename_history_chain_and_project_scoping() {
+        let Some(pool) = scratch_pool().await else {
+            return;
+        };
+        let db = sea_orm_connection(&pool);
+        sqlx::query(PROJECTS_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp projects");
+        sqlx::query(IDENTIFIER_HISTORY_DDL)
+            .execute(&pool)
+            .await
+            .expect("temp history");
+
+        let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
+        let ws = Uuid::new_v4();
+        let actor = Uuid::new_v4();
+        let logo = serde_json::json!({});
+
+        let mut p1_seed = new_project(ws, actor, now, &logo);
+        p1_seed.identifier = "AA";
+        let p1 = create(&pool, &p1_seed).await.expect("create p1");
+
+        let mut p2_seed = new_project(ws, actor, now, &logo);
+        p2_seed.name = "Other";
+        p2_seed.identifier = "OTHER";
+        let p2 = create(&pool, &p2_seed).await.expect("create p2");
+
+        // No-op patch (identifier omitted): 0 rows.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "name".to_owned(),
+                value: ProjectPatchBind::Str("Website 2".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("patch name only");
+        // No-op patch (same identifier, different case): 0 rows.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("aa".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("patch same ident");
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM project_identifier_history WHERE project_id = $1",
+        )
+        .bind(p1)
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+        assert_eq!(count, 0);
+
+        // Chain AA -> BB -> CC on p1.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("BB".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("AA -> BB");
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("CC".to_owned()),
+            }],
+            now,
+            actor,
+            p1,
+        )
+        .await
+        .expect("BB -> CC");
+
+        // p2 reuses AA and later renames AA -> DD.
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("AA".to_owned()),
+            }],
+            now,
+            actor,
+            p2,
+        )
+        .await
+        .expect("OTHER -> AA");
+        apply_project_patch(
+            &db,
+            &[ProjectPatchSet {
+                column: "identifier".to_owned(),
+                value: ProjectPatchBind::Str("DD".to_owned()),
+            }],
+            now,
+            actor,
+            p2,
+        )
+        .await
+        .expect("AA -> DD");
+
+        // p1 history accepts AA and BB, rejects OTHER / DD / UNKNOWN.
+        assert!(project_had_identifier(&db, p1, "AA").await.expect("p1 AA"));
+        assert!(project_had_identifier(&db, p1, "BB").await.expect("p1 BB"));
+        assert!(!project_had_identifier(&db, p1, "OTHER")
+            .await
+            .expect("p1 OTHER"));
+        assert!(!project_had_identifier(&db, p1, "DD").await.expect("p1 DD"));
+        assert!(!project_had_identifier(&db, p1, "UNKNOWN")
+            .await
+            .expect("p1 UNKNOWN"));
+
+        // p2 history accepts OTHER and AA, rejects p1's BB and CC.
+        assert!(project_had_identifier(&db, p2, "OTHER")
+            .await
+            .expect("p2 OTHER"));
+        assert!(project_had_identifier(&db, p2, "AA").await.expect("p2 AA"));
+        assert!(!project_had_identifier(&db, p2, "BB").await.expect("p2 BB"));
+        assert!(!project_had_identifier(&db, p2, "CC").await.expect("p2 CC"));
     }
 }

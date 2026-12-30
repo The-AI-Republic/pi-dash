@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat event transport (NEWFRONT-549, RUN-032): the web default opens the
 // session's SSE feed through the platform stream, parses `chat.event`
 // frames against the contract, and reports unreadable frames and broken
 // channels without duplicating frames.
-import type { ApiClient, ChatEvent } from "@pidash/api-client";
+import type { ApiClient, ChatEvent } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { platform, type EventStream, type StreamInit, type StreamMessage } from "../../../core/platform/index.js";

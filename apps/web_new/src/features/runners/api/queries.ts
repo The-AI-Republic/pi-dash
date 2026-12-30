@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runners reads (NEWFRONT-540, RUN-002/RUN-004/RUN-012). The overview table
@@ -7,7 +7,7 @@
 // but carry their own polling cadence. Pods poll slower than runners.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { listPods, listRunners, type ApiClient } from "@pidash/api-client";
+import { listPods, listRunners, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys, type RunnersScope } from "./keys.js";
@@ -30,7 +30,7 @@ export function runnersQueryOptions(
 ) {
   return queryOptions({
     queryKey: runnersKeys.list(workspaceSlug, projectId),
-    // Engines are listed beside own-agent runners (built-in engine design
+    // Engines are listed beside own-agent runners (Pi Dash Agent design
     // §11); older servers hide them unless asked.
     queryFn: () =>
       listRunners(

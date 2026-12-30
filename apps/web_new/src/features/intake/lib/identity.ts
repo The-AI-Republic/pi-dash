@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The intake system identity (parity/specs/intake.md INT-006). Rows the
@@ -9,7 +9,7 @@
 // (Decisions Q10); until a server field exists the predicate compares
 // against this one named address, which the parity seed's intake user
 // carries.
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 /**
  * The intake system identity's address. The parity fixtures create the

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One cycle row: the name links the detail address, then the ring,
@@ -16,7 +16,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -113,6 +113,25 @@ describe("CycleRow", async () => {
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("href", `/acme/projects/${CYCLES_PROJECT_ID}/cycles/${CYCLES_CYCLE_ID}`);
     expect(link).toHaveTextContent("Cycle 7");
+  });
+
+  it("opens the peek from the row body when the cycle is archived instead of linking", async () => {
+    const onPeek = vi.fn();
+    await renderRow({ cycle: upcomingRow({ name: "Archived alpha", archived_at: "2026-03-01T00:00:00Z" }), onPeek });
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    const bodyButton = screen.getByText("Archived alpha").closest("button");
+    expect(bodyButton).not.toBeNull();
+    fireEvent.click(bodyButton as HTMLElement);
+    expect(onPeek).toHaveBeenCalledWith(CYCLES_CYCLE_ID);
+  });
+
+  it("keeps the live row a link that does not call onPeek", async () => {
+    const onPeek = vi.fn();
+    await renderRow({ cycle: upcomingRow({ name: "Live alpha", archived_at: null }), onPeek });
+    const link = screen.getByRole("link");
+    expect(link).toHaveTextContent("Live alpha");
+    expect(link).toHaveAttribute("href", `/acme/projects/${CYCLES_PROJECT_ID}/cycles/${CYCLES_CYCLE_ID}`);
+    expect(onPeek).not.toHaveBeenCalled();
   });
 
   it("shows the ring, marker, dates, count, and creator plus assignees on upcoming rows", async () => {

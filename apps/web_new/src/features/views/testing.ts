@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Views test fixtures. Tests only; never imported by production code.
 
-import type { SavedView, TransportResponse, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, TransportResponse, WorkspaceMember } from "@open-dash/api-client";
 
 export const VIEWS_OWNER_ID = "423e4567-e89b-12d3-a456-426614174003";
 
@@ -46,6 +46,49 @@ export function makeMember(memberId: string = VIEWS_OWNER_ID): WorkspaceMember {
       is_bot: false,
     },
     role: 15,
+  };
+}
+
+export function makeMemberWithName(memberId: string, displayName: string): WorkspaceMember {
+  const base = makeMember(memberId);
+  return {
+    ...base,
+    member: {
+      ...base.member,
+      display_name: displayName,
+      first_name: displayName.split(" ")[0] ?? displayName,
+      last_name: displayName.split(" ").slice(1).join(" ") ?? "",
+    },
+  };
+}
+
+export interface ProjectMemberRow {
+  id: string;
+  role: number;
+  member: string;
+  project: string;
+  original_role: number;
+  created_at: string;
+}
+
+let __pmCounter = 0;
+
+export function makeProjectMember(
+  userId: string,
+  projectId: string = "223e4567-e89b-12d3-a456-426614174001",
+  overrides: Partial<ProjectMemberRow> = {}
+): ProjectMemberRow {
+  // Valid UUID v4-shaped row for each membership; the filter key is `member`.
+  __pmCounter += 1;
+  const id = `10000000-0000-4000-8000-${String(__pmCounter).padStart(12, "0")}`;
+  return {
+    id,
+    role: 15,
+    member: userId,
+    project: projectId,
+    original_role: 15,
+    created_at: "2026-01-01T00:00:00.000Z",
+    ...overrides,
   };
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Members reads (PSET-018/027): the query keys stay under the workspace
@@ -7,7 +7,7 @@
 // carries the server message with a fallback.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import { ApiError, type ProjectMemberList, type WorkspaceMemberList } from "@pidash/api-client";
+import { ApiError, type ProjectMemberList, type WorkspaceMemberList } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,8 +20,8 @@ const { contractMocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 

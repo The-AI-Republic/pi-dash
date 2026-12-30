@@ -12,8 +12,15 @@ on:
             - "review_requested"
             - "reopened"
 
+# A new push to a PR cancels its older run. Other events get a group of
+# their own (run_id), so they run exactly as before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
     license-check:
+        if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
         name: Copy Right Check
         runs-on: ubuntu-latest
         steps:

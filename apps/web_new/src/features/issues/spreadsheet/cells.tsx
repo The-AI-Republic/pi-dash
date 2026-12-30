@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Spreadsheet property cells (parity/specs/issues.md §3, ISS-017/020).
@@ -8,7 +8,7 @@
 // The cell wrapper is focusable and carries the column key so arrow-key
 // navigation can find it by coordinates.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { DatePicker } from "../dropdowns/DatePicker.js";
@@ -40,7 +40,7 @@ import {
   ReadOnlyMembers,
   ReadOnlyProperty,
 } from "../readonly/ReadOnlyProperty.js";
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import { sheetCellId, type SheetColumn } from "./model.js";
 
 export interface SheetCellContext {

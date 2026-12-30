@@ -59,13 +59,15 @@ pub use envelopes::{
 };
 pub use keys::{decrement_stream_id, format_id, id_for_secs_ago, min_stream_id, split_id};
 pub use responses::{
-    dev_machine_mismatch_drf, dev_machine_mismatch_poll, json_parse_error_poll, machine_open_201,
-    method_not_allowed_drf, method_not_allowed_poll, no_content, poll_200, project_mismatch_drf,
-    protocol_version_unsupported_drf, runner_id_mismatch_drf, runner_id_mismatch_poll,
-    runner_open_201, runner_state_locked_drf, runner_state_locked_poll, session_evicted_poll,
-    unauthorized_drf, unauthorized_poll, HttpResponse, STATUS_BAD_REQUEST, STATUS_CONFLICT,
-    STATUS_CREATED, STATUS_FORBIDDEN, STATUS_METHOD_NOT_ALLOWED, STATUS_NO_CONTENT, STATUS_OK,
-    STATUS_SERVICE_UNAVAILABLE, STATUS_UNAUTHORIZED, STATUS_UPGRADE_REQUIRED,
+    dev_machine_merged_drf, dev_machine_merged_poll, dev_machine_mismatch_drf,
+    dev_machine_mismatch_poll, invalid_machine_fingerprint_drf, json_parse_error_poll,
+    machine_open_201, method_not_allowed_drf, method_not_allowed_poll, no_content, poll_200,
+    project_mismatch_drf, protocol_version_unsupported_drf, runner_id_mismatch_drf,
+    runner_id_mismatch_poll, runner_open_201, runner_state_locked_drf, runner_state_locked_poll,
+    session_evicted_poll, unauthorized_drf, unauthorized_poll, HttpResponse, STATUS_BAD_REQUEST,
+    STATUS_CONFLICT, STATUS_CREATED, STATUS_FORBIDDEN, STATUS_METHOD_NOT_ALLOWED,
+    STATUS_NO_CONTENT, STATUS_OK, STATUS_SERVICE_UNAVAILABLE, STATUS_UNAUTHORIZED,
+    STATUS_UPGRADE_REQUIRED,
 };
 
 use serde_json::Value;

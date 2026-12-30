@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
@@ -1950,6 +1950,9 @@ export default {
   "Use Pi Dash Cloud Agent by default": "Use Pi Dash Cloud Agent by default",
   "New work items run on the Cloud Agent — no machine required. Turn this off to default to this project's pod instead. Either way both remain selectable per work item.":
     "New work items run on the Cloud Agent — no machine required. Turn this off to default to this project's pod instead. Either way both remain selectable per work item.",
+  Tokens: "Tokens",
+  "Tokens reported across this issue's runs, including one still in progress. A run that ended before reporting usage counts as nothing, so treat this as a floor rather than a billing figure.":
+    "Tokens reported across this issue's runs, including one still in progress. A run that ended before reporting usage counts as nothing, so treat this as a floor rather than a billing figure.",
   "AI agent ticking": "AI agent ticking",
   "When off, no work item in this project is re-run on a timer. Human-started runs (Run AI, Comment & Run) still work.":
     "When off, no work item in this project is re-run on a timer. Human-started runs (Run AI, Comment & Run) still work.",

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Features import { edition } from here. The value comes from the single
@@ -34,7 +34,6 @@ export {
   ISSUE_DEDUPE_FLAG,
   OPENHUB_FREE_QUOTA_FLAG,
   PAGE_ASSISTANT_FLAG,
-  PAGE_MOVE_FLAG,
   PRICING_FREE_TOKENS_FLAG,
   SIDEBAR_TOGGLE_FLAG,
 } from "./types.js";
@@ -42,7 +41,6 @@ export {
   isAppRailEnabled,
   isOpenhubFreeQuotaEnabled,
   isPageAssistantEnabled,
-  isPageMoveEnabled,
   isPricingFreeTokensEnabled,
   isSidebarToggleEnabled,
 } from "./flags.js";
@@ -66,4 +64,4 @@ export {
   signedOutRootTarget,
   type PublicMarketingPath,
 } from "./routes.js";
-export { edition } from "@pidash/edition";
+export { edition } from "@open-dash/edition";

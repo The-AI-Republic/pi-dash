@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Warm-up on open (NEWFRONT-549, RUN-028): warm an open session, create
 // then warm when nothing is selected, never replace picked history, never
 // touch offline/revoked runners, and de-duplicate per runner.
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const contracts = vi.hoisted(() => ({ createChatSession: vi.fn(), warmChatSession: vi.fn() }));
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 

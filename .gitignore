@@ -94,7 +94,7 @@ tmp/
 ## packages
 dist
 .temp/
-deploy/selfhost/pi-dash-app/
+deploy/selfhost/open-dash-app/
 
 ## Storybook
 *storybook.log

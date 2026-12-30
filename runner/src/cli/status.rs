@@ -42,7 +42,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         },
     };
 
-    // The machine-level built-in engine state (design §4.3), from the
+    // The machine-level Open Dash Agent state (design §4.3), from the
     // daemon when it answers.
     let engine = if daemon.is_some() {
         engine_status(&socket).await
@@ -66,12 +66,12 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
             (Some(s), _) => {
                 s.print_compact();
                 if let Some(engine) = &engine {
-                    println!("{}", crate::cli::engine_cmd::describe_status(engine));
+                    println!("{}", crate::cli::pidash_agent_cmd::describe_status(engine));
                 }
                 if let Some(legacy) = &legacy_socket {
                     eprintln!(
                         "note: reached the daemon at legacy socket {} (started by an older \
-                         pidash); run `pidash restart` to move it to {}",
+                         pidash); run `opendash restart` to move it to {}",
                         legacy.display(),
                         socket.display()
                     );

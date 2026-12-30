@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board drag gesture (parity/specs/issues.md §5, ISS-037–040, ISS-043):
 // target tracking under the pointer, release and cancel, and the paced
 // auto-scroll of the board plus the hovered column.
 import { act, fireEvent, renderHook } from "@testing-library/react";
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

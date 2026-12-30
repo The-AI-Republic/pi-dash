@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics project scope (parity/specs/analytics.md §4, ANL-004).
@@ -7,7 +7,7 @@
 // route imports directly so this module's users stay off its chunk
 // (NEWFRONT-871). Nothing here touches React, the router, or the network.
 
-import type { Project } from "@pidash/api-client";
+import type { Project } from "@open-dash/api-client";
 
 import { normalizeAnalyticsScope } from "./search.js";
 

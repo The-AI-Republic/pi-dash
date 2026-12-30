@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Hero burn-down card (parity/specs/cycles.md §15, CYC-041): the
@@ -60,6 +60,7 @@ function renderCard(
     estimateType?: string | null;
     startDate?: string | null;
     endDate?: string | null;
+    projectTimeZone?: string;
     onMeasureChange?: (measure: HeroMeasure) => void;
   } = {}
 ): void {
@@ -71,6 +72,7 @@ function renderCard(
         cycleId={CYCLES_CYCLE_ID}
         startDate={props.startDate ?? "2026-10-01T00:00:00Z"}
         endDate={props.endDate ?? "2026-10-31T00:00:00Z"}
+        projectTimeZone={props.projectTimeZone ?? "UTC"}
         measure={props.measure ?? "issues"}
         estimatesEnabled={props.estimatesEnabled ?? true}
         estimateType={props.estimateType ?? "points"}
@@ -135,6 +137,7 @@ describe("HeroBurndownCard", () => {
           cycleId={CYCLES_CYCLE_ID}
           startDate={null}
           endDate={null}
+          projectTimeZone="UTC"
           measure="issues"
           estimatesEnabled={true}
           estimateType="points"
@@ -166,6 +169,7 @@ describe("HeroBurndownCard", () => {
           cycleId={CYCLES_CYCLE_ID}
           startDate="2026-10-01T00:00:00Z"
           endDate="2026-10-31T00:00:00Z"
+          projectTimeZone="UTC"
           measure="issues"
           estimatesEnabled={true}
           estimateType="points"
@@ -185,6 +189,7 @@ describe("HeroBurndownCard", () => {
           cycleId={CYCLES_CYCLE_ID}
           startDate="2026-10-01T00:00:00Z"
           endDate="2026-10-31T00:00:00Z"
+          projectTimeZone="UTC"
           measure="issues"
           estimatesEnabled={true}
           estimateType="points"

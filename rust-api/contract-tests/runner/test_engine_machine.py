@@ -19,7 +19,7 @@ pytestmark = pytest.mark.contract
 
 MACHINE_KEYS = [
     "id", "host_label", "label", "visibility", "provisioning",
-    "runner_count", "online_runner_count", "control_online",
+    "runner_count", "online_runner_count", "control_online", "status",
     "engine_paused_by_owner", "engine_auto_pause_reason", "engine_paused",
     "engine_team_runs", "engine_sign_in_state", "engine_credential_expires_at",
     "engine_state", "engine_state_reported_at", "merged_into",
@@ -152,12 +152,32 @@ def test_daemon_machine_get_shape(settings, seeder, daemon_world):
     assert "online_runner_count" not in body
     assert "last_heartbeat_at" not in body
     assert body["control_online"] is False
+    assert body["status"] == "registered"
     assert body["id"] == machine["id"]
     assert "runners" in body and isinstance(body["runners"], list)
     for key in MACHINE_KEYS:
         if key in ("runner_count", "online_runner_count", "last_heartbeat_at"):
             continue
         assert key in body, key
+
+    # Opening a live control session makes daemon GET/PATCH report online.
+    seeder.db.execute(
+        "INSERT INTO machine_session (id, dev_machine_id, protocol_version, created_at, last_seen_at, revoked_at, revoked_reason) "
+        "VALUES (%s, %s, 4, now(), now(), NULL, '')",
+        (__import__("uuid").uuid4(), machine["id"]),
+    )
+    with bearer_client(settings.base_url, raw) as client:
+        live_get = client.get(f"{DAEMON}/dev-machines/{machine['id']}/")
+        assert live_get.status_code == 200, live_get.text
+        assert live_get.json()["control_online"] is True
+        assert live_get.json()["status"] == "online"
+        live_patch = client.patch(
+            f"{DAEMON}/dev-machines/{machine['id']}/",
+            json={"label": "Live Box"},
+        )
+        assert live_patch.status_code == 200, live_patch.text
+        assert live_patch.json()["control_online"] is True
+        assert live_patch.json()["status"] == "online"
 
 
 def test_daemon_machine_get_restricted_to_token_machine(settings, seeder, daemon_world):
@@ -368,7 +388,7 @@ def test_engine_unavailable_on_ce(settings, daemon_world, seeder):
     body = response.json()
     assert body["error"] == "engine_unavailable"
     assert body["reason_code"] in ("engine_disabled", "profile_unavailable")
-    assert body["error_description"] == "This Pi Dash instance cannot serve the built-in engine for this account."
+    assert body["error_description"] == "This Open Dash instance cannot serve the built-in engine for this account."
 
 
 def test_engine_byok_profile_reason_code(settings, daemon_world, seeder):
@@ -528,14 +548,14 @@ def test_merge_held_runs_finalize_fully(settings, user_client, seeder, daemon_wo
     # reset + post-commit re-apply refreshed them).
     held_id = str(__import__("uuid").uuid4())
     seeder.db.execute(
-        "INSERT INTO agent_run (id, workspace_id, owner_id, created_by_id, pod_id, runner_id, status, prompt, trigger, executor_kind, run_config, required_capabilities, thread_id, agent_metadata, tool_plan, usage, dispatch_attempts, error_details, llm_model, cancel_reason, phase_kind, terminal_hooks_applied_at, terminal_capacity_released_at, pin_kind, created_at) VALUES (%s,%s,%s,%s,%s,%s,'running','','direct','managed_runner','{}','[]','{}','{}','{}','{}',0,'{}','','','',now() - interval '1 day', now() - interval '1 day','locality', now())",
+        "INSERT INTO agent_run (id, workspace_id, owner_id, created_by_id, pod_id, runner_id, status, prompt, trigger, executor_kind, run_config, required_capabilities, thread_id, agent_metadata, tool_plan, usage, dispatch_attempts, error_details, llm_model, cancel_reason, phase_kind, terminal_hooks_applied_at, terminal_capacity_released_at, pin_kind, created_at, failure_reason) VALUES (%s,%s,%s,%s,%s,%s,'running','','direct','managed_runner','{}','[]','{}','{}','{}','{}',0,'{}','','','',now() - interval '1 day', now() - interval '1 day','locality', now(),'')",
         (held_id, daemon_world["workspace"]["id"], daemon_world["owner"]["id"], daemon_world["owner"]["id"], pod["id"], loser_id),
     )
     seeder._put("agent_run", held_id)
     # Queued managed run pinned to the loser in another pod.
     queued_id = str(__import__("uuid").uuid4())
     seeder.db.execute(
-        "INSERT INTO agent_run (id, workspace_id, owner_id, created_by_id, pod_id, pinned_runner_id, status, prompt, trigger, executor_kind, run_config, required_capabilities, thread_id, agent_metadata, tool_plan, usage, dispatch_attempts, error_details, llm_model, cancel_reason, phase_kind, pin_kind, created_at) VALUES (%s,%s,%s,%s,%s,%s,'queued','','direct','managed_runner','{}','[]','{}','{}','{}','{}',0,'{}','','','','locality',now())",
+        "INSERT INTO agent_run (id, workspace_id, owner_id, created_by_id, pod_id, pinned_runner_id, status, prompt, trigger, executor_kind, run_config, required_capabilities, thread_id, agent_metadata, tool_plan, usage, dispatch_attempts, error_details, llm_model, cancel_reason, phase_kind, pin_kind, created_at, failure_reason) VALUES (%s,%s,%s,%s,%s,%s,'queued','','direct','managed_runner','{}','[]','{}','{}','{}','{}',0,'{}','','','','locality',now(),'')",
         (queued_id, daemon_world["workspace"]["id"], daemon_world["owner"]["id"], daemon_world["owner"]["id"], other_pod["id"], loser_id),
     )
     seeder._put("agent_run", queued_id)

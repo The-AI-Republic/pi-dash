@@ -1,10 +1,10 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Estimates model (PSET-049, EST-005/006/009/010/012): active and
 // superseded selection, value labels, family capability filtering, the
 // starter sets and the per-value rules.
-import type { Estimate } from "@pidash/api-client";
+import type { Estimate } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

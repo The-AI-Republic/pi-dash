@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Worklog create control (parity/specs/issues.md §16, ISS-206, cloud
@@ -7,7 +7,7 @@
 // refused one keeps it open with the values intact. The parent gates
 // the mount on eligibility — this button always renders when mounted.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Timer } from "lucide-react";
 import * as React from "react";
 

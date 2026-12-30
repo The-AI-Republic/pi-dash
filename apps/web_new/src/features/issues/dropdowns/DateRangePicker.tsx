@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Date-range picker (parity/specs/issues.md §17, ISS-215). A merged
@@ -9,7 +9,7 @@
 // single-field writes (bug NEWFRONT-150). The bare DateRangeCalendar is
 // exported for surfaces that compose their own trigger.
 
-import { IconButton, Popover } from "@pidash/kit";
+import { IconButton, Popover } from "@open-dash/kit";
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import * as React from "react";
 

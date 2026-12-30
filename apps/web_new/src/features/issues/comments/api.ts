@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Comment data (parity/specs/issues.md §16, ISS-197–202). Reads go
@@ -24,7 +24,7 @@ import {
   type CommentAccess,
   type IssueComment,
   type IssueCommentPatch,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS, workspaceScope } from "../../../core/query/client.js";
@@ -58,9 +58,11 @@ export const COMMENT_FAILURE_FALLBACK = "Check your connection and try again.";
 /**
  * Drop every read that shows the issue's comments. The activity feed
  * keeps its own list of comment rows (ISS-194), so a comment write has to
- * refetch both or the timeline shows a stale set.
+ * refetch both or the timeline shows a stale set. The agent-status poll
+ * rides this too (ISS-164): a comment posted while a run is active joins
+ * the feed through the same cheap incremental refetch.
  */
-function invalidateCommentViews(queryClient: QueryClient, scope: CommentScope): Promise<void> {
+export function invalidateCommentViews(queryClient: QueryClient, scope: CommentScope): Promise<void> {
   return Promise.all([
     queryClient.invalidateQueries({
       queryKey: issueKeys.comments(scope.workspaceSlug, scope.projectId, scope.issueId),

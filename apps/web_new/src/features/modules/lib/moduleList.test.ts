@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The list model (MOD-001/002/008): addresses, the tab title, the one body
@@ -26,7 +26,7 @@ describe("addresses and title", () => {
     expect(MODULES_CRUMB).toBe("Modules");
     expect(modulesListHref("acme", "p1")).toBe("/acme/projects/p1/modules/");
     expect(moduleDetailHref("acme", "p1", "m1")).toBe("/acme/projects/p1/modules/m1");
-    expect(modulesFeatureHref("acme", "p1")).toBe("/acme/settings/projects/p1/features/modules");
+    expect(modulesFeatureHref("acme", "p1")).toBe("/acme/settings/projects/p1/features");
   });
 
   it("reads the tab title as the project name followed by Modules", () => {

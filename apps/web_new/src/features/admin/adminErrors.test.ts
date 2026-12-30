@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
@@ -34,6 +34,18 @@ describe("resolveSetupError", () => {
         text: "parity-probe-banner",
       });
     }
+  });
+
+  it("renders a rejected setup proof under the proof field (PDASHOSS01-390)", () => {
+    expect(resolveSetupError("5195", "INVALID_SETUP_PROOF")).toEqual({
+      placement: "inline-proof",
+      text: "INVALID_SETUP_PROOF",
+    });
+    expect(resolveSetupError("INVALID_SETUP_PROOF", "parity-probe-proof")).toEqual({
+      placement: "inline-proof",
+      text: "parity-probe-proof",
+    });
+    expect(resolveSetupError("5195", undefined).text).not.toBeNull();
   });
 
   it("places the numeric codes the server sends like their named counterparts (NEWFRONT-457)", () => {

@@ -13,8 +13,8 @@
 //! (`agent/__init__.py:1477-1485,2588`). The `turn-runtime` captures
 //! show exactly two leading system messages on every request, and the
 //! provider request builders
-//! ([`openai_request_body`][super::streaming::openai_request_body] /
-//! [`anthropic_request_body`][super::streaming::anthropic_request_body])
+//! (`pidash_jobs::cloud_agent::streaming::openai_request_body` /
+//! `pidash_jobs::cloud_agent::streaming::anthropic_request_body`)
 //! turn each into its own system message (OpenAI) or `system` block
 //! run (Anthropic).
 //!
@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn base_literal_is_verbatim_python() {
         assert!(BASE_INSTRUCTIONS.ends_with("truncated.\n"));
-        assert!(BASE_INSTRUCTIONS.starts_with("You are Pi Dash AI, built into"));
+        assert!(BASE_INSTRUCTIONS.starts_with("You are Open Dash AI, built into"));
         assert_eq!(
             BASE_INSTRUCTIONS.trim(),
             instructions(&ctx("2026-01-01"))[0]

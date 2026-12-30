@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dashboard shell pure logic (ADM-062, ADM-063, ADM-066, from
@@ -132,6 +132,7 @@ export const ADMIN_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   gitea: "Gitea",
   workspace: "Workspace",
   create: "Create",
+  setup: "Setup checklist",
 };
 
 /** Label for one segment: the mapped name, else uppercased. */

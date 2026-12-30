@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { ApiError, type DevMachine, type Runner } from "@pidash/api-client";
+import { ApiError, type DevMachine, type Runner } from "@open-dash/api-client";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,7 @@ function machine(id: string, overrides: Partial<DevMachine> = {}): DevMachine {
     runner_count: 0,
     online_runner_count: 0,
     control_online: false,
+    status: "registered",
     last_seen_at: null,
     last_heartbeat_at: null,
     revoked_at: null,
@@ -169,7 +170,7 @@ describe("DevMachinesScreen", () => {
     });
     setup({ onUpdate, machines: [machine("one", { engine_paused_by_owner: false })], runners: [engineRunner("one")] });
     fireEvent.click(screen.getByRole("button", { name: "Show runners and settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Pause the built-in engine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause the Open Dash Agent" }));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith("one", { engine_paused_by_owner: true }));
     await waitFor(() =>
       expect(notifyError).toHaveBeenCalledWith(MACHINE_ACTION_FAILED_TITLE, MACHINE_SETTING_FAILED_BODY.forbidden)
@@ -177,14 +178,14 @@ describe("DevMachinesScreen", () => {
   });
 
   it("removes one engine from its project through a confirmation", async () => {
-    const onRemoveEngine = vi.fn(async (_id: string) => undefined);
-    setup({ onRemoveEngine, machines: [machine("one")], runners: [engineRunner("one")] });
+    const onRemovePidashAgent = vi.fn(async (_id: string) => undefined);
+    setup({ onRemovePidashAgent, machines: [machine("one")], runners: [engineRunner("one")] });
     fireEvent.click(screen.getByRole("button", { name: "Show runners and settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove the built-in engine from P" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove the Open Dash Agent from P" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("folder on the computer is kept");
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove from project" }));
-    await waitFor(() => expect(onRemoveEngine).toHaveBeenCalledWith("engine-one"));
+    await waitFor(() => expect(onRemovePidashAgent).toHaveBeenCalledWith("engine-one"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

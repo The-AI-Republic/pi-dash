@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board card (parity/specs/issues.md §5, ISS-033/034, ISS-037): the real
 // anchor, the identifier, the clamped name with its tooltip, the hover
 // quick actions, the property strip, the inert unconfirmed row, and the
 // drag press that hands a travelled card to the board.
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

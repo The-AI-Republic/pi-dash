@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inbox stream controls (written from parity/specs/notifications.md §2,
@@ -10,7 +10,7 @@
 // server sees for each combination. Every state change derives a new
 // query, which is also the restart signal: each query is its own first
 // page (continuations belong to the pagination slice).
-import type { NotificationItem, NotificationListQuery } from "@pidash/api-client";
+import type { NotificationItem, NotificationListQuery } from "@open-dash/api-client";
 
 /** The two tabs: the full stream and the mentions-only stream. */
 export type NotificationTab = "all" | "mentions";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline for issues lists that render outside the project timeline route
@@ -8,7 +8,7 @@
 // stays out of the eager route chain: both issue routes request it through
 // the lazy leaves module, and the skeleton shows while its chunk lands.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { ListSkeleton } from "../loaders/ListSkeleton.js";

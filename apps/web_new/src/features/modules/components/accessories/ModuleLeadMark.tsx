@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module row lead mark (parity/specs/modules.md §4.3, MOD-015). A set
@@ -9,7 +9,7 @@
 // lead is an editor action in the edit dialog and the sidebar, never an
 // inline picker here.
 
-import { Avatar, Tooltip } from "@pidash/kit";
+import { Avatar, Tooltip } from "@open-dash/kit";
 import { SquareUser } from "lucide-react";
 import * as React from "react";
 

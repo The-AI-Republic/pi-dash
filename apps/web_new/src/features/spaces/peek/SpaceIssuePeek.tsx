@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public issue overlay (parity/specs/space.md §3.7, SPC-040–046). The
@@ -13,9 +13,9 @@
 // or a 404/403 is reported through onInvalid so the board can drop the
 // parameter instead of crashing. Closing is the host's address rewrite.
 
-import { isApiError, spaceAssetReadPath } from "@pidash/api-client";
-import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardState } from "@pidash/api-client";
-import { Button, Skeleton } from "@pidash/kit";
+import { isApiError, spaceAssetReadPath } from "@open-dash/api-client";
+import type { SpaceBoardIssue, SpaceBoardIssueDetail, SpaceBoardState } from "@open-dash/api-client";
+import { Button, Skeleton } from "@open-dash/kit";
 import { Link2 } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pages navigation pane model (parity/specs/pages.md §6.5–§6.9,
@@ -9,7 +9,7 @@
 // serves the read-only body and every live editor, so the pane can never
 // disagree with what is on the canvas.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { PAGE_PANE_TABS, type PagePaneTab } from "./pageDetail.js";
 

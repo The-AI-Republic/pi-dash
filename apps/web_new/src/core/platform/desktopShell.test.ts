@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Native-shell transport and tool bindings (DESK-020/021) driven through the
@@ -735,6 +735,7 @@ describe("desktop CLI tool bindings", () => {
       deviceCode: "device-1",
       cloudUrl: "https://app.example.test",
       workspace: "acme",
+      force: false,
     });
   });
 });
@@ -757,6 +758,18 @@ describe("desktop shell sign-in", () => {
     expect(tauri.platform.shellSignIn?.bakedOrigin).toBeUndefined();
     win["__PIDASH_NATIVE_HTTP__"] = 42;
     expect(tauri.platform.shellSignIn?.bakedOrigin).toBeUndefined();
+  });
+
+  it("reads the callback scheme the shell registered", () => {
+    installBridge(async () => undefined);
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    expect(tauri.platform.shellSignIn?.callbackScheme).toBeUndefined();
+    win["__PIDASH_SIGN_IN_SCHEME__"] = "opendash-test";
+    try {
+      expect(tauri.platform.shellSignIn?.callbackScheme).toBe("opendash-test");
+    } finally {
+      delete win["__PIDASH_SIGN_IN_SCHEME__"];
+    }
   });
 
   it("opens the system browser through the native command with no fallback", async () => {

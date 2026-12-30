@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The list row's inline accessory group (parity/specs/modules.md §4,
@@ -8,7 +8,7 @@
 // permission helper, never from a role read here: guests and archived
 // rows get the date and status controls disabled and no star at all.
 
-import type { ModuleRow, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, WorkspaceMember } from "@open-dash/api-client";
 import * as React from "react";
 
 import { resolveModuleLead } from "../../lib/moduleIdentity.js";

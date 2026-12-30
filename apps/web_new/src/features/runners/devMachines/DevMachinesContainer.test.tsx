@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
-import type { Runner, Workspace } from "@pidash/api-client";
+import type { Runner, Workspace } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const useDevMachines = vi.fn();
@@ -15,7 +15,6 @@ const deleteAsync = vi.fn(async () => undefined);
 
 const useDevMachineRunners = vi.fn();
 const updateAsync = vi.fn(async (_input: unknown) => undefined);
-const signOutAsync = vi.fn(async (_id: string) => undefined);
 const mergeAsync = vi.fn(async (_input: unknown) => undefined);
 
 vi.mock("../api/devMachines.js", () => ({
@@ -25,7 +24,6 @@ vi.mock("../api/devMachines.js", () => ({
   useRevokeDevMachine: () => ({ mutateAsync: revokeAsync }),
   useDeleteDevMachine: () => ({ mutateAsync: deleteAsync }),
   useUpdateDevMachine: () => ({ mutateAsync: updateAsync }),
-  useSignOutDevMachineEngine: () => ({ mutateAsync: signOutAsync }),
   useMergeDevMachine: () => ({ mutateAsync: mergeAsync }),
 }));
 
@@ -107,6 +105,7 @@ describe("DevMachinesContainer", () => {
           runner_count: 0,
           online_runner_count: 0,
           control_online: false,
+          status: "registered",
           last_seen_at: null,
           last_heartbeat_at: null,
           revoked_at: null,
@@ -146,8 +145,24 @@ describe("DevMachinesContainer", () => {
     };
     useDevMachines.mockReturnValue({
       data: [
-        { ...base, id: "old-id", host_label: "box", label: "old box", online_runner_count: 0, control_online: false },
-        { ...base, id: "new-id", host_label: "box", label: "new box", online_runner_count: 1, control_online: true },
+        {
+          ...base,
+          id: "old-id",
+          host_label: "box",
+          label: "old box",
+          online_runner_count: 0,
+          control_online: false,
+          status: "offline",
+        },
+        {
+          ...base,
+          id: "new-id",
+          host_label: "box",
+          label: "new box",
+          online_runner_count: 1,
+          control_online: true,
+          status: "online",
+        },
       ],
       isPending: false,
       isError: false,
@@ -156,14 +171,12 @@ describe("DevMachinesContainer", () => {
     mount([workspace]);
     expect(useDevMachineRunners).toHaveBeenCalledWith("acme", "ws-id");
     fireEvent.click(screen.getAllByRole("button", { name: "Show runners and settings" })[0] as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Pause the built-in engine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause the Open Dash Agent" }));
     await waitFor(() =>
       expect(updateAsync).toHaveBeenCalledWith({ machineId: "old-id", patch: { engine_paused_by_owner: true } })
     );
-    fireEvent.click(screen.getByRole("button", { name: "Sign out the engine" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out the engine" }));
-    await waitFor(() => expect(signOutAsync).toHaveBeenCalledWith("old-id"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The engine has no sign-in of its own: no button signs it out.
+    expect(screen.queryByRole("button", { name: "Sign out Open Dash Agent" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Replaced by new box" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Merge" }));
     await waitFor(() => expect(mergeAsync).toHaveBeenCalledWith({ sourceId: "old-id", targetId: "new-id" }));

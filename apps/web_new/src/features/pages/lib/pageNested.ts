@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Nested page model (parity/specs/pages.md §11.7, §12.2, PAGE-084–090).
@@ -9,7 +9,7 @@
 // the list, the detail header, the dialogs and their tests share one
 // reading of parenthood, ancestry and move legality.
 
-import type { PageRow } from "@pidash/api-client";
+import type { PageRow } from "@open-dash/api-client";
 
 import { pageDisplayTitle } from "./pageList.js";
 

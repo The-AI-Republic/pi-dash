@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cancelled-state picker for the auto-close row
@@ -7,8 +7,8 @@
 // the "State" placeholder while staying closed. The trigger is a
 // button named by its label so the row reads as text in parity probes.
 
-import type { State } from "@pidash/api-client";
-import { cn } from "@pidash/kit";
+import type { State } from "@open-dash/api-client";
+import { cn } from "@open-dash/kit";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

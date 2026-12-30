@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -245,7 +245,7 @@ def gate_verdict(
             "(title `Rust <domain> fix: …`) and list the suite with its id"
         )
     if rust_exit == 0:
-        return 0, f"gate ok: `{suite}` passed on both backends"
+        return 0, f"gate ok: `{suite}` passed against Rust"
     return 1, (
         f"gate FAILED: `{suite}` Rust run ended with exit {rust_exit} "
         "(not a test failure: collection error, interruption, or no tests "
@@ -273,7 +273,9 @@ def main(argv: list[str]) -> int:
     sub.add_parser("check", help="validate the matrix inputs")
     gate = sub.add_parser("gate", help="verdict for one finished matrix entry")
     gate.add_argument("--suite", required=True)
-    gate.add_argument("--django-exit", required=True, type=int)
+    # The Django oracle run is retired (the Python backend is being
+    # deprecated); CI no longer passes it. Kept for local oracle runs.
+    gate.add_argument("--django-exit", type=int, default=0)
     gate.add_argument("--rust-exit", required=True, type=int)
     args = parser.parse_args(argv)
     if args.command == "matrix":

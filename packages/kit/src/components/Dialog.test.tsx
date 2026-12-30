@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { render, screen, waitFor } from "@testing-library/react";
@@ -288,6 +288,28 @@ describe("Dialog", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveClass("top-1/2", "left-1/2", "max-w-md");
     expect(screen.getByText("Body copy").parentElement).toHaveAttribute("role", "document");
+  });
+
+  it("lets a caller width replace the default instead of competing with it", () => {
+    render(
+      <Dialog title="Wide" open onOpenChange={() => undefined} className="max-w-[min(84rem,calc(100vw-2rem))]">
+        <p>Body copy</p>
+      </Dialog>
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-w-[min(84rem,calc(100vw-2rem))]");
+    expect(dialog).not.toHaveClass("max-w-md");
+  });
+
+  it("lets a named caller width replace the default", () => {
+    render(
+      <Dialog title="Large" open onOpenChange={() => undefined} className="max-w-2xl">
+        <p>Body copy</p>
+      </Dialog>
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-w-2xl");
+    expect(dialog).not.toHaveClass("max-w-md");
   });
 
   it("caps a centred card to the viewport and scrolls its body", () => {

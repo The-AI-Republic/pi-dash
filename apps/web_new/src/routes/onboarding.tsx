@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Onboarding route (AUTH-029). Thin: the funnel guard plus the flow.
@@ -6,7 +6,7 @@
 // users leave for the landing route, and unfinished signed-in users render
 // the single-URL flow. Written from parity/specs/auth.md.
 
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as React from "react";
 

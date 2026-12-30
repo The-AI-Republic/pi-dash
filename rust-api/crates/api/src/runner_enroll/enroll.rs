@@ -62,9 +62,9 @@ use sqlx::{Connection as _, Transaction};
 use uuid::Uuid;
 
 use pidash_db::runner_enroll::columns::enums;
-use pidash_services::domain::engine_credential as engine_cred;
+use pidash_services::domain::pidash_agent_credential as engine_cred;
 use pidash_services::domain::tokens::cli_token::deactivate_api_token;
-use pidash_services::runner_enroll::engine_naming;
+use pidash_services::runner_enroll::pidash_agent_naming;
 use pidash_services::runner_enroll::queries::enroll_reads as enroll_sql;
 use pidash_services::runner_enroll::serializers::shapes as enroll_shapes;
 use pidash_services::runner_enroll::tokens as enroll_tokens;
@@ -355,7 +355,9 @@ pub fn ensure_ascii(compact_json: &str) -> String {
 /// `user_id`, `workspace_id`, `host_label`.
 pub fn ticket_payload_bytes(user_id: &Uuid, workspace_id: &Uuid, host_label: &str) -> String {
     let host = ensure_ascii(&serde_json::to_string(host_label).expect("host label serializes"));
-    format!("{{\"user_id\": \"{user_id}\", \"workspace_id\": \"{workspace_id}\", \"host_label\": {host}}}")
+    format!(
+        "{{\"user_id\": \"{user_id}\", \"workspace_id\": \"{workspace_id}\", \"host_label\": {host}}}"
+    )
 }
 
 /// The ticket cache key (`:837`).
@@ -1055,7 +1057,7 @@ pub async fn count_pod_runners(pool: &sqlx::PgPool, pod_id: Uuid) -> Result<i64,
 
 #[allow(dead_code)]
 /// E7 reuse probe (`:709-720`): kept for back-compat; create now uses
-/// `live_engine_runner_for` (#2910).
+/// `live_pidash_agent_runner_for` (#2910).
 pub async fn desktop_reuse_probe(
     tx: &mut Transaction<'_, Postgres>,
     dev_machine_id: Uuid,
@@ -1179,6 +1181,7 @@ pub struct EnrollmentBody<'a> {
     pub provisioning: Option<&'a str>,
     pub pod_dispatch: Option<&'a str>,
     pub created: Option<bool>,
+    pub dev_machine_id: Option<&'a str>,
 }
 
 /// The enroll 201 (`:361-377`) and create 201 (`:771-787`): shared key
@@ -1251,6 +1254,12 @@ pub fn enrollment_body(fields: &EnrollmentBody<'_>) -> String {
     }
     if let Some(token) = fields.machine_token {
         body.insert("machine_token".to_owned(), Value::String(token.to_owned()));
+    }
+    if let Some(dev_machine_id) = fields.dev_machine_id {
+        body.insert(
+            "dev_machine_id".to_owned(),
+            Value::String(dev_machine_id.to_owned()),
+        );
     }
     Value::Object(body).to_string()
 }
@@ -1348,6 +1357,19 @@ async fn enroll_runner_inner(
         Ok(validated) => validated,
         Err(errors) => return json_response(StatusCode::BAD_REQUEST, errors.to_string()),
     };
+    let machine_fingerprint =
+        match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
+            data.as_object()
+                .and_then(|obj| obj.get("machine_fingerprint")),
+        ) {
+            Ok(fp) => fp,
+            Err(_) => {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    error_body("invalid_machine_fingerprint"),
+                );
+            }
+        };
 
     let token_hash = pidash_auth::token::hash_token(&validated.enrollment_token, secret.as_bytes());
     let dev_machine_id = match validated.dev_machine_id {
@@ -1361,6 +1383,11 @@ async fn enroll_runner_inner(
     // (QUIRK-enroll-host-not-stripped); the D-path strips its own copy.
     let host_label = enroll_sql::slice_host_label(&validated.host_label);
     let body_name = enroll_sql::normalize_body_name(&validated.name);
+
+    let system_actor = match pidash_services::domain::identity::agent_system_user_id(pool).await {
+        Ok(actor) => actor,
+        Err(_) => return server_error(),
+    };
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
@@ -1405,26 +1432,38 @@ async fn enroll_runner_inner(
         Ok(access) => access,
         Err(_) => return server_error(),
     };
-    let dev_machine = match get_or_create_dev_machine(
-        &mut tx,
-        runner.owner_id,
-        dev_machine_id,
-        &host_label,
-    )
-    .await
-    {
-        Ok(dev_machine) => dev_machine,
-        Err(DevMachineFail::Ownership) => {
-            return json_response(StatusCode::NOT_FOUND, error_body("dev_machine_not_found"));
+    let (dev_machine_id_resolved, merge_outcomes) = {
+        use pidash_services::runner_enroll::machine_identity::{
+            resolve_dev_machine, ResolveError, ResolveMachineInput,
+        };
+        match resolve_dev_machine(
+            &mut tx,
+            &ResolveMachineInput {
+                user_id: runner.owner_id,
+                dev_machine_id,
+                host_label: &host_label,
+                fingerprint: &machine_fingerprint,
+                provisioning: None,
+                actor_id: system_actor,
+                now: Utc::now(),
+            },
+        )
+        .await
+        {
+            Ok(Some(resolved)) => (Some(resolved.machine.id), resolved.merge_outcomes),
+            Ok(None) => (None, Vec::new()),
+            Err(ResolveError::Ownership) => {
+                return json_response(StatusCode::NOT_FOUND, error_body("dev_machine_not_found"));
+            }
+            Err(ResolveError::Db(_)) => return server_error(),
         }
-        Err(DevMachineFail::Server) => return server_error(),
     };
     let stored_host = runner.host_label.clone();
     let enrolled_host = enroll_sql::enroll_host_label(&host_label, &stored_host).to_owned();
     if let Err(response) = mark_runner_enrolled(
         &mut tx,
         runner.runner_id,
-        dev_machine.as_ref().map(|dev| dev.id),
+        dev_machine_id_resolved,
         &enrolled_host,
         &refresh.hashed,
         &refresh.fingerprint,
@@ -1442,7 +1481,7 @@ async fn enroll_runner_inner(
             &mut tx,
             runner.owner_id,
             runner.workspace_id,
-            dev_machine.as_ref().map(|dev| dev.id),
+            dev_machine_id_resolved,
             &host_label,
             &secret,
         )
@@ -1455,6 +1494,8 @@ async fn enroll_runner_inner(
     if tx.commit().await.is_err() {
         return server_error();
     }
+    super::machine_identity::fire_merge_outcomes(pool, &state, runner.owner_id, &merge_outcomes)
+        .await;
 
     let runner_name = if body_name.is_empty() {
         runner.name.clone()
@@ -1478,6 +1519,7 @@ async fn enroll_runner_inner(
             provisioning: None,
             pod_dispatch: None,
             created: None,
+            dev_machine_id: None,
         }),
     )
 }
@@ -1496,6 +1538,8 @@ struct CreateAttempt<'a> {
     project_identifier: &'a str,
     dev_machine_id: Option<Uuid>,
     host_label: &'a str,
+    machine_fingerprint: &'a str,
+    system_actor: Uuid,
     body_name: &'a str,
     agent_kind: &'a str,
     secret_key: &'a str,
@@ -1509,7 +1553,10 @@ struct CreateAttempt<'a> {
 enum Attempt {
     Done(AttemptDone),
     Collision(bool),
-    Refusal(Response),
+    Refusal(
+        Response,
+        Vec<pidash_services::runner_enroll::machine_merge::MergeOutcome>,
+    ),
     Ownership,
     Server,
 }
@@ -1526,37 +1573,30 @@ struct AttemptDone {
     provisioning: String,
     pod_dispatch: String,
     created: bool,
+    dev_machine_id: Option<Uuid>,
+    merge_outcomes: Vec<pidash_services::runner_enroll::machine_merge::MergeOutcome>,
 }
 
-/// `_engine_refusal` (`enrollment.py:813-843`): `None` when the engine may
-/// be created, else the 409 response. OSS CE has no gateway lane, so the
-/// profile is always unavailable (mirrors N51); the pause reason follows
-/// the managed-runner kill switch.
-async fn engine_refusal(
-    tx: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    _dev_machine: &pidash_db::entity::dev_machine::Model,
-    settings: &pidash_db::config::Settings,
+/// Refuse native-agent enrollment when the installed edition cannot serve
+/// this account. A cloud profile must not be gated by the CE-only defaults.
+/// The profile is resolved by the caller *before* the enrollment
+/// transaction opens: the lookup takes its own pool connection and may call
+/// the edition seam, neither of which may happen while `tx` holds one.
+fn engine_refusal_for_profile(
+    enabled: bool,
+    profile: &pidash_services::extensions::PidashAgentProfile,
 ) -> Option<Response> {
-    let (_available, pause_reason) = engine_cred::engine_profile_for_user_available(settings);
-    // `profile.reason_code` follows the caller's BYOK key
-    // (`agent_model_profile_for_user`, `model_provider.py:110-113`).
-    let conn = TxConn::new(&mut *tx);
-    let profile_reason_code =
-        match engine_cred::engine_profile_reason_code_for_user(&conn, user_id).await {
-            Ok(code) => code,
-            Err(err) => {
-                tracing::warn!("engine_refusal byok lookup failed: {err}");
-                return Some(server_error());
-            }
-        };
+    let (available, pause_reason) = engine_cred::pidash_agent_profile_for_user(enabled, profile);
+    if available {
+        return None;
+    }
     Some(json_response(
         StatusCode::CONFLICT,
         serde_json::json!({
             "error": "engine_unavailable",
             "reason_code": pause_reason,
-            "profile_reason_code": profile_reason_code,
-            "error_description": "This Pi Dash instance cannot serve the built-in engine for this account.",
+            "profile_reason_code": profile.reason_code,
+            "error_description": "This Open Dash instance cannot serve the built-in engine for this account.",
         })
         .to_string(),
     ))
@@ -1566,29 +1606,40 @@ async fn engine_refusal(
 /// attach, engine/manual branch, live-engine dedupe, runner insert,
 /// APIToken-path rotate + `deactivate_api_token`.
 async fn create_attempt(
+    engine_profile: Option<&pidash_services::extensions::PidashAgentProfile>,
     tx: &mut Transaction<'_, Postgres>,
     params: &CreateAttempt<'_>,
     settings: &pidash_db::config::Settings,
 ) -> Attempt {
-    let dev_machine = match get_or_create_dev_machine(
+    use pidash_services::runner_enroll::machine_identity::{
+        resolve_dev_machine, ResolveError, ResolveMachineInput,
+    };
+    let (dev_machine, merge_outcomes) = match resolve_dev_machine(
         tx,
-        params.user_id,
-        params.dev_machine_id,
-        params.host_label,
+        &ResolveMachineInput {
+            user_id: params.user_id,
+            dev_machine_id: params.dev_machine_id,
+            host_label: params.host_label,
+            fingerprint: params.machine_fingerprint,
+            provisioning: None,
+            actor_id: params.system_actor,
+            now: Utc::now(),
+        },
     )
     .await
     {
-        Ok(dev_machine) => dev_machine,
-        Err(DevMachineFail::Ownership) => return Attempt::Ownership,
-        Err(DevMachineFail::Server) => return Attempt::Server,
+        Ok(Some(resolved)) => (Some(resolved.machine), resolved.merge_outcomes),
+        Ok(None) => (None, Vec::new()),
+        Err(ResolveError::Ownership) => return Attempt::Ownership,
+        Err(ResolveError::Db(_)) => return Attempt::Server,
     };
     let dev_machine_id = dev_machine.as_ref().map(|dev| dev.id);
     let legacy_machine = dev_machine
         .as_ref()
         .is_some_and(|dev| dev.provisioning == enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED);
-    let wants_engine =
+    let wants_pidash_agent =
         params.agent_kind == "engine" || (params.agent_kind.is_empty() && legacy_machine);
-    let (provisioning, name, engine_named) = if !wants_engine {
+    let (provisioning, name, pidash_agent_named) = if !wants_pidash_agent {
         (
             enums::RUNNER_PROVISIONING_MANUAL.to_owned(),
             None::<String>,
@@ -1596,46 +1647,52 @@ async fn create_attempt(
         )
     } else {
         if dev_machine_id.is_none() {
-            return Attempt::Refusal(json_response(
-                StatusCode::BAD_REQUEST,
-                error_body("dev_machine_required"),
-            ));
+            return Attempt::Refusal(
+                json_response(StatusCode::BAD_REQUEST, error_body("dev_machine_required")),
+                merge_outcomes,
+            );
         }
         let machine_id = dev_machine_id.unwrap();
         if !legacy_machine {
-            let Some(machine_full) = fetch_dev_machine_full(tx, machine_id).await else {
+            // `agent_kind == "engine"` here (an empty kind only wants the
+            // agent on a legacy machine), so the caller resolved a profile.
+            let Some(profile) = engine_profile else {
                 return Attempt::Server;
             };
-            if let Some(refusal) = engine_refusal(tx, params.user_id, &machine_full, settings).await
+            if let Some(refusal) =
+                engine_refusal_for_profile(settings.pidash_agent.enabled, profile)
             {
-                return Attempt::Refusal(refusal);
+                return Attempt::Refusal(refusal, merge_outcomes);
             }
             // Credential check (live now, not stored).
             if !has_live_credential(tx, machine_id, settings).await {
                 let Some(stored) = fetch_dev_machine_full(tx, machine_id).await else {
                     return Attempt::Server;
                 };
-                let state = engine_cred::current_engine_sign_in_state(
+                let state = engine_cred::current_pidash_agent_sign_in_state(
                     &stored.engine_sign_in_state,
                     stored
                         .engine_credential_expires_at
                         .map(|t| t.with_timezone(&chrono::Utc)),
                     Utc::now(),
                 );
-                return Attempt::Refusal(json_response(
-                    StatusCode::CONFLICT,
-                    serde_json::json!({
-                        "error": "engine_unavailable",
-                        "reason_code": "engine_sign_in_required",
-                        "engine_sign_in_state": state,
-                        "error_description": "Sign the built-in engine in on this computer first (`pidash login --engine`).",
-                    })
-                    .to_string(),
-                ));
+                return Attempt::Refusal(
+                    json_response(
+                        StatusCode::CONFLICT,
+                        serde_json::json!({
+                            "error": "engine_unavailable",
+                            "reason_code": "engine_sign_in_required",
+                            "engine_sign_in_state": state,
+                            "error_description": "Sign the built-in engine in on this computer first (`opendash login --engine`, or `pidash login --engine`).",
+                        })
+                        .to_string(),
+                    ),
+                    merge_outcomes,
+                );
             }
         }
         // At most one live engine runner per (machine, project).
-        match enroll_sql::live_engine_runner_for(
+        match enroll_sql::live_pidash_agent_runner_for(
             &pidash_db::orm_tx::TxConn::new(&mut *tx),
             machine_id,
             params.project_id,
@@ -1660,7 +1717,7 @@ async fn create_attempt(
                         Ok(taken) => taken,
                         Err(_) => return Attempt::Server,
                     };
-                    let base = engine_naming::engine_runner_base_name(
+                    let base = pidash_agent_naming::pidash_agent_runner_base_name(
                         machine_id,
                         &machine.host_label,
                         &machine.label,
@@ -1701,6 +1758,8 @@ async fn create_attempt(
                     provisioning: enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED.to_owned(),
                     pod_dispatch,
                     created: false,
+                    dev_machine_id,
+                    merge_outcomes,
                 });
             }
             Ok(None) => {}
@@ -1716,7 +1775,7 @@ async fn create_attempt(
             let Some(machine) = fetch_dev_machine_full(tx, machine_id).await else {
                 return Attempt::Server;
             };
-            let base = engine_naming::engine_runner_base_name(
+            let base = pidash_agent_naming::pidash_agent_runner_base_name(
                 machine_id,
                 &machine.host_label,
                 &machine.label,
@@ -1770,7 +1829,7 @@ async fn create_attempt(
     .await
     {
         Ok(id) => id,
-        Err(RunnerInsertOutcome::Collision) => return Attempt::Collision(engine_named),
+        Err(RunnerInsertOutcome::Collision) => return Attempt::Collision(pidash_agent_named),
         Err(RunnerInsertOutcome::Server) => return Attempt::Server,
     };
     let pod_dispatch = if provisioning == enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED {
@@ -1791,7 +1850,7 @@ async fn create_attempt(
         .await
         {
             Ok(rotated) => minted = Some(rotated),
-            Err(RotateOutcome::Collision) => return Attempt::Collision(engine_named),
+            Err(RotateOutcome::Collision) => return Attempt::Collision(pidash_agent_named),
             Err(RotateOutcome::Server) => return Attempt::Server,
         }
         if deactivate_api_token(
@@ -1814,6 +1873,8 @@ async fn create_attempt(
         provisioning,
         pod_dispatch,
         created: true,
+        dev_machine_id,
+        merge_outcomes,
     })
 }
 
@@ -1852,7 +1913,7 @@ async fn has_live_credential(
     let Some(machine) = fetch_dev_machine_full(tx, machine_id).await else {
         return false;
     };
-    engine_cred::has_live_engine_credential(
+    engine_cred::has_live_pidash_agent_credential(
         &machine.engine_sign_in_state,
         machine
             .engine_credential_expires_at
@@ -1924,8 +1985,21 @@ async fn create_runner_inner(
         Ok(value) => value,
         Err(response) => return response,
     };
+    let machine_fingerprint =
+        match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
+            data.as_object()
+                .and_then(|obj| obj.get("machine_fingerprint")),
+        ) {
+            Ok(fp) => fp,
+            Err(_) => {
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    error_body("invalid_machine_fingerprint"),
+                );
+            }
+        };
     // `agent_kind` (CLI field; `agent` alias): `engine` asks for the
-    // built-in engine runner. Never read from the body as provisioning.
+    // Open Dash Agent runner. Never read from the body as provisioning.
     // Python `or` chain: the first *truthy* leg wins, then `str()`
     // coercion (`enrollment.py:575`): `agent_kind=""` falls through to
     // `agent`, while a truthy non-string renders via `py_str`.
@@ -1961,11 +2035,20 @@ async fn create_runner_inner(
         }
         workspace_slug = token_slug.to_owned();
         if let Some(bound) = token.dev_machine_id {
-            if dev_machine_id.is_some_and(|id| id != bound) {
-                return json_response(
-                    StatusCode::FORBIDDEN,
-                    error_body("dev_machine_token_mismatch"),
-                );
+            if let Some(id) = dev_machine_id.filter(|id| *id != bound) {
+                let db = pidash_db::pool::sea_orm_connection(pool);
+                let merged_into_bound =
+                    pidash_services::runner_enroll::machine_identity::merged_survivor_id(&db, id)
+                        .await
+                        .ok()
+                        .flatten()
+                        == Some(bound);
+                if !merged_into_bound {
+                    return json_response(
+                        StatusCode::FORBIDDEN,
+                        error_body("dev_machine_token_mismatch"),
+                    );
+                }
             }
             dev_machine_id = Some(bound);
         }
@@ -2057,6 +2140,21 @@ async fn create_runner_inner(
     };
 
     let settings = state.settings().clone();
+    // Resolve the installed edition's agent profile before any enrollment
+    // transaction: it needs its own pool connection (and may call the
+    // edition seam), which must not be acquired while `tx` holds one.
+    let engine_profile = if agent_kind == "engine" {
+        match crate::pidash_agent::endpoints::account_agent_profile(&state, user_id).await {
+            Ok(profile) => Some(profile),
+            Err(response) => return response,
+        }
+    } else {
+        None
+    };
+    let system_actor = match pidash_services::domain::identity::agent_system_user_id(pool).await {
+        Ok(actor) => actor,
+        Err(_) => return server_error(),
+    };
     let mut attempts = 0u32;
     let mut finished: Option<AttemptDone> = None;
     while attempts < MAX_AUTO_NAME_RETRIES {
@@ -2066,6 +2164,7 @@ async fn create_runner_inner(
             Err(_) => return server_error(),
         };
         let attempt = create_attempt(
+            engine_profile.as_ref(),
             &mut tx,
             &CreateAttempt {
                 user_id,
@@ -2076,6 +2175,8 @@ async fn create_runner_inner(
                 project_identifier: &project.identifier,
                 dev_machine_id,
                 host_label: &host_label,
+                machine_fingerprint: &machine_fingerprint,
+                system_actor,
                 body_name: &body_name,
                 agent_kind: &agent_kind,
                 secret_key: &secret,
@@ -2090,22 +2191,36 @@ async fn create_runner_inner(
                 if tx.commit().await.is_err() {
                     return server_error();
                 }
+                super::machine_identity::fire_merge_outcomes(
+                    pool,
+                    &state,
+                    user_id,
+                    &done.merge_outcomes,
+                )
+                .await;
                 finished = Some(done);
                 break;
             }
-            Attempt::Collision(engine_named) => {
+            Attempt::Collision(pidash_agent_named) => {
                 let _ = tx.rollback().await;
-                if !body_name.is_empty() && !engine_named {
+                if !body_name.is_empty() && !pidash_agent_named {
                     return json_response(StatusCode::CONFLICT, error_body("runner_name_taken"));
                 }
             }
-            Attempt::Refusal(response) => {
+            Attempt::Refusal(response, merge_outcomes) => {
                 // Django returns from inside `atomic()` (`:713-715`), so the
                 // dev-machine touch/create commits; only a commit failure
                 // 500s here. Commit (not rollback) to keep the touch.
                 if tx.commit().await.is_err() {
                     return server_error();
                 }
+                super::machine_identity::fire_merge_outcomes(
+                    pool,
+                    &state,
+                    user_id,
+                    &merge_outcomes,
+                )
+                .await;
                 return response;
             }
             Attempt::Ownership => {
@@ -2126,6 +2241,7 @@ async fn create_runner_inner(
     };
 
     let runner_id_str = done.runner_id.to_string();
+    let dev_machine_id_str = done.dev_machine_id.map(|id| id.to_string());
     json_response(
         StatusCode::CREATED,
         enrollment_body(&EnrollmentBody {
@@ -2142,6 +2258,7 @@ async fn create_runner_inner(
             provisioning: Some(&done.provisioning),
             pod_dispatch: Some(&done.pod_dispatch),
             created: Some(done.created),
+            dev_machine_id: dev_machine_id_str.as_deref(),
         }),
     )
 }
@@ -2566,6 +2683,33 @@ mod tests {
     use axum::body::to_bytes;
     use tower::ServiceExt;
 
+    #[tokio::test]
+    async fn agent_enrollment_uses_installed_profile_and_kill_switch() {
+        let mut profile = pidash_services::extensions::PidashAgentProfile {
+            available: true,
+            lane: "openhub".into(),
+            base_url: "https://gateway.example.test/v1".into(),
+            model: "free-model".into(),
+            reason_code: String::new(),
+            top_up_url: String::new(),
+            context_window: Some(128000),
+        };
+        assert!(engine_refusal_for_profile(true, &profile).is_none());
+        for (enabled, available, expected) in [
+            (false, true, "engine_disabled"),
+            (true, false, "profile_unavailable"),
+        ] {
+            profile.available = available;
+            profile.reason_code = "profile_reason".into();
+            let response = engine_refusal_for_profile(enabled, &profile).expect("refusal");
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            let body: serde_json::Value =
+                serde_json::from_slice(&body_bytes(response).await).unwrap();
+            assert_eq!(body["reason_code"], expected);
+            assert_eq!(body["profile_reason_code"], "profile_reason");
+        }
+    }
+
     /// Read a response body into bytes (1MB cap).
     async fn body_bytes(response: Response) -> Vec<u8> {
         to_bytes(response.into_body(), 1024 * 1024)
@@ -2612,6 +2756,7 @@ mod tests {
             provisioning: Some("manual"),
             pod_dispatch: Some("pod_member"),
             created: Some(true),
+            dev_machine_id: None,
         };
         let without_token = enrollment_body(&base);
         assert_eq!(
@@ -2632,8 +2777,10 @@ mod tests {
             provisioning: Some("manual"),
             pod_dispatch: Some("pod_member"),
             created: Some(true),
+            dev_machine_id: Some("m-1"),
         });
-        assert!(with_token.ends_with(r#","machine_token":"mt_x"}"#));
+        assert!(with_token.contains(r#""machine_token":"mt_x""#));
+        assert!(with_token.ends_with(r#","dev_machine_id":"m-1"}"#));
         assert!(with_token.contains(r#""machine_token_minted":true"#));
         // Legacy enroll (`:334-350`): no create trio at all.
         let enroll = enrollment_body(&EnrollmentBody {
@@ -2650,6 +2797,7 @@ mod tests {
             provisioning: None,
             pod_dispatch: None,
             created: None,
+            dev_machine_id: None,
         });
         assert_eq!(
             enroll,
@@ -2724,9 +2872,9 @@ mod tests {
         assert_eq!(
             error_desc_body(
                 "managed_runner_limit",
-                "This project already has a Pi Dash Agent registered for you on a machine."
+                "This project already has an Open Dash Agent registered for you on a machine."
             ),
-            r#"{"error":"managed_runner_limit","error_description":"This project already has a Pi Dash Agent registered for you on a machine."}"#
+            r#"{"error":"managed_runner_limit","error_description":"This project already has an Open Dash Agent registered for you on a machine."}"#
         );
         assert_eq!(
             error_desc_body(

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Interface language provider (shell spec, SHELL-096). Holds the
@@ -10,7 +10,7 @@
 // imports the shared toaster.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProfile } from "@pidash/api-client";
+import { updateProfile } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../api/client.js";

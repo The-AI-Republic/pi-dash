@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Row hover menu (parity/specs/workspace-settings.md §8/§13, WSET-013).
@@ -6,11 +6,11 @@
 // on anybody else's; suspended rows offer nothing and never mount the
 // trigger. The menu asks the caller to open the shared confirmation.
 
-import { IconButton, Menu } from "@pidash/kit";
+import { IconButton, Menu } from "@open-dash/kit";
 import { LogOut, MoreHorizontal, Trash2 } from "lucide-react";
 import * as React from "react";
 
-import type { WorkspaceRosterMember } from "@pidash/api-client";
+import type { WorkspaceRosterMember } from "@open-dash/api-client";
 
 import { memberMenuAction } from "./memberRules.js";
 

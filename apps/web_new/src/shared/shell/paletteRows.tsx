@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared palette row rendering (shell spec §8). The modal palette and the
@@ -6,7 +6,7 @@
 // hits, the no-hits clear row — so the row shape, the command grouping and
 // the option button live here, used by both surfaces.
 
-import { Kbd } from "@pidash/kit";
+import { Kbd } from "@open-dash/kit";
 import * as React from "react";
 
 import { formatSequenceKeys, type PidashCommand, type SearchResultHit } from "../commands/index.js";

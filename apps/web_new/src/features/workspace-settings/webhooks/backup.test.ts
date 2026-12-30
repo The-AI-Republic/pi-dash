@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Secret backup file (parity/specs/workspace-settings.md §20/§22,
@@ -7,7 +7,7 @@
 // download hand-off through an object URL.
 import { describe, expect, it, vi } from "vitest";
 
-import type { CreatedWorkspaceWebhook } from "@pidash/api-client";
+import type { CreatedWorkspaceWebhook } from "@open-dash/api-client";
 import {
   BACKUP_COLUMNS,
   backupFileName,

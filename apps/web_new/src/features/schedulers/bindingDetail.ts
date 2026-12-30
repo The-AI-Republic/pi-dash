@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Presentation rules for one install's detail page
@@ -8,7 +8,7 @@
 // the page component stays layout only. Two labels are read back by the
 // parity driver; they are constants so both stay one string.
 
-import type { AgentRun, SchedulerBindingDetail, WorkspaceMember } from "@pidash/api-client";
+import type { AgentRun, SchedulerBindingDetail, WorkspaceMember } from "@open-dash/api-client";
 
 import { describeStoredRrule } from "./schedule.js";
 

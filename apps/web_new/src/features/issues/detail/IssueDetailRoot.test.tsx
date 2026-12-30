@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Issue } from "@pidash/api-client";
+import type { Issue } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -139,6 +139,35 @@ describe("IssueDetailRoot", () => {
     expect(screen.getByRole("complementary", { name: "Properties" })).toHaveTextContent("sidebar rows");
     expect(screen.getByText("header slot")).toBeInTheDocument();
     expect(screen.getByText("widget slot")).toBeInTheDocument();
+  });
+
+  it("places Properties above Activity in narrow layout (NEWPIDASH-233)", () => {
+    stubViewport(true);
+    renderRoot({ activity: <p>activity slot</p> });
+    const root = screen.getByTestId("issue-detail-root");
+    const aside = screen.getByRole("complementary", { name: "Properties" });
+    const activity = screen.getByText("activity slot");
+    const title = screen.getByRole("textbox", { name: TITLE_LABEL });
+    // Title/description → Properties → Activity in document order.
+    expect(title.compareDocumentPosition(aside)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(aside.compareDocumentPosition(activity)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // Narrow grid stacks main, sidebar, activity in that order.
+    expect(root).toHaveStyle({ gridTemplateAreas: '"main" "sidebar" "activity"' });
+    expect(root).toHaveStyle({ gridTemplateColumns: "minmax(0,1fr)" });
+    expect(aside).toHaveStyle({ gridArea: "sidebar" });
+    expect(activity.closest('[data-slot="activity"]')).toHaveStyle({ gridArea: "activity" });
+  });
+
+  it("keeps wide two-column layout with Properties beside main and activity below it", () => {
+    stubViewport(false);
+    renderRoot({ activity: <p>activity slot</p> });
+    const root = screen.getByTestId("issue-detail-root");
+    const aside = screen.getByRole("complementary", { name: "Properties" });
+    expect(root).toHaveStyle({
+      gridTemplateAreas: '"main sidebar" "activity sidebar"',
+    });
+    expect(aside).toHaveStyle({ gridArea: "sidebar" });
+    expect(screen.getByText("activity slot")).toBeInTheDocument();
   });
 
   it("collapses and expands the sidebar from its toggle and rail", async () => {

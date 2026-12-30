@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machine reads and writes (NEWFRONT-555, RUN-037–040).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,14 +16,13 @@ const { contractMocks } = vi.hoisted(() => ({
     revokeDevMachine: vi.fn(),
     deleteDevMachine: vi.fn(),
     updateDevMachine: vi.fn(),
-    signOutDevMachineEngine: vi.fn(),
     mergeDevMachineInto: vi.fn(),
     listRunners: vi.fn(),
   },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 
@@ -38,7 +37,6 @@ const {
   useMergeDevMachine,
   useRevokeDevMachine,
   useRotateDevMachine,
-  useSignOutDevMachineEngine,
   useUpdateDevMachine,
 } = await import("./devMachines.js");
 const { runnersKeys } = await import("./keys.js");
@@ -131,29 +129,25 @@ describe("dev machine writers", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: runnersKeys.all("acme") });
   });
 
-  it("writes settings, engine sign-out and merges, invalidating the subtree", async () => {
+  it("writes settings and merges, invalidating the subtree", async () => {
     contractMocks.updateDevMachine.mockResolvedValue({ id: "m-1" });
-    contractMocks.signOutDevMachineEngine.mockResolvedValue({ id: "m-1" });
     contractMocks.mergeDevMachineInto.mockResolvedValue({ id: "m-2" });
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const { result } = renderHook(
       () => ({
         update: useUpdateDevMachine("acme", "ws-id"),
-        signOut: useSignOutDevMachineEngine("acme", "ws-id"),
         merge: useMergeDevMachine("acme"),
       }),
       { wrapper: wrapper(queryClient) }
     );
     await result.current.update.mutateAsync({ machineId: "m-1", patch: { label: "Studio" } });
-    await result.current.signOut.mutateAsync("m-1");
     await result.current.merge.mutateAsync({ sourceId: "m-1", targetId: "m-2" });
     expect(contractMocks.updateDevMachine).toHaveBeenCalledWith(expect.anything(), "m-1", "ws-id", {
       label: "Studio",
     });
-    expect(contractMocks.signOutDevMachineEngine).toHaveBeenCalledWith(expect.anything(), "m-1", "ws-id");
     expect(contractMocks.mergeDevMachineInto).toHaveBeenCalledWith(expect.anything(), "m-1", "m-2");
-    expect(invalidate).toHaveBeenCalledTimes(3);
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
   it("rejects on a failed write so the caller can toast", async () => {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public board shell (SPC-001, SPC-016). The shell is deliberately
@@ -8,8 +8,8 @@
 // this slice owns the composition points and the loading/failure states
 // around them.
 
-import { Spinner } from "@pidash/kit";
-import type { SpaceBoardIssue, SpaceBoardSettings } from "@pidash/api-client";
+import { Spinner } from "@open-dash/kit";
+import type { SpaceBoardIssue, SpaceBoardSettings } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceSignInHref, type SpaceBoardSearch } from "../lib/address.js";

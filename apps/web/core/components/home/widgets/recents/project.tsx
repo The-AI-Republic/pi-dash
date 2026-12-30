@@ -1,10 +1,14 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useRouter } from "next/navigation";
+import { useTranslation } from "@pi-dash/i18n";
 // pi dash types
 import { Logo } from "@pi-dash/propel/emoji-icon-picker";
 import type { TActivityEntityData, TProjectEntityData } from "@pi-dash/types";
@@ -23,6 +27,8 @@ export function RecentProject(props: BlockProps) {
   const { activity, ref, workspaceSlug } = props;
   // router
   const router = useRouter();
+  // i18n
+  const { t } = useTranslation();
   // derived values
   const projectDetails: TProjectEntityData = activity.entity_data as TProjectEntityData;
 
@@ -63,7 +69,7 @@ export function RecentProject(props: BlockProps) {
                 }
                 buttonClassName={projectDetails?.project_members?.length > 0 ? "hover:bg-transparent px-0" : ""}
                 showTooltip={projectDetails?.project_members?.length === 0}
-                placeholder="Assignees"
+                placeholder={t("Assignees")}
                 optionsClassName="z-10"
                 tooltipContent=""
               />

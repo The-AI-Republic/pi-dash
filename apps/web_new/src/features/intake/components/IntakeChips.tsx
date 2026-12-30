@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Applied-filter chips (parity/specs/intake.md INT-009): one group per
@@ -11,7 +11,7 @@
 import { X } from "lucide-react";
 import * as React from "react";
 
-import type { IntakeStatus } from "@pidash/api-client";
+import type { IntakeStatus } from "@open-dash/api-client";
 
 import { PRIORITY_LABELS } from "../../../shared/pickers/index.js";
 import { intakeDateChipLabel, type IntakeDateValue } from "../lib/dates.js";

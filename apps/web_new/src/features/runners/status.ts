@@ -1,12 +1,12 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runner status presentation (NEWFRONT-540, RUN-011). Four display states
 // share one tone map across the table badge, the rail dot, the detail
 // screen and the chat header.
 
-import type { BadgeTone } from "@pidash/kit";
-import type { Runner } from "@pidash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
+import type { Runner } from "@open-dash/api-client";
 
 export const RUNNER_STATUSES = ["online", "busy", "offline", "revoked"] as const;
 export type RunnerStatus = (typeof RUNNER_STATUSES)[number];

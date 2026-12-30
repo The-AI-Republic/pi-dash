@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Auth card. Email first: the server decides whether the address signs
@@ -11,13 +11,14 @@
 // slices mount recovery pages and guards on its step, error, and
 // return-path conventions.
 
-import { Button, IconButton, Input, Popover, Spinner } from "@pidash/kit";
-import { isApiError, type SignInResult } from "@pidash/api-client";
+import { Button, IconButton, Input, Popover, Spinner } from "@open-dash/kit";
+import { isApiError, type SignInResult } from "@open-dash/api-client";
 import { X } from "lucide-react";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 import { platform } from "../../../core/platform/index.js";
 import { useInstanceConfig } from "../../../core/session/hooks.js";
 import {
@@ -169,7 +170,7 @@ export function SignInCard({
       return (
         <section aria-label={cardLabel} className="flex w-full max-w-90 flex-col gap-(--space-6)">
           <div className="flex flex-col gap-(--space-1)">
-            <h1 className="text-h2 text-(--text)">{signingUpHome ? "Create your account" : "Sign in to Pi Dash"}</h1>
+            <h1 className="text-h2 text-(--text)">{signingUpHome ? "Create your account" : "Sign in to Open Dash"}</h1>
             <p className="text-body text-(--text-muted)">
               {signingUpHome ? "Could not load sign-up." : "Could not load sign-in."} Check your connection and try
               again.
@@ -397,13 +398,15 @@ export function SignInCard({
       ) : mode === "sign-up" ? (
         <div className="flex flex-col gap-(--space-1)">
           <h1 className="text-h2 text-(--text)">Create your account</h1>
-          {/* Parity pin (AUTH-004): the scenario reads "Create your Pi Dash account." */}
-          <p className="text-body text-(--text-muted)">Set a password to create your Pi Dash account.</p>
+          {/* Parity pin (AUTH-004): the scenario reads "Create your Open Dash account." */}
+          <p className="text-body text-(--text-muted)">Set a password to create your Open Dash account.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-(--space-1)">
-          <h1 className="text-h2 text-(--text)">Sign in to Pi Dash</h1>
-          <p className="text-body text-(--text-muted)">Welcome back to Pi Dash. Enter your work address to continue.</p>
+          <h1 className="text-h2 text-(--text)">Sign in to Open Dash</h1>
+          <p className="text-body text-(--text-muted)">
+            Welcome back to {PRODUCT_NAME}. Enter your work address to continue.
+          </p>
         </div>
       )}
       {noMethods ? (

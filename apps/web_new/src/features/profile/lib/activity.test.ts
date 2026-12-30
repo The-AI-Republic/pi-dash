@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Activity row presentation (parity/specs/profile.md §1 and §3).
 import { describe, expect, it } from "vitest";
 
-import { IssueActivity } from "@pidash/api-client";
-import type { IssueActivity as ActivityRow } from "@pidash/api-client";
+import { IssueActivity } from "@open-dash/api-client";
+import type { IssueActivity as ActivityRow } from "@open-dash/api-client";
 
 import {
   activityActorName,

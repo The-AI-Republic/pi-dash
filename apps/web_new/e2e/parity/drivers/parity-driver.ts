@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Parity driver interface (NEWFRONT-19). Scenarios are written against this
@@ -926,7 +926,7 @@ export interface ParityDriver {
   linkRowTarget(rowName: string): Promise<{ href: string; target: string | null } | null>;
   /** Upload a file through the Attachments widget; ends with the row rendered. */
   uploadAttachment(file: { name: string; mime: string; bytes: Buffer }): Promise<void>;
-  /** Click the widget action-row button (e.g. `Manually Run AI`); ends settled. */
+  /** Click the widget action-row button (e.g. `Attach`, or a run label like `Start Run`); ends settled. */
   clickWidgetAction(name: string): Promise<void>;
   /** True when the named widget action-row control is present and disabled (NEWPIDASH-141). */
   widgetActionDisabled(name: string): Promise<boolean>;
@@ -934,9 +934,9 @@ export interface ParityDriver {
   postComment(text: string): Promise<void>;
   /** Type into the composer without submitting; the draft stays editable. */
   typeComment(text: string): Promise<void>;
-  /** Click the `Comment & Run` composer control; ends settled. */
+  /** Click the primary `Comment` composer control (posts, then dispatches a run); ends settled. */
   clickCommentAndRun(): Promise<void>;
-  /** True while Comment & Run is disabled (the empty-composer short-circuit). */
+  /** True while the primary `Comment` control is disabled (the empty-composer short-circuit). */
   commentAndRunDisabled(): Promise<boolean>;
   // --- Sidebar + workspace navigation (NEWFRONT-125, SHELL-046..062). Appended;
   // --- existing entries above are untouched per the shared driver contract.
@@ -3065,7 +3065,10 @@ export interface ParityDriver {
   schedulerProjectRows(): Promise<SchedulerProjectRow[]>;
   /** Whether the install list shows its empty-state row. */
   schedulerProjectEmptyVisible(): Promise<boolean>;
-  /** Whether the list header offers the New Scheduler control. */
+  /**
+   * Whether the page offers the New Scheduler control anywhere: the section
+   * tab row on the project schedulers pages, the header on the settings variant.
+   */
   schedulerProjectNewVisible(): Promise<boolean>;
   /** Open an install's detail by clicking its list row; waits for the detail. */
   schedulerProjectRowOpen(handle: string): Promise<void>;
@@ -3298,6 +3301,13 @@ export interface ParityDriver {
   schedulerOpenProjectSection(workspaceSlug: string, projectId: string): Promise<void>;
   /** Section tabs with their highlight state, in display order. */
   schedulerSectionTabs(): Promise<{ label: string; active: boolean }[]>;
+  /**
+   * Where New Scheduler sits in the project schedulers section (PDASHOSS01-348):
+   * whether the List | Calendar tab row carries it, and how many visible
+   * New Scheduler buttons the page shows in total (1 means no second copy
+   * in the tab body).
+   */
+  schedulerSectionNewPlacement(): Promise<{ inTabRow: boolean; total: number }>;
   /** Follow one section tab; waits for its content to settle. */
   schedulerSectionOpenTab(tab: "List" | "Calendar"): Promise<void>;
   /** Open the project-settings schedulers variant. */
@@ -3688,13 +3698,20 @@ export interface ParityDriver {
   assistantIsScrolledToBottom(): Promise<boolean>;
   /** Follow a tool-activity deep link. */
   assistantClickToolLink(activityIndex: number, linkIndex: number): Promise<void>;
-  /** Sidebar threads top to bottom with hrefs and the active mark. */
+  /**
+   * History threads top to bottom with hrefs and the active mark: the
+   * oracle's persistent rail reads directly, while the new app opens the
+   * Chat History dialog first (NEWPIDASH-337).
+   */
   assistantSidebarThreads(): Promise<AssistantSidebarThread[]>;
-  /** Whether the sidebar shows the no-conversations placeholder. */
+  /**
+   * Whether the history surface shows the no-conversations placeholder:
+   * the oracle rail or the new app's Chat History dialog.
+   */
   assistantSidebarEmptyVisible(): Promise<boolean>;
-  /** Click the sidebar's New chat entry. */
+  /** Click the New chat entry (the oracle rail or the new app page header). */
   assistantClickNewChat(): Promise<void>;
-  /** Click a sidebar thread by index. */
+  /** Click a history thread by index (oracle rail row or new app dialog row). */
   assistantClickSidebarThread(index: number): Promise<void>;
   /** Whether the dashboard assistant card renders. */
   assistantCardVisible(): Promise<boolean>;
@@ -3787,13 +3804,24 @@ export interface ParityDriver {
     transcribe: number;
     remove: number;
   }>;
-  /** Visible texts of buttons inside the assistant sidebar (negative proofs). */
+  /**
+   * Visible texts of buttons inside the assistant history surface
+   * (negative proofs): the oracle rail or the new app's Chat History
+   * dialog, which is links-only.
+   */
   assistantSidebarButtons(): Promise<string[]>;
   /** Rename/archive/delete-ish controls in the assistant layout (negative proofs). */
   assistantThreadManagementControls(): Promise<string[]>;
-  /** Header text of the assistant sidebar. */
+  /**
+   * Label of the assistant history surface: the oracle rail's brand header
+   * or the new app's Chat History button (NEWPIDASH-337).
+   */
   assistantSidebarHeader(): Promise<string | null>;
-  /** Row element kinds of the sidebar New-chat entry + thread rows. */
+  /**
+   * Row element kinds of the New-chat entry + thread rows: the oracle rail
+   * reads its own links, while the new app reads the header link plus the
+   * Chat History dialog rows (NEWPIDASH-337).
+   */
   assistantSidebarRowKinds(): Promise<{ newChat: string | null; rows: string[] }>;
   /** Links and buttons inside skipped-server notices (negative proofs). */
   assistantSkippedNoticeActions(): Promise<{ kind: string; text: string; href: string | null }[]>;
@@ -4029,6 +4057,8 @@ export interface ParityDriver {
   archivesCyclesGroupHeadings(): Promise<string[]>;
   /** Open the side peek for the named row; waits for the peek to show it. */
   archivesCyclesOpenPeek(name: string): Promise<void>;
+  /** Click the archived row's name/body to open its peek; waits for the peek panel. */
+  archivesCyclesClickRow(name: string): Promise<void>;
   /** Open the tab at a shared peek link without settling (fresh loads never settle). */
   archivesCyclesOpenPeekLink(workspaceSlug: string, projectId: string, cycleId: string): Promise<void>;
   /** Peek panel heading, or null when no peek is open. */
@@ -4649,6 +4679,16 @@ export interface ParityDriver {
   viewsDetailAddClick(): Promise<void>;
   /** Whether the detail body text currently contains `name`. */
   viewsDetailShowsIssue(name: string): Promise<boolean>;
+  /** Open the detail header's view overflow menu; resolves once items show. */
+  viewsDetailMenuOpen(): Promise<void>;
+  /** Visible entries of the open detail header menu in display order. */
+  viewsDetailMenuItems(): Promise<string[]>;
+  /** Pick an entry of the open detail header menu; resolves once it closes. */
+  viewsDetailMenuPick(item: string): Promise<void>;
+  /** Copy the detail view's link; resolves with the clipboard text. */
+  viewsDetailCopyLink(): Promise<string>;
+  /** Follow the detail menu's new-tab entry; resolves with the popup URL. */
+  viewsDetailMenuOpenNewTabHref(): Promise<string>;
   /** Custom workspace view names in list order. */
   wsViewsListNames(): Promise<string[]>;
   /** Static default view names in list order. */
@@ -4788,6 +4828,12 @@ export interface ParityDriver {
   archivesPeekVisible(): Promise<boolean>;
   /** Close the open peek panel. */
   archivesPeekClose(): Promise<void>;
+  /** Names of the open peek `…` menu entries on the archived issues tab. */
+  archivesPeekQuickActionNames(): Promise<string[]>;
+  /** Click the archived peek menu entry whose label contains `entry`. */
+  archivesPeekChoose(entry: string): Promise<void>;
+  /** Click the archived peek header copy control (both editions copy the archived address). */
+  archivesPeekCopyLink(): Promise<void>;
   /** Archived-detail banner text, or null when no banner shows. */
   archivesDetailBannerText(): Promise<string | null>;
   /** Whether a loading skeleton shows in the archives content. */
@@ -6305,6 +6351,8 @@ export interface ParityDriver {
   cyclesHeroTapProgressGroup(group: string): Promise<void>;
   /** Click the indexed breakdown entry; waits for the detail navigation. */
   cyclesHeroClickBreakdownEntry(index: number): Promise<void>;
+  /** Click the breakdown entry carrying the text without waiting for navigation. */
+  cyclesHeroTapBreakdownEntryByText(entryText: string): Promise<void>;
   /** Open the workspace-level active-cycles page; waits until it settles. */
   cyclesHeroOpenWorkspaceActives(workspaceSlug: string): Promise<void>;
   /** Upsell banner heading, benefit-card count, and upgrade-link facts. */
@@ -7001,6 +7049,11 @@ export interface ParityDriver {
   modulesListCardFavoriteVisible(name: string): Promise<boolean>;
   /** Whether a board card's quick menu trigger renders. */
   modulesListCardQuickMenuVisible(name: string): Promise<boolean>;
+  /**
+   * Computed opacity of a board card's quick menu trigger after hovering
+   * the card ("1" when a mouse user can see it).
+   */
+  modulesListCardQuickMenuOpacityOnHover(name: string): Promise<string>;
   /** Click a card's body; ends on the module detail page. */
   modulesListCardClickBody(name: string): Promise<void>;
   /**
@@ -8105,15 +8158,15 @@ export interface ParityDriver {
   // --- flag under promise toasts; the project sidebar hides or restores
   // --- each area's nav link with its flag. Appended; existing methods
   // --- above are untouched per the shared driver contract.
-  /** Open a dedicated feature tab; settles on its switch or the denial view. */
+  /** Open the Features page; settles on the named switch or the denial view. */
   projectFeaturesOpenTab(
     workspaceSlug: string,
     projectId: string,
     tab: "views" | "cycles" | "intake" | "modules" | "pages"
   ): Promise<void>;
-  /** Whether the dedicated tab's switch is currently on. */
+  /** Whether the opened tab's switch is currently on. */
   projectFeaturesSwitchOn(): Promise<boolean>;
-  /** Whether the dedicated tab's switch is currently disabled. */
+  /** Whether the opened tab's switch is currently disabled. */
   projectFeaturesSwitchDisabled(): Promise<boolean>;
   /** Flip the dedicated tab's switch; resolves once the project write settles. */
   projectFeaturesToggle(): Promise<void>;
@@ -9428,12 +9481,6 @@ export interface SpaceBoardStability {
   cloudAppsDialogErrors(): Promise<string[]>;
   /** Current values of the credential dialog inputs, in order. */
   cloudAppsDialogInputValues(): Promise<string[]>;
-  /** Agent-tools toggle state, or null when the toggle is absent. */
-  cloudAppsToggleState(): Promise<boolean | null>;
-  /** Agent-tools toggle label plus description text. */
-  cloudAppsToggleText(): Promise<string>;
-  /** Flip the agent-tools toggle. */
-  cloudAppsToggle(): Promise<void>;
   /** Inner text of the Apps content area (panels, empty states, catalog). */
   cloudAppsBodyText(): Promise<string>;
   /** Whether the catalog card grid renders (vs a panel or empty state). */
@@ -9531,6 +9578,14 @@ export interface SpaceBoardStability {
   aiWorkersRuleDisabled(): Promise<boolean>;
   /** Whether the loading skeleton shows. */
   aiWorkersSkeletonVisible(): Promise<boolean>;
+
+  // --- Project settings Issue Execution (PSET-009). New-app first after
+  // --- the move from General: the old app has no such tab, so the web
+  // --- driver throws.
+  /** Open the Issue Execution tab; settles on the form or a denial view. */
+  issueExecutionOpen(workspaceSlug: string, projectId: string): Promise<void>;
+  /** Save the Issue Execution form and settle. */
+  issueExecutionSave(): Promise<void>;
 }
 
 /** One Apps catalog card (NEWFRONT-439, CLOUD-028). */
@@ -10873,6 +10928,36 @@ export interface WsSettingsMemberRowFacts {
   settingsGeneralStallCoverUpload(): Promise<void>;
   /** Release a cover-upload stall installed above. */
   settingsGeneralReleaseCoverUpload(): Promise<void>;
+  /**
+   * Repository list rows in display order; empty while the section shows
+   * its empty state.
+   */
+  settingsGeneralReposRows(): Promise<SettingsGeneralRepoRow[]>;
+  /** Whether the repositories section shows its empty state. */
+  settingsGeneralReposEmptyVisible(): Promise<boolean>;
+  /** Whether the add-repository control is currently disabled. */
+  settingsGeneralReposAddDisabled(): Promise<boolean>;
+  /**
+   * Add a repository through the section form; resolves once the write
+   * settles. A blank branch writes the repo's own default.
+   */
+  settingsGeneralReposAdd(url: string, branch: string): Promise<void>;
+  /** Edit the row at `index` (display order); resolves once the write settles. */
+  settingsGeneralReposEdit(index: number, url: string, branch: string): Promise<void>;
+  /** Remove the row at `index` (display order); resolves once the write settles. */
+  settingsGeneralReposRemove(index: number): Promise<void>;
+  /** Inline error text on the row at `index`, or "" when it shows none. */
+  settingsGeneralReposRowError(index: number): Promise<string>;
+  /** Inline error text on the open add or edit form, or "" when it shows none. */
+  settingsGeneralReposFormError(): Promise<string>;
+  /** Close the open add or edit form without committing. */
+  settingsGeneralReposCancelForm(): Promise<void>;
+  /**
+   * Answer project-row PATCHes by echoing the written repos list back
+   * onto the row (the scenarios assert their own writes without needing
+   * the merged-read backend). Reads pass through untouched.
+   */
+  settingsGeneralReposEchoWrites(): Promise<void>;
   // Archive/restore entries, card reads, toasts and the delete phrase
   // fill reuse the sibling areas' methods (openArchiveProjectDialog,
   // clickCardRestore, confirmArchive/confirmRestore,
@@ -10958,6 +11043,17 @@ export interface WsSettingsMemberRowFacts {
 
 /** General-tab text field addressed by the settingsGeneral field methods (NEWFRONT-389). */
 export type SettingsGeneralField = "name" | "description" | "identifier" | "repoUrl" | "baseBranch" | "budget";
+
+/**
+ * One repository list row as the tab renders it (NEWPIDASH-413): the
+ * URL, the provider label and the branch caption ("repo default" when
+ * the entry follows the repo's own default branch).
+ */
+export interface SettingsGeneralRepoRow {
+  url: string;
+  provider: string;
+  branch: string;
+}
 
 /** Inline image in the page body editor (NEWFRONT-316, PAGE-039). */
 export interface PagesBlocksInlineImage {
@@ -12845,6 +12941,8 @@ export interface AdminFailureFacts {
 
 /** Setup-form field values for filling (NEWFRONT-441, ADM-004/005). */
 export interface AdminSetupFields {
+  /** One-time setup proof (PDASHOSS01-390); the claim needs it. */
+  setupProof?: string;
   firstName?: string;
   lastName?: string;
   email?: string;

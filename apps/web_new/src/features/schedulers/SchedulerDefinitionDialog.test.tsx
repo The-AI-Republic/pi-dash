@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ApiError, type Scheduler } from "@pidash/api-client";
+import { ApiError, type Scheduler } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,8 +15,8 @@ const { contracts } = vi.hoisted(() => ({
   contracts: { createScheduler: vi.fn(), updateScheduler: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../shared/shell/index.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
@@ -35,6 +35,7 @@ function row(): Scheduler {
     prompt: "Review the week",
     color: "#5e6ad2",
     source: "builtin",
+    is_builtin: false,
     is_enabled: true,
     active_binding_count: 2,
     created_at: "2026-10-01T00:00:00Z",

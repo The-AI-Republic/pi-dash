@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Rich-text work-item description (parity/specs/issues.md §13, ISS-147).
@@ -9,7 +9,7 @@
 // (from the version history) closes the editor and shows the version
 // at once; the server confirms it on re-read.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { isStoredHtmlEmpty, RichTextEditor, RichTextView, storedTextContent } from "../../../shared/editor/index.js";

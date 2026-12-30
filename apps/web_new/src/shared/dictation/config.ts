@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Speech configuration for dictation controls (RUN-027, target per
@@ -8,9 +8,17 @@
 // nothing to offer and the control stays hidden.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { getSttConfig, type ApiClient } from "@pidash/api-client";
+import { getSttConfig, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
+
+/**
+ * Product switch for every dictation surface: the composer microphones,
+ * their setup hints, and the voice section in assistant settings. Dictation
+ * is not ready to ship, so the UI stays hidden until this flips back on;
+ * the capture and config code underneath is kept intact.
+ */
+export const DICTATION_UI_ENABLED = false;
 
 /** Cache key for the signed-in account's speech configuration. */
 export const sttConfigKeys = {

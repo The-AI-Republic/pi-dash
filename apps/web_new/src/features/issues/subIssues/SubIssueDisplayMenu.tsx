@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sub-issue display dropdown (parity/specs/issues.md §15, ISS-178, on the
@@ -7,7 +7,7 @@
 // and the six property columns (pressed pills). Choices stay per parent;
 // the trigger marks how many settings differ from the defaults.
 
-import { Button, Popover } from "@pidash/kit";
+import { Button, Popover } from "@open-dash/kit";
 import { SlidersHorizontal } from "lucide-react";
 import * as React from "react";
 

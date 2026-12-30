@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Request detail header (parity/specs/intake.md INT-020–025, 027).
@@ -10,7 +10,7 @@
 // arrive through the actions slot and the triage menu entries split
 // around the copy-link item.
 
-import { IconButton, Menu, type MenuEntry } from "@pidash/kit";
+import { IconButton, Menu, type MenuEntry } from "@open-dash/kit";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp, ExternalLink, MoreHorizontal } from "lucide-react";
 import * as React from "react";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Activity feed rules (parity/specs/issues.md §16, ISS-194–196, plus the
@@ -9,7 +9,7 @@
 // choices persist in the browser. The component layer only renders what
 // these return.
 
-import { isEstimateActivityField, type IssueActivity, type IssueComment } from "@pidash/api-client";
+import { isEstimateActivityField, type IssueActivity, type IssueComment } from "@open-dash/api-client";
 
 import { formatMinutes } from "../../../shared/lib/formatDuration.js";
 
@@ -230,7 +230,7 @@ export function activitySentence(
     case "archived_at":
       return value === "restore" ? "restored the work item." : "archived the work item.";
     case "agent_wait":
-      return `started waiting on ${value} (${previous}).`;
+      return `chose to wait on a blocker (${value} of ${previous}).`;
     case "agent_wake":
       return `resumed after ${value} was ${previous}.`;
     case "intake":
@@ -308,8 +308,8 @@ function worklogSentence(verb: string, previous: string, value: string): string 
 
 /** Who the row credits: the actor, or the product for its own actions. */
 export function activityActorName(activity: Pick<IssueActivity, "field" | "new_value" | "actor_detail">): string {
-  if (activity.field === "agent_wait" || activity.field === "agent_wake") return "Pi Dash";
-  if (activity.field === "archived_at" && activity.new_value === "archive") return "Pi Dash";
+  if (activity.field === "agent_wait" || activity.field === "agent_wake") return "Open Dash";
+  if (activity.field === "archived_at" && activity.new_value === "archive") return "Open Dash";
   return activity.actor_detail?.display_name ?? "Unknown author";
 }
 

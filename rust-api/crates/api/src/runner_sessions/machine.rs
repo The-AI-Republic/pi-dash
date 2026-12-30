@@ -19,7 +19,7 @@
 //!   touches, XACK, plan), the sliced eviction-aware wait, PEL-marker
 //!   discipline, 200 envelope.
 //!
-//! # Built-in engine additions (#2910, NEWPIDASH-50)
+//! # Open Dash Agent additions (#2910, NEWPIDASH-50)
 //!
 //! * Open stores the authenticating token id (`machine_token_id`). The
 //!   one session serves every workspace on the machine (§4.9): any
@@ -98,11 +98,13 @@ use pidash_db::redis::client_from_settings;
 use pidash_db::runner_sessions::machine_outbox;
 use pidash_db::runner_sessions::models::machine_session;
 use pidash_db::runner_sessions::models::machine_session::machine_session_from_model;
+use pidash_services::runner_enroll::machine_identity::{self, ClaimFingerprintOutcome};
 use pidash_types::runner_sessions::keys::machine as machine_keys;
 use pidash_types::runner_sessions::{
-    dev_machine_mismatch_drf, dev_machine_mismatch_poll, json_parse_error_poll, machine_open_201,
-    poll_200, session_evicted_poll, unauthorized_drf, unauthorized_poll, DecodedMessage,
-    HttpResponse,
+    dev_machine_merged_drf, dev_machine_merged_poll, dev_machine_mismatch_drf,
+    dev_machine_mismatch_poll, invalid_machine_fingerprint_drf, json_parse_error_poll,
+    machine_open_201, poll_200, session_evicted_poll, unauthorized_drf, unauthorized_poll,
+    DecodedMessage, HttpResponse,
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -201,6 +203,36 @@ fn authed_machine_id(auth: Option<&MachineAuth>, url_id: Uuid) -> Option<Uuid> {
         Some(auth) if auth.token.dev_machine_id == Some(url_id) => Some(url_id),
         _ => None,
     }
+}
+
+/// When the authenticated token is not bound to `url_id`, check whether
+/// `url_id` was merged into the token's machine: if so return 409
+/// `dev_machine_merged` with the surviving id so the daemon switches and
+/// reconnects; otherwise keep the plain 403 `dev_machine_mismatch`.
+async fn mismatch_or_merged_response(
+    pool: &sqlx::PgPool,
+    auth: Option<&MachineAuth>,
+    url_id: Uuid,
+    is_poll: bool,
+) -> Response {
+    if let Some(bound_id) = auth.and_then(|a| a.token.dev_machine_id) {
+        let db = pidash_db::pool::sea_orm_connection(pool);
+        if let Ok(Some(survivor_id)) = machine_identity::merged_survivor_id(&db, url_id).await {
+            if survivor_id == bound_id {
+                let sid = survivor_id.to_string();
+                return render(if is_poll {
+                    dev_machine_merged_poll(&sid)
+                } else {
+                    dev_machine_merged_drf(&sid)
+                });
+            }
+        }
+    }
+    render(if is_poll {
+        dev_machine_mismatch_poll()
+    } else {
+        dev_machine_mismatch_drf()
+    })
 }
 
 /// One ack-list item to its `XACK` id: strings verbatim, numbers via
@@ -389,6 +421,10 @@ pub async fn machine_session_open(
         Err(()) => return crate::edge::proxy(State(state), req).await,
     };
     let headers = req.headers().clone();
+    let body_bytes = match req.into_body().collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => return server_error(),
+    };
     let pool = match pool_of(&state) {
         Ok(pool) => pool.clone(),
         Err(response) => return response,
@@ -400,8 +436,39 @@ pub async fn machine_session_open(
             Err(response) => return open_denial(response).await,
         };
     if authed_machine_id(auth.as_ref(), dev_machine_id).is_none() {
-        return render(dev_machine_mismatch_drf());
+        return mismatch_or_merged_response(&pool, auth.as_ref(), dev_machine_id, false).await;
     }
+
+    // Optional JSON body carrying `machine_fingerprint` (OPENDASH-516):
+    // empty body (older daemons) carries no fingerprint; malformed JSON or
+    // malformed fingerprint answers 400.
+    let fingerprint = if body_bytes.is_empty() {
+        String::new()
+    } else {
+        let map = match poll_body(&body_bytes) {
+            Ok(map) => map,
+            Err(response) => return response,
+        };
+        match machine_identity::parse_machine_fingerprint_json(map.get("machine_fingerprint")) {
+            Ok(fp) => fp,
+            Err(_) => return render(invalid_machine_fingerprint_drf()),
+        }
+    };
+
+    let claim_actor = if !fingerprint.is_empty() {
+        let user_id = match auth.as_ref() {
+            Some(a) => a.user_id,
+            None => return render(dev_machine_mismatch_drf()),
+        };
+        let system_actor =
+            match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+                Ok(actor) => actor,
+                Err(_) => return server_error(),
+            };
+        Some((user_id, system_actor))
+    } else {
+        None
+    };
 
     let redis = client_from_settings(state.settings());
     let mid = dev_machine_id.to_string();
@@ -412,10 +479,42 @@ pub async fn machine_session_open(
         return server_error();
     }
 
+    // Run `claim_fingerprint` and the `machine_session` insert inside ONE
+    // transaction so the row lock on `dev_machine_id` stays held until both
+    // `dev_machine.fingerprint` and the live `machine_session` row commit
+    // atomically (prevents a racing cloned VM from seeing a fingerprinted
+    // machine with no session yet and merging it mid-open).
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
         Err(_) => return server_error(),
     };
+    let mut merge_outcomes = Vec::new();
+    if let Some((_, system_actor)) = claim_actor {
+        let claim_outcome = machine_identity::claim_fingerprint(
+            &mut tx,
+            dev_machine_id,
+            &fingerprint,
+            system_actor,
+            Utc::now(),
+        )
+        .await;
+        match claim_outcome {
+            Ok(ClaimFingerprintOutcome::Merged { survivor_id }) => {
+                let _ = tx.rollback().await;
+                return render(dev_machine_merged_drf(&survivor_id.to_string()));
+            }
+            Ok(ClaimFingerprintOutcome::Proceed {
+                merge_outcomes: outcomes,
+                ..
+            }) => {
+                merge_outcomes = outcomes;
+            }
+            Err(_) => {
+                let _ = tx.rollback().await;
+                return server_error();
+            }
+        }
+    }
     let conn = TxConn::new(&mut tx);
     let prior = match machine_session::open_prior_select(dev_machine_id)
         .one(&conn)
@@ -465,6 +564,17 @@ pub async fn machine_session_open(
     }
     if tx.commit().await.is_err() {
         return server_error();
+    }
+    if let Some((user_id, _)) = claim_actor {
+        if !merge_outcomes.is_empty() {
+            crate::runner_enroll::machine_identity::fire_merge_outcomes(
+                &pool,
+                &state,
+                user_id,
+                &merge_outcomes,
+            )
+            .await;
+        }
     }
 
     if let Some(old) = old_session_id.as_deref() {
@@ -534,7 +644,7 @@ pub async fn machine_session_delete(
             Err(response) => return open_denial(response).await,
         };
     if authed_machine_id(auth.as_ref(), dev_machine_id).is_none() {
-        return render(dev_machine_mismatch_drf());
+        return mismatch_or_merged_response(&pool, auth.as_ref(), dev_machine_id, false).await;
     }
 
     let redis = client_from_settings(state.settings());
@@ -758,7 +868,7 @@ pub async fn machine_session_poll(
             Err(response) => return poll_denial(response).await,
         };
     if authed_machine_id(auth.as_ref(), dev_machine_id).is_none() {
-        return render(dev_machine_mismatch_poll());
+        return mismatch_or_merged_response(&pool, auth.as_ref(), dev_machine_id, true).await;
     }
 
     let mid = dev_machine_id.to_string();
@@ -855,7 +965,7 @@ pub async fn machine_session_poll(
     // poll that delivers the machine's control messages.
     if let Some(Value::Object(report)) = body.get("engine_state") {
         let sea = pidash_db::pool::sea_orm_connection(&pool);
-        match pidash_services::domain::engine_state::record_engine_state_report(
+        match pidash_services::domain::pidash_agent_state::record_pidash_agent_state_report(
             &sea,
             dev_machine_id,
             report,

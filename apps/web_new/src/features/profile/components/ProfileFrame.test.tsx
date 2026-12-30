@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Profile page frame (parity/specs/profile.md §1 and §4, PROF-001/002/008):
@@ -9,7 +9,7 @@ import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { UserProfileSegregation } from "@pidash/api-client";
+import type { UserProfileSegregation } from "@open-dash/api-client";
 
 const state = vi.hoisted(() => ({ narrow: false }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {

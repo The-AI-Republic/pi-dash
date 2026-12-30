@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // "Is this <label>, last seen <date>? Replace it" — recovering after the
@@ -33,7 +33,7 @@ import {
   type ApiClient,
   type MergeResult,
   type ReplaceCandidate,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type { AgentRuntimeApi, CliSetupApi, DaemonDiscovery, DaemonLocalRunner } from "../../../core/platform/index.js";
 import { dismissNotices, loadNotices, replaceKey } from "./desktop-notices.js";
@@ -91,11 +91,11 @@ export interface ReplaceOutcome {
 /** The merge endpoint's error codes, in the user's words. */
 const MERGE_ERRORS: Record<string, string> = {
   source_machine_has_live_session:
-    "That computer is still connected to Pi Dash. Quit Pi Dash there, or sign it out, then try again.",
+    "That computer is still connected to Open Dash. Quit Open Dash there, or sign it out, then try again.",
   already_merged_into_another_machine: "That computer was already replaced by another one.",
-  target_machine_not_live: "Pi Dash on this computer is not connected right now. Try again in a moment.",
-  source_machine_revoked: "That computer was removed from Pi Dash, so there is nothing to replace.",
-  dev_machine_not_found: "That computer is no longer in Pi Dash.",
+  target_machine_not_live: "Open Dash on this computer is not connected right now. Try again in a moment.",
+  source_machine_revoked: "That computer was removed from Open Dash, so there is nothing to replace.",
+  dev_machine_not_found: "That computer is no longer in Open Dash.",
   cannot_merge_into_self: "This is already that computer.",
   dev_machine_mismatch: "That computer belongs to another account.",
 };
@@ -118,17 +118,17 @@ export function errorText(error: unknown): string {
   return String(error);
 }
 
-interface MovedEngine {
+interface MovedPidashAgent {
   workspace: string;
   project: string;
 }
 
 /** Which moved runners are engines, and in which workspace and project. */
-async function movedEngines(moved: string[], deps: ReplaceDeps): Promise<MovedEngine[]> {
+async function movedPidashAgents(moved: string[], deps: ReplaceDeps): Promise<MovedPidashAgent[]> {
   if (!moved.length) return [];
   const wanted = new Set(moved);
   const workspaces = await listWorkspaces(deps.client);
-  const engines: MovedEngine[] = [];
+  const engines: MovedPidashAgent[] = [];
   for (const workspace of workspaces ?? []) {
     if (!wanted.size) break;
     // eslint-disable-next-line no-await-in-loop -- stops as soon as every moved runner is found
@@ -164,11 +164,11 @@ export async function replaceMachine(prompt: ReplacePrompt, deps: ReplaceDeps): 
   const discovery = deps.discovery();
   const hello = discovery?.kind === "compatible" ? discovery.hello : null;
   if (hello?.machine_id !== prompt.machineId) {
-    throw new Error("Pi Dash on this computer changed meanwhile. Try again.");
+    throw new Error("Open Dash on this computer changed meanwhile. Try again.");
   }
   const merge = await mergeDevMachineInto(deps.client, prompt.candidate.id, prompt.machineId);
   const moved = merge.moved_runner_ids ?? [];
-  const engines = await movedEngines(moved, deps);
+  const engines = await movedPidashAgents(moved, deps);
   const restored: string[] = [];
   const failed: { project: string; error: string }[] = [];
   let signedIn = new Set(hello.workspaces.filter((w) => w.signed_in).map((w) => w.slug));
@@ -190,7 +190,7 @@ export async function replaceMachine(prompt: ReplacePrompt, deps: ReplaceDeps): 
         // No working dir: the daemon allocates the folder (§10); the server's
         // reuse lookup returns the moved row, so the runner keeps its id.
         // eslint-disable-next-line no-await-in-loop -- one runner at a time
-        await deps.runtime.addEngineRunner({ workspace, project });
+        await deps.runtime.addPidashAgentRunner({ workspace, project });
       }
       restored.push(name);
     } catch (error) {

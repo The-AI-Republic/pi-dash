@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -196,6 +196,15 @@ SKIP_TABLES = frozenset(
         # so the table stays empty on the rust side and absent on the
         # django side — skipping is the same precedent as the queues.
         "rust_runner_model_catalog",
+        # Native migrator history (crates/migration, NEWPIDASH-380): the
+        # release migrator's `migrate up` writes it on the rust copy
+        # only; it records which Rust migrations ran, never product
+        # state, so it has no Django counterpart to compare against.
+        "pidash_schema_migrations",
+        # Rust-owned project identifier rename log (OPENDASH-510):
+        # created by native migration `rust/0005_project_identifier_history`
+        # with no Django counterpart.
+        "project_identifier_history",
     }
 )
 
@@ -277,6 +286,19 @@ TOPOLOGY_HOST_RE = re.compile(r"127\.0\.0\.1:\d+")
 # presence differs on bodyless requests). Single-quote repr form —
 # the payload is Python str(dict), never JSON.
 CONTENT_LENGTH_RE = re.compile(r"('Content-Length': ')[^']*(')")
+# DIFF-20 sensitive-header *values* inside the headers repr. The Rust
+# APITokenLogMiddleware redacts these to "[REDACTED]" (never logging an
+# issuable key); Django still stores the raw values. Canonicalise both
+# sides by redacting before compare so every other header still
+# compares strictly. Key markers mirror Rust's is_sensitive_header
+# (crates/api/src/middleware/logging.rs); "[REDACTED]" mirrors its
+# REDACTED_HEADER_VALUE so the already-redacted Rust side is unchanged.
+SENSITIVE_HEADER_VALUE_RE = re.compile(
+    r"('[^']*(?:authorization|api-key|apikey|cookie|token|secret|session"
+    r"|csrf|xsrf|auth|password)[^']*': ')[^']*(')",
+    re.IGNORECASE,
+)
+REDACTED_HEADER_VALUE = "[REDACTED]"
 
 
 def placeholder_for(value):

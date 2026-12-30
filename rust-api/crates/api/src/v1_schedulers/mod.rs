@@ -145,6 +145,10 @@ pub enum Denial {
     RoleDenied,
     /// 404, `handle_exception`'s `ObjectDoesNotExist` branch.
     ObjectNotFound,
+    /// 409, the NEWPIDASH-236 `project_archived` envelope (pre-rendered
+    /// bytes from [`crate::project_archived::archived_body`]) — run-now
+    /// on an archived project's binding (NEWPIDASH-239).
+    ProjectArchived(String),
     /// A view-built body with its status (write 400/409/412s).
     Body(StatusCode, Value),
     /// A response the web app's shared write path already rendered.
@@ -183,6 +187,7 @@ impl Denial {
                 crate::permissions::PERMISSION_DENIED_BODY.to_owned(),
             ),
             Denial::ObjectNotFound => (StatusCode::NOT_FOUND, OBJECT_NOT_FOUND_BODY.to_owned()),
+            Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::Body(status, body) => (
                 *status,
                 serde_json::to_string(body).expect("serializable denial"),
@@ -326,10 +331,12 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    // No `users.is_active` check: `validate_api_token` returns
-    // `api_token.user` unchecked, and neither DRF `IsAuthenticated` nor
-    // the scheduler permission classes consult it — Django serves a
-    // deactivated user's token when membership passes. Port the wart.
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     Ok(user_id)
 }
 
@@ -400,6 +407,12 @@ async fn resolve_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)`: active row, any role. A
     // non-member is revoked first, then denied — exactly like Python.
     let member = workspace_members::Entity::find()

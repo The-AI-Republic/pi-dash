@@ -13,8 +13,9 @@
 //! * [`users`] — the users + membership commands (PIDASHCONV-807).
 //! * [`repair`] — the data-repair commands (PIDASHCONV-808).
 //! * [`instance`] — the instance lifecycle commands (PIDASHCONV-809).
-//! * [`prompting`] — the prompting reseed + revalidate commands
-//!   (PIDASHCONV-810).
+//! * [`prompting`] — the prompting revalidate command (PIDASHCONV-810;
+//!   the legacy `reseed_*_template` commands were removed in NEWPIDASH-404).
+//! * [`https_cutover`] — the HTTPS cutover command (PDASHOSS01-402).
 //!
 //! # Embedding (the cloud binary)
 //!
@@ -46,6 +47,7 @@
 //! variants into the embedding enum, that test fails.
 
 pub mod boot;
+pub mod https_cutover;
 pub mod instance;
 pub mod prompting;
 pub mod repair;
@@ -91,6 +93,20 @@ impl std::fmt::Display for InstanceFailure {
     }
 }
 
+/// The stderr bytes for an instance-group failure. Django writes a
+/// `CommandError` through `stderr.style_func = style.ERROR`, which is
+/// red bold (`termcolors` `ERROR`) only when `supports_color()` (stdout
+/// is a tty) and stderr is a tty; the style wraps the message *with* its
+/// newline. Everything else prints plain. (`DJANGO_COLORS` palettes are
+/// not honored.) This matters for `rotate-setup-proof`, which only runs
+/// on a terminal.
+pub fn instance_failure_text(error: &InstanceFailure, styled: bool) -> String {
+    match error {
+        InstanceFailure::Command(_) if styled => format!("\x1b[31;1m{error}\n\x1b[0m"),
+        _ => format!("{error}\n"),
+    }
+}
+
 impl From<pidash_jobs::license::commands::CommandError> for InstanceFailure {
     fn from(error: pidash_jobs::license::commands::CommandError) -> Self {
         Self::Command(error.to_string())
@@ -125,6 +141,16 @@ pub enum OpsCommand {
         about = "Wait for database migrations to complete before starting Celery worker/beat"
     )]
     WaitForMigrations,
+    /// Check that database migrations are complete; exit 1 when any are pending.
+    ///
+    /// New-system-only fail-fast gate (NEWPIDASH-378): one read-only probe,
+    /// no polling — entrypoints run this under `set -e` so a pending
+    /// schema fails startup instead of hanging it.
+    #[command(
+        name = "check_migrations",
+        about = "Check that database migrations are complete; exit 1 when any are pending"
+    )]
+    CheckMigrations,
     /// Clear Cache before starting the server to remove stale values.
     #[command(
         name = "clear_cache",
@@ -177,25 +203,17 @@ pub enum OpsCommand {
     /// Instance lifecycle: configure, register, pods, mail, dry-run.
     #[command(subcommand)]
     Instance(instance::InstanceCommand),
-    // --- prompting (PIDASHCONV-810) ---
-    /// Refresh the global default PromptTemplate from the ordered fragments
-    /// in apps/api/pi_dash/prompting/fragments/. Does not touch
-    /// workspace-scoped templates.
-    #[command(name = "reseed_default_template")]
-    ReseedDefaultTemplate(prompting::ReseedArgs),
-    /// Refresh the global ``review`` PromptTemplate from the body in
-    /// pi_dash.prompting.seed.REVIEW_TEMPLATE_BODY. Does not touch
-    /// workspace-scoped templates.
-    #[command(name = "reseed_review_template")]
-    ReseedReviewTemplate(prompting::ReseedArgs),
-    /// Refresh the global ``test`` PromptTemplate from the body in
-    /// pi_dash.prompting.seed.TEST_TEMPLATE_BODY. Does not touch
-    /// workspace-scoped templates.
-    #[command(name = "reseed_test_template")]
-    ReseedTestTemplate(prompting::ReseedArgs),
+    // --- prompting (PIDASHCONV-810; reseed commands removed NEWPIDASH-404) ---
     /// Re-validate active prompt-section overrides; flag broken ones.
     #[command(name = "revalidate_section_overrides")]
     RevalidateSectionOverrides(prompting::RevalidateArgs),
+    // --- https cutover (PDASHOSS01-402) ---
+    /// After switching to HTTPS: end every session, approval and machine credential issued over HTTP.
+    #[command(
+        name = "https_cutover",
+        about = "After switching to HTTPS: end every session, approval and machine credential issued over HTTP."
+    )]
+    HttpsCutover(https_cutover::HttpsCutoverArgs),
 }
 
 /// Print one stdout line (Django's `self.stdout.write` appends `\n`).
@@ -283,11 +301,11 @@ fn boot_exit(error: OpsFailure) -> Box<dyn std::error::Error> {
 /// success. Success prints Django's lines to stdout and returns `Ok`
 /// (exit 0).
 pub async fn run(command: OpsCommand) -> Result<(), Box<dyn std::error::Error>> {
-    use pidash_services::ops::prompting::TemplateKind;
     match command {
         // --- boot (PIDASHCONV-806) ---
         OpsCommand::WaitForDb => boot::run_wait_for_db().await.map_err(boot_exit),
         OpsCommand::WaitForMigrations => boot::run_wait_for_migrations().await.map_err(boot_exit),
+        OpsCommand::CheckMigrations => boot::run_check_migrations().await.map_err(boot_exit),
         OpsCommand::ClearCache(args) => boot::run_clear_cache(args.key.as_deref())
             .await
             .map_err(boot_exit),
@@ -323,22 +341,23 @@ pub async fn run(command: OpsCommand) -> Result<(), Box<dyn std::error::Error>> 
         // --- instance (PIDASHCONV-809) ---
         OpsCommand::Instance(cmd) => {
             instance::run(cmd).await.unwrap_or_else(|error| {
+                use std::io::IsTerminal as _;
+                let styled = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
+                eprint!("{}", instance_failure_text(&error, styled));
+                std::process::exit(1);
+            });
+            Ok(())
+        }
+        // --- prompting (PIDASHCONV-810; reseed removed NEWPIDASH-404) ---
+        OpsCommand::RevalidateSectionOverrides(args) => prompting::run_revalidate(args).await,
+        // --- https cutover (PDASHOSS01-402): `CommandError` shape, like instance ---
+        OpsCommand::HttpsCutover(args) => {
+            https_cutover::run(args).await.unwrap_or_else(|error| {
                 eprintln!("{error}");
                 std::process::exit(1);
             });
             Ok(())
         }
-        // --- prompting (PIDASHCONV-810) ---
-        OpsCommand::ReseedDefaultTemplate(args) => {
-            prompting::run_reseed(TemplateKind::Default, args).await
-        }
-        OpsCommand::ReseedReviewTemplate(args) => {
-            prompting::run_reseed(TemplateKind::Review, args).await
-        }
-        OpsCommand::ReseedTestTemplate(args) => {
-            prompting::run_reseed(TemplateKind::Test, args).await
-        }
-        OpsCommand::RevalidateSectionOverrides(args) => prompting::run_revalidate(args).await,
     }
 }
 
@@ -425,6 +444,23 @@ mod tests {
     use super::*;
     use clap::{Args, Parser, Subcommand};
 
+    #[test]
+    fn instance_failure_text_matches_django_styling() {
+        let command = InstanceFailure::Command("Setup is already complete.".to_owned());
+        // `style.ERROR` (red bold) wraps the message and its newline.
+        assert_eq!(
+            instance_failure_text(&command, true),
+            "\x1b[31;1mCommandError: Setup is already complete.\n\x1b[0m"
+        );
+        assert_eq!(
+            instance_failure_text(&command, false),
+            "CommandError: Setup is already complete.\n"
+        );
+        // Non-CommandError failures are never styled.
+        let fatal = InstanceFailure::Fatal("boom".to_owned());
+        assert_eq!(instance_failure_text(&fatal, true), "Error: boom\n");
+    }
+
     /// Stand-in for a cloud command (`cloud_grant_admin` arrives with
     /// C-01): proves the embedding enum carries its own variants
     /// alongside the flattened OSS set.
@@ -463,7 +499,7 @@ mod tests {
             &["cloud", "activate_user", "a@b.com"],
             &["cloud", "fix_duplicate_sequences", "FX-7"],
             &["cloud", "instance", "configure-instance"],
-            &["cloud", "reseed_default_template"],
+            &["cloud", "revalidate_section_overrides"],
         ];
         for argv in oss_argv {
             match ProbeCloudCli::try_parse_from(*argv)

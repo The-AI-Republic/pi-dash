@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Language-model form (parity/specs/profile.md §10, PROF-021): the provider
@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import {
   LLM_BASE_URL_PLACEHOLDER,

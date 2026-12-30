@@ -138,7 +138,7 @@ async fn merge_into(
 fn merge_error_text(code: &str, status: reqwest::StatusCode) -> String {
     match code {
         "source_machine_has_live_session" => {
-            "That computer is still connected to Pi Dash, so it was not replaced. \
+            "That computer is still connected to Open Dash, so it was not replaced. \
              If it is really gone, try again once it has been offline for a few minutes."
                 .to_string()
         }
@@ -147,11 +147,11 @@ fn merge_error_text(code: &str, status: reqwest::StatusCode) -> String {
         }
         "source_machine_revoked" => "That computer was already removed.".to_string(),
         "target_machine_not_live" => {
-            "This computer's sign-in is no longer valid; run `pidash auth login` again.".to_string()
+            "This computer's sign-in is no longer valid; run `opendash auth login` again.".to_string()
         }
         "dev_machine_not_found" => "That computer was not found on your account.".to_string(),
         "dev_machine_mismatch" | "cannot_merge_into_self" => {
-            "Pi Dash refused to replace that computer from here.".to_string()
+            "Open Dash refused to replace that computer from here.".to_string()
         }
         "" => format!("the server answered HTTP {status}"),
         other => format!("the server answered HTTP {status} ({other})"),
@@ -447,7 +447,7 @@ mod tests {
         let (r, _) = run(&url, uuid::Uuid::new_v4(), "yes\n").await;
         let err = r.unwrap_err().to_string();
         assert!(
-            err.starts_with("That computer is still connected to Pi Dash"),
+            err.starts_with("That computer is still connected to Open Dash"),
             "{err}"
         );
     }

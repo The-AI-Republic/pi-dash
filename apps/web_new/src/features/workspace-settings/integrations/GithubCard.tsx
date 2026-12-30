@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // GitHub provider card (parity/specs/workspace-settings.md §16, WSET-017).
@@ -8,14 +8,14 @@
 // A verified rejection keeps the typed token and shows the failure inline
 // rather than expiring the session (NEWFRONT-421).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { canDisconnectGithub, canSubmitToken, githubIdentity } from "./integrationQueries.js";
 import { ProviderCard } from "./ProviderCard.js";
 
 export const GITHUB_EXPLAINER =
-  "Connect a fine-grained PAT (personal access token) with issue read access. Pi Dash mirrors GitHub issues into your projects.";
+  "Connect a fine-grained PAT (personal access token) with issue read access. Open Dash mirrors GitHub issues into your projects.";
 export const GITHUB_TOKEN_LABEL = "Personal access token";
 export const GITHUB_TOKEN_PLACEHOLDER = "github_pat_...";
 export const GITHUB_HELP_HREF = "https://github.com/settings/tokens?type=beta";
@@ -24,7 +24,7 @@ export const GITHUB_LOADING_STATUS = "Loading GitHub connection…";
 export const GITHUB_READ_FAILED_STATUS = "We could not load the GitHub connection.";
 export const GITHUB_RETRY_LABEL = "Try again";
 export const GITHUB_CONNECTED_STATUS_PREFIX = "Connected as ";
-export const GITHUB_CONNECTED_HINT = "Bind repositories from each project's settings to mirror issues.";
+export const GITHUB_CONNECTED_HINT = "Connected. Binding repositories to mirror issues isn’t available yet.";
 export const GITHUB_CONNECTED_BADGE = "Verified";
 export const GITHUB_CONNECTED_NOTICE = "Connected";
 export const GITHUB_CONNECTED_NOTICE_BODY = "We verified the token against GitHub and saved the credential.";

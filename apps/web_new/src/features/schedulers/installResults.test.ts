@@ -1,8 +1,8 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
-import type { Scheduler } from "@pidash/api-client";
+import type { Scheduler } from "@open-dash/api-client";
 
 import {
   bulkFailureTitle,
@@ -26,6 +26,7 @@ function scheduler(overrides: Partial<Scheduler> = {}): Scheduler {
     prompt: "Review",
     color: "#5e6ad2",
     source: "builtin",
+    is_builtin: false,
     is_enabled: true,
     active_binding_count: 0,
     created_at: "2026-10-01T00:00:00Z",

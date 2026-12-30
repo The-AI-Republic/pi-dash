@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-view detail header (parity/specs/views.md §7, VIEW-021-024). The
@@ -8,8 +8,8 @@
 // the layout, Display, filter, Add and overflow controls belong to the
 // following slice (VIEW-025-027, 048).
 
-import type { SavedView } from "@pidash/api-client";
-import { Button, Tooltip } from "@pidash/kit";
+import type { SavedView } from "@open-dash/api-client";
+import { Button, Tooltip } from "@open-dash/kit";
 import { ChevronRight, Lock } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add-relation picker (parity/specs/issues.md §15, ISS-180). The chosen
@@ -8,7 +8,7 @@
 
 import * as React from "react";
 
-import { Button, Dialog, Input, Spinner, Switch } from "@pidash/kit";
+import { Button, Dialog, Input, Spinner, Switch } from "@open-dash/kit";
 import { useRelationCandidates } from "./api.js";
 import { RELATION_KIND_SPECS, type RelationKind } from "./relationsModel.js";
 

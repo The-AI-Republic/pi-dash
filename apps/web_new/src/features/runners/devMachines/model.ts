@@ -1,43 +1,32 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Dev-machines presentation model (NEWFRONT-555, RUN-037). The server sends
-// raw counts and timestamps; the status a row shows is derived here so the
-// table never invents a server field. A revoked machine outranks its runner
-// counts; a machine with an online runner is active; a machine that only
-// hosts offline runners is offline; the rest registered.
+// Dev-machines presentation model (NEWFRONT-555, RUN-037, OPENDASH-515).
+// Machine status is owned by the backend (`machine.status`) and reflects only
+// revocation and the machine's own control session — never runner counts.
+// This module only maps the backend status to badge copy and tone.
 
-import type { DevMachine, Runner } from "@pidash/api-client";
-import type { BadgeTone } from "@pidash/kit";
+import { DEV_MACHINE_STATUSES, type DevMachine, type DevMachineStatus, type Runner } from "@open-dash/api-client";
+import type { BadgeTone } from "@open-dash/kit";
 
-import { ENGINE_AUTO_PAUSE_TEXT, isEngineRunner } from "../../../shared/lib/runnerIdentity.js";
+import { PIDASH_AGENT_AUTO_PAUSE_TEXT, isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
+import { PRODUCT_NAME } from "../../instance/index.js";
 
-export const DEV_MACHINE_STATUSES = ["active", "offline", "registered", "revoked"] as const;
-export type DevMachineStatus = (typeof DEV_MACHINE_STATUSES)[number];
+export { DEV_MACHINE_STATUSES, type DevMachineStatus };
 
 export const DEV_MACHINE_STATUS_LABELS: Record<DevMachineStatus, string> = {
-  active: "Active",
+  online: "Online",
   offline: "Offline",
   registered: "Registered",
   revoked: "Revoked",
 };
 
 export const DEV_MACHINE_STATUS_TONES: Record<DevMachineStatus, BadgeTone> = {
-  active: "success",
+  online: "success",
   offline: "neutral",
   registered: "accent",
   revoked: "warning",
 };
-
-/** Revocation wins; otherwise the online count, then any host, then none. */
-export function devMachineStatus(
-  machine: Pick<DevMachine, "revoked_at" | "online_runner_count" | "runner_count">
-): DevMachineStatus {
-  if (machine.revoked_at !== null) return "revoked";
-  if (machine.online_runner_count > 0) return "active";
-  if (machine.runner_count > 0) return "offline";
-  return "registered";
-}
 
 /** First eight characters of the id, used when the machine has no name. */
 export function shortMachineId(id: string): string {
@@ -94,7 +83,7 @@ export interface MachineActionCopy {
 export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
   rotate: {
     title: "Rotate dev machine token?",
-    body: "The current auth token for this dev machine is invalidated. Runners hosted here stop connecting until someone runs `pidash auth login` on the machine again.",
+    body: "The current auth token for this dev machine is invalidated. Runners hosted here stop connecting until someone runs `opendash auth login` on the machine again.",
     confirm: "Rotate",
   },
   revoke: {
@@ -104,25 +93,25 @@ export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
   },
   delete: {
     title: "Remove this computer?",
-    body: "This revokes both of the computer's credentials (Pi Dash and the built-in engine) and every runner on it, built-in engine included, and removes the computer from this list. Pi Dash on that computer shows as signed out. Nothing is uninstalled from the computer itself.",
+    body: `This revokes both of the computer's credentials (${PRODUCT_NAME} and the ${PRODUCT_NAME} Agent) and every runner on it, ${PRODUCT_NAME} Agent included, and removes the computer from this list. ${PRODUCT_NAME} on that computer shows as signed out. Nothing is uninstalled from the computer itself.`,
     confirm: "Remove this computer",
   },
 };
 
-// --- Built-in engine state (built-in engine design §4.3, §4.11, §8) ---
+// --- Pi Dash Agent state (Pi Dash Agent design §4.3, §4.11, §8) ---
 
-export { ENGINE_AUTO_PAUSE_TEXT };
+export { PIDASH_AGENT_AUTO_PAUSE_TEXT };
 
 /** The engine state a machine row shows, or null when there is none to show. */
-export interface EngineStateView {
+export interface PidashAgentStateView {
   label: string;
   tone: BadgeTone;
 }
 
 /** What a machine row knows about the machine's engine runners. */
-export interface MachineEngineContext {
+export interface MachinePidashAgentContext {
   /** True when the machine has at least one live (not revoked) engine runner. */
-  hasEngine: boolean;
+  hasPidashAgent: boolean;
 }
 
 /**
@@ -133,94 +122,86 @@ export interface MachineEngineContext {
  * daemon is not connected reads "unavailable"; then expiring, then
  * available.
  */
-export function engineState(
+export function pidashAgentState(
   machine: Pick<
     DevMachine,
     | "revoked_at"
     | "provisioning"
-    | "control_online"
-    | "online_runner_count"
+    | "status"
     | "engine_paused_by_owner"
     | "engine_auto_pause_reason"
     | "engine_sign_in_state"
     | "engine_credential_expires_at"
   >,
-  context: MachineEngineContext,
+  context: MachinePidashAgentContext,
   formatDate: (iso: string) => string = (iso) => new Date(iso).toLocaleDateString()
-): EngineStateView | null {
-  if (machine.revoked_at !== null || !context.hasEngine) return null;
-  if (machine.engine_paused_by_owner === true) return { label: "Engine paused by you", tone: "warning" };
+): PidashAgentStateView | null {
+  if (machine.revoked_at !== null || machine.status === "revoked" || !context.hasPidashAgent) return null;
+  if (machine.engine_paused_by_owner === true) return { label: "Open Dash Agent paused by you", tone: "warning" };
   const reason = machine.engine_auto_pause_reason ?? "";
   if (reason !== "") {
-    return { label: `Engine paused: ${ENGINE_AUTO_PAUSE_TEXT[reason] ?? reason}`, tone: "warning" };
+    return { label: `Open Dash Agent paused: ${PIDASH_AGENT_AUTO_PAUSE_TEXT[reason] ?? reason}`, tone: "warning" };
   }
   // Legacy desktops use the app's session, not an engine credential. Their
   // migrated sign-in state is `never` even while the engine is working.
   const signInState = machine.provisioning === "desktop_bundled" ? undefined : machine.engine_sign_in_state;
   switch (signInState) {
     case "never":
-      return { label: "Engine not signed in", tone: "neutral" };
+      return { label: "Open Dash Agent not signed in", tone: "neutral" };
     case "signed_out":
-      return { label: "Engine signed out", tone: "neutral" };
+      return { label: "Open Dash Agent signed out", tone: "neutral" };
     case "revoked":
-      return { label: "Engine sign-in revoked", tone: "neutral" };
+      return { label: "Open Dash Agent sign-in revoked", tone: "neutral" };
     case "expired":
-      return { label: "Engine sign-in expired", tone: "warning" };
+      return { label: "Open Dash Agent sign-in expired", tone: "warning" };
     default:
       break;
   }
-  if (!(machine.control_online || machine.online_runner_count > 0)) {
-    return { label: "Engine unavailable", tone: "neutral" };
+  if (machine.status !== "online") {
+    return { label: "Open Dash Agent unavailable", tone: "neutral" };
   }
   if (signInState === "expiring") {
     const at = machine.engine_credential_expires_at ?? null;
     return {
-      label: at === null ? "Engine sign-in expiring" : `Engine expiring on ${formatDate(at)}`,
+      label: at === null ? "Open Dash Agent sign-in expiring" : `Open Dash Agent expiring on ${formatDate(at)}`,
       tone: "warning",
     };
   }
-  return { label: "Engine available", tone: "success" };
+  return { label: "Open Dash Agent available", tone: "success" };
 }
-
-/** Sign-in states with a live or renewable credential to revoke. */
-const SIGNED_IN_STATES: ReadonlySet<string> = new Set(["active", "expiring", "expired"]);
 
 /** Which engine and machine settings a row can offer. */
 export interface MachineSettings {
   rename: boolean;
   pause: boolean;
   teamRuns: boolean;
-  signOutEngine: boolean;
 }
 
 /**
  * Settings available for one machine. A revoked machine offers none.
  * Pause and the team-runs opt-in govern the machine's engine, so they
  * need a live engine runner on it and their field on the payload (an
- * older server simply hides them). Sign-out revokes the machine's engine
- * credential, which exists without any engine runner, so it needs only
- * a signed-in state to revoke.
+ * older server simply hides them). The engine has no sign-in of its own
+ * (desktop_unified_signin U-3), so no machine setting signs it out.
  */
 export function machineSettings(
-  machine: Pick<DevMachine, "revoked_at" | "engine_paused_by_owner" | "engine_team_runs" | "engine_sign_in_state">,
-  context: MachineEngineContext
+  machine: Pick<DevMachine, "revoked_at" | "engine_paused_by_owner" | "engine_team_runs">,
+  context: MachinePidashAgentContext
 ): MachineSettings {
   const live = machine.revoked_at === null;
-  const engine = live && context.hasEngine;
+  const engine = live && context.hasPidashAgent;
   return {
     rename: live,
     pause: engine && machine.engine_paused_by_owner !== undefined,
     teamRuns: engine && machine.engine_team_runs !== undefined,
-    signOutEngine:
-      live && machine.engine_sign_in_state !== undefined && SIGNED_IN_STATES.has(machine.engine_sign_in_state),
   };
 }
 
-type LivenessFields = Pick<DevMachine, "id" | "host_label" | "revoked_at" | "control_online" | "online_runner_count">;
+type LivenessFields = Pick<DevMachine, "id" | "host_label" | "revoked_at" | "status">;
 
-/** A machine whose daemon is connected right now. */
-export function machineIsLive(machine: LivenessFields): boolean {
-  return machine.revoked_at === null && (machine.control_online || machine.online_runner_count > 0);
+/** A machine whose daemon is connected right now, as reported by the backend. */
+export function machineIsLive(machine: Pick<DevMachine, "status">): boolean {
+  return machine.status === "online";
 }
 
 /**
@@ -240,6 +221,17 @@ export function replacementCandidate<T extends LivenessFields & Pick<DevMachine,
       (other) => other.id !== machine.id && other.host_label === machine.host_label && machineIsLive(other)
     ) ?? null
   );
+}
+
+/** True when this machine record was merged into another surviving record. */
+export function isMergedMachine(machine: Pick<DevMachine, "merged_into">): boolean {
+  const target = machine.merged_into ?? null;
+  return target !== null && target !== "";
+}
+
+/** Filter out records that were merged into another surviving record (OPENDASH-516). */
+export function visibleDevMachines<T extends Pick<DevMachine, "merged_into">>(machines: readonly T[]): T[] {
+  return machines.filter((machine) => !isMergedMachine(machine));
 }
 
 /** "Merged into <name>" for a merged machine, or null. */
@@ -273,7 +265,7 @@ export function runnersByMachine(runners: readonly Runner[]): Map<string, Machin
       entry = { engines: [], ownAgents: [] };
       out.set(runner.dev_machine, entry);
     }
-    (isEngineRunner(runner) ? entry.engines : entry.ownAgents).push(runner);
+    (isPidashAgentRunner(runner) ? entry.engines : entry.ownAgents).push(runner);
   }
   return out;
 }

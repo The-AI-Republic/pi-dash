@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assets tab (parity/specs/pages.md §6.7, PAGE-048). The pictures the
@@ -7,7 +7,7 @@
 // links are never rows. With no attachments the tab explains the empty
 // state instead of showing a bare list.
 
-import { EmptyState, emptyStateImagePath } from "@pidash/kit";
+import { EmptyState, emptyStateImagePath } from "@open-dash/kit";
 import { Download } from "lucide-react";
 import * as React from "react";
 

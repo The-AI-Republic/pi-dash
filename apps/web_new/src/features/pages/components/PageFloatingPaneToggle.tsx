@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Floating pane toggle (parity/specs/pages.md §5.3, PAGE-035). When the
@@ -7,7 +7,7 @@
 // press away at the canvas edge. It is never mounted beside the bar, so
 // its name marks the hidden-bar state.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { PanelRight } from "lucide-react";
 import * as React from "react";
 

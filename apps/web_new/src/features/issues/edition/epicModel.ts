@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Epic dialog shaping (ISS-232). Epics are work items stored under their
@@ -6,7 +6,7 @@
 // description, state, priority, assignees, labels and the date window. An
 // empty title is refused locally; nothing else is required.
 
-import type { Issue, IssueCreateInput, IssuePatch } from "@pidash/api-client";
+import type { Issue, IssueCreateInput, IssuePatch } from "@open-dash/api-client";
 
 /** The five priority levels the picker offers (server vocabulary). */
 export type EpicPriority = NonNullable<IssuePatch["priority"]>;

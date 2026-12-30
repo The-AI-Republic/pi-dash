@@ -88,7 +88,7 @@ use pidash_services::runner_enroll::queries::catalog_reads;
 use pidash_services::runner_enroll::tokens;
 
 use crate::desktop_gate::header_value;
-use crate::desktop_gate::DesktopCredential;
+use crate::desktop_gate::PidashAgentDesktopCredential;
 use crate::middleware::SessionHandle;
 use crate::runner_runs::json_response;
 use crate::runner_runs::pool_of;
@@ -126,10 +126,9 @@ pub const WORKSPACE_NOT_FOUND_BODY: &str = r#"{"error":"workspace_not_found"}"#;
 /// the dict itself. Byte-identical to the merged D-06 twin
 /// (`crate::assistant::agent_profile::DESKTOP_DENIED_BODY`, asserted in
 /// tests); restated here so this module has no cross-domain code edge.
-pub const DESKTOP_DENIED_BODY: &str = "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}";
+pub const DESKTOP_DENIED_BODY: &str = "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}";
 
 /// `RunnerProvisioning.DESKTOP_BUNDLED` value (`models.py:204-206`).
-pub const PROVISIONING_DESKTOP_BUNDLED: &str = "desktop_bundled";
 /// `RunnerStatus.OFFLINE` value (the sign-out sweep target).
 pub const STATUS_OFFLINE: &str = "offline";
 /// `RunnerStatus.REVOKED` value (excluded from the sweep).
@@ -289,7 +288,7 @@ struct UpdateRequiredBody<'a> {
 fn update_required_body(floor: &str) -> String {
     serde_json::to_string(&UpdateRequiredBody {
         error: "desktop_update_required",
-        error_description: format!("Pi Dash Desktop {floor} or newer is required."),
+        error_description: format!("Open Dash Desktop {floor} or newer is required."),
     })
     .expect("json body")
 }
@@ -323,7 +322,7 @@ async fn desktop_actor(
 
 /// Whether the request passes the installed desktop gate: the caller
 /// extracts the session dict plus the raw auth headers into a
-/// [`DesktopCredential`] and the state's gate decides
+/// [`PidashAgentDesktopCredential`] and the state's gate decides
 /// ([`AppState::is_desktop_request`]). The CE gate reads only the
 /// session marker (a missing snapshot, a missing key, or a non-string
 /// value is not a desktop — the broad `except` in `request_is_desktop`
@@ -335,7 +334,7 @@ fn is_desktop_from_extension(
     state: &AppState,
 ) -> bool {
     let session = extension.as_ref().map(|handle| handle.snapshot().to_json());
-    let credential = DesktopCredential {
+    let credential = PidashAgentDesktopCredential {
         session: session.as_ref(),
         authorization: header_value(headers, axum::http::header::AUTHORIZATION),
         cookie: header_value(headers, axum::http::header::COOKIE),
@@ -372,9 +371,9 @@ async fn post_desktop_enroll(
     extension: Option<Extension<SessionHandle>>,
     req: Request,
 ) -> Response {
-    let floor = state.settings().managed_runner.desktop_min_version.clone();
-    let managed_enabled = state.settings().managed_runner.enabled;
-    let graceful_stop_secs = state.settings().managed_runner.graceful_stop_secs;
+    let floor = state.settings().pidash_agent.desktop_min_version.clone();
+    let managed_enabled = state.settings().pidash_agent.enabled;
+    let graceful_stop_secs = state.settings().pidash_agent.graceful_stop_secs;
     let secret_key = state.settings().secret_key.clone();
 
     let (pool, user_id, desktop) = match desktop_actor(&state, extension, req.headers()).await {
@@ -402,6 +401,14 @@ async fn post_desktop_enroll(
         Ok(raw) => raw,
         Err(failure) => return failure,
     };
+    let fingerprint_raw = match data_get(&data, "machine_fingerprint") {
+        Ok(raw) => raw,
+        Err(failure) => return failure,
+    };
+    let dev_machine_id_raw = match data_get(&data, "dev_machine_id") {
+        Ok(raw) => raw,
+        Err(failure) => return failure,
+    };
     let workspace_slug = match or_empty_lossy(workspace_raw) {
         Ok(slug) => slug,
         Err(failure) => return failure,
@@ -416,6 +423,53 @@ async fn post_desktop_enroll(
     {
         Ok(version) => version,
         Err(failure) => return failure,
+    };
+    let machine_fingerprint = match fingerprint_raw {
+        None | Some(JVal::Null) => String::new(),
+        Some(JVal::Str(text)) => {
+            match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint(Some(
+                &text.to_lossy_string(),
+            )) {
+                Ok(fp) => fp,
+                Err(_) => {
+                    return json_response(
+                        StatusCode::BAD_REQUEST,
+                        r#"{"error":"invalid_machine_fingerprint"}"#.to_owned(),
+                    );
+                }
+            }
+        }
+        Some(_) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"invalid_machine_fingerprint"}"#.to_owned(),
+            );
+        }
+    };
+    let requested_dev_machine_id = match dev_machine_id_raw {
+        None | Some(JVal::Null) => None,
+        Some(JVal::Str(text)) => {
+            let trimmed = py_strip(&text.to_lossy_string()).to_owned();
+            if trimmed.is_empty() {
+                None
+            } else {
+                match trimmed.parse::<Uuid>() {
+                    Ok(id) => Some(id),
+                    Err(_) => {
+                        return json_response(
+                            StatusCode::BAD_REQUEST,
+                            r#"{"error":"invalid_dev_machine_id"}"#.to_owned(),
+                        );
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                r#"{"error":"invalid_dev_machine_id"}"#.to_owned(),
+            );
+        }
     };
 
     if workspace_slug.is_empty() {
@@ -458,25 +512,71 @@ async fn post_desktop_enroll(
         return json_response(StatusCode::NOT_FOUND, WORKSPACE_NOT_FOUND_BODY.to_owned());
     }
 
-    // K1 + K2 inside one transaction (`:107-149`).
+    // K1 + K2 inside one transaction (`:107-149`). When `machine_fingerprint`
+    // or `dev_machine_id` is supplied, route through the shared hardware
+    // identity resolver (OPENDASH-516); legacy desktop builds without either
+    // keep the historical K1 bundled-machine lookup.
     let host_label =
         match or_empty_clean(host_raw).map(|host| catalog_reads::truncate_chars(&host, 255)) {
             Ok(host) => host,
             Err(failure) => return failure,
         };
+    let use_shared_resolver = !machine_fingerprint.is_empty() || requested_dev_machine_id.is_some();
+    let system_actor = if use_shared_resolver {
+        match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+            Ok(actor) => Some(actor),
+            Err(_) => return server_error(),
+        }
+    } else {
+        None
+    };
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
         Err(_) => return server_error(),
     };
-    // K1 lookup, touch-or-insert on the transaction (SeaORM over `TxConn`).
-    let dev_machine_id = {
+    let mut merge_outcomes = Vec::new();
+    // K1 lookup / shared resolver on the transaction.
+    let dev_machine_id = if use_shared_resolver {
+        use pidash_services::runner_enroll::machine_identity::{
+            resolve_dev_machine, ResolveError, ResolveMachineInput,
+        };
+        match resolve_dev_machine(
+            &mut tx,
+            &ResolveMachineInput {
+                user_id,
+                dev_machine_id: requested_dev_machine_id,
+                host_label: &host_label,
+                fingerprint: &machine_fingerprint,
+                provisioning: Some(
+                    pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+                ),
+                actor_id: system_actor.expect("resolved above"),
+                now: now_micros(),
+            },
+        )
+        .await
+        {
+            Ok(Some(resolved)) => {
+                merge_outcomes = resolved.merge_outcomes;
+                resolved.machine.id
+            }
+            Ok(None) => return server_error(),
+            Err(ResolveError::Ownership) => {
+                return json_response(
+                    StatusCode::NOT_FOUND,
+                    r#"{"error":"dev_machine_not_found"}"#.to_owned(),
+                );
+            }
+            Err(ResolveError::Db(_)) => return server_error(),
+        }
+    } else {
         let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
         let found = match catalog_reads::bundled_machine_for_update(
             &conn,
             &host_label,
             workspace_id,
             user_id,
-            PROVISIONING_DESKTOP_BUNDLED,
+            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
         )
         .await
         {
@@ -502,7 +602,7 @@ async fn post_desktop_enroll(
                     id,
                     user_id,
                     &host_label,
-                    PROVISIONING_DESKTOP_BUNDLED,
+                    pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
                     now_micros(),
                 )
                 .await
@@ -553,6 +653,7 @@ async fn post_desktop_enroll(
     if tx.commit().await.is_err() {
         return server_error();
     }
+    super::machine_identity::fire_merge_outcomes(&pool, &state, user_id, &merge_outcomes).await;
 
     tracing::info!(
         user_id = %user_id,
@@ -621,8 +722,13 @@ async fn delete_desktop_enroll(
     // (`:179-180`).
     let db = pidash_db::pool::sea_orm_connection(&pool);
     let machine_ids: Vec<Uuid> = if host_label.is_empty() {
-        match catalog_reads::bundled_machine_ids(&db, user_id, PROVISIONING_DESKTOP_BUNDLED, None)
-            .await
+        match catalog_reads::bundled_machine_ids(
+            &db,
+            user_id,
+            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+            None,
+        )
+        .await
         {
             Ok(ids) => ids,
             Err(_) => return server_error(),
@@ -643,7 +749,7 @@ async fn delete_desktop_enroll(
         match catalog_reads::bundled_machine_ids(
             &db,
             user_id,
-            PROVISIONING_DESKTOP_BUNDLED,
+            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
             Some(&host_label),
         )
         .await
@@ -674,7 +780,7 @@ async fn delete_desktop_enroll(
     if catalog_reads::signout_offline_runners(
         &pidash_db::orm_tx::TxConn::new(&mut tx),
         &machine_ids,
-        PROVISIONING_DESKTOP_BUNDLED,
+        pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
         STATUS_OFFLINE,
         STATUS_REVOKED,
     )
@@ -709,8 +815,11 @@ mod tests {
     /// dict — including with no session at all.
     struct TokenDesktopGate;
 
-    impl crate::desktop_gate::DesktopRequestGate for TokenDesktopGate {
-        fn is_desktop(&self, credential: &crate::desktop_gate::DesktopCredential) -> bool {
+    impl crate::desktop_gate::PidashAgentDesktopRequestGate for TokenDesktopGate {
+        fn is_desktop(
+            &self,
+            credential: &crate::desktop_gate::PidashAgentDesktopCredential,
+        ) -> bool {
             matches!(
                 credential.authorization,
                 Some(header) if header == "Bearer desktop-token"
@@ -857,12 +966,12 @@ mod tests {
         assert_eq!(parsed["error"], "desktop_session_required");
         assert_eq!(
             parsed["detail"],
-            "This endpoint is available to the Pi Dash desktop app."
+            "This endpoint is available to the Open Dash desktop app."
         );
         assert!(parsed.get("Detail").is_none(), "lowercase key only");
         assert_eq!(
             DESKTOP_DENIED_BODY,
-            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Pi Dash desktop app.\"}"
+            "{\"error\":\"desktop_session_required\",\"detail\":\"This endpoint is available to the Open Dash desktop app.\"}"
         );
     }
 
@@ -898,7 +1007,7 @@ mod tests {
         assert_eq!(rendered["error"], errors[2]["body"]["error"]);
         assert_eq!(
             rendered["error_description"],
-            "Pi Dash Desktop 0.5.0 or newer is required."
+            "Open Dash Desktop 0.5.0 or newer is required."
         );
         assert_eq!(errors[3]["status"], 404);
         assert_eq!(
@@ -920,7 +1029,7 @@ mod tests {
         let body = update_required_body("  0.5.0\"quoted\"  ");
         assert_eq!(
             body,
-            "{\"error\":\"desktop_update_required\",\"error_description\":\"Pi Dash Desktop   0.5.0\\\"quoted\\\"   or newer is required.\"}"
+            "{\"error\":\"desktop_update_required\",\"error_description\":\"Open Dash Desktop   0.5.0\\\"quoted\\\"   or newer is required.\"}"
         );
     }
 

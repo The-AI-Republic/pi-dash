@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
@@ -97,6 +97,22 @@ describe("withIssueFields", () => {
     expect(withIssueFields(grouped, ISSUE_ID, { priority: "low" })).toEqual({
       grouped_by: "priority",
       results: {
+        low: { results: [{ ...row(ISSUE_ID), priority: "low" }], total_results: 1 },
+      },
+    });
+  });
+
+  it("keeps a paginated bucket whose loaded rows run out but whose group still has rows", () => {
+    const grouped = {
+      grouped_by: "priority",
+      results: {
+        high: { results: [row(ISSUE_ID)], total_results: 5 },
+      },
+    };
+    expect(withIssueFields(grouped, ISSUE_ID, { priority: "low" })).toEqual({
+      grouped_by: "priority",
+      results: {
+        high: { results: [], total_results: 4 },
         low: { results: [{ ...row(ISSUE_ID), priority: "low" }], total_results: 1 },
       },
     });

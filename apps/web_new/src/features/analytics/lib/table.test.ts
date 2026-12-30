@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics table foundation tests (parity/specs/analytics.md §§11, 12,
 // 15, 17; ANL-012, ANL-013, ANL-016, ANL-017).
-import type { AnalyticsCustomChartRow, AnalyticsStatsRow, Project } from "@pidash/api-client";
+import type { AnalyticsCustomChartRow, AnalyticsStatsRow, Project } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {

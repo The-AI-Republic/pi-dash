@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud-edition session contracts: the user sign-in handoff URL, the
@@ -21,6 +21,11 @@ export interface CloudSignInHandoffInput {
   returnOrigin?: string;
   /** Desktop shell: switch the endpoint to the desktop OIDC branch. */
   desktop?: boolean;
+  /**
+   * Callback scheme the desktop build registers, `opendash` by default. A
+   * build installed next to the released app registers one of its own.
+   */
+  desktopScheme?: string | undefined;
 }
 
 function sameOrigin(apiBase: string, origin: string): boolean {
@@ -46,7 +51,9 @@ export function cloudSignInHandoffUrl(apiBase: string, input: CloudSignInHandoff
     params.push(`return_origin=${encodeURIComponent(input.returnOrigin)}`);
   }
   if (input.desktop) {
-    params.push("desktop=1");
+    // desktop_scheme tells the server which scheme this build registers, so
+    // it may hand the sign-in back there; older builds only know pidash://.
+    params.push("desktop=1", `desktop_scheme=${encodeURIComponent(input.desktopScheme ?? "opendash")}`);
   }
   return `${base}/api/auth/sign-in/?${params.join("&")}`;
 }

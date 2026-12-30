@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Writes behind the AI Workers tab (hybrid assignment, design §6.6).
@@ -6,7 +6,7 @@
 // read, so the form, the page header and the rail agree without a
 // reload.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateProjectSettings, type ProjectSettingsDetail, type ProjectUpdateInput } from "@pidash/api-client";
+import { updateProjectSettings, type ProjectSettingsDetail, type ProjectUpdateInput } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";

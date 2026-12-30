@@ -287,14 +287,16 @@ fn runner_pod_rel() -> sea_orm::RelationDef {
 /// `resolve_runner_project_slug` (`resolve_runner_slug_sql`):
 /// `select_related("pod", "pod__project")` inner-joins both tables, so
 /// a podless runner (or a pod without a project) yields no row; the
-/// `Runner` default ordering, first row. Reads the two cells the
-/// kernel consumes: `pod_id` and the project `identifier`.
+/// `Runner` default ordering, first row. Reads the three cells the
+/// open handler consumes: `pod_id`, `pod.project_id`, and the project
+/// `identifier`.
 pub(super) fn resolve_runner_slug_select(
     runner_id: Uuid,
-) -> Selector<SelectGetableTuple<(Uuid, Option<String>)>> {
+) -> Selector<SelectGetableTuple<(Uuid, Uuid, Option<String>)>> {
     runner::Entity::find()
         .select_only()
         .column(runner::Column::PodId)
+        .column_as(pod::Column::ProjectId, "project_id")
         .column_as(projects::Column::Identifier, "identifier")
         .join(JoinType::InnerJoin, runner_pod_rel())
         .join(JoinType::InnerJoin, pod::Relation::Projects.def())
@@ -368,6 +370,8 @@ pub(super) struct RedeliverAssignRow {
     pub work_item_id: Option<Uuid>,
     pub prompt: String,
     pub run_config: Value,
+    pub assignment_token: Option<Uuid>,
+    pub assignment_protocol: i16,
 }
 
 /// Assign redeliver scan (`redeliver_assign_sql`): the oldest
@@ -383,6 +387,8 @@ pub(super) fn redeliver_assign_select(
             agent_run::Column::WorkItemId,
             agent_run::Column::Prompt,
             agent_run::Column::RunConfig,
+            agent_run::Column::AssignmentToken,
+            agent_run::Column::AssignmentProtocol,
         ])
         .filter(agent_run::Column::Status.is_in([
             AgentRunStatus::Assigned.value(),
@@ -645,8 +651,8 @@ mod tests {
                 value: SetValue::Text("linux".to_owned()),
             },
             SetClause {
-                column: "last_heartbeat_at",
-                value: SetValue::Now,
+                column: "dev_metadata",
+                value: SetValue::Json(serde_json::json!({})),
             },
         ];
         let sql = pg_update(hello_update_statement(&clauses, Uuid::nil(), at()).expect("stmt"));
@@ -655,7 +661,8 @@ mod tests {
             "{sql}"
         );
         assert!(sql.contains("\"os\" = 'linux'"), "{sql}");
-        assert!(sql.contains("\"last_heartbeat_at\" = '2026-01-02 03:04:05.000000 +00:00'"));
+        // NEWPIDASH-262: hello must not carry last_heartbeat_at.
+        assert!(!sql.contains("last_heartbeat_at"), "{sql}");
         assert!(sql.ends_with("WHERE \"runner\".\"id\" = '00000000-0000-0000-0000-000000000000'"));
         assert!(hello_update_statement(
             &[SetClause {
@@ -666,6 +673,20 @@ mod tests {
             at()
         )
         .is_err());
+        // A heartbeat clause is still a legal column for the generic
+        // builder (poll path uses `Now`), but hello no longer supplies it.
+        let hb = pg_update(
+            hello_update_statement(
+                &[SetClause {
+                    column: "last_heartbeat_at",
+                    value: SetValue::Now,
+                }],
+                Uuid::nil(),
+                at(),
+            )
+            .expect("hb"),
+        );
+        assert!(hb.contains("\"last_heartbeat_at\" = '2026-01-02 03:04:05.000000 +00:00'"));
     }
 
     #[test]
@@ -772,7 +793,8 @@ mod tests {
         let slug = pg_selector(resolve_runner_slug_select(Uuid::nil()));
         assert!(
             slug.starts_with(
-                "SELECT \"runner\".\"pod_id\", \"projects\".\"identifier\" AS \"identifier\" FROM \
+                "SELECT \"runner\".\"pod_id\", \"pod\".\"project_id\" AS \"project_id\", \
+             \"projects\".\"identifier\" AS \"identifier\" FROM \
              \"runner\" INNER JOIN \"pod\" ON \"runner\".\"pod_id\" = \"pod\".\"id\" INNER JOIN \
              \"projects\" ON \"pod\".\"project_id\" = \"projects\".\"id\" WHERE"
             ),
@@ -795,9 +817,11 @@ mod tests {
         assert!(!cancel.contains("<>"));
         let skip = Uuid::new_v4();
         let assign = pg_selector(redeliver_assign_select(Uuid::nil(), Some(skip)));
+        // NEWPIDASH-241 T1: redelivery carries attempt identity.
         assert!(assign.starts_with(
             "SELECT \"agent_run\".\"id\", \"agent_run\".\"work_item_id\", \"agent_run\".\"prompt\", \
-             \"agent_run\".\"run_config\" FROM \"agent_run\" WHERE"
+             \"agent_run\".\"run_config\", \"agent_run\".\"assignment_token\", \
+             \"agent_run\".\"assignment_protocol\" FROM \"agent_run\" WHERE"
         ));
         assert!(assign.contains(&format!("\"agent_run\".\"id\" <> '{skip}'")));
         assert!(assign.contains("\"agent_run\".\"status\" IN ('assigned', 'waiting_for_worktree')"));
@@ -1045,7 +1069,10 @@ mod tests {
                 .await
                 .expect("slug")
                 .expect("row");
-            assert_eq!((slug.0, slug.1.as_deref()), (pod_id, Some("PRJ")));
+            assert_eq!(
+                (slug.0, slug.1, slug.2.as_deref()),
+                (pod_id, project_id, Some("PRJ"))
+            );
             let ack = resume_ack_lookup_select(fresh_id, runner_id)
                 .one(&conn)
                 .await

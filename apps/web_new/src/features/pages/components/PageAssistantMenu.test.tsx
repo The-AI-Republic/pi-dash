@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page assistant menu (parity/specs/pages.md §9.3, PAGE-075): the gutter
@@ -86,7 +86,7 @@ describe("PageAssistantHandle", () => {
     render(<PageAssistantHandle onAsk={onAsk} />);
     const entry = screen.getByTestId("page-ai-handle");
     expect(entry).toHaveAccessibleName(PAGE_ASSISTANT_HANDLE_LABEL);
-    expect(PAGE_ASSISTANT_HANDLE_LABEL).toMatch(/^Ask Pi Dash\b/);
+    expect(PAGE_ASSISTANT_HANDLE_LABEL).toMatch(/^Ask Open Dash\b/);
     await user.click(entry);
     expect(onAsk).toHaveBeenCalledTimes(1);
   });

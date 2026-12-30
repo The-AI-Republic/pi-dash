@@ -1,14 +1,14 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Priority picker (parity/specs/issues.md §17, ISS-210). Single-select
 // over the five fixed levels with per-level glyphs; urgent renders
 // outlined. None is a real value rather than a clear action. Static:
 // no reads, no loading state.
-import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import * as React from "react";
 
-import { PropertyChip } from "./PropertyChip.js";
+import { describeChip, PropertyChip } from "./PropertyChip.js";
 import {
   PRIORITY_ICONS,
   PRIORITY_TONES,
@@ -87,7 +87,7 @@ export function PriorityPicker({
           label={`${label}: ${current.label}`}
           icon={<PriorityGlyph option={current} />}
           text={current.label}
-          title={current.label}
+          tooltip={describeChip(label, current.label, "How urgently this work item needs attention.")}
           {...(tabIndex === undefined ? {} : { tabIndex })}
         />
       );

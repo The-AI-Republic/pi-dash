@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Personal-access-token reads and writes (parity/specs/workspace-settings.md
@@ -19,7 +19,7 @@ import {
   type CreatePersonalApiTokenInput,
   type PersonalApiToken,
   type PersonalApiTokenList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

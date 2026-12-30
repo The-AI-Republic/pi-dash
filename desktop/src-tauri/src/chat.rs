@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -6,13 +6,13 @@
 //!
 //! This is the desktop-host half of the direct local-chat feature: the webview
 //! talks to the bundled engine through the Tauri host and the daemon's IPC
-//! socket, and never through the Pi Dash cloud chat relay. It builds directly on
+//! socket, and never through the Open Dash cloud chat relay. It builds directly on
 //! the slice-1a wire protocol (`pidash_ipc::protocol::Chat*`) and the slice-1b
-//! daemon handler (`runner/src/ipc/chat.rs`), which drives the built-in engine
+//! daemon handler (`runner/src/ipc/chat.rs`), which drives the Open Dash Agent
 //! and streams `Response::Chat*` frames back on the same connection.
 //!
-//! Two directions, matching the transport contract the `desktop-overlay/` seam
-//! (slice 4, [`ChatTransport`]) expects:
+//! Two directions, matching the local-chat transport contract the webview
+//! consumes (slice 4):
 //!
 //! * **UI → engine** — [`chat_warm`], [`chat_send`], [`chat_cancel`],
 //!   [`chat_close`], [`chat_decide`] are Tauri `invoke` commands. `warm`/`send`
@@ -23,7 +23,7 @@
 //!   webview as a Tauri event named [`CHAT_FRAME_EVENT`]. Transport failures the
 //!   webview can't otherwise see (daemon not running, connection dropped) surface
 //!   as [`CHAT_ERROR_EVENT`]. Frames self-identify by `chat_session_id`, so the
-//!   overlay routes them to the right session without a per-session channel.
+//!   webview routes them to the right session without a per-session channel.
 //!
 //! Scope note: this slice lands the *transport*. Local SQLite history
 //! (slice 3, `chat_history`) lives on its own branch and is wired in where the
@@ -46,7 +46,7 @@ pub const CHAT_FRAME_EVENT: &str = "chat://frame";
 
 /// Tauri event carrying a transport-level failure (daemon unreachable, dropped
 /// connection) that never produced an engine `ChatFailed` frame. Keyed by
-/// `chat_session_id` so the overlay can fail exactly that session.
+/// `chat_session_id` so the webview can fail exactly that session.
 pub const CHAT_ERROR_EVENT: &str = "chat://error";
 
 /// Payload for [`CHAT_ERROR_EVENT`].
@@ -171,7 +171,7 @@ async fn drive_stream<S: ChatSink>(
             Some(next) => frame = next,
             None => {
                 return Err(
-                    "the Pi Dash daemon closed the chat stream before it completed".to_string(),
+                    "the Open Dash daemon closed the chat stream before it completed".to_string(),
                 );
             }
         }
@@ -188,7 +188,7 @@ pub(crate) async fn stream_session<S: ChatSink>(
 ) -> Result<(), String> {
     let mut client = Client::connect(socket)
         .await
-        .map_err(|e| format!("connecting to the Pi Dash daemon: {e}"))?;
+        .map_err(|e| format!("connecting to the Open Dash daemon: {e}"))?;
     // `call` sends the request and reads the first response line; for a
     // streaming request that first line is the first `Chat*` frame (or a
     // synchronous `Error`), and the rest arrive via `read_next`.
@@ -205,7 +205,7 @@ pub(crate) async fn stream_session<S: ChatSink>(
 async fn call_once(socket: &Path, req: Request) -> Result<(), String> {
     let mut client = Client::connect(socket)
         .await
-        .map_err(|e| format!("connecting to the Pi Dash daemon: {e}"))?;
+        .map_err(|e| format!("connecting to the Open Dash daemon: {e}"))?;
     match client
         .call(req)
         .await

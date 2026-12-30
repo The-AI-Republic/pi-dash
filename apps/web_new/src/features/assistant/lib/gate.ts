@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Setup gating (parity/specs/agents.md §9, AGT-039/AGT-040). A model is
@@ -7,7 +7,7 @@
 // is not a verdict either way. The lane-aware check (CLOUD-037) lives
 // beside it and is what every assistant entry asks.
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import { resolveLaneState } from "./lane.js";
 

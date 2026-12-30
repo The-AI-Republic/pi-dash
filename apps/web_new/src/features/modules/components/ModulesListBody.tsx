@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The modules list content (parity/specs/modules.md §2.1, §2.4–§2.7,
@@ -18,7 +18,7 @@
 // behind it stays readable (§5). Slices E–H fill the accessory slots the
 // row and card hand them; the timeline chart belongs to slice I (MOD-021).
 
-import type { ModuleRow, WorkspaceMember } from "@pidash/api-client";
+import type { ModuleRow, WorkspaceMember } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { ModulesLayout } from "../lib/moduleLayouts.js";

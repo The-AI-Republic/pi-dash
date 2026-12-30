@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assistant landing (AGT-038–AGT-040): greeting plus composer when keyed,
@@ -15,7 +15,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AssistantThread, LlmConfig } from "@pidash/api-client";
+import type { AssistantThread, LlmConfig } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +24,23 @@ import { sessionKeys, setSessionClient } from "../../../core/session/queries.js"
 import { sttConfigKeys } from "../../../shared/dictation/index.js";
 import { assistantKeys } from "../api/keys.js";
 import { AssistantLanding } from "./AssistantLanding.js";
+
+// The Tiptap input is covered in shared/editor/ChatInput.test.tsx; here a
+// textarea with the same contract keeps the focus on this surface's logic.
+vi.mock("../../../shared/editor/ChatInput.js", () => import("../../../testSupport/chatInputStub.js"));
+
+// Dictation ships hidden (DICTATION_UI_ENABLED); these suites switch it on
+// so the dormant UI stays covered, and pin the hidden default separately.
+const dictationUi = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../../shared/dictation/index.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../shared/dictation/index.js")>();
+  return {
+    ...original,
+    get DICTATION_UI_ENABLED() {
+      return dictationUi.enabled;
+    },
+  };
+});
 
 const notified = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("../../../shared/shell/index.js", async (importOriginal) => {

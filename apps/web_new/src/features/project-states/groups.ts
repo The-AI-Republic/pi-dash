@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workflow-state grouping for the States settings tab
@@ -8,7 +8,7 @@
 // group and groups by the fixed list below. Pure: no React, router or
 // network.
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 
 /**
  * The seven workflow groups in display order. Triage is deliberately

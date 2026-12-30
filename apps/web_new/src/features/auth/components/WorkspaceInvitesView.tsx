@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace invites sub-view (AUTH-034). Checkbox cards for the caller's
@@ -6,8 +6,8 @@
 // selection and finishes onboarding, plus a ghost action back to the
 // create view. Written from parity/specs/auth.md.
 
-import { Avatar, Button } from "@pidash/kit";
-import type { WorkspaceInvitationList } from "@pidash/api-client";
+import { Avatar, Button } from "@open-dash/kit";
+import type { WorkspaceInvitationList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { notifyError } from "../../../shared/shell/index.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board drag model (parity/specs/issues.md §5, ISS-037–041). Pure: which
@@ -7,7 +7,7 @@
 // and the overlay plus notice a refused drop shows. The board measures
 // the pointer and commits the plan; nothing here touches the DOM.
 
-import { ISSUE_PRIORITIES, type IssueListItem, type IssuePatch } from "@pidash/api-client";
+import { ISSUE_PRIORITIES, type IssueListItem, type IssuePatch } from "@open-dash/api-client";
 
 import { ORDER_OPTION_LABELS } from "../display/matrix.js";
 import { NONE_GROUP_KEY } from "../list/grouping.js";
@@ -209,6 +209,8 @@ export interface BoardDropGate {
   openCycleIds: ReadonlySet<string>;
   /** Edition workflow rule reason; OSS never supplies one. */
   workflowBlockedReason?: string | undefined;
+  /** Run-policy reason for this card (NEWPIDASH-261); undefined when allowed. */
+  runBlockedReason?: string | undefined;
 }
 
 /** Refused drops share one notice title; the reason rides the body. */
@@ -240,6 +242,9 @@ export function boardDropRefusal(gate: BoardDropGate): { overlay: string | null;
     !gate.openCycleIds.has(gate.destColumnKey)
   ) {
     return { overlay: "Cannot move to a completed cycle", toast: "Cannot move to a completed cycle." };
+  }
+  if (gate.runBlockedReason !== undefined) {
+    return { overlay: gate.runBlockedReason, toast: gate.runBlockedReason };
   }
   if (gate.workflowBlockedReason !== undefined) {
     return { overlay: gate.workflowBlockedReason, toast: gate.workflowBlockedReason };

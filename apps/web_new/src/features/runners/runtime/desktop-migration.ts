@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Moving this computer from older builds' private daemons to the shared one
@@ -11,7 +11,7 @@
 // 2. make sure the daemon holds a credential for the tree's workspace, then
 //    merge the legacy machine into the daemon's machine on the server — its
 //    runner rows, pins and pods move, ids kept;
-// 3. `addEngineRunner` each legacy engine block with its project and working
+// 3. `addPidashAgentRunner` each legacy engine block with its project and working
 //    dir; the server's reuse lookup returns the merged row, so the runner
 //    keeps its id and its folder;
 // 4–5. `finishLegacyTree`: move the account's engine home into the daemon's
@@ -30,7 +30,7 @@
 // where it stopped (the merge is idempotent for the same target, and a project
 // the daemon already runs the engine for is not added twice).
 
-import { getRunner, mergeDevMachineInto, type ApiClient } from "@pidash/api-client";
+import { getRunner, mergeDevMachineInto, type ApiClient } from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,
@@ -116,7 +116,7 @@ async function migrateTree(tree: LegacyTree, account: string, hello: DaemonHello
       continue;
     }
     // eslint-disable-next-line no-await-in-loop -- one runner at a time, in config order
-    const info = await deps.runtime.addEngineRunner({
+    const info = await deps.runtime.addPidashAgentRunner({
       workspace: tree.workspace,
       project: block.project,
       workingDir: block.working_dir,

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Agent activity derivation (NEWFRONT-555, RUN-043). There is no server
@@ -7,7 +7,7 @@
 // missing or nonsensical event stamp is unknown, and otherwise the badge
 // ages from active through thinking to stalled.
 
-import type { RunnerLiveState } from "@pidash/api-client";
+import type { RunnerLiveState } from "@open-dash/api-client";
 
 export const ACTIVITY_BADGE_KEYS = ["active", "thinking", "stalled", "dead", "awaiting_approval", "unknown"] as const;
 export type ActivityBadgeKey = (typeof ACTIVITY_BADGE_KEYS)[number];

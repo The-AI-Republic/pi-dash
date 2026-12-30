@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI-assistant tab body (parity/specs/profile.md §10, PROF-021..023): the
@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { LlmConfig, McpServer, SttConfig } from "@pidash/api-client";
+import type { LlmConfig, McpServer, SttConfig } from "@open-dash/api-client";
 
 const harness = vi.hoisted(() => ({
   llm: { data: undefined as LlmConfig | undefined },
@@ -45,6 +45,19 @@ vi.mock("../api/mutations.js", () => ({
   useToggleToolServer: () => harness.toggleServer,
   useRemoveToolServer: () => harness.removeServer,
 }));
+
+// Dictation ships hidden (DICTATION_UI_ENABLED); this suite switches it on
+// so the dormant UI stays covered, and pin the hidden default separately.
+const dictationUi = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../../shared/dictation/index.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../shared/dictation/index.js")>();
+  return {
+    ...original,
+    get DICTATION_UI_ENABLED() {
+      return dictationUi.enabled;
+    },
+  };
+});
 
 import { AssistantSettingsPage } from "./AssistantSettingsPage.js";
 
@@ -110,6 +123,17 @@ describe("AssistantSettingsPage", () => {
     harness.voice = { data: undefined };
     render(<AssistantSettingsPage />);
     expect(screen.getByTestId("assistant-settings-loading")).toBeInTheDocument();
+  });
+
+  it("leaves the voice section out while dictation is switched off", () => {
+    dictationUi.enabled = false;
+    try {
+      render(<AssistantSettingsPage />);
+      expect(screen.getByTestId("assistant-llm")).toBeInTheDocument();
+      expect(screen.queryByTestId("assistant-voice")).toBeNull();
+    } finally {
+      dictationUi.enabled = true;
+    }
   });
 
   it("seeds every form from the member's reads", () => {

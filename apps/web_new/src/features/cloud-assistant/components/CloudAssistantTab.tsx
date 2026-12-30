@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud AI Assistant settings tab (parity/specs/cloud.md §7, CLOUD-032–034,
@@ -8,7 +8,7 @@
 // view behind one header action, and every write reports its outcome here
 // so a control that unmounts mid-request cannot swallow it.
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { actionFailureDetail, useCloudAssistantActions } from "../api/mutations.js";

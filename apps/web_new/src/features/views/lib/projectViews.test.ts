@@ -1,7 +1,7 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { SavedView, WorkspaceMember } from "@pidash/api-client";
+import type { SavedView, WorkspaceMember } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -87,10 +87,8 @@ describe("projectViewHref", () => {
 });
 
 describe("projectViewsFeatureHref", () => {
-  it("targets the rendered views feature leaf, never the bare index", () => {
-    const href = projectViewsFeatureHref("acme", "project-1");
-    expect(href).toBe("/acme/settings/projects/project-1/features/views");
-    expect(href).not.toMatch(/\/features\/?$/);
+  it("targets the merged Features page that renders the views switch", () => {
+    expect(projectViewsFeatureHref("acme", "project-1")).toBe("/acme/settings/projects/project-1/features");
   });
 });
 

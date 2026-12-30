@@ -426,3 +426,141 @@ async fn resumed_bridge_runs_turn_on_resumed_thread() {
     assert_eq!(cursor.thread_id, "th_saved");
     wait_completed(&mut bridge, &mut cursor).await;
 }
+
+#[tokio::test]
+async fn modern_approval_round_trip_preserves_rpc_id_and_decision() {
+    use pidash::cloud::protocol::ApprovalDecision;
+    let script = r#"
+import json, sys
+
+def emit(value):
+    print(json.dumps(value), flush=True)
+
+request_id = json.loads(sys.argv[1])
+expected = sys.argv[2]
+method = sys.argv[3]
+buffered = sys.argv[4] == 'early'
+request = {'jsonrpc': '2.0', 'id': request_id, 'method': method, 'params': {'command': 'touch approved-file', 'itemId': 'it_1'}}
+json.loads(sys.stdin.readline())
+if buffered:
+    emit(request)
+emit({'jsonrpc': '2.0', 'id': 1, 'result': {'capabilities': {}}})
+json.loads(sys.stdin.readline())
+json.loads(sys.stdin.readline())
+emit({'jsonrpc': '2.0', 'id': 2, 'result': {'threadId': 'th_approval'}})
+json.loads(sys.stdin.readline())
+# Status notifications can precede the real request. They must never
+# park the bridge on an invented approval ID.
+emit({'method': 'thread/status/changed', 'params': {'status': {'activeFlags': ['waitingOnApproval']}}})
+emit({'method': 'item/started', 'params': {'item': {'id': 'it_1', 'type': 'commandExecution', 'status': 'inProgress', 'command': 'touch approved-file'}}})
+if not buffered:
+    emit(request)
+reply = json.loads(sys.stdin.readline())
+assert reply == {'jsonrpc': '2.0', 'id': request_id, 'result': {'decision': expected}}, reply
+emit({'method': 'turn/completed', 'params': {'conclusion': 'success', 'done': {'status': 'ok'}}})
+"#;
+    for (id, decision, expected, method, order) in [
+        (
+            "71",
+            ApprovalDecision::Accept,
+            "accept",
+            "item/commandExecution/requestApproval",
+            "late",
+        ),
+        (
+            "\"file:1\"",
+            ApprovalDecision::Decline,
+            "decline",
+            "item/fileChange/requestApproval",
+            "late",
+        ),
+        (
+            "\"command:session\"",
+            ApprovalDecision::AcceptForSession,
+            "acceptForSession",
+            "item/commandExecution/requestApproval",
+            "early",
+        ),
+    ] {
+        let mut cmd = Command::new("python3");
+        cmd.args(["-u", "-c", script, id, expected, method, order]);
+        let server = AppServer::spawn_command(cmd).await.expect("spawn");
+        let mut bridge = Bridge::from_server(server, None);
+        let payload = RunPayload {
+            run_id: Uuid::new_v4(),
+            prompt: "approval test".into(),
+            model: None,
+        };
+        let cwd = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let mut cursor = bridge.run(&payload, &cwd).await.unwrap();
+        let approval_id = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let frame = bridge.next_frame().await.expect("server request");
+                for event in cursor.translate(frame) {
+                    if let BridgeEvent::ApprovalRequest { approval_id, .. } = event {
+                        return approval_id;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("approval received");
+        bridge.send_approval(&approval_id, decision).await.unwrap();
+        wait_completed(&mut bridge, &mut cursor).await;
+    }
+}
+
+/// Sample runs: the one thread is started (never resumed) with a scoped
+/// `workspace-write` sandbox, no network and the local config's extra
+/// writable roots and MCP servers overridden, whatever the local
+/// `config.toml` says.
+#[tokio::test]
+async fn sample_policy_reaches_thread_start_and_skips_resume() {
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("thread_start.json");
+    let script = r#"
+        set -e
+        read _
+        printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}'
+        read _
+        read thread
+        printf '%s\n' "$thread" > "$THREAD_LOG"
+        case "$thread" in *'"method":"thread/start"'*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"expected thread/start, not resume"}}'; exit 0;; esac
+        printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"threadId":"th_sample"}}'
+        read _
+        printf '%s\n' '{"jsonrpc":"2.0","method":"turn/completed","params":{"conclusion":"success","done":{"status":"ok"}}}'
+        sleep 0.3
+    "#;
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(script).env("THREAD_LOG", &log);
+    let server = AppServer::spawn_command(cmd).await.expect("spawn fake");
+    let mut bridge = Bridge::from_server(server, None)
+        .with_sample_policy(pidash::sample::policy::CodexSamplePolicy::new());
+    let cwd = tmp.path().join("sample");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let payload = RunPayload {
+        run_id: Uuid::new_v4(),
+        prompt: "write the file".into(),
+        model: None,
+    };
+    let mut cursor = bridge.run(&payload, &cwd).await.expect("run");
+    wait_completed(&mut bridge, &mut cursor).await;
+
+    let line = std::fs::read_to_string(&log).unwrap();
+    let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    let p = &v["params"];
+    assert_eq!(v["method"], "thread/start");
+    assert_eq!(p["sandbox"], "workspace-write");
+    assert_eq!(p["approvalPolicy"], "never");
+    assert_eq!(p["ephemeral"], true);
+    assert_eq!(p["cwd"], cwd.to_string_lossy().as_ref());
+    let sww = &p["config"]["sandbox_workspace_write"];
+    assert_eq!(sww["writable_roots"], serde_json::json!([]));
+    assert_eq!(sww["network_access"], false);
+    assert_eq!(sww["exclude_slash_tmp"], true);
+    assert_eq!(sww["exclude_tmpdir_env_var"], true);
+    // MCP servers are kept out by the sample CODEX_HOME, not by an override
+    // (Codex merges overrides): see tests/sample_codex_real.rs.
+    assert!(p["config"].get("mcp_servers").is_none());
+    assert_eq!(p["config"]["web_search"], "disabled");
+}

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Webhook address check (parity/specs/workspace-settings.md §36,
@@ -9,7 +9,7 @@
 
 import { queryOptions } from "@tanstack/react-query";
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import { workspaceScope } from "../../../core/query/index.js";
 import { WORKSPACE_SETTINGS_QUERY_POLICY } from "../lib/settingsQuery.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runners area shell (NEWFRONT-540, RUN-001/RUN-004). Composes the role
@@ -13,9 +13,9 @@
 
 import * as React from "react";
 
-import type { Runner } from "@pidash/api-client";
+import type { Runner } from "@open-dash/api-client";
 
-import type { LocalContact } from "../chat/localContact.js";
+import type { PidashAgentContact } from "../chat/localContact.js";
 import type { RunnersAccess } from "../access.js";
 import type { RunnersScopeInput } from "../scope.js";
 import { RunnersNotAuthorized } from "./NotAuthorizedView.js";
@@ -31,7 +31,7 @@ export interface RunnersAreaShellProps {
   /** Project chrome (breadcrumb header) rendered above the area. */
   chrome?: React.ReactNode;
   /** The built-in local contact; absent on cloud and web (RUN-033). */
-  localContacts?: readonly LocalContact[];
+  localContacts?: readonly PidashAgentContact[];
   children: React.ReactNode;
 }
 

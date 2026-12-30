@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail header favourite star (parity/specs/pages.md §7.2, PAGE-056). A
@@ -10,7 +10,7 @@
 import { Star } from "lucide-react";
 import * as React from "react";
 
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 import { usePageFavorite } from "../api/mutations.js";
 

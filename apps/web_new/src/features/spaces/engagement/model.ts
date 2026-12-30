@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public engagement rules (parity/specs/space.md §3.8, SPC-047/048). Pure
@@ -12,7 +12,7 @@ import type {
   SpaceEngagementActor,
   SpaceIssueReactionItem,
   SpaceIssueVoteItem,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 /** One named voter; the visitor's own row carries the mark. */
 export interface SpaceVoter {

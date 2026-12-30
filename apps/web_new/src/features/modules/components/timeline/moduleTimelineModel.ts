@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules timeline model (parity/specs/modules.md §6, MOD-021). Pure: the
@@ -8,7 +8,7 @@
 // apply. The chart shell and every gesture stay in features/issues/gantt
 // (NEWFRONT-624); nothing here touches React, the router or the network.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 
 import { diffDays, RANK_STEP, type GanttRow } from "../../../issues/index.js";
 import { formatModuleDay, parseModuleDay } from "../../lib/moduleDates.js";

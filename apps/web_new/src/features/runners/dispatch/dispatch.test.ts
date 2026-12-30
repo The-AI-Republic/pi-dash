@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Run dispatch service (NEWFRONT-547, RUN-046/RUN-048). Dispatch
 // prepares the managed runner before posting, sends ids plus the
 // trigger only, and reads the queued shape; abort and re-tick post
 // through the same module.
-import type { AgentRun, AgentRunQueued, ApiClient, ReTickResponse } from "@pidash/api-client";
+import type { AgentRun, AgentRunQueued, ApiClient, ReTickResponse } from "@open-dash/api-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { contractMocks, prepareAgentRun } = vi.hoisted(() => ({
@@ -13,8 +13,8 @@ const { contractMocks, prepareAgentRun } = vi.hoisted(() => ({
   prepareAgentRun: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 

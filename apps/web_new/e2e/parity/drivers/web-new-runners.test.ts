@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Unit tests for the WebNewDriver runners-area methods (NEWFRONT-540,
@@ -1928,7 +1928,7 @@ describe("dev machines and runner detail (NEWFRONT-555, RUN-037–043)", () => {
         {
           name: "build box",
           subline: "host / id",
-          status: "Active",
+          status: "Online",
           runners: "1 active / 1 total",
           lastSeen: "Jan 1",
           lastHeartbeat: "Jan 2",
@@ -1944,14 +1944,14 @@ describe("dev machines and runner detail (NEWFRONT-555, RUN-037–043)", () => {
       {
         name: "build box",
         subline: "host / id",
-        status: "Active",
+        status: "Online",
         runners: "1 active / 1 total",
         lastSeen: "Jan 1",
         lastHeartbeat: "Jan 2",
         actions: ["Rotate", "Revoke", "Delete"],
       },
     ]);
-    await expect(driver.devMachinesRowByName("build box")).resolves.toMatchObject({ status: "Active" });
+    await expect(driver.devMachinesRowByName("build box")).resolves.toMatchObject({ status: "Online" });
     await expect(driver.devMachinesRowByName("missing")).resolves.toBeNull();
     await expect(driver.devMachinesEmptyVisible()).resolves.toBe(true);
     await expect(driver.devMachinesLoadingVisible()).resolves.toBe(false);
@@ -2498,7 +2498,7 @@ describe("desktop runtime + gate reads (NEWFRONT-557)", () => {
     await expect(driver.desktopRuntimeApprovalPromptVisible()).resolves.toBe(true);
     await expect(driver.desktopRuntimeApprovalModeVisible()).resolves.toBe(true);
     expect(role).toHaveBeenCalledWith("alertdialog", { name: "Approval requested" });
-    expect(role).toHaveBeenCalledWith("group", { name: "Approval mode" });
+    expect(role).toHaveBeenCalledWith("combobox", { name: "Approval mode" });
     const absent = pageStub({ getByRole: vi.fn(() => stubLocator({ count: vi.fn(async () => 0) })) });
     await expect(new WebNewDriver(absent).desktopRuntimeApprovalPromptVisible()).resolves.toBe(false);
     await expect(new WebNewDriver(absent).desktopRuntimeApprovalModeVisible()).resolves.toBe(false);

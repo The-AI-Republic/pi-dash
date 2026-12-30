@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Socket-loss fallback persistence (parity/specs/pages.md §8.1, PAGE-064):
@@ -9,7 +9,7 @@
 // save, and a refused patch reports itself and retries on the next tick.
 
 import { act, renderHook } from "@testing-library/react";
-import { ApiError } from "@pidash/api-client";
+import { ApiError } from "@open-dash/api-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const contracts = vi.hoisted(() => ({
@@ -22,8 +22,8 @@ const shell = vi.hoisted(() => ({
   notifyError: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   getPageDescriptionBinary: contracts.getPageDescriptionBinary,
   convertDocument: contracts.convertDocument,
   updatePageDescription: contracts.updatePageDescription,

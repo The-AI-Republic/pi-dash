@@ -10,10 +10,12 @@ const TASK_NAME: &str = "PiDash";
 ///
 /// This mirrors the user-level systemd/launchd setup used on Unix-like hosts:
 /// it does not require administrator privileges and keeps the daemon scoped to
-/// the interactive user who installed Pi Dash.
+/// the interactive user who installed Open Dash.
 pub async fn write_unit(paths: &Paths) -> Result<()> {
     paths.ensure()?;
-    let exe = std::env::current_exe().context("resolving current pidash.exe path")?;
+    // The alias resolves to its `pidash` sibling, so `opendash install`
+    // writes the pidash path (design §5 P2).
+    let exe = crate::util::self_exe::self_exe();
     let exe = validate_exe_path(&exe)?;
     let task_run = format!("\"{exe}\" __run");
     run_schtasks(&[

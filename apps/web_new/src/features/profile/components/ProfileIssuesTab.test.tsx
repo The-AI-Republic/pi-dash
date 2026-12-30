@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assigned / Created / Subscribed tab (parity/specs/profile.md §2,
@@ -12,11 +12,11 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { IssueListItem } from "@pidash/api-client";
-import { listStates, listUserProfileIssues, listProjects, listWorkspaceMembers } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
+import { listStates, listUserProfileIssues, listProjects, listWorkspaceMembers } from "@open-dash/api-client";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return {
     ...original,
     listStates: vi.fn(),

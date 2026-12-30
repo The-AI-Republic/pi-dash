@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machine contracts: the machines table with its rotate/revoke/delete
@@ -13,7 +13,7 @@ import { dateTime, nullableDateTime, uuid } from "./fields.js";
  * it is not auto-paused. Kept an open string so a new server reason
  * still parses (and renders as-is).
  */
-export const ENGINE_AUTO_PAUSE_REASONS = [
+export const PIDASH_AGENT_AUTO_PAUSE_REASONS = [
   "",
   "engine_sign_in_required",
   "gateway_session_revoked",
@@ -21,14 +21,14 @@ export const ENGINE_AUTO_PAUSE_REASONS = [
   "profile_unavailable",
   "engine_disabled",
 ] as const;
-export type EngineAutoPauseReason = (typeof ENGINE_AUTO_PAUSE_REASONS)[number];
+export type PidashAgentAutoPauseReason = (typeof PIDASH_AGENT_AUTO_PAUSE_REASONS)[number];
 
 /**
  * The machine's engine sign-in state (design §4.3). Not served yet: the
  * second server change adds it, so clients degrade when it is absent.
  */
-export const ENGINE_SIGN_IN_STATES = ["never", "active", "expiring", "expired", "signed_out", "revoked"] as const;
-export type EngineSignInState = (typeof ENGINE_SIGN_IN_STATES)[number];
+export const PIDASH_AGENT_SIGN_IN_STATES = ["never", "active", "expiring", "expired", "signed_out", "revoked"] as const;
+export type PidashAgentSignInState = (typeof PIDASH_AGENT_SIGN_IN_STATES)[number];
 
 /**
  * Built-in engine controls carried on both machine shapes (design §8):
@@ -52,9 +52,17 @@ export const DevMachineMini = z.object({
 export type DevMachineMini = z.infer<typeof DevMachineMini>;
 
 /**
+ * Backend-owned dev-machine connection status (OPENDASH-515). First match
+ * wins; runner counts never affect it.
+ */
+export const DEV_MACHINE_STATUSES = ["online", "offline", "registered", "revoked"] as const;
+export type DevMachineStatus = (typeof DEV_MACHINE_STATUSES)[number];
+
+/**
  * One dev-machine row. The counts and the heartbeat are annotated per
  * workspace; `control_online` tells whether the daemon can take a
- * cloud-pushed command right now.
+ * cloud-pushed command right now, and `status` is the backend's canonical
+ * machine status.
  */
 export const DevMachine = z.object({
   id: uuid(),
@@ -66,6 +74,7 @@ export const DevMachine = z.object({
   runner_count: z.number(),
   online_runner_count: z.number(),
   control_online: z.boolean(),
+  status: z.enum(DEV_MACHINE_STATUSES),
   /**
    * Agent ids the daemon advertises (main#539). Absent from older servers
    * and empty for a daemon that predates the capability: both mean
@@ -166,22 +175,6 @@ export async function updateDevMachine(
   const path = `/api/runners/dev-machines/${machineId}/`;
   const envelope = await client.sendJson<unknown>("PATCH", path, { json: { ...patch, workspace: workspaceId } });
   return client.parse(DevMachine, envelope.data, `PATCH ${path}`);
-}
-
-/**
- * Revoke the machine's engine credential only ("Sign out the engine",
- * design §4.3); the daemon and its own-agent runners stay signed in.
- * Served by the second server change; callers offer it only when the
- * machine reports its engine sign-in state. Answers the updated row.
- */
-export async function signOutDevMachineEngine(
-  client: ApiClient,
-  machineId: string,
-  workspaceId: string
-): Promise<DevMachine> {
-  const path = `/api/runners/dev-machines/${machineId}/engine-sign-out/`;
-  const envelope = await client.sendJson<unknown>("POST", path, { json: { workspace: workspaceId } });
-  return client.parse(DevMachine, envelope.data, `POST ${path}`);
 }
 
 /**

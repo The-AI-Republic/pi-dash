@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Gated workspace layout (pathless). Thin: auth gate, prefetch, shell
@@ -82,7 +82,7 @@ import {
   type SwitcherWorkspace,
 } from "../../../shared/shell/index.js";
 import { isWorkspaceSettingsRouteId } from "../../../features/workspace-settings/lib/routeId.js";
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 
 // Deferred below the initial shell chain (Quality gates budget): the
 // palette catalogs register once their chunk lands, and the creation
@@ -208,7 +208,7 @@ export const Route = createFileRoute("/$ws/_gated")({
       return (
         <>
           <React.Suspense fallback={null}>
-            <LazyRuntimeSupervisor />
+            <LazyRuntimeSupervisor workspaceSlug={params.ws} />
           </React.Suspense>
           {/* Settings replace AppShell's chrome, not its workspace
               wirings: an expired session leaves them like any signed-in
@@ -225,7 +225,7 @@ export const Route = createFileRoute("/$ws/_gated")({
       <>
         {/* Background agent-runtime supervisor (RUN-044): desktop only, renders nothing on web. */}
         <React.Suspense fallback={null}>
-          <LazyRuntimeSupervisor />
+          <LazyRuntimeSupervisor workspaceSlug={params.ws} />
         </React.Suspense>
         <WorkspaceShell
           workspaceSlug={params.ws}

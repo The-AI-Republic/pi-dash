@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Settings restriction views (PSET-003, from
@@ -7,7 +7,7 @@
 // contact-an-admin notice without an action, and the not-found notice an
 // unknown id falls through to.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 export const RESTRICTION_NOT_FOUND_TITLE = "Project not found";

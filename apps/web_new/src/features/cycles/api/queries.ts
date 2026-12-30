@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle shell reads (parity/specs/cycles.md §18 and §23, CYC-012,
@@ -11,7 +11,7 @@
 // their keys already live in keys.ts.
 
 import { queryOptions } from "@tanstack/react-query";
-import { listArchivedCycles, listCycleRows, type ApiClient } from "@pidash/api-client";
+import { listArchivedCycles, listCycleRows, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import { cycleKeys } from "./keys.js";

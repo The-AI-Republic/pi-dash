@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public API of the intake feature (parity/specs/intake.md). Routes import
@@ -155,7 +155,8 @@ export {
   presetDayRange,
   sameDayNextMonth,
   shiftIsoDay,
-  todayUtcIsoDay,
+  timestampToLocalDay,
+  todayLocalIsoDay,
 } from "./lib/dates.js";
 export type { IntakeCustomMode, IntakeDatePresetId, IntakeDateValue } from "./lib/dates.js";
 export { selectIntakeEmptyState } from "./lib/emptyStates.js";

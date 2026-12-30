@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The board card's segmented progress bar (parity/specs/modules.md §3.6,
@@ -11,7 +11,7 @@
 // words, which is what a reader should hear rather than five anonymous
 // percentages.
 
-import type { ModuleRow } from "@pidash/api-client";
+import type { ModuleRow } from "@open-dash/api-client";
 import * as React from "react";
 
 import { moduleProgressSegments, type ModuleProgressSegment } from "../lib/moduleIdentity.js";

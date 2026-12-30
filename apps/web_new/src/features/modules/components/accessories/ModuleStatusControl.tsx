@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module lifecycle status control (parity/specs/modules.md §4.2,
@@ -12,8 +12,8 @@
 // (later) the analytics sidebar mount this same control; only the test
 // handle differs.
 
-import { Menu } from "@pidash/kit";
-import type { ModuleRow, ModuleStatus } from "@pidash/api-client";
+import { Menu } from "@open-dash/kit";
+import type { ModuleRow, ModuleStatus } from "@open-dash/api-client";
 import * as React from "react";
 
 import { MODULE_STATUS_OPTIONS, moduleStatusColor, moduleStatusLabel } from "../../lib/moduleListControls.js";

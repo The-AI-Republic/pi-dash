@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI-assistant settings reads (parity/specs/profile.md §10, PROF-021..023).
@@ -7,7 +7,7 @@
 // timer (PROF-027): the tab re-reads when it mounts, never while idle.
 
 import { useQuery } from "@tanstack/react-query";
-import { getLlmConfig, getSttConfig, listMcpServers } from "@pidash/api-client";
+import { getLlmConfig, getSttConfig, listMcpServers } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { REFERENCE_STALE_TIME_MS } from "../../../core/query/client.js";

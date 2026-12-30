@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Timeline layout entry (parity/specs/issues.md §6, ISS-044–059/116).
@@ -11,7 +11,7 @@
 // Bulk builds add sidebar selection with the shared bulk toolbar, and a
 // sentinel trails the sidebar while the server holds more rows.
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useCreateWorkItem } from "../api/create.js";

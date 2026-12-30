@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules feature gate (parity/specs/modules.md §2.2, MOD-002). Replaces
@@ -7,7 +7,7 @@
 // shortcut stays rendered but disabled without project admin standing,
 // because only an admin can flip the switch.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface ModulesFeatureGateProps {

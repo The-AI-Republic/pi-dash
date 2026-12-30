@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Invitation inbox and single-invitation decisions (AUTH-026–028). Written
@@ -16,7 +16,7 @@ import {
   type ApiClient,
   type WorkspaceInvitation,
   type WorkspaceInvitationList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { ROLE_ADMIN, ROLE_MEMBER } from "../../core/session/permissions.js";

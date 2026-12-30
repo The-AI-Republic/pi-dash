@@ -42,7 +42,7 @@
 //! assistant `actual_relation` / `inverse_relation` helpers, plus
 //! `py_strip` for `strip()` parity; [`clock`] additionally reuses the L1
 //! event/decision/outcome/phase types, `prompting::recipes::kind_for`, the
-//! `db::tasks_ticker` row helpers and `db::dispatch::AgentRunStatus` (the
+//! `db::tasks_ticker` row helpers and `db::agent_runs::AgentRunStatus` (the
 //! only intra-crate calls here; no D-11 edge).
 //!
 //! Fixture ids replayed by the unit tests: FX-ORCH-03
@@ -67,6 +67,7 @@ pub mod clock;
 pub mod creation;
 pub mod dispatch;
 pub mod entries;
+pub mod quota_resume;
 pub mod relations;
 
 // NOTE: dispatch::REASON_NO_ELIGIBLE_RUNNER (same "no-eligible-runner"
@@ -93,16 +94,17 @@ pub use dispatch::{
 pub use creation::{
     active_run_sql, complete_project_move_handoff, create_and_dispatch_run,
     create_continuation_run, create_project_move_handoff_run, fallback_creator_select,
-    finalize_error_details_patch, finalize_update_sql, handoff_marker, initial_error_details,
-    is_automatic_issue_trigger, is_human_triggered, latest_prior_run_sql, parent_done_payload,
-    parent_for_next_run, phase_kind_for_issue, pinned_runner_for, render_first_turn,
-    resolve_pod_for_issue, resolve_pod_select, run_config_for_issue, run_insert_returning_sql,
-    run_lock_sql, run_select_sql, select_parent_for_next_run, stamp_handoff_marker, tick_value,
-    user_id_for_run, ActorRequest, AdmissionError, ContinuationRequest, CreateDispatchRequest,
-    CreationError, CreationSeam, ExecutionError, ExecutionFields, ExecutionRequest,
-    FinalizeAgentRunSeam, HandoffCreateRequest, IssueView, LockedIssue, NewAgentRun,
-    ParentCandidate, PodView, ProjectView, RenderBundle, RenderedTurn, RunRenderRef, RunView,
-    RunnerSelectRow, RunnerView, StateView, TickerBudget, ASSIGNED_POD_SELECT_SQL,
+    finalize_error_details_patch, finalize_failure_reason, finalize_update_sql, handoff_marker,
+    initial_error_details, is_automatic_issue_trigger, is_human_triggered, latest_prior_run_sql,
+    parent_done_payload, parent_for_next_run, phase_kind_for_issue, pinned_runner_for,
+    render_first_turn, resolve_pod_for_issue, resolve_pod_select, run_config_for_issue,
+    run_insert_returning_sql, run_lock_sql, run_select_sql, save_rendered_prompt,
+    select_parent_for_next_run, stamp_handoff_marker, stamp_run_context, tick_value,
+    user_id_for_run, workpad_sha256, ActorRequest, AdmissionError, ContinuationRequest,
+    CreateDispatchRequest, CreationError, CreationSeam, ExecutionError, ExecutionFields,
+    ExecutionRequest, FinalizeAgentRunSeam, HandoffCreateRequest, IssueView, LockedIssue,
+    NewAgentRun, ParentCandidate, PodView, ProjectView, RenderBundle, RenderedTurn, RunRenderRef,
+    RunView, RunnerSelectRow, RunnerView, StateView, TickerBudget, ASSIGNED_POD_SELECT_SQL,
     BUNDLE_ANCESTOR_HOP_SQL, BUNDLE_ASSIGNEES_SQL, BUNDLE_CHILDREN_SQL, BUNDLE_CODE_REVIEWS_SQL,
     BUNDLE_COMMENTS_SQL, BUNDLE_DONE_PAYLOAD_SQL, BUNDLE_LABELS_SQL, BUNDLE_OVERRIDES_SQL,
     BUNDLE_PARENT_COLS_SQL, BUNDLE_PARENT_DESCRIPTION_SQL, BUNDLE_PRIOR_RUN_COUNT_SQL,
@@ -113,7 +115,6 @@ pub use creation::{
     PROMPT_UPDATE_SQL, REASON_CREATED, REASON_RENDER_FAILED, RUNNER_SELECT_SQL,
     RUNNER_STATUS_OFFLINE, RUNNER_STATUS_REVOKED, RUN_CONFIG_UPDATE_SQL, RUN_INSERT_SQL,
     RUN_VIEW_COLUMNS, STATE_SELECT_SQL, STATUS_QUEUED, SUPPRESSED_ISSUE_MOVED_AGAIN,
-    TERMINAL_EVENT_EXISTS_SQL, TERMINAL_EVENT_INSERT_SQL, TERMINAL_EVENT_SEQ_SQL,
     TICKER_RESUME_SELECT_SQL, USER_FLAGS_SELECT_SQL, WORK_ITEM_ID_SELECT_SQL,
 };
 
@@ -130,12 +131,13 @@ pub use blockers::{
 
 pub use clock::{
     arm_ticker, clear_pending, clock_allowed, compute_next_run_at, create_ticker_sql,
-    creates_ticker, disarm_ticker, effective_interval_seconds, is_paused_state, lock_ticker_sql,
-    maybe_disarm_on_terminal_signal, new_ticker_row, on_enter_or_move, on_human_run_requested,
-    on_left_bucket, on_retick, on_run_ended, pool_size, project_ticking_enabled, queue_entry,
-    reconcile, reconcile_log_line, reset_ticker_after_comment_and_run, retime_clock, stop_clock,
-    stop_for_switch, ClockError, ClockIssue, ClockOutcome, ClockWrite, ProjectClockPolicy,
-    RunEndedRef, CREATE_TICKER_PARAMS, LOCK_TICKER_PARAMS, SAVE_CLOCK_PARAMS, SAVE_CLOCK_SQL,
+    creates_ticker, disarm_ticker, effective_interval_seconds, failure_reason_value,
+    is_paused_state, lock_ticker_sql, maybe_disarm_on_terminal_signal, new_ticker_row,
+    on_enter_or_move, on_human_run_requested, on_left_bucket, on_retick, on_run_ended, pool_size,
+    project_ticking_enabled, queue_entry, reconcile, reconcile_log_line,
+    reset_ticker_after_comment_and_run, retime_clock, stop_clock, stop_for_switch, ClockError,
+    ClockIssue, ClockOutcome, ClockWrite, ProjectClockPolicy, RunEndedRef, CLEAR_RUN_THREAD_SQL,
+    CREATE_TICKER_PARAMS, LOCK_TICKER_PARAMS, SAVE_CLOCK_PARAMS, SAVE_CLOCK_SQL,
     TICKER_CLOCK_FIELDS,
 };
 
@@ -143,17 +145,17 @@ pub use entries::{
     capture_prior_state, dispatch_scheduler_run, fire_error_log_line, fire_state_transition,
     fire_transition_request, handle_issue_comment, handle_issue_state_transition, is_active_status,
     is_delegation_trigger, no_default_pod_message, orchestration_error_count, queued_follow_up_sql,
-    scheduler_run_insert_returning_sql, BindingView, CommentRequest, CommentView, EntriesError,
-    EntriesSeam, FireOutcome, FireRequest, NewSchedulerRun, PreflightSeam, SchedulerOutcome,
-    SchedulerRequest, SchedulerView, TransitionRequest, WorkspaceView, BINDING_SELECT_SQL,
-    CLOCK_POLICY_SQL, DISPATCH_IMMEDIATE_ATTR, MOVED_BY_RUN_ATTR, OUTCOME_MODE_CREATE_ISSUE,
-    PREVIOUS_STATE_ATTR, PRIOR_STATE_SELECT_SQL, REASON_ACTIVE_RUN_EXISTS, REASON_BOT_COMMENT,
-    REASON_COALESCED, REASON_DISPATCH_DEFERRED, REASON_ENTRY_QUEUED, REASON_NOT_A_TRIGGER_STATE,
-    REASON_NO_ACTOR, REASON_NO_CREATOR, REASON_NO_DISPATCH, REASON_NO_ELIGIBLE_RUNNER,
-    REASON_NO_POD_AVAILABLE, REASON_NO_PRIOR_RUN, REASON_POOL_SPENT, REASON_PRIOR_RUN_ACTIVE,
-    REASON_STATE_NOT_ELIGIBLE, SCHEDULER_ALLOWED_ROLES, SCHEDULER_NO_CREATOR,
-    SCHEDULER_OUTCOME_MODE_REFUSAL, SCHEDULER_POD_OVERRIDE_SQL, SCHEDULER_RUN_INSERT_SQL,
-    SCHEDULER_SELECT_SQL,
+    scheduler_run_insert_returning_sql, transition_advisory_lock_key, BindingView, CommentRequest,
+    CommentView, EntriesError, EntriesSeam, FireOutcome, FireRequest, NewSchedulerRun,
+    PreflightSeam, SchedulerOutcome, SchedulerRequest, SchedulerView, TransitionRequest,
+    WorkspaceView, BINDING_SELECT_SQL, CLOCK_POLICY_SQL, DISPATCH_IMMEDIATE_ATTR,
+    MOVED_BY_RUN_ATTR, OUTCOME_MODE_CREATE_ISSUE, PREVIOUS_STATE_ATTR, PRIOR_STATE_SELECT_SQL,
+    REASON_ACTIVE_RUN_EXISTS, REASON_BOT_COMMENT, REASON_COALESCED, REASON_DISPATCH_DEFERRED,
+    REASON_ENTRY_QUEUED, REASON_NOT_A_TRIGGER_STATE, REASON_NO_ACTOR, REASON_NO_CREATOR,
+    REASON_NO_DISPATCH, REASON_NO_ELIGIBLE_RUNNER, REASON_NO_POD_AVAILABLE, REASON_NO_PRIOR_RUN,
+    REASON_POOL_SPENT, REASON_PRIOR_RUN_ACTIVE, REASON_STATE_NOT_ELIGIBLE, SCHEDULER_ALLOWED_ROLES,
+    SCHEDULER_NO_CREATOR, SCHEDULER_OUTCOME_MODE_REFUSAL, SCHEDULER_POD_OVERRIDE_SQL,
+    SCHEDULER_RUN_INSERT_SQL, SCHEDULER_SELECT_SQL, TRANSITION_ADVISORY_LOCK_SQL,
 };
 
 pub use relations::{

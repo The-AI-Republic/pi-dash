@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Managing the on-machine chat history (NEWFRONT-589, DESK-009). Two
@@ -8,7 +8,7 @@
 // a removal — the page reads `selectionAfterDelete` for that.
 
 import * as React from "react";
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 
 import {
   CLEAR_HISTORY_TITLE,

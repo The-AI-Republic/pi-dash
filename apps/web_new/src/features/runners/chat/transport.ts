@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pluggable runner-chat transport (NEWFRONT-549 RUN-032, messaging verbs
@@ -26,7 +26,7 @@ import {
   type ChatMessage,
   type ChatSession,
   type Runner,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { platform, type EventStream, type StreamInit } from "../../../core/platform/index.js";

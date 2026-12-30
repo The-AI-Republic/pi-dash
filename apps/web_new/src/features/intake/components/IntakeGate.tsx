@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake feature-off gate (parity/specs/intake.md INT-002). Replaces the
@@ -7,7 +7,7 @@
 // renders for everyone and stays disabled for anyone who is not a
 // project admin. No list, detail or reference read exists on this path.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 import { INTAKE_AREA_LABEL } from "../lib/title.js";

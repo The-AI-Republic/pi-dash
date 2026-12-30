@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page writes (parity/specs/pages.md §2.4, §3.6, §3.8, §7.2, §13.1;
@@ -11,7 +11,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@pidash/api-client";
+import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,8 +30,8 @@ const shell = vi.hoisted(() => ({
   setFavoritesSectionOpen: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   ...contracts,
 }));
 
@@ -197,7 +197,7 @@ describe("useQuickCreatePage", () => {
 });
 
 describe("useDuplicatePage", () => {
-  it("confirms the copy and re-reads the collection", async () => {
+  it("confirms the copy and re-reads the whole pages subtree", async () => {
     const client = newClient();
     const copy = { ...makePageRow(), id: COPY_ID, name: "Launch notes (Copy)" };
     contracts.duplicatePage.mockResolvedValue(copy);
@@ -210,7 +210,10 @@ describe("useDuplicatePage", () => {
 
     expect(contracts.duplicatePage).toHaveBeenCalledWith(expect.anything(), SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID);
     expect(shell.notifySuccess).toHaveBeenCalledWith(PAGE_DUPLICATED_TITLE);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.list(SLUG, PAGES_PROJECT_ID) });
+    // The copy can surface on any tab, in discovery or under an expanded
+    // parent, so the forest and children entries are re-read too
+    // (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
     expect(shell.notifyError).not.toHaveBeenCalled();
   });
 
@@ -269,6 +272,9 @@ describe("usePageFavorite", () => {
     expect(shell.setFavoritesSectionOpen).toHaveBeenCalledWith(true);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.list(SLUG, PAGES_PROJECT_ID) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.detail(SLUG, PAGES_PROJECT_ID, PAGES_PAGE_ID) });
+    // The star also renders on discovery hits and expanded child rows, so
+    // the forest and children entries are re-read too (NEWPIDASH-347).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: pageKeys.all(SLUG) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(["favorites"]) });
   });
 
@@ -370,7 +376,8 @@ describe("usePageFavorite", () => {
     seed(client, true);
     contracts.removePageFavorite.mockRejectedValue(new Error("Server said no"));
     const hook = renderHook(
-      () => usePageFavorite({ workspaceSlug: SLUG, projectId: PAGES_PROJECT_ID, page: makePageRow({ is_favorite: true }) }),
+      () =>
+        usePageFavorite({ workspaceSlug: SLUG, projectId: PAGES_PROJECT_ID, page: makePageRow({ is_favorite: true }) }),
       { wrapper: wrapper(client) }
     );
 

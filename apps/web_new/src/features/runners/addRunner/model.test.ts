@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Form rules (RUN-006/007/009): validation text, the project/pod cascade,
 // machine auto-selection and snap-back, agent gating and the failure copy.
-import type { Pod } from "@pidash/api-client";
+import type { Pod } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -98,12 +98,13 @@ describe("validateValues", () => {
 
 describe("machine picker", () => {
   const machines = [
-    { id: "m1", label: "", host_label: "host-one", id2: "x", control_online: true, revoked_at: null },
-    { id: "m2", label: "offline", host_label: "host-two", control_online: false, revoked_at: null },
-    { id: "m3", label: "revoked", host_label: "host-three", control_online: true, revoked_at: "2024-01-01" },
+    { id: "m1", label: "", host_label: "host-one", id2: "x", status: "online" },
+    { id: "m2", label: "offline", host_label: "host-two", status: "offline" },
+    { id: "m3", label: "revoked", host_label: "host-three", status: "revoked" },
+    { id: "m4", label: "registered", host_label: "host-four", status: "registered" },
   ];
 
-  it("filters to online, non-revoked machines", () => {
+  it("filters to online machines", () => {
     expect(connectedMachines(machines).map((row) => row.id)).toEqual(["m1"]);
     expect(connectedMachines(undefined)).toEqual([]);
   });
@@ -167,7 +168,7 @@ describe("agent gating", () => {
 
   it("disables unsupported agents and explains the upgrade", () => {
     const gating = agentGating({ id: "m", label: "m", supportedAgents: ["claude-code", "codex"] });
-    expect(gating.disabled).toEqual(["cursor-agent", "open-claw", "grok", "muse-code"]);
+    expect(gating.disabled).toEqual(["cursor-agent", "open-claw", "grok", "antigravity", "muse-code"]);
     expect(gating.hint).toContain("Update pidash");
   });
 
@@ -175,7 +176,7 @@ describe("agent gating", () => {
     const gating = agentGating({
       id: "m",
       label: "m",
-      supportedAgents: ["claude-code", "codex", "cursor-agent", "open-claw", "grok", "muse-code"],
+      supportedAgents: ["claude-code", "codex", "cursor-agent", "open-claw", "grok", "antigravity", "muse-code"],
     });
     expect(gating).toEqual({ disabled: [], hint: null });
   });

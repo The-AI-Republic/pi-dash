@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -75,3 +75,8 @@ def non_uuid_uidb64() -> str:
 def bad_utf8_uidb64() -> str:
     """uidb64 whose bytes are not valid UTF-8 (decode raises)."""
     return base64.urlsafe_b64encode(b"\xff\xfe\x00bad").rstrip(b"=").decode()
+
+
+def undecodable_uidb64() -> str:
+    """uidb64 that fails base64 decode (length % 4 == 1)."""
+    return "A"

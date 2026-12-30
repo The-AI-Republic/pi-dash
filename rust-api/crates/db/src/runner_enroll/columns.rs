@@ -707,7 +707,7 @@ pub mod enums {
     /// `RunnerProvisioning.choices`: `(value, label)` pairs (`:203-204`).
     pub const RUNNER_PROVISIONING_LABELS: &[(&str, &str)] = &[
         ("manual", "Enrolled by the user"),
-        ("desktop_bundled", "Provisioned by Pi Dash Desktop"),
+        ("desktop_bundled", "Provisioned by Open Dash Desktop"),
     ];
     /// `RunnerPodDispatch.PINNED_ONLY` ("Pod work off", #2903).
     pub const RUNNER_POD_DISPATCH_PINNED_ONLY: &str = "pinned_only";
@@ -1471,7 +1471,7 @@ mod tests {
             enums::RUNNER_PROVISIONING_LABELS,
             &[
                 ("manual", "Enrolled by the user"),
-                ("desktop_bundled", "Provisioned by Pi Dash Desktop"),
+                ("desktop_bundled", "Provisioned by Open Dash Desktop"),
             ]
         );
         assert_eq!(

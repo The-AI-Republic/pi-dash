@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Month grid for the firing calendar (parity/specs/agents.md §5, AGT-015).
@@ -8,7 +8,7 @@
 // "N× Name" density line instead of hundreds of blocks; each line opens
 // that scheduler's first firing of the day.
 
-import type { SchedulerOccurrence } from "@pidash/api-client";
+import type { SchedulerOccurrence } from "@open-dash/api-client";
 import * as React from "react";
 
 import { dayKey, formatBlockTime, isSameDay, monthCells, planMonthDay, rollupDay } from "./calendarModel.js";

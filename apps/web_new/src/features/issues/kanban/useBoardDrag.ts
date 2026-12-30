@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board drag gesture (parity/specs/issues.md §5, ISS-037–040, ISS-043).
@@ -11,7 +11,7 @@
 
 import * as React from "react";
 
-import type { IssueListItem } from "@pidash/api-client";
+import type { IssueListItem } from "@open-dash/api-client";
 
 import { BOARD_AUTOSCROLL_INTERVAL_MS, scrollNodeTowardPoint } from "./autoScroll.js";
 import { boardDropAtPoint, type BoardDropPoint } from "./dropTarget.js";

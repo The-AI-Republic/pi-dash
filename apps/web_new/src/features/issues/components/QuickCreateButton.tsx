@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Sidebar quick-create entry (parity/specs/shell.md §4, SHELL-047).
@@ -7,7 +7,7 @@
 // The dialog rides a lazy chunk so the sidebar stays out of the
 // initial-JS chain (size budget).
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import { Plus } from "lucide-react";
 import * as React from "react";
 

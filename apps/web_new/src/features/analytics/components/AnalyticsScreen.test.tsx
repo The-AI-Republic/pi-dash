@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics screen tests (parity/specs/analytics.md §§1, 3–5, 8, ANL-001–005, ANL-008).
@@ -48,8 +48,8 @@ const { contractMocks, sessionMocks } = vi.hoisted(() => ({
   sessionMocks: { canEdit: true, workspaceName: "Acme Corp" as string | null },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dashboard layout (ADM-062–068, from parity/specs/admin.md §8): the
@@ -9,7 +9,7 @@
 // saves, ADM-052 loop toggle failures), and the first-workspace popup
 // rides above the page content. Dashboard pages reach this through
 // the `_dashboard` pathless route, never around it.
-import { ToastHost } from "@pidash/kit";
+import { ToastHost } from "@open-dash/kit";
 import * as React from "react";
 
 import { getToastManager } from "../../../shared/shell/index.js";

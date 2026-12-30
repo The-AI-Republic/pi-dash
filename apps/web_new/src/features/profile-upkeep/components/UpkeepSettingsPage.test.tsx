@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Upkeep tab body (parity/specs/profile.md §11, PROF-024): the quiet
@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { UpkeepSettings } from "@pidash/api-client";
+import type { UpkeepSettings } from "@open-dash/api-client";
 
 const harness = vi.hoisted(() => ({
   settings: { data: undefined as UpkeepSettings | undefined },

@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -183,8 +183,10 @@ def _send_kwargs(hook, probe_id):
 def test_rust_webhook_send_executes_locally(db_conn, webhook_sink):
     """Send path, Rust side: EXECUTE locally (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_send_success`` (same payload incl. the
-    header-spaces bug surface): the Rust worker POSTs through the raw
+    Diverges from ``test_webhook_send_success`` on purpose: Django's
+    header names carried spaces (``X-Pi Dash-Event``), so receivers got
+    neither the custom headers nor the body. Rust sends the valid
+    ``X-Open-Dash-*`` names, so both arrive. The Rust worker POSTs through the raw
     requests-faithful client and writes the ``webhook_logs`` row
     itself. Settlement plus the sink receipt plus the row diff is the
     proof: with the Django worker stopped, a forward could never
@@ -200,10 +202,11 @@ def test_rust_webhook_send_executes_locally(db_conn, webhook_sink):
     (delivery,) = webhook_sink.wait_for_count(1, what="webhook POST")
     assert delivery["headers"].get("Content-Type") == "application/json"
     assert delivery["headers"].get("User-Agent") == "Autopilot"
-    assert "X-Pi Dash-Event" not in delivery["headers"]
-    assert "X-Pi Dash-Delivery" not in delivery["headers"]
-    assert "X-Pi Dash-Signature" not in delivery["headers"]
-    assert delivery["body"] == ""
+    assert delivery["headers"].get("X-Open-Dash-Event") == "issue"
+    assert delivery["headers"].get("X-Open-Dash-Delivery")
+    # The seeded hook has a secret, so the signature header arrives too.
+    assert delivery["headers"].get("X-Open-Dash-Signature")
+    assert json.loads(delivery["body"]) == _expected_payload(hook, "rust-replay-probe")
 
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
@@ -212,7 +215,7 @@ def test_rust_webhook_send_executes_locally(db_conn, webhook_sink):
     assert str(row["response_status"]) == "200"
     assert row["retry_count"] == 0
     assert row["request_method"] == "create"
-    assert "X-Pi Dash-Event" in row["request_headers"]
+    assert "X-Open-Dash-Event" in row["request_headers"]
     assert "rust-replay-probe" in row["request_body"]
     assert "create" in row["request_body"]
 
@@ -454,11 +457,11 @@ def test_rust_webhook_send_query_on_bare_host_posts_to_root(
 def test_rust_webhook_redelivery_executes_locally(db_conn, webhook_sink):
     """Redelivery: two publishes → two POSTs, two rows (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_redelivery_posts_twice_with_identical_bodies``:
-    Django intends distinct per-execution delivery ids, but the
-    ``X-Pi Dash-Delivery`` header never reaches the wire, so parity is
-    two POSTs with identical (empty) bodies plus two ``webhook_logs``
-    rows. Both ``rust_job_queue`` rows settle.
+    Diverges from ``test_webhook_redelivery_posts_twice_with_identical_bodies``
+    on purpose: Django's space-named delivery header never reached the
+    wire. Rust delivers ``X-Open-Dash-Delivery``, so the two POSTs carry
+    distinct per-execution ids and the same JSON body, plus two
+    ``webhook_logs`` rows. Both ``rust_job_queue`` rows settle.
     """
     hook = _seed_sink_hook(db_conn)
     webhook_sink.clear()
@@ -470,8 +473,10 @@ def test_rust_webhook_redelivery_executes_locally(db_conn, webhook_sink):
     for celery_id in celery_ids:
         rust_queue.wait_for_settled(celery_id, what="redelivered webhook executed")
     deliveries = webhook_sink.wait_for_count(2, what="redelivered webhook POSTs")
-    assert all("X-Pi Dash-Delivery" not in d["headers"] for d in deliveries)
-    assert [d["body"] for d in deliveries] == [""] * 2
+    delivery_ids = [d["headers"].get("X-Open-Dash-Delivery") for d in deliveries]
+    assert all(delivery_ids) and len(set(delivery_ids)) == 2
+    expected = _expected_payload(hook, "rust-replay-redelivery")
+    assert [json.loads(d["body"]) for d in deliveries] == [expected] * 2
     logged = wait_for(
         lambda: _logs_with_count(db_conn, before, 2),
         what="two redelivered webhook_logs rows",
@@ -511,7 +516,8 @@ def test_rust_activity_chain_executes_locally(db_conn, webhook_sink):
     )
     rust_queue.wait_for_settled(celery_id, what=f"{MODEL_ACTIVITY} executed")
     (delivery,) = webhook_sink.wait_for_count(1, what="chained webhook POST")
-    assert delivery["body"] == ""
+    assert delivery["headers"].get("X-Open-Dash-Event") == "issue"
+    assert json.loads(delivery["body"])["event"] == "issue"
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
         what="chained webhook_logs row",
@@ -613,7 +619,8 @@ def test_rust_project_chain_executes_locally(db_conn, broker_url, webhook_sink):
     )
     rust_queue.wait_for_settled(celery_id, what=f"{MODEL_ACTIVITY} executed for project")
     (delivery,) = webhook_sink.wait_for_count(1, what="project chained webhook POST")
-    assert delivery["body"] == ""
+    assert delivery["headers"].get("X-Open-Dash-Event") == "project"
+    assert json.loads(delivery["body"])["event"] == "project"
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
         what="project chained webhook_logs row",
@@ -804,11 +811,13 @@ def _expected_signature(secret, payload):
 def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
     """Fixed secret, Rust side: identical HMAC over the envelope (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_send_signature_logged``: the logged
-    ``X-Pi Dash-Signature`` must equal the same recomputation, and the
-    logged headers/body must parse (``ast.literal_eval``) to the same
-    ordered dicts — pinning the signature input bytes, the HMAC, and
-    the ``str()`` log rendering on both backends.
+    Follows ``test_webhook_send_signature_logged`` except for the header
+    names (``X-Open-Dash-*`` here; Django logs the space-named
+    ``X-Pi Dash-*``, #3724): the logged ``X-Open-Dash-Signature`` must
+    equal the same recomputation, the delivered one must be the HMAC of
+    the delivered body, and the logged headers/body must parse
+    (``ast.literal_eval``) to the expected ordered dicts — pinning the
+    signature input bytes, the HMAC, and the ``str()`` log rendering.
     """
     hook = _seed_sink_hook(db_conn, secret_key="contract-secret-1105")
     probe_id = "rust-replay-signature"
@@ -819,7 +828,13 @@ def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
         WEBHOOK_SEND, kwargs=_send_kwargs(hook, probe_id)
     )
     rust_queue.wait_for_settled(celery_id, what=f"{WEBHOOK_SEND} executed")
-    webhook_sink.wait_for_count(1, what="signed webhook POST")
+    (delivery,) = webhook_sink.wait_for_count(1, what="signed webhook POST")
+    # The receiver can verify: the delivered signature is the HMAC of the
+    # exact delivered body.
+    assert delivery["headers"].get("X-Open-Dash-Signature") == hmac.new(
+        b"contract-secret-1105", delivery["body"].encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    assert json.loads(delivery["body"]) == payload
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
         what="signed webhook_logs row",
@@ -828,11 +843,11 @@ def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
     assert list(logged_headers) == [
         "Content-Type",
         "User-Agent",
-        "X-Pi Dash-Delivery",
-        "X-Pi Dash-Event",
-        "X-Pi Dash-Signature",
+        "X-Open-Dash-Delivery",
+        "X-Open-Dash-Event",
+        "X-Open-Dash-Signature",
     ]
-    assert logged_headers["X-Pi Dash-Signature"] == _expected_signature(
+    assert logged_headers["X-Open-Dash-Signature"] == _expected_signature(
         "contract-secret-1105", payload
     )
     logged_body = ast.literal_eval(row["request_body"])
@@ -1682,7 +1697,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     (same auto-close payload): the Rust worker resolves ``closed_to``
     through the project-scoped states snapshot
     (``activity_dispatch.rs``), writes the one
-    ``"Pi Dash updated the state to "`` row, and enqueues + executes
+    ``"Open Dash updated the state to "`` row, and enqueues + executes
     ``notifications`` for the subscriber. Settlement plus the row
     diffs is the proof: with the Django worker stopped, a forward
     could never produce local rows.
@@ -1714,7 +1729,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     )
     assert row["field"] == "state"
     assert row["verb"] == "updated"
-    assert row["comment"] == "Pi Dash updated the state to "
+    assert row["comment"] == "Open Dash updated the state to "
     assert row["new_value"] == close_state["name"]
     assert row["new_identifier"] == str(close_state["id"])
     assert row["old_value"] is None
@@ -1731,7 +1746,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     assert note["receiver_id"] == str(sub["id"])
     assert note["entity_identifier"] == str(issue["id"])
     assert note["sender"] == "in_app:issue_activities:subscribed"
-    assert note["title"] == "Pi Dash updated the state to "
+    assert note["title"] == "Open Dash updated the state to "
     assert note["triggered_by_id"] == str(owner["id"])
     assert len(_added_rows(db_conn, "email_notification_logs", before)) == 1
 
@@ -2140,3 +2155,248 @@ def test_rust_issue_activity_assignee_subscribes_and_writes_row(db_conn):
     assert sub["created_at"] is not None
     assert sub["updated_at"] is not None
 
+
+
+def _relation_second_issue(db_conn, chain):
+    """A second issue (sequence_id 2) for relation payloads."""
+    return insert_row(
+        db_conn,
+        "issues",
+        {
+            "id": str(uuid.uuid4()),
+            "workspace_id": str(chain["workspace"]["id"]),
+            "project_id": str(chain["project"]["id"]),
+            "state_id": str(chain["state"]["id"]),
+            "name": "contract issue two",
+            "description_json": {},
+            "description_html": "<p></p>",
+            "priority": "none",
+            "complexity_score": 0,
+            "sequence_id": 2,
+            "is_draft": False,
+            "sort_order": 65534,
+            "git_work_branch": "",
+            "workpad": "",
+        },
+    )
+
+
+def _relation_rows(conn, before):
+    rows = _added_rows(conn, "issue_activities", before)
+    return rows if len(rows) == 2 else None
+
+
+def test_rust_issue_activity_relation_create_writes_rows(db_conn):
+    """Relation created, Rust side: blocked_by forward + blocking mirror (NEWPIDASH-198).
+
+    Mirrors ``test_issue_activity_relation_create_writes_rows`` (same
+    payload): settlement plus the row diff is the proof — with the Django
+    worker stopped, a forward could never produce local rows. Pre-fix the
+    relation snapshot decodes ``issues.sequence_id`` (``INT4``) as ``i64``
+    and the task fails with ``mismatched types``, so neither row lands.
+    """
+    chain = seed_helpers.issue_chain(db_conn, "rrrelation")
+    issue, owner, project = chain["issue"], chain["owner"], chain["project"]
+    second = _relation_second_issue(db_conn, chain)
+    epoch = 1728500000
+    before = snapshot(db_conn, ["issue_activities"])
+    celery_id = rust_queue.publish(
+        ISSUE_ACTIVITY,
+        kwargs={
+            "type": "issue_relation.activity.created",
+            "requested_data": json.dumps(
+                {"relation_type": "blocked_by", "issues": [str(second["id"])]}
+            ),
+            "current_instance": None,
+            "issue_id": str(issue["id"]),
+            "actor_id": str(owner["id"]),
+            "project_id": str(project["id"]),
+            "epoch": epoch,
+        },
+    )
+    rust_queue.wait_for_settled(celery_id, what=f"{ISSUE_ACTIVITY} executed")
+    rows = wait_for(
+        lambda: _relation_rows(db_conn, before),
+        what="relation issue_activities rows",
+    )
+    by_issue = {row["issue_id"]: row for row in rows}
+    assert set(by_issue) == {str(issue["id"]), str(second["id"])}
+    forward = by_issue[str(issue["id"])]
+    assert forward["field"] == "blocked_by"
+    assert forward["verb"] == "updated"
+    assert forward["comment"] == "added blocked_by relation"
+    assert forward["old_value"] == ""
+    assert forward["new_value"] == "CT-2"
+    assert forward["old_identifier"] == str(second["id"])
+    assert forward["project_id"] == str(project["id"])
+    assert forward["workspace_id"] == str(chain["workspace"]["id"])
+    assert forward["actor_id"] == str(owner["id"])
+    assert forward["epoch"] == epoch
+    mirror = by_issue[str(second["id"])]
+    assert mirror["field"] == "blocking"
+    assert mirror["verb"] == "updated"
+    assert mirror["comment"] == "added blocking relation"
+    assert mirror["old_value"] == ""
+    assert mirror["new_value"] == "CT-1"
+    assert mirror["old_identifier"] == str(issue["id"])
+    assert mirror["project_id"] == str(project["id"])
+    assert mirror["workspace_id"] == str(chain["workspace"]["id"])
+    assert mirror["actor_id"] == str(owner["id"])
+    assert mirror["epoch"] == epoch
+
+
+def _estimate_points_world(db_conn, slug):
+    """One issue, one points estimate with values 1/2/3 (NEWPIDASH-273)."""
+    chain = seed_helpers.issue_chain(db_conn, slug)
+    ws = chain["workspace"]
+    project = chain["project"]
+    estimate = seed_helpers.estimate(
+        db_conn, project["id"], ws["id"], name=f"{slug} estimate", type="points"
+    )
+    points = [
+        seed_helpers.estimate_point(
+            db_conn, estimate["id"], project["id"], ws["id"], key=i, value=str(i)
+        )
+        for i in (1, 2, 3)
+    ]
+    return {"chain": chain, "estimate": estimate, "points": points}
+
+
+def test_rust_issue_activity_estimate_move_writes_updated_row(db_conn):
+    """Estimate move, Rust side: ``updated`` row (NEWPIDASH-273, DIFF-22).
+
+    Mirrors the with-replacement delete fan-out (``estimate/base.py:198-210``):
+    ``requested={estimate_point: <new>}``, ``current={estimate_point: <old>}``
+    records ``field=estimate_points``, ``verb=updated``. This path already
+    worked pre-fix; the pin guards the regression while the clear twins
+    below prove the fix. Settlement plus the row diff is the proof.
+    """
+    world = _estimate_points_world(db_conn, "rrestimatemove")
+    chain = world["chain"]
+    issue, owner, project = chain["issue"], chain["owner"], chain["project"]
+    old_point, new_point = world["points"][0], world["points"][2]
+    epoch = 1728500000
+    before = snapshot(db_conn, ["issue_activities"])
+    celery_id = rust_queue.publish(
+        ISSUE_ACTIVITY,
+        kwargs={
+            "type": "issue.activity.updated",
+            "requested_data": json.dumps({"estimate_point": str(new_point["id"])}),
+            "current_instance": json.dumps({"estimate_point": str(old_point["id"])}),
+            "issue_id": str(issue["id"]),
+            "actor_id": str(owner["id"]),
+            "project_id": str(project["id"]),
+            "epoch": epoch,
+        },
+    )
+    rust_queue.wait_for_settled(celery_id, what=f"{ISSUE_ACTIVITY} executed")
+    (row,) = wait_for(
+        lambda: _added_rows(db_conn, "issue_activities", before) or None,
+        what="estimate-move issue_activities row",
+    )
+    assert row["field"] == "estimate_points"
+    assert row["verb"] == "updated"
+    assert row["comment"] == "updated the estimate point to "
+    assert row["old_value"] == "1"
+    assert row["new_value"] == "3"
+    assert row["old_identifier"] == str(old_point["id"])
+    assert row["new_identifier"] == str(new_point["id"])
+    assert row["issue_id"] == str(issue["id"])
+    assert row["project_id"] == str(project["id"])
+    assert row["workspace_id"] == str(chain["workspace"]["id"])
+    assert row["actor_id"] == str(owner["id"])
+    assert row["epoch"] == epoch
+
+
+def test_rust_issue_activity_estimate_clear_writes_removed_row(db_conn):
+    """Estimate clear, Rust side: ``removed`` row (NEWPIDASH-273, DIFF-22).
+
+    Mirrors the direct PATCH clear (``estimate_point: null``) and the
+    point-delete-without-replacement fan-out (``estimate/base.py:217-228``):
+    ``requested={estimate_point: null}`` records one ``removed`` row per
+    affected issue. Pre-fix the planner returned
+    ``TrackError::EstimateRemovedField`` (BUG-ACT-01, PB-1587) and the
+    whole dispatch aborted with no row — settlement with an empty diff.
+    """
+    world = _estimate_points_world(db_conn, "rrestimateclear")
+    chain = world["chain"]
+    issue, owner, project = chain["issue"], chain["owner"], chain["project"]
+    old_point = world["points"][0]
+    epoch = 1728500000
+    before = snapshot(db_conn, ["issue_activities"])
+    celery_id = rust_queue.publish(
+        ISSUE_ACTIVITY,
+        kwargs={
+            "type": "issue.activity.updated",
+            "requested_data": json.dumps({"estimate_point": None}),
+            "current_instance": json.dumps({"estimate_point": str(old_point["id"])}),
+            "issue_id": str(issue["id"]),
+            "actor_id": str(owner["id"]),
+            "project_id": str(project["id"]),
+            "epoch": epoch,
+        },
+    )
+    rust_queue.wait_for_settled(celery_id, what=f"{ISSUE_ACTIVITY} executed")
+    (row,) = wait_for(
+        lambda: _added_rows(db_conn, "issue_activities", before) or None,
+        what="estimate-clear issue_activities row",
+    )
+    assert row["field"] == "estimate_points"
+    assert row["verb"] == "removed"
+    assert row["comment"] == "updated the estimate point to "
+    assert row["old_value"] == "1"
+    assert row["new_value"] is None
+    assert row["old_identifier"] == str(old_point["id"])
+    assert row["new_identifier"] is None
+    assert row["issue_id"] == str(issue["id"])
+    assert row["project_id"] == str(project["id"])
+    assert row["workspace_id"] == str(chain["workspace"]["id"])
+    assert row["actor_id"] == str(owner["id"])
+    assert row["epoch"] == epoch
+
+
+def test_rust_issue_activity_estimate_clear_tombstoned_old_writes_removed_row(db_conn):
+    """Delete-clear with tombstoned old point (NEWPIDASH-273, DIFF-22).
+
+    The real point-delete flow enqueues the activity before
+    ``old_estimate_point.delete()`` tombstones the point, so by the time
+    the worker resolves the old id the row is soft-deleted. The Rust
+    snapshot must still return it (no ``deleted_at`` guard) so the
+    ``removed`` row keeps the old value/type instead of falling back to
+    ``old_value=None``. Pre-fix (live-only + crash) this wrote no row.
+    """
+    world = _estimate_points_world(db_conn, "rrestimatetomb")
+    chain = world["chain"]
+    issue, owner, project = chain["issue"], chain["owner"], chain["project"]
+    old_point = world["points"][0]
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "UPDATE estimate_points SET deleted_at = now() WHERE id = %s",
+            (str(old_point["id"]),),
+        )
+    db_conn.commit()
+    epoch = 1728500000
+    before = snapshot(db_conn, ["issue_activities"])
+    celery_id = rust_queue.publish(
+        ISSUE_ACTIVITY,
+        kwargs={
+            "type": "issue.activity.updated",
+            "requested_data": json.dumps({"estimate_point": None}),
+            "current_instance": json.dumps({"estimate_point": str(old_point["id"])}),
+            "issue_id": str(issue["id"]),
+            "actor_id": str(owner["id"]),
+            "project_id": str(project["id"]),
+            "epoch": epoch,
+        },
+    )
+    rust_queue.wait_for_settled(celery_id, what=f"{ISSUE_ACTIVITY} executed")
+    (row,) = wait_for(
+        lambda: _added_rows(db_conn, "issue_activities", before) or None,
+        what="tombstoned estimate-clear issue_activities row",
+    )
+    assert row["field"] == "estimate_points"
+    assert row["verb"] == "removed"
+    assert row["old_value"] == "1"
+    assert row["new_value"] is None
+    assert row["old_identifier"] == str(old_point["id"])
+    assert row["new_identifier"] is None

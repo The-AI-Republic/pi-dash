@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Feed rules (ISS-194–196): merge order, category mapping, the
 // last-toggle guard, persisted choices and each field's sentence.
-import type { IssueActivity, IssueComment } from "@pidash/api-client";
+import type { IssueActivity, IssueComment } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -421,8 +421,8 @@ describe("activity sentences", () => {
     expect(activitySentence({ field: "archived_at", verb: "updated", old_value: "true", new_value: "restore" })).toBe(
       "restored the work item."
     );
-    expect(activitySentence({ field: "agent_wait", verb: "created", old_value: "2", new_value: "PAR-1" })).toBe(
-      "started waiting on PAR-1 (2)."
+    expect(activitySentence({ field: "agent_wait", verb: "created", old_value: "10", new_value: "1" })).toBe(
+      "chose to wait on a blocker (1 of 10)."
     );
     expect(activitySentence({ field: "agent_wake", verb: "created", old_value: "completed", new_value: "PAR-1" })).toBe(
       "resumed after PAR-1 was completed."
@@ -545,9 +545,9 @@ describe("worklog category", () => {
 
 describe("activity actor", () => {
   it("credits the product for its own actions", () => {
-    expect(activityActorName({ field: "agent_wait", new_value: "PAR-1", actor_detail: null })).toBe("Pi Dash");
-    expect(activityActorName({ field: "agent_wake", new_value: "PAR-1", actor_detail: null })).toBe("Pi Dash");
-    expect(activityActorName({ field: "archived_at", new_value: "archive", actor_detail: null })).toBe("Pi Dash");
+    expect(activityActorName({ field: "agent_wait", new_value: "PAR-1", actor_detail: null })).toBe("Open Dash");
+    expect(activityActorName({ field: "agent_wake", new_value: "PAR-1", actor_detail: null })).toBe("Open Dash");
+    expect(activityActorName({ field: "archived_at", new_value: "archive", actor_detail: null })).toBe("Open Dash");
   });
 
   it("names the member otherwise, even on a restore", () => {

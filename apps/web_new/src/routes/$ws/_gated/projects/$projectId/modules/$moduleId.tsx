@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module detail (parity/specs/modules.md §8, MOD-029, MOD-030, MOD-032).
@@ -8,7 +8,7 @@
 // prefetch, layout — with the composition in the feature.
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 // Direct module imports: this route definition is eager, and the feature

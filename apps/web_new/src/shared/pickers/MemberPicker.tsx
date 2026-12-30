@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member / assignee picker (parity/specs/issues.md §17, ISS-208).
@@ -10,12 +10,12 @@
 // stays open across picks and toggles. Reads resolve lazily on open; a
 // caller that has to name an existing selection before the popup opens
 // preloads them.
-import { Avatar, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Avatar, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { User } from "lucide-react";
 import * as React from "react";
 
 import { useMe } from "../../core/session/hooks.js";
-import { PropertyChip } from "./PropertyChip.js";
+import { describeChip, PropertyChip } from "./PropertyChip.js";
 import { selectMemberOptions, type MemberOption } from "./members.js";
 import { usePickerProjectMembers, usePickerWorkspaceMembers } from "./reference.js";
 
@@ -154,7 +154,7 @@ export function MemberPicker(props: MemberPickerProps): React.ReactElement {
             }
             text={text}
             placeholder={!filled}
-            {...(filled ? { title: text } : {})}
+            tooltip={describeChip(accessible, filled ? text : null, "The people responsible for doing this work.")}
             {...(tabIndex === undefined ? {} : { tabIndex })}
           />
         );
@@ -231,7 +231,7 @@ export function MemberPicker(props: MemberPickerProps): React.ReactElement {
             label={`${accessible}: ${summary}`}
             icon={stack}
             borderless
-            title={summary}
+            tooltip={describeChip(accessible, summary, "The people responsible for doing this work.")}
             {...(tabIndex === undefined ? {} : { tabIndex })}
           />
         );
@@ -244,7 +244,7 @@ export function MemberPicker(props: MemberPickerProps): React.ReactElement {
           text={filled ? text : prompt}
           placeholder={!filled}
           borderless={filled}
-          {...(filled ? { title: text } : {})}
+          tooltip={describeChip(accessible, filled ? text : null, "The people responsible for doing this work.")}
           {...(tabIndex === undefined ? {} : { tabIndex })}
         />
       );

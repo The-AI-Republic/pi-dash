@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public overlay engagement (parity/specs/space.md §3.8, SPC-047/048). The
@@ -8,7 +8,7 @@
 // leave for sign-in through the board's handler, defaulting to a full
 // page navigation that keeps the whole board position (SPC-013).
 
-import type { SpaceBoardIssueDetail } from "@pidash/api-client";
+import type { SpaceBoardIssueDetail } from "@open-dash/api-client";
 import * as React from "react";
 
 import { spaceRuntime } from "../api/client.js";

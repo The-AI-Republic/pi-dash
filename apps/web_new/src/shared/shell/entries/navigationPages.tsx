@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Entity picker sub-pages (shell spec, SHELL-087). The project and
@@ -6,7 +6,7 @@
 // route feeds already-loaded rows in, so the pages stay pure given data
 // and never reach into features for queries.
 
-import type { Project, Workspace } from "@pidash/api-client";
+import type { Project, Workspace } from "@open-dash/api-client";
 
 import { filterPageOptions, useCommandPalette, type PalettePage, type PalettePageState } from "../../commands/index.js";
 import { PROJECT_PICKER_PAGE_ID, WORKSPACE_PICKER_PAGE_ID } from "./navigation.js";

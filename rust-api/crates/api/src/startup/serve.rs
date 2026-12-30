@@ -30,11 +30,11 @@ use axum::routing::Route;
 use tower::{Layer, Service};
 
 use pidash_db::config::Settings;
-use pidash_services::extensions::{AssistantModelSeam, CloudAgentToolsetsSeam};
+use pidash_services::extensions::AssistantModelSeam;
 use pidash_services::user_settings::SettingsSchema;
 
 use super::{connect_serve_pools, queue_schema_pool, settings_from_env, shutdown_signal};
-use crate::desktop_gate::DesktopRequestGate;
+use crate::desktop_gate::PidashAgentDesktopRequestGate;
 use crate::edge::{EdgeHandle, DEFAULT_UPSTREAM};
 use crate::state::AppState;
 use crate::RouteWrap;
@@ -134,17 +134,11 @@ impl ServeBuilder {
         self
     }
 
-    /// Install the cloud-agent extra-toolsets seam (PIDASHCONV-915). CE
-    /// default: [`NoExtraToolsets`](pidash_services::extensions::NoExtraToolsets).
-    pub fn with_toolsets(mut self, toolsets: Arc<dyn CloudAgentToolsetsSeam>) -> Self {
-        self.state_mods
-            .push(Box::new(move |state| state.with_toolsets(toolsets)));
-        self
-    }
+    // (P4: `with_toolsets` died with the toolsets seam.)
 
     /// Install the overlay's desktop-session gate (PIDASHCONV-917). OSS
     /// serves with the CE session-key gate when none is installed.
-    pub fn with_desktop_gate(mut self, gate: impl DesktopRequestGate + 'static) -> Self {
+    pub fn with_desktop_gate(mut self, gate: impl PidashAgentDesktopRequestGate + 'static) -> Self {
         self.state_mods
             .push(Box::new(move |state| state.with_desktop_gate(gate)));
         self
@@ -277,23 +271,21 @@ impl ServeBuilder {
         let pools = connect_serve_pools().await?;
         // Enqueue paths (magic-link mail, password mail, …) INSERT into the
         // Rust-owned queue tables; without them every such handler 500s.
-        // `worker` runs the same DDL at its own boot, but `serve` also runs
-        // workerless (the V-02 matrix starts no worker for the Rust run), so
-        // `serve` must ensure the schema too (PIDASHCONV-854). Fail-fast like
-        // `worker`: refusing to start beats per-request 500s.
-        pidash_jobs::queue::ensure_schema(queue_schema_pool(
+        // Those tables are created by the `m000002_ensure_schema` native
+        // migration (NEWPIDASH-380): services never run DDL, they run only
+        // the read-only `migrate check` and refuse to start when the schema
+        // is not current. `worker` runs the same gate at its own boot, but
+        // `serve` also runs workerless (the V-02 matrix starts no worker
+        // for the Rust run), so `serve` must gate too (PIDASHCONV-854).
+        // Fail-fast like `worker`: refusing to start beats per-request 500s.
+        pidash_migration::check(&pidash_db::sea_orm_connection(queue_schema_pool(
             queue_schema_owner.as_ref(),
             pools.primary(),
-        ))
-        .await?;
-        // The runner LLM model catalog table (NEWPIDASH-169) is
-        // Rust-owned like the queue tables; serve must ensure it too
-        // (workerless matrix runs have no worker to do it).
-        crate::runner_models::schema::ensure_schema(queue_schema_pool(
-            queue_schema_owner.as_ref(),
-            pools.primary(),
-        ))
-        .await?;
+        )))
+        .await
+        .map_err(|e| {
+            format!("database schema is not current; run `pidash-api migrate up` first: {e}")
+        })?;
         tracing::info!(
             %addr,
             upstream = edge.upstream(),
@@ -376,16 +368,6 @@ mod tests {
     use super::*;
     use tower::ServiceExt;
 
-    /// Toolsets double with a marker schema-tool name.
-    #[derive(Debug)]
-    struct MarkerToolsets;
-
-    impl CloudAgentToolsetsSeam for MarkerToolsets {
-        fn schema_tool_name(&self) -> &'static str {
-            "acme_get_tool_schema"
-        }
-    }
-
     /// Assistant-seam double with a marker title.
     #[derive(Debug)]
     struct MarkerAssistantSeam;
@@ -406,15 +388,18 @@ mod tests {
     /// Desktop-gate double with a fixed verdict.
     struct FixedGate(bool);
 
-    impl DesktopRequestGate for FixedGate {
-        fn is_desktop(&self, credential: &crate::desktop_gate::DesktopCredential) -> bool {
+    impl PidashAgentDesktopRequestGate for FixedGate {
+        fn is_desktop(
+            &self,
+            credential: &crate::desktop_gate::PidashAgentDesktopCredential,
+        ) -> bool {
             let _ = credential;
             self.0
         }
     }
 
-    fn empty_credential() -> crate::desktop_gate::DesktopCredential<'static> {
-        crate::desktop_gate::DesktopCredential {
+    fn empty_credential() -> crate::desktop_gate::PidashAgentDesktopCredential<'static> {
+        crate::desktop_gate::PidashAgentDesktopCredential {
             session: None,
             authorization: None,
             cookie: None,
@@ -470,12 +455,11 @@ mod tests {
         );
     }
 
-    /// Swapping a seam is observable on the built state: toolsets,
-    /// assistant, user-settings schema and desktop gate.
+    /// Swapping a seam is observable on the built state: assistant,
+    /// user-settings schema and desktop gate.
     #[tokio::test]
     async fn seam_swaps_are_observable_on_built_state() {
         let parts = ServeBuilder::for_tests().build();
-        assert_eq!(parts.state.toolsets().schema_tool_name(), "");
         assert!(parts.state.user_settings_schema().is_empty());
         assert!(!parts.state.is_desktop_request(&empty_credential()));
 
@@ -491,15 +475,10 @@ mod tests {
         )
         .expect("extend");
         let parts = ServeBuilder::for_tests()
-            .with_toolsets(Arc::new(MarkerToolsets))
             .with_assistant_seam(Arc::new(MarkerAssistantSeam))
             .with_user_settings_schema(schema)
             .with_desktop_gate(FixedGate(true))
             .build();
-        assert_eq!(
-            parts.state.toolsets().schema_tool_name(),
-            "acme_get_tool_schema"
-        );
         let title = parts
             .state
             .assistant_seam()
@@ -525,19 +504,23 @@ mod tests {
     }
 
     /// `with_state` runs after the typed seam installs.
-    #[test]
-    fn with_state_runs_last() {
+    #[tokio::test]
+    async fn with_state_runs_last() {
         let parts = ServeBuilder::for_tests()
-            .with_toolsets(Arc::new(MarkerToolsets))
-            .with_state(|state| {
-                assert_eq!(state.toolsets().schema_tool_name(), "acme_get_tool_schema");
-                state
-            })
+            .with_assistant_seam(Arc::new(MarkerAssistantSeam))
+            .with_state(|state| state)
             .build();
-        assert_eq!(
-            parts.state.toolsets().schema_tool_name(),
-            "acme_get_tool_schema"
-        );
+        let title = parts
+            .state
+            .assistant_seam()
+            .generate_title(pidash_services::extensions::TitleRequest {
+                user_id: uuid::Uuid::nil(),
+                description: "Fix the thing".to_owned(),
+                byok: None,
+            })
+            .await
+            .expect("marker title");
+        assert_eq!(title, "marker-title");
     }
 
     /// `wrap` layers run outside the stack: a header middleware marks the

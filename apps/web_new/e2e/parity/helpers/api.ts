@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Server-state assertions for parity scenarios (NEWFRONT-19). The driver
@@ -8697,6 +8697,7 @@ export interface ParityScheduler {
   prompt: string;
   color: string;
   source: "builtin" | "manifest";
+  is_builtin: boolean;
   is_enabled: boolean;
   active_binding_count: number;
   created_at: string;
@@ -9051,6 +9052,7 @@ export interface DevMachinesMachineRow {
   id: string;
   label: string;
   hostLabel: string;
+  status: string | null;
   revokedAt: string | null;
   runnerCount: number;
   onlineRunnerCount: number;
@@ -9286,13 +9288,15 @@ export async function serverDevMachinesPlantMachine(input: {
   label: string;
   hostLabel?: string;
   revoked?: boolean;
+  controlSession?: "live" | "offline";
 }): Promise<DevMachinesMachine> {
   const hostLabel = input.hostLabel ?? "";
+  const controlSession = input.controlSession ?? "";
   const out = await devMachinesShell(
     `import json, secrets\n` +
       `from django.utils import timezone\n` +
       `from pi_dash.db.models import User, Workspace\n` +
-      `from pi_dash.runner.models import DevMachine, MachineToken\n` +
+      `from pi_dash.runner.models import DevMachine, MachineSession, MachineToken\n` +
       `user = User.objects.get(email=${JSON.stringify(input.ownerEmail)})\n` +
       `ws = Workspace.objects.get(slug=${JSON.stringify(input.workspaceSlug)})\n` +
       `machine = DevMachine.objects.create(owner=user, host_label=${JSON.stringify(hostLabel)}, label=${JSON.stringify(input.label)})\n` +
@@ -9300,6 +9304,11 @@ export async function serverDevMachinesPlantMachine(input: {
       `if ${input.revoked === true ? "True" : "False"}:\n` +
       `    machine.revoked_at = timezone.now()\n` +
       `    machine.save(update_fields=["revoked_at", "updated_at"])\n` +
+      `if ${JSON.stringify(controlSession)} == "live":\n` +
+      `    MachineSession.objects.create(dev_machine=machine, last_seen_at=timezone.now())\n` +
+      `elif ${JSON.stringify(controlSession)} == "offline":\n` +
+      `    now = timezone.now()\n` +
+      `    MachineSession.objects.create(dev_machine=machine, last_seen_at=now, revoked_at=now, revoked_reason="clean_shutdown")\n` +
       `print("PARITY_DM_MACHINE:" + json.dumps({"id": str(machine.id), "label": machine.label, "host_label": machine.host_label, "revoked_at": machine.revoked_at.isoformat() if machine.revoked_at else None}))\n`
   );
   const line = /^PARITY_DM_MACHINE:(.+)$/m.exec(out)?.[1]?.trim() ?? "";
@@ -9562,6 +9571,7 @@ function devMachinesRowOf(raw: unknown): DevMachinesMachineRow {
     id,
     label: devMachinesText(record["label"]) ?? "",
     hostLabel: devMachinesText(record["host_label"]) ?? "",
+    status: devMachinesText(record["status"]),
     revokedAt: devMachinesText(record["revoked_at"]),
     runnerCount: devMachinesCount(record["runner_count"]),
     onlineRunnerCount: devMachinesCount(record["online_runner_count"]),
@@ -15209,7 +15219,7 @@ export async function serverPageRequestStatus(
 // Appended; existing helpers above are untouched per the shared harness
 // contract. POST /api/workspaces/ unconditionally queues the workspace_seed
 // celery task, which creates exactly one project NAMED AFTER THE WORKSPACE
-// seconds to minutes later (the seed file's "Pi Dash Demo Project" title is
+// seconds to minutes later (the seed file's "Open Dash Demo Project" title is
 // discarded; only its description and demo content survive). Specs that
 // provision a fresh workspace and then assert emptiness or exact counts race
 // that task: on a fast worker the seed lands before the assertion and fails
@@ -15544,19 +15554,19 @@ export async function serverPagesRowEnableGuestViewAll(
   if (!res.ok) throw new Error(`[parity] project guest-view patch failed with HTTP ${res.status}.`);
 }
 
-/** Move-attempt status without throwing (the community tree carries no move route). */
+/** Cross-project move status without throwing (204 moved; 400/403/404 refusals). */
 export async function serverMovePageStatus(
   workspaceSlug: string,
   projectId: string,
   pageId: string,
-  newProjectId: string,
+  targetProjectId: string,
   sessionCookie: string,
   apiBase: string = apiBaseFromEnv()
 ): Promise<number> {
   const res = await fetch(`${apiBase}/api/workspaces/${workspaceSlug}/projects/${projectId}/pages/${pageId}/move/`, {
     method: "POST",
     headers: { cookie: sessionCookie, "content-type": "application/json" },
-    body: JSON.stringify({ new_project_id: newProjectId }),
+    body: JSON.stringify({ project_id: targetProjectId }),
   });
   return res.status;
 }
@@ -19198,10 +19208,16 @@ export async function serverAdminMe(
  * scenarios; resolves with the previous admin count and setup flag so
  * the scenario restores both in teardown.
  */
-export async function serverAdminClearForSetup(): Promise<{ adminCount: number; wasSetupDone: boolean }> {
+export async function serverAdminClearForSetup(): Promise<{
+  adminCount: number;
+  wasSetupDone: boolean;
+  setupProof: string;
+}> {
   const out = await serverAdminShell(
     `from pi_dash.license.models import Instance, InstanceAdmin\n` +
+      `from pi_dash.license.utils.setup_proof import new_setup_proof\n` +
       `from django.core.cache import cache\n` +
+      `from django.utils import timezone\n` +
       `count = InstanceAdmin.objects.count()\n` +
       `# Hard-delete through all_objects: the default manager soft-deletes,\n` +
       `# and the unique (instance, user) row would block the re-grant.\n` +
@@ -19210,14 +19226,21 @@ export async function serverAdminClearForSetup(): Promise<{ adminCount: number; 
       `print("PARITY_COUNT:" + str(count))\n` +
       `print("PARITY_WAS:" + ("1" if instance.is_setup_done else "0"))\n` +
       `instance.is_setup_done = False\n` +
-      `instance.save(update_fields=["is_setup_done"])\n` +
+      `# A fresh one-time setup proof (PDASHOSS01-390), as rotate_setup_proof issues.\n` +
+      `proof, digest = new_setup_proof()\n` +
+      `instance.setup_proof_hash = digest\n` +
+      `instance.setup_proof_issued_at = timezone.now()\n` +
+      `instance.save(update_fields=["is_setup_done", "setup_proof_hash", "setup_proof_issued_at"])\n` +
       `cache.delete("/api/instances/")\n` +
+      `print("PARITY_PROOF:" + proof)\n` +
       `print("PARITY_CLEAR_OK")\n`
   );
   if (!out.includes("PARITY_CLEAR_OK")) throw new Error("[parity] setup clear produced no receipt.");
+  const setupProof = /^PARITY_PROOF:(\S+)$/m.exec(out)?.[1];
+  if (setupProof === undefined) throw new Error("[parity] setup clear issued no setup proof.");
   const count = Number.parseInt(/^PARITY_COUNT:(\d+)$/m.exec(out)?.[1] ?? "", 10);
   if (!Number.isInteger(count)) throw new Error("[parity] setup clear reported no admin count.");
-  return { adminCount: count, wasSetupDone: /^PARITY_WAS:1$/m.test(out) };
+  return { adminCount: count, wasSetupDone: /^PARITY_WAS:1$/m.test(out), setupProof };
 }
 
 /**
@@ -21208,7 +21231,7 @@ export async function cloudProjectRaw(
 }
 
 /** Raw desktop-engine model profile read (CLOUD-040). */
-export async function cloudAgentProfileRaw(
+export async function pidashAgentProfileRaw(
   sessionCookie: string,
   apiBase: string = apiBaseFromEnv()
 ): Promise<CloudAssistantAnswer> {
@@ -21216,7 +21239,7 @@ export async function cloudAgentProfileRaw(
 }
 
 /** Raw desktop-engine credential mint (CLOUD-040). */
-export async function cloudAgentTokenRaw(
+export async function pidashAgentTokenRaw(
   sessionCookie: string,
   apiBase: string = apiBaseFromEnv()
 ): Promise<CloudAssistantAnswer> {

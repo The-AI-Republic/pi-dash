@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Rich-filter persistence (parity/specs/issues.md §9, ISS-095–099).
@@ -8,7 +8,7 @@
 // and roll back with a toast on failure. They never read or write the URL.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PrefsPatch } from "@pidash/api-client";
+import type { PrefsPatch } from "@open-dash/api-client";
 import * as React from "react";
 
 import { getAppClient } from "../../../../core/api/client.js";

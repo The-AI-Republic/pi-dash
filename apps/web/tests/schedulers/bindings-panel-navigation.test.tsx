@@ -1,8 +1,11 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -116,14 +119,14 @@ function makeBinding(): ISchedulerBinding {
   };
 }
 
-function renderPanel() {
+function renderPanel(props: { showNewSchedulerButton?: boolean } = {}) {
   useSWR.mockImplementation((key: unknown) => {
     const kind = Array.isArray(key) ? key[0] : null;
     if (kind === "scheduler-bindings") return { data: [makeBinding()], mutate: vi.fn() };
     if (kind === "schedulers") return { data: [], mutate: vi.fn() };
     return { data: undefined, mutate: vi.fn() };
   });
-  return render(<SchedulerBindingsPanel workspaceSlug="acme" projectId="proj-1" />);
+  return render(<SchedulerBindingsPanel workspaceSlug="acme" projectId="proj-1" {...props} />);
 }
 
 describe("SchedulerBindingsPanel row navigation", () => {
@@ -150,5 +153,21 @@ describe("SchedulerBindingsPanel row navigation", () => {
     fireEvent.click(screen.getByText("Uninstall"));
     fireEvent.click(screen.getByRole("switch"));
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("SchedulerBindingsPanel header New Scheduler button", () => {
+  beforeEach(() => {
+    useSWR.mockReset();
+  });
+
+  it("shows the header button by default (project settings page)", () => {
+    renderPanel();
+    expect(screen.getByText("New Scheduler")).toBeTruthy();
+  });
+
+  it("hides the header button when the Schedulers tab bar carries it", () => {
+    renderPanel({ showNewSchedulerButton: false });
+    expect(screen.queryByText("New Scheduler")).toBeNull();
   });
 });

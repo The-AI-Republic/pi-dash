@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle progress and transfer writes for the completed-cycle prompt
@@ -10,7 +10,7 @@
 // reporting its old count and the prompt stays up.
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getCycleProgress, transferCycleIssues, type ApiClient } from "@pidash/api-client";
+import { getCycleProgress, transferCycleIssues, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

@@ -1,8 +1,8 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! The app as a client of the computer's Pi Dash daemon
+//! The app as a client of the computer's Open Dash daemon
 //! (`.ai_design/built_engine_as_runner/design.md` §4.1, §4.4).
 //!
 //! One computer has one daemon: the `pidash` CLI's, installed as a user
@@ -56,7 +56,10 @@ const ENROL_TIMEOUT: Duration = Duration::from_secs(90);
 // ---------------------------------------------------------------------------
 
 /// The standard daemon's directories, resolved exactly as the CLI resolves
-/// them with no override: `ProjectDirs("so", "pidash", "pidash")`.
+/// them with no override (`runner/src/util/paths.rs`): the Open Dash
+/// folders `ProjectDirs("so", "opendash", "opendash")`, or the legacy
+/// `ProjectDirs("so", "pidash", "pidash")` while those still hold the install.
+/// The runtime directory, which holds the socket, keeps its legacy name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonPaths {
     pub config_dir: PathBuf,
@@ -64,17 +67,36 @@ pub struct DaemonPaths {
     pub runtime_dir: PathBuf,
 }
 
+/// The daemon's rule for a default folder (`prefer_existing` in the
+/// runner): a legacy folder that still holds an install (a directory with
+/// something in it, followed through a link the user made) is the one in
+/// use; otherwise the Open Dash folder, which is the case after the move
+/// (the legacy path is then a link to it) and on a fresh machine.
+fn prefer_existing(new: &Path, legacy: &Path) -> PathBuf {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let holds_an_install = std::fs::metadata(legacy).is_ok_and(|meta| meta.is_dir())
+        && std::fs::read_dir(legacy).is_ok_and(|mut entries| entries.next().is_some())
+        && canon(legacy) != canon(new);
+    if holds_an_install {
+        legacy.to_path_buf()
+    } else {
+        new.to_path_buf()
+    }
+}
+
 impl DaemonPaths {
     pub fn standard() -> Result<Self, String> {
-        let dirs = directories::ProjectDirs::from("so", "pidash", "pidash")
-            .ok_or("unable to resolve the standard Pi Dash directories")?;
-        let data_dir = dirs.data_dir().to_path_buf();
-        let runtime_dir = dirs
+        const UNRESOLVED: &str = "unable to resolve the standard Open Dash directories";
+        let dirs =
+            directories::ProjectDirs::from("so", "opendash", "opendash").ok_or(UNRESOLVED)?;
+        let legacy = directories::ProjectDirs::from("so", "pidash", "pidash").ok_or(UNRESOLVED)?;
+        let data_dir = prefer_existing(dirs.data_dir(), legacy.data_dir());
+        let runtime_dir = legacy
             .runtime_dir()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| data_dir.join("runtime"));
         Ok(Self {
-            config_dir: dirs.config_dir().to_path_buf(),
+            config_dir: prefer_existing(dirs.config_dir(), legacy.config_dir()),
             data_dir,
             runtime_dir,
         })
@@ -89,7 +111,7 @@ impl DaemonPaths {
     /// The daemon's engine home for `account`:
     /// `<daemon data>/engine/<account>/codex-home` (design §5), keyed like
     /// the runner's `engine::codex_config::account_dir_name`.
-    pub fn engine_home(&self, account: Option<&str>) -> PathBuf {
+    pub fn pidash_agent_home(&self, account: Option<&str>) -> PathBuf {
         self.data_dir
             .join("engine")
             .join(account_dir_name(account))
@@ -147,8 +169,8 @@ pub enum CallError {
 impl CallError {
     pub fn message(&self) -> String {
         match self {
-            Self::Unreachable(e) => format!("Pi Dash is not running on this computer ({e})"),
-            Self::NoAnswer(e) => format!("Pi Dash on this computer is not answering ({e})"),
+            Self::Unreachable(e) => format!("Open Dash is not running on this computer ({e})"),
+            Self::NoAnswer(e) => format!("Open Dash on this computer is not answering ({e})"),
             Self::Failed(e) => e.clone(),
         }
     }
@@ -165,7 +187,7 @@ pub async fn call_at(
         .map_err(classify_connect_error)?;
     match tokio::time::timeout(timeout, client.call(req)).await {
         Err(_) => Err(CallError::NoAnswer(
-            "the Pi Dash daemon did not answer in time".into(),
+            "the Open Dash daemon did not answer in time".into(),
         )),
         Ok(Err(e)) => Err(CallError::Failed(format!("{e:#}"))),
         Ok(Ok(Response::Error(err))) => Err(CallError::Failed(err.message)),
@@ -223,6 +245,42 @@ pub async fn probe_hello(socket: &Path) -> HelloProbe {
     }
 }
 
+/// What a `SessionHandoff` answered: the single-use code and the account it
+/// belongs to. The code never reaches the webview: the handoff command
+/// redeems it natively.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionHandoffAnswer {
+    pub code: String,
+    pub user_id: Option<String>,
+    pub email: Option<String>,
+}
+
+pub async fn session_handoff_at(
+    socket: &Path,
+    challenge: &str,
+) -> Result<SessionHandoffAnswer, CallError> {
+    match call_at(
+        socket,
+        Request::SessionHandoff {
+            challenge: challenge.to_string(),
+        },
+        CALL_TIMEOUT,
+    )
+    .await?
+    {
+        Response::SessionHandoff {
+            code,
+            user_id,
+            email,
+        } => Ok(SessionHandoffAnswer {
+            code,
+            user_id,
+            email,
+        }),
+        other => Err(CallError::Failed(unexpected(&other))),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Discovery
 // ---------------------------------------------------------------------------
@@ -245,12 +303,15 @@ pub struct CliInfo {
     pub path: Option<PathBuf>,
     pub version: Option<String>,
     /// Whether the app can replace the installed CLI with the copy it
-    /// carries ("Update Pi Dash on this computer"). `false` for an install
+    /// carries ("Update Open Dash on this computer"). `false` for an install
     /// under a system location (an MSI under `Program Files`, `/usr/…`).
     pub updatable: bool,
     /// Why it cannot, in the user's words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_hint: Option<String>,
+    /// The install's release line (`opendash` or `pidash`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<crate::pidash_cli::Line>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -287,7 +348,7 @@ pub enum Discovery {
         /// How to name the daemon's account to the user.
         daemon_account: String,
         daemon_cloud_url: String,
-        /// Whether the daemon hosts runners; "Sign Pi Dash on this computer
+        /// Whether the daemon hosts runners; "Sign Open Dash on this computer
         /// in as me" is offered only when it hosts none.
         hosts_runners: bool,
     },
@@ -346,7 +407,7 @@ pub fn evaluate(probe: HelloProbe, app: &AppIdentity, cli: CliInfo) -> Discovery
     Discovery::Compatible { hello }
 }
 
-/// Same Pi Dash cloud: scheme, host and port, whatever the path or a
+/// Same Open Dash cloud: scheme, host and port, whatever the path or a
 /// trailing slash.
 pub fn same_cloud(a: &str, b: &str) -> bool {
     match (Url::parse(a.trim()), Url::parse(b.trim())) {
@@ -396,8 +457,9 @@ pub fn cli_update_offer(cli: Option<&Path>) -> (bool, Option<String>) {
         return (
             false,
             Some(format!(
-                "Pi Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `pidash update`, or a new installer).",
-                dir.display()
+                "Open Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `{} update`, or a new installer).",
+                dir.display(),
+                crate::pidash_cli::command_of(cli)
             )),
         );
     }
@@ -419,76 +481,35 @@ fn dir_writable(dir: &Path) -> bool {
     std::fs::metadata(dir).is_ok_and(|m| !m.permissions().readonly())
 }
 
-fn cli_info() -> CliInfo {
+/// The installed CLI and whether the app, carrying `bundled`, can update
+/// it: the same decision `setup::daemon_update_cli` makes on the click.
+fn cli_info(bundled: Option<PathBuf>) -> CliInfo {
     let status = crate::pidash_cli::detect_pidash_cli_sync();
-    let (updatable, update_hint) = cli_update_offer(status.path.as_deref());
+    let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
+    if updatable
+        && status.installed
+        && let Err(blocked) = crate::pidash_cli::check_update(&status, bundled.as_deref())
+    {
+        updatable = false;
+        // "Nothing to update" is not a reason to show the user.
+        update_hint = blocked.show_as_hint.then_some(blocked.message);
+    }
     CliInfo {
         installed: status.installed,
         path: status.path,
         version: status.version,
         updatable,
         update_hint,
+        line: status.line,
     }
 }
 
-// ---------------------------------------------------------------------------
-// The app's account, for native checks (PO-13)
-// ---------------------------------------------------------------------------
-
-/// The account the webview last asked discovery about: the app's signed-in
-/// account. Native commands that sign the daemon in check against it, so
-/// PO-13 does not rest on the UI alone.
-static APP_IDENTITY: std::sync::Mutex<Option<AppIdentity>> = std::sync::Mutex::new(None);
-
-fn remember_app_identity(identity: &AppIdentity) {
-    *APP_IDENTITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(identity.clone());
-}
-
-fn app_identity() -> Option<AppIdentity> {
-    APP_IDENTITY
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-}
-
-/// Whether the app may sign the daemon in now (design §4.6, PO-13): refused
-/// when the daemon is signed in as another account or to another cloud,
-/// unless `force` ("Sign Pi Dash on this computer in as me") and it hosts
-/// no runners. Asked again right before the sign-in, so an account change
-/// since the consent screen (a `pidash auth login` in a terminal) is caught.
-pub fn login_allowed(probe: HelloProbe, app: &AppIdentity, force: bool) -> Result<(), String> {
-    match evaluate(probe, app, CliInfo::default()) {
-        Discovery::AccountMismatch {
-            daemon_account,
-            hosts_runners,
-            ..
-        } => {
-            if force && !hosts_runners {
-                return Ok(());
-            }
-            Err(if hosts_runners {
-                format!(
-                    "Pi Dash on this computer is signed in as {daemon_account} and hosts runners. \
-                     Run `pidash auth logout` in a terminal first to use it with this account."
-                )
-            } else {
-                format!(
-                    "Pi Dash on this computer is signed in as {daemon_account}, not this account."
-                )
-            })
-        }
-        _ => Ok(()),
-    }
-}
-
-/// [`login_allowed`] against the running daemon and the account the app
-/// last reported. No check when the app has not reported one yet.
-pub async fn check_login_allowed(force: bool) -> Result<(), String> {
-    let Some(app) = app_identity() else {
-        return Ok(());
-    };
-    login_allowed(probe_hello(&socket()?).await, &app, force)
-}
+// There is no PO-13 refusal any more (desktop_unified_signin U-2): signing
+// the daemon in as another account switches it instead — the CLI signs the
+// old account out, parks its machine identity, restores the new account's
+// own, and restarts the daemon (design §6.4). The commands that sign in
+// need no native gate; `Discovery::AccountMismatch` still tells the app
+// its engine features are off until it signs the daemon in.
 
 // ---------------------------------------------------------------------------
 // Tauri commands
@@ -496,19 +517,81 @@ pub async fn check_login_allowed(force: bool) -> Result<(), String> {
 
 /// Find the computer's daemon and say whether the app can work with it.
 #[tauri::command]
-pub async fn daemon_discover(app_identity: AppIdentity) -> Result<Discovery, String> {
-    remember_app_identity(&app_identity);
+pub async fn daemon_discover<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    app_identity: AppIdentity,
+) -> Result<Discovery, String> {
     let probe = probe_hello(&socket()?).await;
-    let cli = tauri::async_runtime::spawn_blocking(cli_info)
+    let bundled = crate::pidash_cli::bundled_cli(&app);
+    let cli = tauri::async_runtime::spawn_blocking(move || cli_info(bundled))
         .await
         .map_err(|e| format!("detecting the CLI: {e}"))?;
     Ok(evaluate(probe, &app_identity, cli))
+}
+
+/// The daemon's `Hello` with no account classification (design §6.2): the
+/// sign-in reconciliation needs the daemon's event even when the app has no
+/// session of its own yet (CLI-first sign-in) or is signed in as another
+/// account. Rejects when there is no daemon, it did not answer `Hello`, or
+/// its protocol is outside the supported range — the caller then skips the
+/// comparison (§6.2: "No answer, no daemon, or an incompatible daemon").
+#[tauri::command]
+pub async fn daemon_hello() -> Result<HelloInfo, String> {
+    match probe_hello(&socket()?).await {
+        HelloProbe::Answered(hello) => {
+            if hello.ipc_version < MIN_DAEMON_IPC {
+                return Err("the daemon is too old".to_string());
+            }
+            if hello.ipc_version > MAX_DAEMON_IPC {
+                return Err("the daemon is too new".to_string());
+            }
+            Ok(*hello)
+        }
+        HelloProbe::Unreachable => Err("Open Dash is not running on this computer".to_string()),
+        HelloProbe::NoHello(_) => Err("the daemon is too old".to_string()),
+        HelloProbe::NoAnswer(reason) => Err(reason),
+    }
 }
 
 #[tauri::command]
 pub async fn daemon_status() -> Result<StatusSnapshot, String> {
     match call(Request::StatusGet, CALL_TIMEOUT).await? {
         Response::Status(s) => Ok(s),
+        other => Err(unexpected(&other)),
+    }
+}
+
+/// Run statuses that end as failed when the account switches
+/// (design §6.4): queued runs pinned to the old account's runners go back
+/// to their pod instead. Mirrors the CLI's switch warning count.
+const RUNS_IN_FLIGHT: &[&str] = &[
+    "assigned",
+    "running",
+    "awaiting_approval",
+    "awaiting_reauth",
+    "paused_awaiting_input",
+    "cancel_requested",
+    "waiting_for_worktree",
+];
+
+/// How many runs are in flight on this computer's runners, for the account
+/// switch warning (design §6.4): switching stops them. Best-effort over
+/// the daemon's recent runs; a daemon that does not answer means none.
+#[tauri::command]
+pub async fn daemon_active_runs() -> Result<usize, String> {
+    match call(
+        Request::RunsList {
+            limit: Some(200),
+            runner: None,
+        },
+        CALL_TIMEOUT,
+    )
+    .await?
+    {
+        Response::Runs(runs) => Ok(runs
+            .iter()
+            .filter(|r| RUNS_IN_FLIGHT.contains(&r.status.as_str()))
+            .count()),
         other => Err(unexpected(&other)),
     }
 }
@@ -521,7 +604,7 @@ pub async fn daemon_engine_status() -> Result<EngineStatusInfo, String> {
     }
 }
 
-/// The owner's "Pause the built-in engine" switch for this computer
+/// The owner's "Pause the Open Dash Agent" switch for this computer
 /// (design §8). The daemon asks the server and answers with the engine
 /// status, pause state included.
 #[tauri::command]
@@ -556,7 +639,7 @@ pub async fn daemon_engine_settings_set(
     }
 }
 
-/// Turn the built-in engine on for a project (design §5).
+/// Turn the Open Dash Agent on for a project (design §5).
 #[tauri::command]
 pub async fn daemon_engine_runner_add(
     workspace: String,
@@ -593,6 +676,24 @@ pub async fn daemon_credentials_reload() -> Result<(), String> {
     }
 }
 
+/// Ask the daemon to retry its cloud connections now (PIDESKAPP-181): cuts
+/// every runner's backoff wait short and starts the schedule over, so the
+/// built-in agent comes back within seconds after an outage instead of
+/// waiting out a backoff that can be hours long. Best-effort — the webview
+/// calls this on window focus, network recovery and Run, and ignores errors
+/// (no daemon, or an older daemon that does not know the verb).
+#[tauri::command]
+pub async fn daemon_reconnect() -> Result<(), String> {
+    reconnect_at(&socket()?).await.map_err(|e| e.message())
+}
+
+pub async fn reconnect_at(socket: &Path) -> Result<(), CallError> {
+    match call_at(socket, Request::Reconnect { runner: None }, CALL_TIMEOUT).await? {
+        Response::Ack => Ok(()),
+        other => Err(CallError::Failed(unexpected(&other))),
+    }
+}
+
 /// One `[[runner]]` block of the daemon, without anything secret.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct LocalRunner {
@@ -601,7 +702,7 @@ pub struct LocalRunner {
     pub workspace_slug: Option<String>,
     pub project_slug: Option<String>,
     pub working_dir: PathBuf,
-    /// `agent.kind`: `engine` for the built-in engine.
+    /// `agent.kind`: `engine` for the Open Dash Agent.
     pub agent: String,
 }
 
@@ -691,6 +792,7 @@ pub async fn daemon_engine_runner_rebind(runner: String) -> Result<PathBuf, Stri
 pub(crate) async fn set_runner_working_dir(runner: String, folder: PathBuf) -> Result<(), String> {
     let changes = RunnerChanges {
         working_dir: Some(folder),
+        ..Default::default()
     };
     match call(Request::RunnerReconfigure { runner, changes }, CALL_TIMEOUT).await? {
         Response::Ack => Ok(()),
@@ -699,7 +801,7 @@ pub(crate) async fn set_runner_working_dir(runner: String, folder: PathBuf) -> R
 }
 
 fn unexpected(resp: &Response) -> String {
-    format!("unexpected answer from the Pi Dash daemon: {resp:?}")
+    format!("unexpected answer from the Open Dash daemon: {resp:?}")
 }
 
 #[cfg(test)]
@@ -721,6 +823,8 @@ mod tests {
             ipc_version: ipc,
             cloud_url: "https://pidash.example.com/".into(),
             account,
+            auth_state: None,
+            auth_event: None,
             workspaces: vec![HelloWorkspace {
                 slug: "acme".into(),
                 signed_in: true,
@@ -819,37 +923,6 @@ mod tests {
             classify_connect_error(denied),
             CallError::NoAnswer(_)
         ));
-    }
-
-    /// PO-13 natively: a sign-in is refused when the daemon is signed in as
-    /// another account, unless forced on a daemon that hosts no runners.
-    #[test]
-    fn login_is_refused_for_another_account_unless_forced_on_an_empty_daemon() {
-        let me = Some(account(Some("u-1"), None, "https://pidash.example.com"));
-        assert!(login_allowed(answered(hello(MAX_DAEMON_IPC, me)), &app(), false).is_ok());
-        assert!(login_allowed(HelloProbe::Unreachable, &app(), false).is_ok());
-        assert!(login_allowed(answered(hello(MAX_DAEMON_IPC, None)), &app(), false).is_ok());
-
-        let other = Some(account(
-            Some("u-2"),
-            Some("someone@example.com"),
-            "https://pidash.example.com",
-        ));
-        let err = login_allowed(
-            answered(hello(MAX_DAEMON_IPC, other.clone())),
-            &app(),
-            false,
-        )
-        .unwrap_err();
-        assert!(err.contains("someone@example.com"), "{err}");
-        assert!(
-            login_allowed(answered(hello(MAX_DAEMON_IPC, other.clone())), &app(), true).is_ok()
-        );
-
-        let mut busy = hello(MAX_DAEMON_IPC, other);
-        busy.workspaces[0].runners = 2;
-        let err = login_allowed(answered(busy), &app(), true).unwrap_err();
-        assert!(err.contains("hosts runners"), "{err}");
     }
 
     #[test]
@@ -988,7 +1061,7 @@ mod tests {
             runtime_dir: "/r".into(),
         };
         assert_eq!(
-            paths.engine_home(Some("u-1")),
+            paths.pidash_agent_home(Some("u-1")),
             PathBuf::from("/d/engine/u-1/codex-home")
         );
         assert_eq!(paths.socket(), PathBuf::from("/r/pidash.sock"));
@@ -1110,5 +1183,46 @@ mod tests {
         )
         .await;
         assert_eq!(probe_hello(&new).await, HelloProbe::Answered(Box::new(h)));
+    }
+
+    /// Reconnect over a real socket: the stub must see `Reconnect` (with no
+    /// runner selector), an `Ack` is success, and a daemon error is a
+    /// failure the Tauri command maps to a string.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reconnect_over_the_socket() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::UnixListener;
+
+        async fn serve(socket: PathBuf, answer: serde_json::Value) {
+            let listener = UnixListener::bind(&socket).unwrap();
+            tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                assert!(line.contains("\"method\":\"reconnect\""), "{line}");
+                assert!(!line.contains("runner"), "{line}");
+                let mut bytes = serde_json::to_vec(&answer).unwrap();
+                bytes.push(b'\n');
+                reader.get_mut().write_all(&bytes).await.unwrap();
+            });
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("ok.sock");
+        serve(ok.clone(), serde_json::to_value(Response::Ack).unwrap()).await;
+        assert_eq!(reconnect_at(&ok).await, Ok(()));
+
+        let err = dir.path().join("err.sock");
+        serve(
+            err.clone(),
+            serde_json::json!({"result": "error", "data": {"code": 400, "message": "unknown method"}}),
+        )
+        .await;
+        assert!(matches!(
+            reconnect_at(&err).await,
+            Err(CallError::Failed(_))
+        ));
     }
 }

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archives project reads (parity/specs/archives.md §1). One hook for the
@@ -6,7 +6,7 @@
 // joined-projects switcher entries beside it.
 
 import { useQuery } from "@tanstack/react-query";
-import type { ProjectDetail } from "@pidash/api-client";
+import type { ProjectDetail } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useProjectRow } from "../../auth/index.js";

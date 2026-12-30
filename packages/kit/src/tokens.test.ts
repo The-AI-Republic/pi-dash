@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Token contract tests: every token from the H-visual decision exists with
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // The suite runs with the package directory as cwd
-// (pnpm --filter @pidash/kit test), so the shipped file is read directly.
+// (pnpm --filter @open-dash/kit test), so the shipped file is read directly.
 const css = readFileSync(join(process.cwd(), "src", "tokens.css"), "utf8");
 
 function block(selector: string): Map<string, string> {

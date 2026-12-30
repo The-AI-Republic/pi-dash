@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Security tab (parity/specs/profile.md §6, PROF-015). Accounts created
@@ -8,7 +8,7 @@
 // for a blur or a long-enough guess, and server failures map to a field
 // error or a toast.
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

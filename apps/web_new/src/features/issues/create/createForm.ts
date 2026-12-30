@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Create-dialog form rules (parity/specs/issues.md §11, ISS-117–123).
@@ -8,7 +8,7 @@
 // discard guard still counts as work, and how the form looks after a
 // create-with-more reset.
 
-import type { DraftIssueCreateInput, IssueCreateInput, Pod } from "@pidash/api-client";
+import type { DraftIssueCreateInput, IssueCreateInput, Pod } from "@open-dash/api-client";
 
 import { hasStoredDescriptionContent, storedTextContent } from "../../../shared/editor/index.js";
 import { executionSelectionId, executionTargetPatch, type ExecutionSelection } from "../../../shared/pickers/index.js";
@@ -69,7 +69,7 @@ export function emptyCreateForm(projectId: string | null, descriptionHtml = ""):
  * first pod, else nothing. A pod pick also pins the local executor, so
  * the create stores the same execution target the old form wrote and the
  * "Runs on" field names it before the first run. Runner is the only
- * executor (built-in engine design §6), so a project's legacy default
+ * executor (Pi Dash Agent design §6), so a project's legacy default
  * executor never changes the pick.
  */
 export function defaultExecutionSelection(

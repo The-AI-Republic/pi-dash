@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Member directory: user ids resolve to names and avatars; unknown ids
@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 import { selectCycleMemberDirectory, UNKNOWN_CYCLE_MEMBER } from "./cycleMembers.js";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Live-list filter values (parity/specs/cycles.md §4, CYC-006–008). One
@@ -9,7 +9,7 @@
 // like every other in-memory UI state.
 
 import * as React from "react";
-import type { CycleRow as CycleRowData } from "@pidash/api-client";
+import type { CycleRow as CycleRowData } from "@open-dash/api-client";
 import { create } from "zustand";
 
 import { registerStoreReset } from "../../../core/session/index.js";

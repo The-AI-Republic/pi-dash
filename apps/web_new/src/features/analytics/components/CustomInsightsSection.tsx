@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics custom-insights section (parity/specs/analytics.md
@@ -10,8 +10,8 @@
 // reference read behind state axes; a failed or empty read shows
 // the guidance panel with no chart. Picker state is local to the
 // panel.
-import type { AnalyticsXAxis, AnalyticsYAxis } from "@pidash/api-client";
-import { Skeleton } from "@pidash/kit";
+import type { AnalyticsXAxis, AnalyticsYAxis } from "@open-dash/api-client";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

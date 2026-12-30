@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved reference-link widget (SHELL-011, 013; written from
@@ -11,8 +11,8 @@
 import { Ellipsis, Link2, Plus } from "lucide-react";
 import * as React from "react";
 
-import type { QuickLink } from "@pidash/api-client";
-import { Button, IconButton, Menu, Skeleton } from "@pidash/kit";
+import type { QuickLink } from "@open-dash/api-client";
+import { Button, IconButton, Menu, Skeleton } from "@open-dash/kit";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";
 import { useDeleteQuickLink, useQuickLinks } from "../api/quicklinks.js";

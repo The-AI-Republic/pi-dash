@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved-view detail preload (parity/specs/views.md §7, VIEW-021/022/028).
@@ -12,7 +12,7 @@
 // quietly and the screen renders the empty state from the settled cache.
 // Only the layout chunk's own failure is left to throw.
 
-import type { ApiClient } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
 import type { QueryClient } from "@tanstack/react-query";
 
 import {

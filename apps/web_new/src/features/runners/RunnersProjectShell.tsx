@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project-scope runners shell (NEWFRONT-540, RUN-001/002/004/005). The
@@ -17,7 +17,7 @@ import { decideProjectRunnersAccess } from "./access.js";
 import { buildRunnersAreaValue, RunnersAreaProvider } from "./area.js";
 import { useRunnersRail } from "./api/queries.js";
 import { RunnersAreaShell } from "./components/RunnersAreaShell.js";
-import { useLocalContact } from "./chat/localContact.js";
+import { usePidashAgentContact } from "./chat/localContact.js";
 import { runnersBase } from "./scope.js";
 
 /** Breadcrumb label for the project-scoped runners area (RUN-005 pins it). */
@@ -47,7 +47,7 @@ export function RunnersProjectShell({
     projectId,
   });
   const { pathname } = useLocation();
-  const localContacts = useLocalContact();
+  const localContacts = usePidashAgentContact();
   const rail = useRunnersRail(workspaceSlug, workspaceId, projectId, access === "allowed");
   const crumbHref = `${runnersBase({ workspaceSlug, projectId })}/`;
   // The project name is chrome, not a gate input: it renders when known and

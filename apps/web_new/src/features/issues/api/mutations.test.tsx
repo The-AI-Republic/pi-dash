@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { ApiError, type Issue, type IssueListItem, type IssueListResponse } from "@pidash/api-client";
+import { ApiError, type Issue, type IssueListItem, type IssueListResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,8 +14,8 @@ const { contractMocks } = vi.hoisted(() => ({
   contractMocks: { updateIssue: vi.fn() },
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contractMocks };
 });
 
@@ -249,6 +249,34 @@ describe("issue patch updaters", () => {
     expect(applyIssuePatchList(listPage(), OTHER, { name: "New" })).toEqual(listPage());
     expect(applyIssuePatchList(listPage(), ISSUE, { description_html: "<p>x</p>" })).toEqual(listPage());
     expect(applyIssuePatchList(undefined, ISSUE, { name: "New" })).toBeUndefined();
+  });
+
+  it("moves the row between buckets of a state-grouped list page instead of throwing", () => {
+    const fromState = listRow().state_id ?? "None";
+    const toState = "623e4567-e89b-12d3-a456-426614174005";
+    const grouped = {
+      ...listPage(),
+      grouped_by: "state_id",
+      results: { [fromState]: { results: [listRow()], total_results: 1 } },
+    } as unknown as IssueListResponse;
+    const painted = applyIssuePatchList(grouped, ISSUE, { state_id: toState }) as unknown as {
+      results: Record<string, { results: { id: string; state_id: string }[] }>;
+    };
+    expect(painted.results[fromState]).toBeUndefined();
+    expect(painted.results[toState]?.results).toEqual([expect.objectContaining({ id: ISSUE, state_id: toState })]);
+  });
+
+  it("paints a row inside a sub-grouped list page", () => {
+    const subGrouped = {
+      ...listPage(),
+      grouped_by: "priority",
+      sub_grouped_by: "state_id",
+      results: { none: { results: { s1: { results: [listRow()], total_results: 1 } }, total_results: 1 } },
+    } as unknown as IssueListResponse;
+    const painted = applyIssuePatchList(subGrouped, ISSUE, { name: "New" }) as unknown as {
+      results: Record<string, { results: Record<string, { results: { name: string }[] }> }>;
+    };
+    expect(painted.results.none?.results.s1?.results[0]?.name).toBe("New");
   });
 });
 

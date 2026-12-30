@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // First-run setup form (ADM-004-006, from parity/specs/admin.md
@@ -14,7 +14,7 @@
 // between press and release and the release would land off the button,
 // silently dropping the toggle (ADM-005).
 
-import { Button, Input } from "@pidash/kit";
+import { Button, Input } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 
@@ -34,7 +34,7 @@ import {
 import type { AdminEntrySearch } from "./AdminEntryGate.js";
 
 export const SETUP_POST_PATH = "/api/instances/admins/sign-up/";
-export const SETUP_TITLE = "Create the administrator account — Pi Dash";
+export const SETUP_TITLE = "Create the administrator account — Open Dash";
 const TELEMETRY_DOC_URL = "https://github.com/The-AI-Republic/pi-dash#readme";
 const WEAK_SECRET_MESSAGE = "Use 8 or more characters with upper and lower case, a number, and a symbol.";
 const STRONG_SECRET_MESSAGE = "Strong password.";
@@ -51,7 +51,8 @@ export interface SetupPrefill {
  * Prefill from the redirect params, verbatim (no validation: even an
  * over-long crafted echo shows, matching the prefill probes). The
  * company prefers the server's echo spelling and falls back to the
- * crafted one; telemetry stays on unless explicitly disabled.
+ * crafted one. Telemetry is opt-in: the box is ticked only when the
+ * server echoes an explicit "True" back.
  */
 export function resolveSetupPrefill(search: AdminEntrySearch): SetupPrefill {
   return {
@@ -59,7 +60,7 @@ export function resolveSetupPrefill(search: AdminEntrySearch): SetupPrefill {
     lastName: search.last_name ?? "",
     email: search.email ?? "",
     company: search.company_name ?? search.company ?? "",
-    telemetryChecked: search.is_telemetry_enabled !== "False",
+    telemetryChecked: search.is_telemetry_enabled === "True",
   };
 }
 
@@ -98,6 +99,8 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
   const [company, setCompany] = React.useState(prefill.company);
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
+  // Never prefilled: the server does not echo the proof back.
+  const [setupProof, setSetupProof] = React.useState("");
   const [telemetry, setTelemetry] = React.useState(prefill.telemetryChecked);
   const [showPassword, setShowPassword] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
@@ -116,6 +119,7 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
     email,
     password,
     confirmPassword,
+    setupProof,
     csrfReady: token !== undefined,
   });
   const mismatch = isMismatchVisible({ password, confirmPassword, confirmFocused });
@@ -149,6 +153,19 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
         >
           <input type="hidden" name="csrfmiddlewaretoken" value={token ?? ""} readOnly />
           <input type="hidden" name="is_telemetry_enabled" value={telemetry ? "True" : "False"} readOnly />
+          <Input
+            label="Setup proof"
+            id="setup_proof"
+            name="setup_proof"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            hint="Printed once on the server by pidash-api ops instance rotate-setup-proof (or manage.py rotate_setup_proof)."
+            value={setupProof}
+            onChange={(event) => setSetupProof(event.target.value.trim())}
+            {...(error.placement === "inline-proof" ? { error: error.text } : {})}
+          />
           <Input
             label="First name"
             id="first_name"
@@ -264,7 +281,7 @@ export function AdminSetupForm({ search }: { search: AdminEntrySearch }): React.
               className="mt-1 size-4 shrink-0 accent-(--accent)"
             />
             <label htmlFor="is_telemetry_enabled" className="text-body cursor-pointer text-(--text-muted)">
-              Share anonymous usage data to help improve Pi Dash.{" "}
+              Share anonymous usage data to help improve Open Dash.{" "}
               <a
                 href={TELEMETRY_DOC_URL}
                 target="_blank"

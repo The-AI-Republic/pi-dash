@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics headline totals grid (parity/specs/analytics.md §§5, 8,
@@ -7,7 +7,7 @@
 // missing metric — or a failed read — settles to zero with no
 // error banner. Later slices mount their sections below this grid.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

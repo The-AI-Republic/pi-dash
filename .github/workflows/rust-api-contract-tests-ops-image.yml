@@ -69,6 +69,9 @@ jobs:
         run: |
           docker run --rm pidash-api:test pidash-api ops wait_for_db --help
           docker run --rm pidash-api:test pidash-api worker --help > /dev/null
-          docker run --rm pidash-api:test ls -l /code/bin /code/seeds /code/package.json
+          docker run --rm pidash-api:test ls -l /code/bin
+          # NEWPIDASH-377: the image ships no apps/api seeds or package.json
+          # (version and seed catalog are embedded in the binary).
+          docker run --rm pidash-api:test bash -c 'test ! -e /code/seeds && test ! -e /code/package.json && echo no-apps-api-files'
           docker run --rm pidash-api:test bash -c 'command -v hostname ip free && echo tools-ok'
           docker run --rm pidash-api:test bash -c 'for f in /code/bin/*.sh; do bash -n "$f" || exit 1; done && echo scripts-ok'

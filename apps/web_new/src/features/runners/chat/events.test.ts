@@ -1,7 +1,7 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import type { ChatEvent, ChatMessage } from "@pidash/api-client";
+import type { ChatEvent, ChatMessage } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -214,6 +214,16 @@ describe("activityLabel", () => {
 });
 
 describe("activityRows", () => {
+  it("clears a prior failure when the next turn starts", () => {
+    expect(
+      activityRows([
+        { seq: 1, kind: "chat_failed", payload: { detail: "missing metadata" } },
+        { seq: 2, kind: "message_started", payload: {} },
+        { seq: 3, kind: "turn_completed", payload: {} },
+      ])
+    ).toEqual([]);
+  });
+
   it("caps to the last few and collapses a started/completed pair", () => {
     const events = [
       {

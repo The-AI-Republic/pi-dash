@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Assistant landing (parity/specs/agents.md §9, AGT-038–AGT-040). A
@@ -11,7 +11,7 @@
 // refusal surfaces as a notice, exactly as the backend-driven exclusion
 // describes (AGT-041).
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 import { Sparkles } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
@@ -22,8 +22,9 @@ import { useComposerDictation } from "../hooks/useComposerDictation.js";
 import { ASSISTANT_CAPTION, ASSISTANT_HEADLINE, START_FAILED_TITLE } from "../lib/copy.js";
 import { needsLaneSetup } from "../lib/gate.js";
 import { notifyError } from "../../../shared/shell/index.js";
-import { appendDictation } from "../../../shared/dictation/index.js";
+import { appendDictation, DICTATION_UI_ENABLED } from "../../../shared/dictation/index.js";
 import { Composer } from "./Composer.js";
+import { OpenHubModelPicker } from "./OpenHubModelPicker.js";
 import { SetupCard } from "./SetupCard.js";
 
 export interface AssistantLandingProps {
@@ -87,7 +88,8 @@ export function AssistantLanding({ workspaceSlug }: AssistantLandingProps): Reac
               onSubmit={onStart}
               starting={start.isPending}
               bordered={false}
-              dictation={dictation}
+              dictation={DICTATION_UI_ENABLED ? dictation : undefined}
+              modelPicker={<OpenHubModelPicker workspaceSlug={workspaceSlug} config={config.data} />}
             />
           </>
         )}

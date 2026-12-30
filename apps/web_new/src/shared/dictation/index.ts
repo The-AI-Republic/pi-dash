@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 export {
@@ -18,4 +18,10 @@ export type {
   DictationTranscriber,
   UseDictationOptions,
 } from "./useDictation.js";
-export { dictationOffered, sttConfigKeys, sttConfigQueryOptions, useDictationConfig } from "./config.js";
+export {
+  DICTATION_UI_ENABLED,
+  dictationOffered,
+  sttConfigKeys,
+  sttConfigQueryOptions,
+  useDictationConfig,
+} from "./config.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public comment @-mention picker (parity/specs/space.md §3.10,
@@ -10,8 +10,8 @@
 // the query changes. With no members or no match the popup closes — it
 // never offers people who are not project members.
 
-import { Avatar } from "@pidash/kit";
-import type { ApiClient } from "@pidash/api-client";
+import { Avatar } from "@open-dash/kit";
+import type { ApiClient } from "@open-dash/api-client";
 import * as React from "react";
 
 import type { RichTextEditorHandle } from "../../../shared/editor/index.js";

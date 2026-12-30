@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archive confirmation (parity/specs/modules.md §7.4, MOD-026). The body
@@ -12,8 +12,8 @@
 // host can stay put if it ever opens this dialog.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Dialog } from "@pidash/kit";
-import { archiveModule, type ModuleRow } from "@pidash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
+import { archiveModule, type ModuleRow } from "@open-dash/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 

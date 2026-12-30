@@ -350,7 +350,7 @@ impl App {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .title(" Pi Dash Runner "),
+                    .title(" Open Dash Runner "),
             )
             .select(self.tab.idx())
             .highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED));
@@ -1444,8 +1444,10 @@ mod tests {
             cursor_agent: Default::default(),
             openclaw: Default::default(),
             grok: Default::default(),
+            antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -1453,6 +1455,7 @@ mod tests {
         Config {
             engine: Default::default(),
             auth: Default::default(),
+            auth_event: None,
             version: 2,
             daemon: DaemonConfig {
                 cloud_url: "https://pidash.example".into(),
@@ -1462,6 +1465,7 @@ mod tests {
                 agent_observability_v1: false,
                 agent_watchdog: Default::default(),
                 auto_update: true,
+                max_concurrent_agent_runs: 3,
             },
             runners,
             cli: Some(CliSection {

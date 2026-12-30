@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace views list route (parity/specs/views.md §9, VIEW-029-032/039).
@@ -16,7 +16,7 @@
 // only, so its handler clears the record it was opened with.
 
 import { createFileRoute } from "@tanstack/react-router";
-import type { SavedView } from "@pidash/api-client";
+import type { SavedView } from "@open-dash/api-client";
 import * as React from "react";
 
 // Deep imports: this route module is eager, so the views barrel would pin

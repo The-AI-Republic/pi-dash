@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pages palette jump (parity/specs/pages.md §13.6, PAGE-090): the picker
@@ -15,12 +15,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppClient, resetAppClient } from "../../../core/api/client.js";
 import { useCommandPalette, type PalettePage, type PalettePageState } from "../../../shared/commands/index.js";
 import { PAGES_PROJECT_ID, jsonResponse, makePageRow } from "../testing.js";
-import { listPages } from "@pidash/api-client";
+import { listPages } from "@open-dash/api-client";
 import { projectPagesJumpPage, PAGE_JUMP_EMPTY_TEXT, PAGE_JUMP_PLACEHOLDER } from "./pageJumpPage.js";
 import { buildPageJumpCommand, PAGE_JUMP_COMMAND_ID, PAGE_JUMP_PAGE_ID, PAGE_JUMP_TITLE } from "./pageJumpCommands.js";
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   listPages: vi.fn(),
 }));
 

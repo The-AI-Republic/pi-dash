@@ -20,13 +20,13 @@
       },
       "intro_entry": {
         "body": {
-          "_head": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
+          "_head": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
           "_len": 1276,
           "_sha256": "2a735d8d45ebf06192f968ae9e4a23d7434bf126232961cff9dd647733a91ce9"
         },
         "customizable": "locked",
         "default_body": {
-          "_head": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
+          "_head": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
           "_len": 1276,
           "_sha256": "2a735d8d45ebf06192f968ae9e4a23d7434bf126232961cff9dd647733a91ce9"
         },
@@ -83,13 +83,13 @@
           "sections": [
             {
               "body": {
-                "_head": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
+                "_head": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
                 "_len": 1276,
                 "_sha256": "2a735d8d45ebf06192f968ae9e4a23d7434bf126232961cff9dd647733a91ce9"
               },
               "customizable": "locked",
               "default_body": {
-                "_head": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
+                "_head": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
                 "_len": 1276,
                 "_sha256": "2a735d8d45ebf06192f968ae9e4a23d7434bf126232961cff9dd647733a91ce9"
               },
@@ -163,13 +163,13 @@
             },
             {
               "body": {
-                "_head": "## Pi Dash CLI (`pidash`)\n\n`pidash` is your only channel to Pi Dash during this run. Use it to read the issue, read and ",
+                "_head": "## Open Dash CLI (`pidash`)\n\n`pidash` is your only channel to Open Dash during this run. Use it to read the issue, read and ",
                 "_len": 20267,
                 "_sha256": "1b1131da138e3e4a5d0b11363142703b4eac3d7248af0049a60af51b60786978"
               },
               "customizable": "locked",
               "default_body": {
-                "_head": "## Pi Dash CLI (`pidash`)\n\n`pidash` is your only channel to Pi Dash during this run. Use it to read the issue, read and ",
+                "_head": "## Open Dash CLI (`pidash`)\n\n`pidash` is your only channel to Open Dash during this run. Use it to read the issue, read and ",
                 "_len": 20267,
                 "_sha256": "1b1131da138e3e4a5d0b11363142703b4eac3d7248af0049a60af51b60786978"
               },
@@ -178,7 +178,7 @@
               "key": "pidash-cli",
               "needs_attention": false,
               "source": "default",
-              "title": "Pi Dash CLI usage",
+              "title": "Open Dash CLI usage",
               "version": 0
             },
             {
@@ -427,13 +427,13 @@
           "sections": [
             {
               "body": {
-                "_head": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
+                "_head": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
                 "_len": 1276,
                 "_sha256": "2a735d8d45ebf06192f968ae9e4a23d7434bf126232961cff9dd647733a91ce9"
               },
               "customizable": "locked",
               "default_body": {
-                "_head": "Pi Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
+                "_head": "Open Dash is a project management tool that orchestrates AI agents to drive issues to completion with minimal human intera",
                 "_len": 1276,
                 "_sha256": "2a735d8d45ebf06192f968ae9e4a23d7434bf126232961cff9dd647733a91ce9"
               },
@@ -507,13 +507,13 @@
             },
             {
               "body": {
-                "_head": "## Pi Dash CLI (`pidash`)\n\n`pidash` is your only channel to Pi Dash during this run. Use it to read the issue, read and ",
+                "_head": "## Open Dash CLI (`pidash`)\n\n`pidash` is your only channel to Open Dash during this run. Use it to read the issue, read and ",
                 "_len": 20267,
                 "_sha256": "1b1131da138e3e4a5d0b11363142703b4eac3d7248af0049a60af51b60786978"
               },
               "customizable": "locked",
               "default_body": {
-                "_head": "## Pi Dash CLI (`pidash`)\n\n`pidash` is your only channel to Pi Dash during this run. Use it to read the issue, read and ",
+                "_head": "## Open Dash CLI (`pidash`)\n\n`pidash` is your only channel to Open Dash during this run. Use it to read the issue, read and ",
                 "_len": 20267,
                 "_sha256": "1b1131da138e3e4a5d0b11363142703b4eac3d7248af0049a60af51b60786978"
               },
@@ -522,7 +522,7 @@
               "key": "pidash-cli",
               "needs_attention": false,
               "source": "default",
-              "title": "Pi Dash CLI usage",
+              "title": "Open Dash CLI usage",
               "version": 0
             },
             {

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle row memberships (parity/specs/cycles.md §2, CYC-002). Rows
@@ -7,7 +7,7 @@
 // from the directory render a stable fallback instead of an empty
 // cluster.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 export interface CycleMemberEntry {
   displayName: string;

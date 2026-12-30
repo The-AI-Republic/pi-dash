@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Subscribe toggle for the detail header (parity/specs/issues.md §13,
@@ -6,8 +6,8 @@
 // status query the contextual palette uses, so both stay in sync. A
 // loader shows until the state is known; archived items hide the toggle
 // entirely; guests and in-flight writes disable it.
-import { Button, Spinner } from "@pidash/kit";
-import { subscribeIssue, unsubscribeIssue } from "@pidash/api-client";
+import { Button, Spinner } from "@open-dash/kit";
+import { subscribeIssue, unsubscribeIssue } from "@open-dash/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff } from "lucide-react";
 import * as React from "react";

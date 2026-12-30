@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics section guidance panel (parity/specs/analytics.md §§6,
@@ -6,7 +6,7 @@
 // their read succeeds with nothing to plot. Later slices reuse
 // this panel with their own copy; the parity driver reads it
 // through analyticsSectionGuidance.
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import * as React from "react";
 
 export interface AnalyticsSectionGuidanceProps {

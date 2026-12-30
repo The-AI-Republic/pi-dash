@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Data-connected projects list (SHELL-024, SHELL-025, SHELL-028
@@ -16,7 +16,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
-import type { ProjectDetails } from "@pidash/api-client";
+import type { ProjectDetails } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { useMe, usePermissions } from "../../../core/session/index.js";

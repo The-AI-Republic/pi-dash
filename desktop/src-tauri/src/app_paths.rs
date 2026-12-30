@@ -1,10 +1,10 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
 //! The app's own files, under Tauri's app-data dir.
 //!
-//! Since the app became a client of the computer's Pi Dash daemon
+//! Since the app became a client of the computer's Open Dash daemon
 //! (`.ai_design/built_engine_as_runner/design.md` §4.1), it owns no daemon,
 //! runner or engine. What it keeps here is its own state: local chat history
 //! (`chat/`) and per-account settings (`accounts/<key>/settings.json`).
@@ -60,7 +60,7 @@ impl AppPaths {
 
     /// The legacy engine home of one account:
     /// `managed/accounts/<account-key>/codex-home`, keyed like the chat store.
-    pub(crate) fn legacy_engine_home(&self, account: &str) -> Result<PathBuf, String> {
+    pub(crate) fn legacy_pidash_agent_home(&self, account: &str) -> Result<PathBuf, String> {
         Ok(self
             .accounts_dir
             .join(crate::chat_history::account_key(account)?)
@@ -123,14 +123,14 @@ mod tests {
     }
 
     #[test]
-    fn legacy_engine_home_is_per_account() {
+    fn legacy_pidash_agent_home_is_per_account() {
         let paths = AppPaths::at(PathBuf::from("/data/managed"));
-        let a = paths.legacy_engine_home("user-a").unwrap();
-        let b = paths.legacy_engine_home("user-b").unwrap();
+        let a = paths.legacy_pidash_agent_home("user-a").unwrap();
+        let b = paths.legacy_pidash_agent_home("user-b").unwrap();
         assert_ne!(a, b);
         let key = crate::chat_history::account_key("user-a").unwrap();
         assert_eq!(a, paths.accounts_dir.join(key).join("codex-home"));
-        assert!(paths.legacy_engine_home("").is_err());
+        assert!(paths.legacy_pidash_agent_home("").is_err());
     }
 
     #[test]

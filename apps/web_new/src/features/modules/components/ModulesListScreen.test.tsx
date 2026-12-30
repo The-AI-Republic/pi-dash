@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The modules list screen composes exactly one body state (MOD-001/002/
@@ -326,7 +326,7 @@ describe("ModulesListScreen", () => {
     expect(harness.modulesCalls).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Manage features" }));
     expect(routerHarness.navigate).toHaveBeenCalledWith({
-      to: `/acme/settings/projects/${MODULES_PROJECT_ID}/features/modules`,
+      to: `/acme/settings/projects/${MODULES_PROJECT_ID}/features`,
     });
   });
 

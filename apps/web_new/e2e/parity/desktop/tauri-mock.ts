@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Mocked desktop shell for the desktop area gate (NEWFRONT-595). The
@@ -417,6 +417,7 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
           return null;
         case "daemon_ensure_engine":
         case "daemon_credentials_reload":
+        case "daemon_reconnect":
         case "pidash_cli_engine_login":
           return null;
         case "chat_approval_modes_save": {

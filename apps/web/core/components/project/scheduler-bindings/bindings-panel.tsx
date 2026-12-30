@@ -1,8 +1,11 @@
 /**
- * Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+ * Copyright (c) 2023-present AI Republic, Inc. and contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  * See the LICENSE file for details.
  */
+// DEPRECATED (2026-12-07): the legacy frontend (apps/web) is deprecated and frozen.
+// The active frontend is apps/web_new/. Do not change or build on this file —
+// make the change in apps/web_new/ instead.
 
 import { useMemo, useState } from "react";
 import { observer } from "mobx-react";
@@ -29,6 +32,12 @@ const schedulerService = new SchedulerService();
 type Props = {
   workspaceSlug: string;
   projectId: string;
+  /**
+   * Render the header's "New Scheduler" button. The project Schedulers page
+   * passes false because its tab bar carries the button; the project
+   * settings page keeps the default.
+   */
+  showNewSchedulerButton?: boolean;
 };
 
 /**
@@ -37,7 +46,7 @@ type Props = {
  * are gated on PROJECT ADMIN; non-admins see a read-only list.
  */
 export const SchedulerBindingsPanel = observer(function SchedulerBindingsPanel(props: Props) {
-  const { workspaceSlug, projectId } = props;
+  const { workspaceSlug, projectId, showNewSchedulerButton = true } = props;
   const { allowPermissions } = useUserPermissions();
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -73,7 +82,9 @@ export const SchedulerBindingsPanel = observer(function SchedulerBindingsPanel(p
               )}
             </p>
           </div>
-          {canManage && <Button onClick={() => setInstallOpen(true)}>{t("New Scheduler")}</Button>}
+          {canManage && showNewSchedulerButton && (
+            <Button onClick={() => setInstallOpen(true)}>{t("New Scheduler")}</Button>
+          )}
         </header>
 
         <section className="rounded-md border border-subtle">

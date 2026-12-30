@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Saved connections (parity/specs/cloud.md §7, CLOUD-032–034). One card per
@@ -8,7 +8,7 @@
 // rows are permanent. A hosted row a stale session cannot reach keeps its
 // place but says how to fix the session (CLOUD-034).
 
-import { Button, Spinner } from "@pidash/kit";
+import { Button, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import {

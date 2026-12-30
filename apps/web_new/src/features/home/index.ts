@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public API of the home feature (NEWFRONT-278 top half; NEWFRONT-280
@@ -37,7 +37,6 @@ export {
 } from "./api/widgetUpdates.js";
 export type { WidgetReorderInput, WidgetToggle } from "./api/widgetUpdates.js";
 export { isAssistantConfigured } from "../assistant/index.js";
-export { HomeAllOffState } from "./components/HomeAllOffState.js";
 export { HomeAssistantCard } from "./components/HomeAssistantCard.js";
 export type { HomeAssistantCardProps } from "./components/HomeAssistantCard.js";
 export { HomeDashboard } from "./components/HomeDashboard.js";

@@ -6,8 +6,8 @@
 //! `JITTER_FRACTION`) and `apps/api/pi_dash/db/models/scheduler.py:1-251`
 //! (`Scheduler`, `SchedulerBinding`, `SchedulerSource`, `OutcomeMode`,
 //! `OUTCOME_MODE_DIRECTIVES`, `outcome_mode_directive`,
-//! `LAST_ERROR_MAX_LEN`). Adopts the Django-owned schema column-for-column;
-//! migrations are not ported — Django stays schema owner until switchover.
+//! `LAST_ERROR_MAX_LEN`). Adopts the shared schema column-for-column;
+//! migrations are not ported here — the Rust migrator owns the schema (NEWPIDASH-380).
 //!
 //! Column order in each `*_COLUMNS` const follows the Django `_meta` field
 //! order recorded in `rust-api/fixtures/tasks_ticker/models/*.columns.json`
@@ -113,6 +113,15 @@ pub enum TickerDisarmReason {
     StopSignal,
     /// A human disabled the clock.
     UserDisabled,
+    /// The last run failed for a reason a retry cannot fix (expired agent
+    /// login, exhausted quota, missing binary, bad model — the
+    /// `NEEDS_HUMAN` failure policy, PDASHOSS01-183). Never auto-pauses;
+    /// Re-tick re-arms it without granting.
+    FailureNeedsHuman,
+    /// Backstop: `REPEATED_FAILURE_LIMIT` runs in a row failed with the
+    /// same `failure_reason`. Same recovery as
+    /// [`TickerDisarmReason::FailureNeedsHuman`].
+    RepeatedFailure,
 }
 
 impl TickerDisarmReason {
@@ -126,10 +135,13 @@ impl TickerDisarmReason {
             TickerDisarmReason::TerminalSignal => "terminal_signal",
             TickerDisarmReason::StopSignal => "stop_signal",
             TickerDisarmReason::UserDisabled => "user_disabled",
+            TickerDisarmReason::FailureNeedsHuman => "failure_needs_human",
+            TickerDisarmReason::RepeatedFailure => "repeated_failure",
         }
     }
 
-    /// All seven values in declaration order (matches `enums.json`).
+    /// All nine values in declaration order (`enums.json` plus the two
+    /// PDASHOSS01-183 failure-policy reasons, db migration 0177).
     pub const ALL: &[TickerDisarmReason] = &[
         TickerDisarmReason::None,
         TickerDisarmReason::LeftTickingState,
@@ -138,7 +150,19 @@ impl TickerDisarmReason {
         TickerDisarmReason::TerminalSignal,
         TickerDisarmReason::StopSignal,
         TickerDisarmReason::UserDisabled,
+        TickerDisarmReason::FailureNeedsHuman,
+        TickerDisarmReason::RepeatedFailure,
     ];
+
+    /// `_FAILURE_DISARM_REASONS` (`scheduling.py`, PDASHOSS01-183): the
+    /// stops the failure policy writes. Re-tick re-arms these without
+    /// granting budget; the deferred auto-pause never fires on them.
+    pub fn is_failure_stop(self) -> bool {
+        matches!(
+            self,
+            TickerDisarmReason::FailureNeedsHuman | TickerDisarmReason::RepeatedFailure
+        )
+    }
 }
 
 /// Error for unknown disarm-reason strings.
@@ -165,6 +189,8 @@ impl FromStr for TickerDisarmReason {
             "terminal_signal" => Ok(TickerDisarmReason::TerminalSignal),
             "stop_signal" => Ok(TickerDisarmReason::StopSignal),
             "user_disabled" => Ok(TickerDisarmReason::UserDisabled),
+            "failure_needs_human" => Ok(TickerDisarmReason::FailureNeedsHuman),
+            "repeated_failure" => Ok(TickerDisarmReason::RepeatedFailure),
             other => Err(UnknownDisarmReason(other.to_string())),
         }
     }
@@ -270,7 +296,7 @@ pub const OUTCOME_MODE_DIRECTIVES: &[(&str, &str)] = &[
         "create_issue",
         "## Work mode: create issues\n\
          \n\
-         For each distinct finding, file a Pi Dash issue with the `pidash` CLI:\n\
+         For each distinct finding, file an Open Dash issue with the `pidash` CLI:\n\
          \x20   pidash issue create --project <PROJ> --title \"<short summary>\" \\\n\
          \x20       --description \"<file path, line range, evidence, severity, suggested fix>\"\n\
          Before creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.",
@@ -279,14 +305,14 @@ pub const OUTCOME_MODE_DIRECTIVES: &[(&str, &str)] = &[
         "apply_fix",
         "## Work mode: apply fix\n\
          \n\
-         For each finding you are confident about, implement the fix and open a pull request for human review \u{2014} do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create a Pi Dash issue describing the finding instead (same form as create-issue mode).",
+         For each finding you are confident about, implement the fix and open a pull request for human review \u{2014} do NOT merge it. Keep one PR per logical fix where practical. If a fix is risky, ambiguous, or larger than a focused change, do NOT force it: create an Open Dash issue describing the finding instead (same form as create-issue mode).",
     ),
     (
         "fix_and_review",
         "## Work mode: file issue and delegate fix\n\
          \n\
          Do NOT modify code or open a pull request in this run \u{2014} the fix is delegated to the issue agent. For each distinct finding, do ALL of the following:\n\
-         1. File a Pi Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n\
+         1. File an Open Dash issue with the `pidash` CLI (de-dupe against existing open issues by file + root cause, as in create-issue mode), and note the issue identifier it returns. Write the description so an AI agent can implement the fix without re-investigating: file path(s) and line range, the evidence you observed, root cause, severity, a concrete suggested fix, and how to validate it:\n\
          \x20   pidash issue create --project <PROJ> --title \"<short summary>\" \\\n\
          \x20       --description \"<agent-ready technical details>\"\n\
          2. Move the issue to In Progress \u{2014} this automatically delegates it to the coding agent, which implements the fix and opens a pull request for human review:\n\
@@ -1093,7 +1119,7 @@ mod tests {
         let disarm: Vec<&str> = TickerDisarmReason::ALL.iter().map(|r| r.as_str()).collect();
         let expected: Vec<String> = values("ticker_disarm_reason");
         assert_eq!(disarm, expected);
-        assert_eq!(disarm.len(), 7);
+        assert_eq!(disarm.len(), 9);
         for reason in TickerDisarmReason::ALL {
             assert_eq!(TickerDisarmReason::from_str(reason.as_str()), Ok(*reason));
         }

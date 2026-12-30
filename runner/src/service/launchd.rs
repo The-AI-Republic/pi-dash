@@ -33,7 +33,9 @@ pub async fn write_unit(paths: &Paths) -> Result<()> {
     if let Some(parent) = plist_path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let exe = std::env::current_exe()?;
+    // The alias resolves to its `pidash` sibling, so `opendash install`
+    // writes the pidash path (design §5 P2).
+    let exe = crate::util::self_exe::self_exe();
     let exe_str = xml_escape(super::validate_path_for_unit(&exe)?);
     let logs_dir = paths.logs_dir();
     let logs = xml_escape(super::validate_path_for_unit(&logs_dir)?);
@@ -629,8 +631,8 @@ fn ensure_plist_present(plist: &Path) -> Result<()> {
         return Ok(());
     }
     anyhow::bail!(
-        "launchd plist missing at {}. Run `pidash install` to (re)write it; \
-         `pidash update` only swaps the binary and does not touch the plist.",
+        "launchd plist missing at {}. Run `opendash install` to (re)write it; \
+         `opendash update` only swaps the binary and does not touch the plist.",
         plist.display()
     );
 }
@@ -1019,8 +1021,8 @@ mod tests {
         let err = ensure_plist_present(&missing).expect_err("missing plist must error");
         let msg = format!("{err}");
         assert!(
-            msg.contains("pidash install"),
-            "missing-plist error must point at `pidash install`; got: {msg}"
+            msg.contains("opendash install"),
+            "missing-plist error must point at `opendash install`; got: {msg}"
         );
         assert!(
             msg.contains(&missing.display().to_string()),

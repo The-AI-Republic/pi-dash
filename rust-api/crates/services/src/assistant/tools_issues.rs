@@ -269,7 +269,7 @@ pub fn brief_row(row: &BriefRow<'_>) -> Value {
 }
 
 /// Author rule in `get_issue` (`issues.py:161-165`): agent turns render
-/// `Pi Dash AI`; otherwise the actor's display name, falling back to
+/// `Open Dash AI`; otherwise the actor's display name, falling back to
 /// email, falling back to `Unknown` when there is no actor row.
 /// `(display_name or email)` is `None` — JSON null, not `""` — when
 /// the display name is empty and the email is NULL.
@@ -280,7 +280,7 @@ pub fn comment_author(
     has_actor: bool,
 ) -> Option<String> {
     if speaker_type == "agent" {
-        return Some("Pi Dash AI".to_owned());
+        return Some("Open Dash AI".to_owned());
     }
     if !has_actor {
         return Some("Unknown".to_owned());
@@ -1734,12 +1734,12 @@ pub fn tool_schemas() -> Vec<ToolSchema> {
         },
         ToolSchema {
             name: "create_issue",
-            description: "Create an issue. Requires Member or Admin role. Pass parent_issue_id to link it as a sub-issue of another issue in the same project. Pass assigned_runner (UUID or name) to dedicate the issue to one runner and assigned_pod (UUID or name) to set its pod; eligibility follows the shared E-code rules and any E-code is returned to the model. (Assignees/labels: set them afterwards in the UI — not yet supported by this tool.)",
+            description: "Create an issue. Requires Member or Admin role. Pass parent_issue_id to link it as a sub-issue of another issue in the same project. Pass assigned_runner (UUID or name) to dedicate the issue to one runner and assigned_pod (UUID or name) to set its pod; eligibility follows the shared E-code rules and any E-code is returned to the model. (Assignees/labels: set them afterwards in the UI — not yet supported by this tool.) Write name as a plain-language TL;DR a human understands at a glance.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "project_id": string_param("Project to create in (scope-checked, write-gated)."),
-                    "name": string_param("Issue name (required, stripped, cut to 255 chars)."),
+                    "name": string_param("Issue name (required, stripped, cut to 255 chars). A plain-language TL;DR a human understands at a glance."),
                     "description_md": optional_string_param("Markdown body, rendered to sanitized HTML."),
                     "state_id": optional_string_param("State id; defaults to the project's default state."),
                     "priority": optional_string_param("One of urgent, high, medium, low, none (default none)."),
@@ -1931,7 +1931,7 @@ mod tests {
     fn comment_author_matrix() {
         assert_eq!(
             comment_author("agent", Some("X"), Some("x@y"), true).as_deref(),
-            Some("Pi Dash AI")
+            Some("Open Dash AI")
         );
         assert_eq!(
             comment_author("user", Some("Ann"), Some("a@b"), true).as_deref(),

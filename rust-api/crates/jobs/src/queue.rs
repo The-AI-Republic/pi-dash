@@ -21,9 +21,10 @@
 //! [`STALE_CLAIM_LEASE_SECS`] by [`reclaim_stale_running`] (worker boot
 //! plus the scheduler loop), so no row sits `running` forever.
 //!
-//! The tables are owned by the Rust backend and created at worker boot by
-//! [`ensure_schema`]. Django stays schema owner for its own tables until
-//! switchover — no Django migration is touched.
+//! The tables are owned by the Rust backend and created by the Rust
+//! migrator (`pidash-migration::ensure`, native migration
+//! `m000002_ensure_schema`) — never at worker boot. The Rust migrator
+//! owns the schema; no Django migration is touched.
 //!
 //! Everything but the DDL and the notify-carrying enqueue goes through
 //! sea-query builders (`DbBackend::Postgres.build` over
@@ -126,6 +127,15 @@ impl NewJob {
         }
     }
 
+    /// Route this job to a specific queue label (Phase 2 D3). The worker
+    /// claims only its `--queue` label, so this splits agent runs
+    /// (`cloud_agent`) from every other job (`celery`). Default `celery`
+    /// until both workers run.
+    pub fn with_queue(mut self, queue: impl Into<String>) -> Self {
+        self.queue = queue.into();
+        self
+    }
+
     /// Delay visibility by `delay_secs` from now (the `countdown` path).
     pub fn delayed(mut self, delay_secs: u64, now: DateTime<Utc>) -> Self {
         self.visible_at = Some(now + ChronoDuration::seconds(delay_secs as i64));
@@ -200,82 +210,14 @@ pub fn should_retry(attempts: i32, max_retries: i32) -> bool {
     attempts < max_retries
 }
 
-/// Advisory-lock key serializing the queue DDL at boot
-/// (NEWPIDASH-156). Distinct from
-/// [`crate::scheduler::BEAT_LOCK_KEY`] (the scheduler singleton) and
-/// from the per-project keys derived in
-/// `pidash_db::entity::issue_hooks`: the queue DDL lock is global to
-/// the database, not per project.
-pub const SCHEMA_LOCK_KEY: i64 = 474_002_156_156_156;
-
-/// Statement taking the transaction-scoped [`SCHEMA_LOCK_KEY`] lock.
-/// The lock is held until the DDL transaction commits, so concurrent
-/// first-boots run the `CREATE TABLE IF NOT EXISTS` statements one at
-/// a time (NEWPIDASH-156).
-pub fn schema_lock_sql() -> &'static str {
-    "SELECT pg_advisory_xact_lock($1)"
-}
-
-/// DDL for the queue table. Idempotent: safe to run on every worker boot.
-pub fn ensure_schema_sql() -> &'static str {
-    "CREATE TABLE IF NOT EXISTS rust_job_queue (\
-        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\
-        celery_id TEXT NOT NULL UNIQUE,\
-        task TEXT NOT NULL,\
-        args JSONB NOT NULL DEFAULT '[]',\
-        kwargs JSONB NOT NULL DEFAULT '{}',\
-        queue TEXT NOT NULL DEFAULT 'celery',\
-        status TEXT NOT NULL DEFAULT 'queued',\
-        attempts INTEGER NOT NULL DEFAULT 0,\
-        max_retries INTEGER NOT NULL DEFAULT 3,\
-        visible_at TIMESTAMPTZ NOT NULL DEFAULT now(),\
-        claimed_at TIMESTAMPTZ,\
-        claimed_by TEXT,\
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),\
-        last_error TEXT\
-    )"
-}
-
-/// DDL for the claim index. Separate statement from [`ensure_schema_sql`]:
-/// Postgres rejects multiple commands in one prepared statement, so
-/// [`ensure_schema`] executes each DDL on its own.
-pub fn ensure_claim_index_sql() -> &'static str {
-    "CREATE INDEX IF NOT EXISTS rust_job_queue_claim_idx \
-        ON rust_job_queue (status, visible_at, id)"
-}
-
-/// Create both queue tables. Runs at worker boot, never from requests.
-///
-/// The three DDL statements run inside one transaction under the
-/// [`SCHEMA_LOCK_KEY`] advisory lock (NEWPIDASH-156): Postgres does
-/// not make `CREATE TABLE IF NOT EXISTS` safe under concurrency — two
-/// sessions that both see no table race on the catalogue insert and
-/// the loser fails with 23505 (`pg_class_relname_nsp_index`) or 42P07
-/// (`duplicate_table`). The lock serializes concurrent first-boots
-/// (compose starting api + worker, several api replicas), so each
-/// later booter runs its `IF NOT EXISTS` statements only after the
-/// winner has committed and is a no-op. Covers the schedule table
-/// too: its DDL is the third statement below.
-pub async fn ensure_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    // raw-sql: advisory xact locks have no SeaORM/sea-query builder form (orm-migration.md §6); the key is bound, never interpolated.
-    sqlx::query(schema_lock_sql())
-        .bind(SCHEMA_LOCK_KEY)
-        .execute(&mut *tx)
-        .await?;
-    // raw-sql: Rust-owned DDL (CREATE TABLE/INDEX IF NOT EXISTS) is an allowed exception per orm-migration.md §6: sea-query cannot express DDL, and the queue table has no entity by design.
-    sqlx::query(ensure_schema_sql()).execute(&mut *tx).await?;
-    // raw-sql: Rust-owned DDL (CREATE TABLE/INDEX IF NOT EXISTS) is an allowed exception per orm-migration.md §6: sea-query cannot express DDL, and the queue table has no entity by design.
-    sqlx::query(ensure_claim_index_sql())
-        .execute(&mut *tx)
-        .await?;
-    // raw-sql: Rust-owned DDL passthrough (schedule schema) is an allowed exception per orm-migration.md §6: sea-query cannot express DDL, and the queue table has no entity by design.
-    sqlx::query(crate::schedule::ensure_schedule_schema_sql())
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(())
-}
+/// Boot-time queue/schema DDL now lives in the migrator (NEWPIDASH-380):
+/// `pidash-migration::ensure` owns it, the `m000002_ensure_schema` native
+/// migration runs it, and services run only `migrate check`. Re-exported
+/// here so existing callers (tests, harness) keep compiling.
+pub use pidash_migration::ensure::{
+    drop_legacy_claim_index_sql, ensure_claim_index_legacy_sql, ensure_claim_index_sql,
+    ensure_schema, ensure_schema_sql, schema_lock_sql, SCHEMA_LOCK_KEY,
+};
 
 fn enqueue_sql() -> &'static str {
     // Push-wake (PIDASHCONV-476): the INSERT carries a `pg_notify` side
@@ -689,6 +631,32 @@ mod tests {
     }
 
     #[test]
+    fn new_job_with_queue_routes_agent_jobs() {
+        let job = NewJob::new("cloud_agent.run_agent_run", json!(["r1"]), json!({}))
+            .with_queue("cloud_agent");
+        assert_eq!(job.queue, "cloud_agent");
+        assert_eq!(job.task, "cloud_agent.run_agent_run");
+    }
+
+    #[test]
+    fn claim_index_leads_with_queue() {
+        // Phase 2 (2.4): the claim filters on queue, so the index leads
+        // with queue — otherwise a cloud_agent worker scans every celery
+        // row for every claim. The name is new so IF NOT EXISTS creates
+        // it on existing databases where the old index already exists.
+        let sql = ensure_claim_index_sql();
+        assert!(
+            sql.contains("(queue, status, visible_at, id)"),
+            "index must lead with queue: {sql}"
+        );
+        assert!(sql.contains("rust_job_queue_claim_queue_idx"), "{sql}");
+        // The legacy index stays on the old shape for existing hosts.
+        let legacy = ensure_claim_index_legacy_sql();
+        assert!(legacy.contains("rust_job_queue_claim_idx"), "{legacy}");
+        assert!(legacy.contains("(status, visible_at, id)"), "{legacy}");
+    }
+
+    #[test]
     fn delayed_sets_absolute_visibility() {
         let now = Utc::now();
         let job = NewJob::new("t", json!([]), json!({})).delayed(300, now);
@@ -887,7 +855,9 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        ensure_schema(&pool).await.expect("ensure queue schema");
+        ensure_schema(&pidash_db::sea_orm_connection(&pool))
+            .await
+            .expect("ensure queue schema");
         let tag = uuid::Uuid::new_v4();
         let queue = format!("test-reclaim-fn-{tag}");
         async fn seed(
@@ -1054,7 +1024,7 @@ mod tests {
                 let barrier = barrier.clone();
                 tasks.push(tokio::spawn(async move {
                     barrier.wait().await;
-                    ensure_schema(&pool).await
+                    ensure_schema(&pidash_db::sea_orm_connection(&pool)).await
                 }));
             }
             let mut failures = Vec::new();

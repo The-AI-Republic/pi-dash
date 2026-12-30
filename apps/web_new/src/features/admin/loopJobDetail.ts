@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop job detail pure helpers (ADM-058/059/060/061, from
@@ -6,7 +6,7 @@
 // copy, skip-reason options, and target-cell formatting from here.
 // Strings marked oracle-pinned are asserted verbatim by
 // e2e/parity/admin/loop.spec.ts and must stay exact.
-import { LOOP_SKIP_REASONS, type LoopTargetLastRun } from "@pidash/api-client";
+import { LOOP_SKIP_REASONS, type LoopTargetLastRun } from "@open-dash/api-client";
 
 /** Placeholder header while the job loads (oracle-pinned: loop.spec.ts ADM-061). */
 export const LOOP_JOB_DETAIL_SKELETON_TITLE = "Loop job";

@@ -602,6 +602,22 @@ pub async fn revoke_machine_token_by_id_if_active(
     .await
 }
 
+/// Revoke every live machine token with the caller's clock
+/// (`https_cutover`: `MachineToken.objects.filter(revoked_at__isnull=True)
+/// .update(revoked_at=now)`). Returns the rows changed.
+pub async fn revoke_all_live_machine_tokens(
+    db: &impl ConnectionTrait,
+    now: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    stamp_machine_tokens(
+        db,
+        machine_token::Column::RevokedAt,
+        Expr::value(now),
+        sea_orm::Condition::all().add(machine_token::Column::RevokedAt.is_null()),
+    )
+    .await
+}
+
 /// Workspace machine-token revoke filter (`ee-overlay`
 /// `service.py:462-467`, `token_qs.update(revoked_at=now)`): live rows in
 /// the workspace, optionally only one user's.
@@ -734,6 +750,74 @@ pub async fn revoke_tokens_for_dev_machine(
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     revoke_machine(db, Expr::value(now), dev_machines_filter(&[dev_machine_id])).await
+}
+
+/// Move `source_id`'s live machine tokens to `target_id` when `target_id`
+/// does not already hold a live token for that workspace; revoke the rest
+/// (preserves `machine_token_one_active_per_ws_dev_machine` during a dev
+/// machine merge, OPENDASH-516).
+pub async fn transfer_or_revoke_tokens_on_merge(
+    db: &impl ConnectionTrait,
+    source_id: Uuid,
+    target_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(u64, u64), sqlx::Error> {
+    use sea_orm::{QueryOrder, QuerySelect};
+    let target_rows: Vec<Uuid> = machine_token::Entity::find()
+        .select_only()
+        .column(machine_token::Column::WorkspaceId)
+        .filter(machine_token::Column::DevMachineId.eq(Some(target_id)))
+        .filter(machine_token::Column::RevokedAt.is_null())
+        .lock_exclusive()
+        .into_tuple()
+        .all(db)
+        .await
+        .map_err(into_sqlx)?;
+    let mut taken: std::collections::HashSet<Uuid> = target_rows.into_iter().collect();
+
+    let source_rows: Vec<(Uuid, Uuid)> = machine_token::Entity::find()
+        .select_only()
+        .columns([
+            machine_token::Column::Id,
+            machine_token::Column::WorkspaceId,
+        ])
+        .filter(machine_token::Column::DevMachineId.eq(Some(source_id)))
+        .filter(machine_token::Column::RevokedAt.is_null())
+        .order_by_desc(machine_token::Column::CreatedAt)
+        .lock_exclusive()
+        .into_tuple()
+        .all(db)
+        .await
+        .map_err(into_sqlx)?;
+
+    let mut moved = 0u64;
+    let mut revoked = 0u64;
+    for (token_id, workspace_id) in source_rows {
+        if taken.contains(&workspace_id) {
+            machine_token::Entity::update_many()
+                .col_expr(machine_token::Column::RevokedAt, Expr::value(now))
+                .filter(machine_token::Column::Id.eq(token_id))
+                .filter(machine_token::Column::RevokedAt.is_null())
+                .exec(db)
+                .await
+                .map_err(into_sqlx)?;
+            revoked += 1;
+        } else {
+            machine_token::Entity::update_many()
+                .col_expr(
+                    machine_token::Column::DevMachineId,
+                    Expr::value(Some(target_id)),
+                )
+                .filter(machine_token::Column::Id.eq(token_id))
+                .filter(machine_token::Column::RevokedAt.is_null())
+                .exec(db)
+                .await
+                .map_err(into_sqlx)?;
+            taken.insert(workspace_id);
+            moved += 1;
+        }
+    }
+    Ok((moved, revoked))
 }
 
 /// Revoke live tokens for several dev machines (desktop sign-out).
@@ -973,6 +1057,7 @@ fn open_session_row(
     protocol_version: i32,
     created_at: DateTime<Utc>,
     last_seen_at: DateTime<Utc>,
+    capabilities: serde_json::Value,
 ) -> runner_session::ActiveModel {
     runner_session::ActiveModel {
         id: Set(id),
@@ -982,6 +1067,7 @@ fn open_session_row(
         last_seen_at: Set(Some(at(last_seen_at))),
         revoked_at: Set(None),
         revoked_reason: Set(String::new()),
+        capabilities: Set(capabilities),
     }
 }
 
@@ -994,6 +1080,7 @@ pub async fn open_runner_session(
     id: Uuid,
     runner_id: Uuid,
     protocol_version: i32,
+    capabilities: serde_json::Value,
 ) -> Result<(), sqlx::Error> {
     let last_seen_at = Utc::now();
     let created_at = Utc::now();
@@ -1003,6 +1090,7 @@ pub async fn open_runner_session(
         protocol_version,
         created_at,
         last_seen_at,
+        capabilities,
     ))
     .exec_without_returning(db)
     .await
@@ -1216,6 +1304,7 @@ mod tests {
             4,
             now,
             now,
+            serde_json::json!([]),
         )));
         assert!(
             open.starts_with("INSERT INTO \"runner_session\" ("),
@@ -1229,6 +1318,7 @@ mod tests {
             "\"last_seen_at\"",
             "\"revoked_at\"",
             "\"revoked_reason\"",
+            "\"capabilities\"",
         ] {
             assert!(open.contains(column), "open sets {column}: {open}");
         }
@@ -1260,9 +1350,15 @@ mod tests {
         let mut tx = pool.begin().await.expect("begin");
         let sid = Uuid::new_v4();
         let runner_id = Uuid::new_v4();
-        open_runner_session(&pidash_db::orm_tx::TxConn::new(&mut tx), sid, runner_id, 4)
-            .await
-            .expect("open");
+        open_runner_session(
+            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            sid,
+            runner_id,
+            4,
+            serde_json::json!([]),
+        )
+        .await
+        .expect("open");
         let row: (i32, Option<DateTime<Utc>>) =
             sqlx::query_as("SELECT protocol_version, revoked_at FROM runner_session WHERE id = $1")
                 .bind(sid)
@@ -1716,9 +1812,15 @@ mod tests {
     /// One live session row for the workspace-revoke roundtrip.
     async fn seed_wsrev_session(ex: &mut sqlx::PgConnection, runner: Uuid) -> Uuid {
         let id = Uuid::new_v4();
-        open_runner_session(&pidash_db::orm_tx::TxConn::new(&mut *ex), id, runner, 4)
-            .await
-            .expect("seed session");
+        open_runner_session(
+            &pidash_db::orm_tx::TxConn::new(&mut *ex),
+            id,
+            runner,
+            4,
+            serde_json::json!([]),
+        )
+        .await
+        .expect("seed session");
         id
     }
 

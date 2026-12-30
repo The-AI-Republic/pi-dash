@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The two cache shapes a notification stream can take (parity/specs/
@@ -7,7 +7,7 @@
 // both shapes through these helpers, so the page layout never leaks into
 // the read rules.
 import type { InfiniteData } from "@tanstack/react-query";
-import type { NotificationListResponse } from "@pidash/api-client";
+import type { NotificationListResponse } from "@open-dash/api-client";
 
 /** A cached stream: either the first page alone or the cursor pages. */
 export type StreamData = NotificationListResponse | InfiniteData<NotificationListResponse, string>;

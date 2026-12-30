@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page editor assistant (parity/specs/pages.md §9.3, PAGE-075). The
@@ -8,7 +8,7 @@
 // the sibling api module; this module stays pure and React-free.
 
 /** Accessible name of the gutter handle that opens the assistant menu. */
-export const PAGE_ASSISTANT_HANDLE_LABEL = "Ask Pi Dash";
+export const PAGE_ASSISTANT_HANDLE_LABEL = "Ask Open Dash";
 /** Accessible name of the open assistant panel. */
 export const PAGE_ASSISTANT_PANEL_LABEL = "Assistant";
 /** Field label of the free-text instruction. */
