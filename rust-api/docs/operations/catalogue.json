@@ -2,6 +2,516 @@
   "schema": 1,
   "actions": [
     {
+      "id": "app_assets.handlers_v1.user_get",
+      "aggregate": "app_assets",
+      "action": "handlers_v1.user_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v1.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/users/file-assets/{asset_key}/",
+          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "route_line": 711,
+          "handler": "user_get",
+          "handler_ref": "user_get",
+          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "handler_line_range": [
+            593,
+            623
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v1.workspace_delete",
+      "aggregate": "app_assets",
+      "action": "handlers_v1.workspace_delete",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v1.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/file-assets/{workspace_id}/{asset_key}/",
+          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "route_line": 700,
+          "handler": "workspace_delete",
+          "handler_ref": "workspace_delete",
+          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "handler_line_range": [
+            554,
+            568
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v1.workspace_restore",
+      "aggregate": "app_assets",
+      "action": "handlers_v1.workspace_restore",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v1.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/file-assets/{workspace_id}/{asset_key}/restore/",
+          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "route_line": 715,
+          "handler": "workspace_restore",
+          "handler_ref": "workspace_restore",
+          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "handler_line_range": [
+            571,
+            585
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.delete_project_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.delete_project_asset",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 181,
+          "handler": "delete_project_asset",
+          "handler_ref": "delete_project_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1309,
+            1357
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.get_check_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.get_check_asset",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/assets/v2/workspaces/{slug}/check/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 194,
+          "handler": "get_check_asset",
+          "handler_ref": "get_check_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1760,
+            1798
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.get_project_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.get_project_asset",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 181,
+          "handler": "get_project_asset",
+          "handler_ref": "get_project_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1364,
+            1444
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.get_project_download",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.get_project_download",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/download/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 206,
+          "handler": "get_project_download",
+          "handler_ref": "get_project_download",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            2057,
+            2094
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.get_workspace_download",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.get_workspace_download",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/assets/v2/workspaces/{slug}/download/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 202,
+          "handler": "get_workspace_download",
+          "handler_ref": "get_workspace_download",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            2033,
+            2054
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.patch_project_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.patch_project_asset",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 181,
+          "handler": "patch_project_asset",
+          "handler_ref": "patch_project_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1212,
+            1302
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.post_bulk_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.post_bulk_asset",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{entity_id}/bulk/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 190,
+          "handler": "post_bulk_asset",
+          "handler_ref": "post_bulk_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1519,
+            1682
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.post_duplicate_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.post_duplicate_asset",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/assets/v2/workspaces/{slug}/duplicate-assets/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 198,
+          "handler": "post_duplicate_asset",
+          "handler_ref": "post_duplicate_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1805,
+            2026
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_project.post_project_asset",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_project.post_project_asset",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_project.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "route_line": 177,
+          "handler": "post_project_asset",
+          "handler_ref": "post_project_asset",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
+          "handler_line_range": [
+            1023,
+            1183
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_user_workspace.restore_post",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_user_workspace.restore_post",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/assets/v2/workspaces/{slug}/restore/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "route_line": 158,
+          "handler": "restore_post",
+          "handler_ref": "restore_post",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "handler_line_range": [
+            1873,
+            1933
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_user_workspace.static_get",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_user_workspace.static_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/assets/v2/static/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "route_line": 154,
+          "handler": "static_get",
+          "handler_ref": "static_get",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "handler_line_range": [
+            1784,
+            1853
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_assets.handlers_v2_user_workspace.workspace_delete",
+      "aggregate": "app_assets",
+      "action": "handlers_v2_user_workspace.workspace_delete",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/assets/v2/workspaces/{slug}/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "route_line": 145,
+          "handler": "workspace_delete",
+          "handler_ref": "workspace_delete",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "handler_line_range": [
+            1648,
+            1689
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "app_cycles.handlers_analytics.analytics_get",
       "aggregate": "app_cycles",
       "action": "handlers_analytics.analytics_get",
@@ -6102,40 +6612,6 @@
       ]
     },
     {
-      "id": "auto.v1.v1_assets.asset_generic.generic_get",
-      "aggregate": "v1_assets",
-      "action": "generic_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "v1"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/v1_assets/asset_generic.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "v1",
-          "method": "GET",
-          "path": "/api/v1/workspaces/{slug}/assets/{asset_id}/",
-          "route_file": "crates/api/src/v1_assets/asset_generic.rs",
-          "route_line": 261,
-          "handler": "generic_get",
-          "handler_ref": "generic_get",
-          "handler_file": "crates/api/src/v1_assets/asset_generic.rs",
-          "handler_line_range": [
-            1022,
-            1133
-          ],
-          "contract_suite": "api_assets_stickies_intake",
-          "test_files": []
-        }
-      ]
-    },
-    {
       "id": "auto.v1.v1_assets.intake.intake_list",
       "aggregate": "v1_assets",
       "action": "intake_list",
@@ -7609,584 +8085,6 @@
             1240
           ],
           "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v1.user_get",
-      "aggregate": "app_assets",
-      "action": "user_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v1.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/users/file-assets/{asset_key}/",
-          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "route_line": 711,
-          "handler": "user_get",
-          "handler_ref": "user_get",
-          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "handler_line_range": [
-            593,
-            623
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v1.workspace_delete",
-      "aggregate": "app_assets",
-      "action": "workspace_delete",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v1.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/file-assets/{workspace_id}/{asset_key}/",
-          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "route_line": 700,
-          "handler": "workspace_delete",
-          "handler_ref": "workspace_delete",
-          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "handler_line_range": [
-            554,
-            568
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v1.workspace_get",
-      "aggregate": "app_assets",
-      "action": "workspace_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v1.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/file-assets/{workspace_id}/{asset_key}/",
-          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "route_line": 700,
-          "handler": "workspace_get",
-          "handler_ref": "workspace_get",
-          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "handler_line_range": [
-            413,
-            468
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v1.workspace_restore",
-      "aggregate": "app_assets",
-      "action": "workspace_restore",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v1.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/file-assets/{workspace_id}/{asset_key}/restore/",
-          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "route_line": 715,
-          "handler": "workspace_restore",
-          "handler_ref": "workspace_restore",
-          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
-          "handler_line_range": [
-            571,
-            585
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.delete_project_asset",
-      "aggregate": "app_assets",
-      "action": "delete_project_asset",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 181,
-          "handler": "delete_project_asset",
-          "handler_ref": "delete_project_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1309,
-            1357
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.get_check_asset",
-      "aggregate": "app_assets",
-      "action": "get_check_asset",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/assets/v2/workspaces/{slug}/check/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 194,
-          "handler": "get_check_asset",
-          "handler_ref": "get_check_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1760,
-            1798
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.get_project_asset",
-      "aggregate": "app_assets",
-      "action": "get_project_asset",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 181,
-          "handler": "get_project_asset",
-          "handler_ref": "get_project_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1364,
-            1444
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.get_project_download",
-      "aggregate": "app_assets",
-      "action": "get_project_download",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/download/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 206,
-          "handler": "get_project_download",
-          "handler_ref": "get_project_download",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            2057,
-            2094
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.get_workspace_download",
-      "aggregate": "app_assets",
-      "action": "get_workspace_download",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/assets/v2/workspaces/{slug}/download/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 202,
-          "handler": "get_workspace_download",
-          "handler_ref": "get_workspace_download",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            2033,
-            2054
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.patch_project_asset",
-      "aggregate": "app_assets",
-      "action": "patch_project_asset",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{pk}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 181,
-          "handler": "patch_project_asset",
-          "handler_ref": "patch_project_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1212,
-            1302
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.post_bulk_asset",
-      "aggregate": "app_assets",
-      "action": "post_bulk_asset",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/{entity_id}/bulk/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 190,
-          "handler": "post_bulk_asset",
-          "handler_ref": "post_bulk_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1519,
-            1682
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.post_duplicate_asset",
-      "aggregate": "app_assets",
-      "action": "post_duplicate_asset",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/assets/v2/workspaces/{slug}/duplicate-assets/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 198,
-          "handler": "post_duplicate_asset",
-          "handler_ref": "post_duplicate_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1805,
-            2026
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_project.post_project_asset",
-      "aggregate": "app_assets",
-      "action": "post_project_asset",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_project.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/assets/v2/workspaces/{slug}/projects/{project_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "route_line": 177,
-          "handler": "post_project_asset",
-          "handler_ref": "post_project_asset",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_project.rs",
-          "handler_line_range": [
-            1023,
-            1183
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_user_workspace.restore_post",
-      "aggregate": "app_assets",
-      "action": "restore_post",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/assets/v2/workspaces/{slug}/restore/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "route_line": 158,
-          "handler": "restore_post",
-          "handler_ref": "restore_post",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "handler_line_range": [
-            1873,
-            1933
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_user_workspace.static_get",
-      "aggregate": "app_assets",
-      "action": "static_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/assets/v2/static/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "route_line": 154,
-          "handler": "static_get",
-          "handler_ref": "static_get",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "handler_line_range": [
-            1784,
-            1853
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_user_workspace.workspace_delete",
-      "aggregate": "app_assets",
-      "action": "workspace_delete",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/assets/v2/workspaces/{slug}/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "route_line": 145,
-          "handler": "workspace_delete",
-          "handler_ref": "workspace_delete",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "handler_line_range": [
-            1648,
-            1689
-          ],
-          "contract_suite": "app_assets",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_assets.handlers_v2_user_workspace.workspace_get",
-      "aggregate": "app_assets",
-      "action": "workspace_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_assets/handlers_v2_user_workspace.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/assets/v2/workspaces/{slug}/{asset_id}/",
-          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "route_line": 145,
-          "handler": "workspace_get",
-          "handler_ref": "workspace_get",
-          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
-          "handler_line_range": [
-            1692,
-            1768
-          ],
-          "contract_suite": "app_assets",
           "test_files": []
         }
       ]
@@ -26939,6 +26837,75 @@
           "handler_line_range": [
             473,
             514
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "workspace_asset.get",
+      "aggregate": "workspace_asset",
+      "action": "get",
+      "kind": "read",
+      "family": "asset",
+      "frontends": [
+        "web",
+        "v1"
+      ],
+      "in_scope": true,
+      "state": "inventoried",
+      "origin": "curated",
+      "handler_files": [
+        "crates/api/src/app_assets/handlers_v1.rs",
+        "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+        "crates/api/src/v1_assets/asset_generic.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "v1",
+          "method": "GET",
+          "path": "/api/v1/workspaces/{slug}/assets/{asset_id}/",
+          "route_file": "crates/api/src/v1_assets/asset_generic.rs",
+          "route_line": 261,
+          "handler": "generic_get",
+          "handler_ref": "generic_get",
+          "handler_file": "crates/api/src/v1_assets/asset_generic.rs",
+          "handler_line_range": [
+            1022,
+            1133
+          ],
+          "contract_suite": "api_assets_stickies_intake",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/assets/v2/workspaces/{slug}/{asset_id}/",
+          "route_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "route_line": 145,
+          "handler": "workspace_get",
+          "handler_ref": "workspace_get",
+          "handler_file": "crates/api/src/app_assets/handlers_v2_user_workspace.rs",
+          "handler_line_range": [
+            1692,
+            1768
+          ],
+          "contract_suite": "app_assets",
+          "test_files": []
+        },
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/file-assets/{workspace_id}/{asset_key}/",
+          "route_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "route_line": 700,
+          "handler": "workspace_get",
+          "handler_ref": "workspace_get",
+          "handler_file": "crates/api/src/app_assets/handlers_v1.rs",
+          "handler_line_range": [
+            413,
+            468
           ],
           "contract_suite": "app_assets",
           "test_files": []

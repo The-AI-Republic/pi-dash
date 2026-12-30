@@ -1680,6 +1680,7 @@ SEED_ACTIONS = [
 # SEED_ACTIONS: id, aggregate, action, family, frontends, selectors.
 
 CURATED_MODULES = {
+    "app_assets",
     "app_cycles",
     "app_issues",
     "app_modules",
@@ -1841,6 +1842,11 @@ CURATED_READS = [
     ('page.get', 'page', 'get', 'page', ['web', 'v1'], [
         "web GET /api/workspaces/{}/projects/{}/pages/{}/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/pages/{}/",
+    ]),
+    ('workspace_asset.get', 'workspace_asset', 'get', 'asset', ['web', 'v1'], [
+        "web GET /api/assets/v2/workspaces/{}/{}/",
+        "web GET /api/workspaces/file-assets/{}/{}/",
+        "v1 GET /api/v1/workspaces/{}/assets/{}/",
     ]),
 ]
 
