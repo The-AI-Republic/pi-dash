@@ -13,7 +13,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use pidash_db::entity::{dev_machine, pod, projects, runner as runner_entity, workspaces};
-use pidash_services::runner_enroll::{machine_controls, machine_merge, serializers::shapes};
+use pidash_services::runner_enroll::{
+    machine_controls, machine_merge, queries::manage_reads, serializers::shapes,
+};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 
 use super::auth::{authenticate_machine_token, MachineAuth, ALLOW_GET};
@@ -49,7 +51,11 @@ async fn daemon_payload(
     workspace_id: Uuid,
 ) -> Result<String, Response> {
     let db = pidash_db::pool::sea_orm_connection(pool);
-    let now = Utc::now();
+    let now = now_micros();
+    let cutoff = now - chrono::Duration::seconds(manage_reads::CONTROL_PRESENCE_WINDOW_SECS);
+    let conn_state = manage_reads::machine_connection_state(&db, machine.id, cutoff)
+        .await
+        .map_err(|_| server_error())?;
     let sign_in_state =
         pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
             &machine.engine_sign_in_state,
@@ -91,7 +97,8 @@ async fn daemon_payload(
         provisioning: &machine.provisioning,
         runner_count: None,
         online_runner_count: None,
-        control_online: Some(false),
+        control_online: conn_state.control_online,
+        has_connected: conn_state.has_connected,
         engine_paused_by_owner: machine.engine_paused_by_owner,
         engine_auto_pause_reason: &machine.engine_auto_pause_reason,
         engine_team_runs: machine.engine_team_runs,

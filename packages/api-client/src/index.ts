@@ -1292,6 +1292,7 @@ export {
   CreateRunnerAccepted,
   CreateRunnerStatus,
   CREATE_RUNNER_STATUSES,
+  DEV_MACHINE_STATUSES,
   DevMachine,
   DevMachineList,
   DevMachineMini,
@@ -1314,6 +1315,7 @@ export type {
   CreateRunnerOnMachineInput,
   CreateRunnerStatusValue,
   DevMachinePatch,
+  DevMachineStatus,
   PidashAgentAutoPauseReason,
   PidashAgentSignInState,
 } from "./contracts/dev-machines.js";

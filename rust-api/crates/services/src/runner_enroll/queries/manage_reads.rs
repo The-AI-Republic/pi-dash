@@ -608,6 +608,54 @@ pub struct MachineListRow {
     pub online_runner_count: i64,
     pub last_heartbeat_at: Option<chrono::DateTime<chrono::Utc>>,
     pub control_online: bool,
+    pub has_connected: bool,
+}
+
+/// Connection state for one dev machine, derived purely from its own
+/// `machine_session` rows (never from `dev_machine.last_seen_at`, which
+/// sign-in and enrolment also stamp, and never from runner rows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MachineConnectionState {
+    pub control_online: bool,
+    pub has_connected: bool,
+}
+
+/// Live control-session check plus whether the machine has ever opened a
+/// `machine_session` row. Used by single-machine endpoints that do not
+/// run the full workspace-annotated query (and vanished-row fallbacks).
+pub async fn machine_connection_state(
+    db: &impl ConnectionTrait,
+    machine_id: Uuid,
+    cutoff: chrono::DateTime<chrono::Utc>,
+) -> Result<MachineConnectionState, DbErr> {
+    let control_online = machine_session::Entity::find()
+        .select_only()
+        .expr(Expr::val(1))
+        .filter(machine_session::Column::DevMachineId.eq(machine_id))
+        .filter(machine_session::Column::LastSeenAt.gte(cutoff))
+        .filter(machine_session::Column::RevokedAt.is_null())
+        .limit(1)
+        .into_tuple::<i32>()
+        .one(db)
+        .await?
+        .is_some();
+    let has_connected = if control_online {
+        true
+    } else {
+        machine_session::Entity::find()
+            .select_only()
+            .expr(Expr::val(1))
+            .filter(machine_session::Column::DevMachineId.eq(machine_id))
+            .limit(1)
+            .into_tuple::<i32>()
+            .one(db)
+            .await?
+            .is_some()
+    };
+    Ok(MachineConnectionState {
+        control_online,
+        has_connected,
+    })
 }
 
 /// M3 (`runners.py:73-125`, [`machine_list_sql`]): the owner's private
@@ -706,6 +754,20 @@ fn annotated_machines(
             .limit(1)
             .to_owned(),
     );
+    let has_connected = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(machine_session::Entity)
+            .and_where(
+                Expr::col((
+                    machine_session::Entity,
+                    machine_session::Column::DevMachineId,
+                ))
+                .equals((dev_machine::Entity, dev_machine::Column::Id)),
+            )
+            .limit(1)
+            .to_owned(),
+    );
     let runners: RelationDef = dev_machine::Entity::belongs_to(runner::Entity)
         .from(dev_machine::Column::Id)
         .to(runner::Column::DevMachineId)
@@ -747,6 +809,7 @@ fn annotated_machines(
             "last_heartbeat_at",
         )
         .expr_as(control_online, "control_online")
+        .expr_as(has_connected, "has_connected")
         .join(JoinType::LeftJoin, runners)
         .group_by(dev_machine::Column::Id)
 }
@@ -1692,6 +1755,7 @@ mod tests {
         let one = &machines[1];
         assert_eq!((one.runner_count, one.online_runner_count), (2, 1));
         assert!(one.control_online);
+        assert!(one.has_connected);
         let beat = one.last_heartbeat_at.expect("beat");
         assert!(
             beat <= chrono::Utc::now() + chrono::Duration::minutes(1),
@@ -1702,11 +1766,30 @@ mod tests {
             (
                 two.runner_count,
                 two.online_runner_count,
-                two.control_online
+                two.control_online,
+                two.has_connected,
             ),
-            (0, 0, false)
+            (0, 0, false, false)
         );
         assert_eq!(two.last_heartbeat_at, None);
+        assert_eq!(
+            machine_connection_state(&conn, m1, cutoff)
+                .await
+                .expect("conn m1"),
+            MachineConnectionState {
+                control_online: true,
+                has_connected: true,
+            }
+        );
+        assert_eq!(
+            machine_connection_state(&conn, m2, cutoff)
+                .await
+                .expect("conn m2"),
+            MachineConnectionState {
+                control_online: false,
+                has_connected: false,
+            }
+        );
 
         let listed = runner_list(
             &conn,
@@ -1916,5 +1999,191 @@ mod tests {
             .expect("probe")
             .map(|_| 1);
         assert_eq!(left, None);
+    }
+
+    /// Live-DB proof of all four machine statuses and all three runner cases
+    /// (`OPENDASH-515`), verifying `machine_list`, `machine_serialize`, and
+    /// `machine_connection_state` all agree and never confuse sign-in
+    /// `last_seen_at` or runner rows with a control session.
+    #[tokio::test]
+    async fn live_machine_status_all_states_and_runner_cases() {
+        use crate::runner_enroll::serializers::shapes::dev_machine_status;
+        let Some(pool) = crate::read::test_support::pool().await else {
+            return;
+        };
+        let mut tx = pool.begin().await.expect("begin");
+        for table in ["dev_machine", "runner", "machine_token", "machine_session"] {
+            sqlx::query(&format!(
+                "CREATE TEMP TABLE {table} ON COMMIT DROP AS SELECT * FROM public.{table} WITH NO DATA"
+            ))
+            .execute(&mut *tx)
+            .await
+            .expect("temp table");
+        }
+        sqlx::query("ALTER TABLE dev_machine ADD PRIMARY KEY (id)")
+            .execute(&mut *tx)
+            .await
+            .expect("pk");
+        let (me, ws, pod_id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let (
+            m_online_none,
+            m_online_offline_runners,
+            m_online_online_runners,
+            m_offline_stopped_with_online_runner,
+            m_offline_stale,
+            m_registered_with_last_seen,
+            m_revoked_with_live_session,
+        ) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let all_ids = [
+            m_online_none,
+            m_online_offline_runners,
+            m_online_online_runners,
+            m_offline_stopped_with_online_runner,
+            m_offline_stale,
+            m_registered_with_last_seen,
+            m_revoked_with_live_session,
+        ];
+        for (idx, id) in all_ids.iter().enumerate() {
+            let revoked = if *id == m_revoked_with_live_session {
+                "now()"
+            } else {
+                "NULL"
+            };
+            // Every machine gets last_seen_at = now() (simulating sign-in/enrolment)
+            // to prove last_seen_at alone never produces `offline`.
+            sqlx::query(&format!(
+                "INSERT INTO dev_machine (id, owner_id, host_label, label, visibility, provisioning, \
+                 engine_paused_by_owner, engine_auto_pause_reason, engine_team_runs, engine_sign_in_state, \
+                 engine_state, last_seen_at, revoked_at, created_at, updated_at) \
+                 VALUES ('{id}', '{me}', 'h-{idx}', 'M-{idx}', 0, 'manual', \
+                 false, '', false, 'never', '{{}}'::jsonb, now(), {revoked}, now(), now())"
+            ))
+            .execute(&mut *tx)
+            .await
+            .expect("machine");
+            sqlx::query(&format!(
+                "INSERT INTO machine_token (id, dev_machine_id, user_id, workspace_id) \
+                 VALUES (gen_random_uuid(), '{id}', '{me}', '{ws}')"
+            ))
+            .execute(&mut *tx)
+            .await
+            .expect("token");
+        }
+        // Live control sessions for the three online machines + the revoked machine.
+        for id in [
+            m_online_none,
+            m_online_offline_runners,
+            m_online_online_runners,
+            m_revoked_with_live_session,
+        ] {
+            sqlx::query(&format!(
+                "INSERT INTO machine_session (id, dev_machine_id, last_seen_at, revoked_at) \
+                 VALUES (gen_random_uuid(), '{id}', now(), NULL)"
+            ))
+            .execute(&mut *tx)
+            .await
+            .expect("live session");
+        }
+        // Closed session (clean shutdown) and stale session (> 90s).
+        sqlx::query(&format!(
+            "INSERT INTO machine_session (id, dev_machine_id, last_seen_at, revoked_at) VALUES \
+             (gen_random_uuid(), '{m_offline_stopped_with_online_runner}', now(), now()), \
+             (gen_random_uuid(), '{m_offline_stale}', now() - interval '10 minutes', NULL)"
+        ))
+        .execute(&mut *tx)
+        .await
+        .expect("closed/stale sessions");
+        // Runners across the three runner cases + online runner on a stopped machine.
+        for (mid, status) in [
+            (m_online_offline_runners, "offline"),
+            (m_online_online_runners, "online"),
+            (m_offline_stopped_with_online_runner, "online"),
+            (m_registered_with_last_seen, "offline"),
+        ] {
+            sqlx::query(&format!(
+                "INSERT INTO runner (id, owner_id, workspace_id, dev_machine_id, pod_id, name, host_label, \
+                 provisioning, visibility, capabilities, status, os, arch, runner_version, dev_metadata, \
+                 protocol_version, created_at, updated_at, revoked_reason) VALUES \
+                 (gen_random_uuid(), '{me}', '{ws}', '{mid}', '{pod_id}', 'r-{mid}', 'h', 'manual', 0, \
+                 '[]', '{status}', '', '', '', '{{}}', 1, now(), now(), '')"
+            ))
+            .execute(&mut *tx)
+            .await
+            .expect("runner");
+        }
+
+        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let cutoff = chrono::Utc::now() - chrono::Duration::seconds(CONTROL_PRESENCE_WINDOW_SECS);
+        let rows = machine_list(&conn, me, ws, 0, cutoff).await.expect("list");
+        let by_id: std::collections::HashMap<Uuid, MachineListRow> =
+            rows.into_iter().map(|r| (r.id, r)).collect();
+
+        let expected = [
+            (m_online_none, true, true, "online", 0, 0),
+            (m_online_offline_runners, true, true, "online", 1, 0),
+            (m_online_online_runners, true, true, "online", 1, 1),
+            (
+                m_offline_stopped_with_online_runner,
+                false,
+                true,
+                "offline",
+                1,
+                1,
+            ),
+            (m_offline_stale, false, true, "offline", 0, 0),
+            (
+                m_registered_with_last_seen,
+                false,
+                false,
+                "registered",
+                1,
+                0,
+            ),
+            (m_revoked_with_live_session, true, true, "revoked", 0, 0),
+        ];
+        for (id, want_online, want_connected, want_status, want_total, want_online_r) in expected {
+            let row = by_id.get(&id).expect("machine in list");
+            assert_eq!(row.control_online, want_online, "control_online for {id}");
+            assert_eq!(row.has_connected, want_connected, "has_connected for {id}");
+            assert_eq!(row.runner_count, want_total, "runner_count for {id}");
+            assert_eq!(
+                row.online_runner_count, want_online_r,
+                "online_runner_count for {id}"
+            );
+            assert_eq!(
+                dev_machine_status(
+                    row.revoked_at.is_some(),
+                    row.control_online,
+                    row.has_connected
+                ),
+                want_status,
+                "status for {id}"
+            );
+
+            // `machine_serialize` and `machine_connection_state` must agree.
+            let single = machine_serialize(&conn, id, me, ws, 0, cutoff)
+                .await
+                .expect("serialize")
+                .expect("present");
+            assert_eq!(&single, row);
+            let state = machine_connection_state(&conn, id, cutoff)
+                .await
+                .expect("conn state");
+            assert_eq!(
+                state,
+                MachineConnectionState {
+                    control_online: want_online,
+                    has_connected: want_connected,
+                }
+            );
+        }
     }
 }
