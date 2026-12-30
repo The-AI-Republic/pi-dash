@@ -6,6 +6,7 @@
 // workspace; a successful submit clears it. Corrupt or foreign
 // payloads read as no draft.
 
+import { storageKey } from "../../../core/platform/storageKeys.js";
 import { loadPreference, removePreference, storePreference } from "../../../shared/shell/preferenceStorage.js";
 
 /** Unfinished quick-create form: the title plus the picked project. */
@@ -16,7 +17,7 @@ export interface WorkItemDraft {
 
 /** Profile key for one workspace's unfinished quick-create form. */
 export function workItemDraftKey(workspaceSlug: string): string {
-  return `pidash:work-item-draft:${workspaceSlug}`;
+  return storageKey(`work-item-draft:${workspaceSlug}`);
 }
 
 function isWorkItemDraft(value: unknown): value is WorkItemDraft {

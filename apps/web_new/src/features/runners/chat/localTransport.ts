@@ -14,10 +14,11 @@
 import type { ChatEvent, ChatMessage, ChatSession, Runner, RunnerStatus } from "@open-dash/api-client";
 
 import type { LocalChatApi, LocalChatDecision, LocalChatFrame } from "../../../core/platform/index.js";
+import { BUILTIN_CHAT_ID, canonicalBuiltinRunnerId, isBuiltinChatId } from "../../../core/platform/storageKeys.js";
 import type { ChatSubscriptionHandlers, ChatTransport } from "./transport.js";
 
 /** Route id of the bundled engine; it is not a cloud runner id. */
-export const BUILTIN_CHAT_ID = "pidash-builtin";
+export { BUILTIN_CHAT_ID };
 
 /** Engine posture when no mode was chosen: no prompts. */
 export const DEFAULT_APPROVAL_MODE = "full_access";
@@ -184,12 +185,13 @@ export function localSessionRow(
   account: string,
   activeMessageId: string | null
 ): LocalChatSessionView {
+  const runner = canonicalBuiltinRunnerId(record.project);
   return {
     id: record.id,
     local_title: record.title,
     workspace: record.workspace,
-    runner: record.project,
-    runner_detail: { id: record.project, name: "", status: "online" },
+    runner,
+    runner_detail: { id: runner, name: "", status: "online" },
     created_by: account,
     pod: "",
     status: "open",
@@ -496,9 +498,10 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
     runnerId: string | undefined,
     stored: (runnerId: string) => string
   ): Promise<string> => {
+    const canonical = runnerId === undefined ? undefined : canonicalBuiltinRunnerId(runnerId);
     return (
       sessionModes.get(sessionId) ??
-      (runnerId === undefined ? undefined : (runnerModes.get(runnerId) ?? stored(runnerId))) ??
+      (canonical === undefined ? undefined : (runnerModes.get(canonical) ?? stored(canonical))) ??
       DEFAULT_APPROVAL_MODE
     );
   };
@@ -507,29 +510,29 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
 
   /** A conversation this store carries belongs to the bundled engine. */
   const isLocalSession = async (sessionId: string): Promise<boolean> =>
-    (await readSession(sessionId))?.project === BUILTIN_CHAT_ID;
+    isBuiltinChatId((await readSession(sessionId))?.project);
 
   return {
     setApprovalMode: (sessionId, mode) => sessionModes.set(sessionId, mode),
     getApprovalMode: (sessionId) => sessionModes.get(sessionId) ?? DEFAULT_APPROVAL_MODE,
-    setRunnerApprovalMode: (runnerId, mode) => runnerModes.set(runnerId, mode),
-    chatRunner: (runnerId) => Promise.resolve(runnerId === BUILTIN_CHAT_ID ? pidashAgentRunnerRow() : null),
+    setRunnerApprovalMode: (runnerId, mode) => runnerModes.set(canonicalBuiltinRunnerId(runnerId), mode),
+    chatRunner: (runnerId) => Promise.resolve(isBuiltinChatId(runnerId) ? pidashAgentRunnerRow() : null),
 
     listChatSessions: async (workspaceId, runnerId) => {
       // Only the bundled engine is served from this machine; the history
       // of a server runner stays a server read.
-      if (runnerId !== BUILTIN_CHAT_ID) return null;
+      if (!isBuiltinChatId(runnerId)) return null;
       const owner = account();
       const rows = await api.listSessions(owner);
       return rows
-        .filter((row) => row.workspace === workspaceId && row.project === runnerId)
+        .filter((row) => row.workspace === workspaceId && isBuiltinChatId(row.project))
         .map((row) => localSessionRow(row, owner, activeTurns.get(row.id)?.messageId ?? null));
     },
 
     createChatSession: async (input) => {
-      if (input.runner !== BUILTIN_CHAT_ID) return null;
+      if (!isBuiltinChatId(input.runner)) return null;
       const owner = account();
-      const record = await api.createSession(owner, { workspace: input.workspace, runner: input.runner });
+      const record = await api.createSession(owner, { workspace: input.workspace, runner: BUILTIN_CHAT_ID });
       return localSessionRow(record, owner, null);
     },
 
@@ -541,7 +544,7 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
     },
 
     ownsChatSession: isLocalSession,
-    ownsRunner: (runnerId) => runnerId === BUILTIN_CHAT_ID,
+    ownsRunner: (runnerId) => isBuiltinChatId(runnerId),
 
     warmChatSession: async (sessionId) => {
       const record = await readSession(sessionId);
@@ -660,13 +663,13 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
     },
 
     chatWorkingDir: async (workspaceId, runnerId) => {
-      if (runnerId !== BUILTIN_CHAT_ID) throw new Error(CHAT_SESSION_GONE_MESSAGE);
+      if (!isBuiltinChatId(runnerId)) throw new Error(CHAT_SESSION_GONE_MESSAGE);
       const owner = account();
       // The id, not the route slug: the machine resolved the chat's own
       // directory from it at create time, and the native read creates a
       // different directory for any other value.
       if (workspaceId === "") throw new Error("Open a workspace to see the Open Dash Agent's working copy.");
-      return api.workingDir(owner, workspaceId, runnerId);
+      return api.workingDir(owner, workspaceId, BUILTIN_CHAT_ID);
     },
 
     subscribeChatEvents: (sessionId, _after, handlers: ChatSubscriptionHandlers) => {

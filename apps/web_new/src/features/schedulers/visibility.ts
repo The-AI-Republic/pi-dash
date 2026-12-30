@@ -8,7 +8,9 @@
 
 import * as React from "react";
 
-const STORAGE_PREFIX = "pidash:scheduler-calendar-hidden:";
+import { readStorageItem, storageKey, writeStorageItem, type SeamStorage } from "../../core/platform/storageKeys.js";
+
+const STORAGE_PREFIX = storageKey("scheduler-calendar-hidden:");
 
 export function visibilityStorageKey(workspaceSlug: string, projectId: string): string {
   return `${STORAGE_PREFIX}${workspaceSlug}:${projectId}`;
@@ -23,7 +25,7 @@ export function readHiddenSchedulers(
   if (storage === null) return [];
   let raw: string | null;
   try {
-    raw = storage.getItem(visibilityStorageKey(workspaceSlug, projectId));
+    raw = readStorageItem(storage as SeamStorage, visibilityStorageKey(workspaceSlug, projectId));
   } catch {
     return [];
   }
@@ -45,7 +47,11 @@ export function writeHiddenSchedulers(
 ): void {
   if (storage === null) return;
   try {
-    storage.setItem(visibilityStorageKey(workspaceSlug, projectId), JSON.stringify([...hidden]));
+    writeStorageItem(
+      storage as SeamStorage,
+      visibilityStorageKey(workspaceSlug, projectId),
+      JSON.stringify([...hidden])
+    );
   } catch {
     // A full or blocked storage area leaves the choice in memory only.
   }

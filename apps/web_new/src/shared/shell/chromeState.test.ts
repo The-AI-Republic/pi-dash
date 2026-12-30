@@ -114,16 +114,34 @@ describe("shell chrome state", () => {
   });
 
   it("keys panels independently of each other", () => {
-    expect(sidebarPanelStorageKey("main")).toBe("pidash:sidebar-panel:main");
-    expect(sidebarPanelStorageKey("extended")).toBe("pidash:sidebar-panel:extended");
+    expect(sidebarPanelStorageKey("main")).toBe("opendash:sidebar-panel:main");
+    expect(sidebarPanelStorageKey("extended")).toBe("opendash:sidebar-panel:extended");
     const extended = createSidebarPanelStore("extended");
     extended.getState().setSidebarCollapsed(true);
     extended.getState().setSidebarWidth(340);
     expect(useShellChrome.getState().sidebarCollapsed).toBe(false);
     expect(useShellChrome.getState().sidebarWidth).toBe(SIDEBAR_DEFAULT_WIDTH);
-    expect(globalThis.localStorage.getItem("pidash:sidebar-panel:extended")).toContain('"sidebarWidth":340');
+    expect(globalThis.localStorage.getItem("opendash:sidebar-panel:extended")).toContain('"sidebarWidth":340');
     expect(globalThis.localStorage.getItem(MAIN_KEY)).toBeNull();
-    globalThis.localStorage.removeItem("pidash:sidebar-panel:extended");
+    globalThis.localStorage.removeItem("opendash:sidebar-panel:extended");
+  });
+
+  it("copies a legacy sidebar snapshot on load without deleting the legacy key", () => {
+    const legacyKey = "pidash:sidebar-panel:legacy-check";
+    const newKey = sidebarPanelStorageKey("legacy-check");
+    globalThis.localStorage.setItem(legacyKey, '{"sidebarCollapsed":true,"peekOpen":false,"sidebarWidth":310}');
+    try {
+      expect(loadSidebarPanel("legacy-check")).toEqual({
+        sidebarCollapsed: true,
+        peekOpen: false,
+        sidebarWidth: 310,
+      });
+      expect(globalThis.localStorage.getItem(newKey)).toContain('"sidebarWidth":310');
+      expect(globalThis.localStorage.getItem(legacyKey)).toContain('"sidebarWidth":310');
+    } finally {
+      globalThis.localStorage.removeItem(legacyKey);
+      globalThis.localStorage.removeItem(newKey);
+    }
   });
 
   it("shares one store per panel id, main included", () => {

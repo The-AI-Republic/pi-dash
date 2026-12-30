@@ -14,10 +14,16 @@
 import { cloudSignInHandoffUrl } from "@open-dash/api-client";
 
 import type { ShellSignInApi } from "../../core/platform/index.js";
+import {
+  clearEphemeralStorageItem,
+  readStorageItem,
+  storageKey,
+  type SeamStorage,
+} from "../../core/platform/storageKeys.js";
 import { safeNextPath } from "../../core/session/guards.js";
 
 /** Tab-scoped marker: this tab signed out explicitly (shared with CLOUD-016). */
-export const EXPLICIT_LOGOUT_KEY = "pidash:explicitly-logged-out";
+export const EXPLICIT_LOGOUT_KEY = storageKey("explicitly-logged-out");
 
 /** The provider handoff path, also the card's static (unenhanced) target. */
 export const CLOUD_SIGN_IN_HREF = "/api/auth/sign-in/";
@@ -125,7 +131,7 @@ export function shouldAttemptSilentSignIn(args: {
 export function readExplicitLogout(storage: Pick<Storage, "getItem"> | null): boolean {
   if (storage === null) return false;
   try {
-    return storage.getItem(EXPLICIT_LOGOUT_KEY) === "1";
+    return readStorageItem(storage as SeamStorage, EXPLICIT_LOGOUT_KEY) === "1";
   } catch {
     return false;
   }
@@ -145,7 +151,7 @@ export function markExplicitLogout(storage: Pick<Storage, "setItem"> | null): vo
 export function clearExplicitLogout(storage: Pick<Storage, "removeItem"> | null): void {
   if (storage === null) return;
   try {
-    storage.removeItem(EXPLICIT_LOGOUT_KEY);
+    clearEphemeralStorageItem(storage, EXPLICIT_LOGOUT_KEY);
   } catch {
     // Privacy-restricted contexts have no usable storage; the marker is a convenience.
   }

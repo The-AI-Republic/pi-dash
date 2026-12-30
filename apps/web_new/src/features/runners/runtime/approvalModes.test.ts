@@ -106,6 +106,18 @@ describe("stashApprovalModes", () => {
     expect(runtime.saveApprovalModes).toHaveBeenCalledWith("u1", { r1: "ask", r2: "full_access" });
   });
 
+  it("reads legacy pidash: and pidash-builtin approval modes when stashing, preferring opendash: values", async () => {
+    const runtime = fakeRuntime();
+    globalThis.localStorage.setItem("pidash:chat-approval-mode:pidash-builtin", "ask");
+    globalThis.localStorage.setItem("pidash:chat-approval-mode:r1", "workspace");
+    globalThis.localStorage.setItem(`${APPROVAL_MODE_STORAGE_PREFIX}r1`, "ask");
+    await stashApprovalModes({ account: "u1", runtime });
+    expect(runtime.saveApprovalModes).toHaveBeenCalledWith("u1", {
+      "opendash-builtin": "ask",
+      r1: "ask",
+    });
+  });
+
   it("skips the host call when no modes are stored", async () => {
     const runtime = fakeRuntime();
     globalThis.localStorage.setItem("unrelated", "ask");
@@ -121,6 +133,13 @@ describe("stashApprovalModes", () => {
     const nullValue = fakeStorage({}, [`${APPROVAL_MODE_STORAGE_PREFIX}r1`]);
     await stashApprovalModes({ account: "u1", runtime, storage: nullValue });
     expect(runtime.saveApprovalModes).not.toHaveBeenCalled();
+  });
+
+  it("restores legacy host pidash-builtin approval modes under the Open Dash key", async () => {
+    const runtime = fakeRuntime();
+    vi.mocked(runtime.loadApprovalModes).mockResolvedValue({ "pidash-builtin": "ask" });
+    await restoreApprovalModes({ account: "u1", runtime });
+    expect(globalThis.localStorage.getItem(`${APPROVAL_MODE_STORAGE_PREFIX}opendash-builtin`)).toBe("ask");
   });
 
   it("does nothing without any storage", async () => {
@@ -151,6 +170,13 @@ describe("restoreApprovalModes", () => {
     expect(globalThis.localStorage.getItem(`${APPROVAL_MODE_STORAGE_PREFIX}r1`)).toBe("ask");
     expect(globalThis.localStorage.getItem(`${APPROVAL_MODE_STORAGE_PREFIX}r2`)).toBe("full_access");
     expect(globalThis.localStorage.getItem(`${APPROVAL_MODE_STORAGE_PREFIX}r3`)).toBeNull();
+  });
+
+  it("restores legacy host pidash-builtin approval modes under the Open Dash key", async () => {
+    const runtime = fakeRuntime();
+    vi.mocked(runtime.loadApprovalModes).mockResolvedValue({ "pidash-builtin": "ask" });
+    await restoreApprovalModes({ account: "u1", runtime });
+    expect(globalThis.localStorage.getItem(`${APPROVAL_MODE_STORAGE_PREFIX}opendash-builtin`)).toBe("ask");
   });
 
   it("does nothing without any storage", async () => {
