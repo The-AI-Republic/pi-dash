@@ -4,6 +4,7 @@
 //! callers move onto the typed operations. The re-exports below keep the
 //! existing `operations::*` paths and every SDK path unchanged.
 
+pub mod actor;
 pub mod legacy;
 
 pub use legacy::comments;
