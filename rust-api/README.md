@@ -92,9 +92,11 @@ and transaction access (`Entity::`, `ActiveModel`, `sea_orm_connection(`,
 `TxConn::new(`, `.begin()`, `sqlx::query`); direct `pidash_services::domain`
 access; direct calls to `pidash_services::read` loaders (naming a type from
 `read::` is allowed); and `pidash_storage::`, `pidash_db::redis::` or task
-enqueue calls. It also tracks as one total the per-file plumbing helpers
-(`struct Denial` / `enum Denial`, `fn pool_of`, `fn actor`, `fn preamble`)
-and role-constant definitions. The counts are compared with
+enqueue calls. It also tracks as one total, across every production file
+under `crates/api/src` (including `surface/`, `middleware/`, `startup/` and
+`ops/`), the per-file plumbing helpers (`struct Denial` / `enum Denial`,
+`fn pool_of`, `fn actor`, `fn preamble`) and role-constant definitions. The
+counts are compared with
 `scripts/layering_allowlist.txt` and may only fall: lowering an entry or
 adding a file off the allowlist fails, and a handler file not on the
 allowlist must have zero of every rule. The two rules for
