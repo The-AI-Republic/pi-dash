@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Chat composer (NEWFRONT-549 RUN-032, messaging NEWFRONT-551 RUN-027/030).
@@ -14,7 +14,7 @@
 import { Mic, Send, Square } from "lucide-react";
 import * as React from "react";
 
-import { Button, cn } from "@pidash/kit";
+import { Button, cn } from "@open-dash/kit";
 
 import { appendDictation, useDictation } from "../../../shared/dictation/index.js";
 

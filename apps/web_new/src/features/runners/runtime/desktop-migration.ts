@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Moving this computer from older builds' private daemons to the shared one
@@ -30,7 +30,7 @@
 // where it stopped (the merge is idempotent for the same target, and a project
 // the daemon already runs the engine for is not added twice).
 
-import { getRunner, mergeDevMachineInto, type ApiClient } from "@pidash/api-client";
+import { getRunner, mergeDevMachineInto, type ApiClient } from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,

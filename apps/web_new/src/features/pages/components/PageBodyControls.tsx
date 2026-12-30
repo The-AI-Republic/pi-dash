@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page body interaction surfaces (parity/specs/pages.md §6.1–§6.4,
@@ -7,7 +7,7 @@
 // bubble. They render beside the editor and only call the command handle,
 // so the editor itself stays about the document.
 
-import { Avatar } from "@pidash/kit";
+import { Avatar } from "@open-dash/kit";
 import {
   AlignCenter,
   AlignLeft,

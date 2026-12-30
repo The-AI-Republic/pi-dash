@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { Issue, ProjectDetail, TransportInit } from "@pidash/api-client";
+import type { Issue, ProjectDetail, TransportInit } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -671,8 +671,9 @@ describe("SidebarProperties", () => {
       queryClient
     );
     const labels = screen.getAllByRole("group").map((group) => group.getAttribute("aria-labelledby") ?? "");
-    expect(labels.length).toBe(9);
+    expect(labels.length).toBe(10);
     for (const text of [
+      "Agent run",
       "State",
       "Assignees",
       "Runs on",
@@ -685,8 +686,116 @@ describe("SidebarProperties", () => {
     ]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
+    const groups = screen.getAllByRole("group");
+    expect(groups[0]).toHaveTextContent("Agent run");
     await waitFor(() => expect(row("Created by")).toHaveTextContent("Ada L"));
     expect(within(row("Created by")).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers rework on the finished issue and moves it to In Progress", async () => {
+    const { queryClient, writes } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture()}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    // The lazy row mounts behind a same-label placeholder; poll a fresh
+    // query so the assertion lands on the settled control.
+    await waitFor(() => expect(within(row("Agent run")).getByRole("button", { name: "Rework" })).toBeEnabled());
+    const rework = within(row("Agent run")).getByRole("button", { name: "Rework" });
+    expect(rework.className).toContain("bg-(--accent)");
+    fireEvent.click(rework);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ state_id: STARTED_STATE });
+  });
+
+  it("offers an extra run for an issue that already runs", async () => {
+    const { queryClient } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture({ state_id: STARTED_STATE })}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    await waitFor(() =>
+      expect(within(row("Agent run")).getByRole("button", { name: "Start Extra Run" })).toBeEnabled()
+    );
+  });
+
+  it("offers a fresh start for an issue outside every running state", async () => {
+    const { queryClient, writes } = harness();
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture({ state_id: null })}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    await waitFor(() => expect(within(row("Agent run")).getByRole("button", { name: "Start Run" })).toBeEnabled());
+    fireEvent.click(within(row("Agent run")).getByRole("button", { name: "Start Run" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ state_id: STARTED_STATE });
+  });
+
+  it("keeps the run row inert without a workspace, standing, or policy", async () => {
+    const cases: Array<{ workspaceId?: string | null; editable?: boolean; canRun?: boolean }> = [
+      { workspaceId: null },
+      { editable: false },
+      { canRun: false },
+    ];
+    for (const props of cases) {
+      const { queryClient } = harness();
+      const { unmount } = wrap(
+        <SidebarProperties
+          workspaceSlug={SLUG}
+          workspaceId={props.workspaceId === undefined ? WORKSPACE_ID : props.workspaceId}
+          projectId={PROJECT}
+          issue={issueFixture()}
+          project={projectFixture()}
+          editable={props.editable ?? true}
+          canRun={props.canRun ?? true}
+        />,
+        queryClient
+      );
+      const found = await within(row("Agent run")).findByRole("button", { name: "Rework" });
+      expect(found).toBeDisabled();
+      unmount();
+    }
+  });
+
+  it("holds a placeholder while the states read is failing", () => {
+    const { queryClient } = harness({ statesStatus: 500 });
+    wrap(
+      <SidebarProperties
+        workspaceSlug={SLUG}
+        workspaceId={WORKSPACE_ID}
+        projectId={PROJECT}
+        issue={issueFixture()}
+        project={projectFixture()}
+        editable
+        canRun
+      />,
+      queryClient
+    );
+    expect(within(row("Agent run")).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("mounts the worklog section in cloud", async () => {
@@ -778,7 +887,7 @@ describe("SidebarProperties", () => {
       queryClient
     );
     expect(screen.queryByText("Created by")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("group")).toHaveLength(8);
+    expect(screen.getAllByRole("group")).toHaveLength(9);
   });
 
   it("masks an intake-bot creator in the row", async () => {
@@ -1142,7 +1251,7 @@ describe("SidebarProperties", () => {
     );
     // Runner is the only executor: a legacy value never renders an agent.
     await waitFor(() => expect(within(row("Runs on")).getByRole("button")).toHaveTextContent("WEB_pod_a"));
-    expect(screen.queryByText(/Pi Dash Cloud Agent|Pi Dash Agent/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Open Dash Cloud Agent|Open Dash Agent/)).not.toBeInTheDocument();
   });
 
   it("names the current state before the picker opens", async () => {
@@ -1218,7 +1327,7 @@ describe("SidebarProperties", () => {
     fireEvent.click(within(row("Runs on")).getByRole("button"));
     await screen.findByRole("option", { name: /WEB_pod_b/ });
     // No executor rows: Runner is the only executor.
-    expect(screen.queryByRole("option", { name: /Pi Dash Cloud Agent/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Open Dash Cloud Agent/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("option", { name: /WEB_pod_b/ }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]!.body).toEqual({

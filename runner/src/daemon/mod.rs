@@ -6,6 +6,7 @@ pub mod observability;
 pub mod pidash_agent_ops;
 pub(crate) mod pidash_agent_reconcile;
 pub mod process_guard;
+pub mod readiness;
 pub mod receipt;
 pub mod reconnect_triggers;
 mod run_event_mirror;
@@ -28,7 +29,7 @@ pub struct Options {
 }
 
 pub async fn run(config: Config, creds: Credentials, paths: Paths, opts: Options) -> Result<()> {
-    // Keep the first successfully resolved Pi Dash Agent path for the life of
+    // Keep the first successfully resolved Open Dash Agent path for the life of
     // this process (`crate::pidash_agent::locate::resolved`), so a `pidash update`
     // that installs a newer engine never swaps the binary under a run.
     if let Err(crate::pidash_agent::locate::LocateError::NotInstalled { .. }) =
@@ -40,6 +41,11 @@ pub async fn run(config: Config, creds: Credentials, paths: Paths, opts: Options
             config.engine.clone(),
         ));
     }
+    // Every agent run's `pidash` resolves to this daemon binary
+    // (NEWPIDASH-363): `<data_dir>/runtime/bin/pidash` symlinks here and is
+    // recreated on every start so it follows self-updates. Runs re-ensure it
+    // too (see `Supervisor::handle_assign`), so a deleted pin heals itself.
+    crate::util::shell::ensure_daemon_pidash_link(&paths.data_dir);
     // Desktop/package-manager installs have no cargo-dist receipt. They
     // still need discovery when the engine is installed after service start.
     let discovery = tokio::spawn(crate::pidash_agent::locate::discover_missing());

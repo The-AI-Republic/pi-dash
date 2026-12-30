@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Palette server search (shell spec, SHELL-084/085/093). Both palette
@@ -8,7 +8,7 @@
 // render as empty — this module never throws past the query boundary.
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { searchWorkspace, type ApiClient, type SearchEntity, type SearchResults } from "@pidash/api-client";
+import { searchWorkspace, type ApiClient, type SearchEntity, type SearchResults } from "@open-dash/api-client";
 import * as React from "react";
 
 import { workspaceScope } from "../../core/query/client.js";

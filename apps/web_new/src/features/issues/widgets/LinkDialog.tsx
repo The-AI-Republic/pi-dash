@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add/edit external link (parity/specs/issues.md §15, ISS-185). One form
@@ -8,8 +8,8 @@
 
 import * as React from "react";
 
-import { Button, Dialog, Input } from "@pidash/kit";
-import type { IssueLink } from "@pidash/api-client";
+import { Button, Dialog, Input } from "@open-dash/kit";
+import type { IssueLink } from "@open-dash/api-client";
 
 import { normalizeLinkUrl } from "./api.js";
 

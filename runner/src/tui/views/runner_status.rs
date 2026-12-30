@@ -694,8 +694,10 @@ mod tests {
             cursor_agent: Default::default(),
             openclaw: Default::default(),
             grok: Default::default(),
+            antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -737,6 +739,7 @@ mod tests {
             disconnect_reason: None,
             cloud_deleted_confirmations: 0,
             workspace_signed_out: false,
+            readiness: None,
             observability: None,
         }
     }

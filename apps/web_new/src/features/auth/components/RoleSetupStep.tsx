@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Role-selection onboarding step (AUTH-032). One fixed-list role is
@@ -6,7 +6,7 @@
 // self-managed instances. A failed save toasts but still advances.
 // Written from parity/specs/auth.md.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useProfile } from "../../../core/session/index.js";
@@ -51,7 +51,7 @@ export function RoleSetupStep({ onAdvance }: RoleSetupStepProps): React.ReactEle
         <h1 id="role-heading" className="text-h2 text-(--text)">
           What&apos;s your role?
         </h1>
-        <p className="text-body text-(--text-muted)">Pick the closest match so Pi Dash fits how you work.</p>
+        <p className="text-body text-(--text-muted)">Pick the closest match so Open Dash fits how you work.</p>
       </div>
 
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-(--space-4)">

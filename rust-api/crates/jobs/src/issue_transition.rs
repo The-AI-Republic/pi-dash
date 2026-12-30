@@ -23,7 +23,12 @@
 //! own transaction and locks the same ticker row — a held lock would
 //! deadlock the request. Autocommit per ticker statement mirrors Django's
 //! own separate `reconcile` atomic (which commits before preflight) and
-//! the shipped v1 ticker seam (PIDASHCONV-856).
+//! the shipped v1 ticker seam (PIDASHCONV-856). To serialize concurrent
+//! transition follow-ups on the same issue — including when no ticker row
+//! exists yet (`OPENDASH-513`) — [`LiveTransitionSeam::lock_issue_transition`]
+//! takes a transaction-scoped `pg_advisory_xact_lock` on `fire_transition`'s
+//! `tx`, which does not contend with the row locks `LivePreflight` takes on
+//! its separate transaction.
 //!
 //! Post-commit work mirrors `_create_and_dispatch_run`'s `on_commit` drain
 //! (`creation.py:148-152`): dispatch each created run, drain a pod for a
@@ -316,6 +321,7 @@ where
         creator_id: Uuid,
         pod_id: Uuid,
         triggered_by: &str,
+        preserve_state: bool,
     ) -> Result<bool, CreationError> {
         let Some(deps) = self.deps.take() else {
             return Err(CreationError::Db(
@@ -332,6 +338,7 @@ where
             Some(creator_id),
             pod_id,
             triggered_by,
+            preserve_state,
         )
         .await
         .map_err(|error| CreationError::Db(error.to_string()))?;
@@ -650,6 +657,13 @@ where
             .await
             .map_err(Self::db_orm)?;
         Ok(row.and_then(|row| row.state_id))
+    }
+
+    async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError> {
+        // Executed on `self.store`'s transaction (`fire_transition`'s `tx`),
+        // so `pg_advisory_xact_lock` holds until commit/rollback without
+        // contending with `LivePreflight`'s separate-tx row locks.
+        self.store.lock_issue_transition(issue_id).await
     }
 
     async fn queued_follow_up(&mut self, issue_id: Uuid) -> Result<Option<RunView>, CreationError> {
@@ -1109,5 +1123,87 @@ mod ticker_orch_orm_tests {
         let inner = sqlx::Error::RowNotFound;
         let err = sea_orm::DbErr::Query(sea_orm::RuntimeErr::SqlxError(inner));
         assert_eq!(orm_error_text(err), sqlx::Error::RowNotFound.to_string());
+    }
+
+    /// Live Postgres proof for `OPENDASH-513`: two concurrent transactions
+    /// taking `transition_lock_stmt(issue_id)` serialize strictly, and the
+    /// waiter unblocks only after the first commits. Skips when
+    /// `DATABASE_URL` is unset.
+    #[tokio::test]
+    async fn live_transition_advisory_lock_serializes_two_transactions() {
+        use sea_orm::ConnectionTrait;
+
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping live-db test: DATABASE_URL is not set");
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(3)
+            .connect(&url)
+            .await
+            .expect("connect to scratch DATABASE_URL");
+
+        let issue_id = Uuid::new_v4();
+        let stmt = crate::orchestration::scheduler_dispatch::transition_lock_stmt(issue_id);
+        let statement = sea_orm::DbBackend::Postgres.build(&stmt);
+
+        let mut tx1 = Transaction::begin(&pool).await.expect("begin tx1");
+        pidash_db::orm_tx::TxConn::new(tx1.inner())
+            .execute(statement.clone())
+            .await
+            .expect("tx1 acquires advisory lock");
+
+        let waiter_acquired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let waiter_acquired_bg = std::sync::Arc::clone(&waiter_acquired);
+        let waiter_started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let waiter_started_bg = std::sync::Arc::clone(&waiter_started);
+        let pool_bg = pool.clone();
+
+        let waiter = tokio::spawn(async move {
+            let mut tx2 = Transaction::begin(&pool_bg).await.expect("begin tx2");
+            waiter_started_bg.notify_one();
+            pidash_db::orm_tx::TxConn::new(tx2.inner())
+                .execute(statement)
+                .await
+                .expect("tx2 acquires advisory lock after tx1 commits");
+            waiter_acquired_bg.store(true, std::sync::atomic::Ordering::SeqCst);
+            tx2.commit().await.expect("commit tx2");
+        });
+
+        waiter_started.notified().await;
+        // Confirm tx2 is actually waiting on our advisory lock in pg_locks
+        // (deterministic DB state check — no sleep).
+        let key = pidash_services::orchestration::entries::transition_advisory_lock_key(issue_id);
+        loop {
+            // raw-sql: pg_locks catalog probe in live test
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS( \
+                    SELECT 1 FROM pg_locks \
+                    WHERE locktype = 'advisory' \
+                      AND objsubid = 1 \
+                      AND NOT granted \
+                      AND ((classid::bigint << 32) | objid::bigint) = $1 \
+                )",
+            )
+            .bind(key)
+            .fetch_one(&pool)
+            .await
+            .expect("query pg_locks");
+            if waiting {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !waiter_acquired.load(std::sync::atomic::Ordering::SeqCst),
+            "tx2 must block while tx1 holds the advisory lock"
+        );
+
+        tx1.commit().await.expect("commit tx1");
+        waiter.await.expect("waiter joins");
+        assert!(
+            waiter_acquired.load(std::sync::atomic::Ordering::SeqCst),
+            "tx2 must proceed once tx1 commits"
+        );
     }
 }

@@ -1,14 +1,14 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Runs presentation helpers (NEWFRONT-545). Pure functions keep the
 // view code small and give the diagnostics, executor labels, transcript
 // narration and page parsing one tested definition each.
 
-import type { BadgeTone } from "@pidash/kit";
+import type { BadgeTone } from "@open-dash/kit";
 
 export { parseRunsPage, runsHref, runsPageSearch } from "./runsPage.js";
-import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@pidash/api-client";
+import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/api-client";
 
 import { PIDASH_AGENT_NAME, isPidashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
 

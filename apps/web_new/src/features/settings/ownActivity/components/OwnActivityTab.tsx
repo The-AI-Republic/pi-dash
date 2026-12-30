@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Own-history tab (parity/specs/profile.md §7, PROF-019). Lists the
@@ -7,7 +7,7 @@
 // further page exists; a member with no history sees an illustration
 // that follows the light or dark mode currently applied.
 
-import { Button, EmptyState, Spinner } from "@pidash/kit";
+import { Button, EmptyState, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
 import { useMe } from "../../../../core/session/index.js";

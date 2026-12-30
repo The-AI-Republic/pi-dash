@@ -20,7 +20,7 @@ pub struct Config {
     /// missing means "fall back to environment variables".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli: Option<CliSection>,
-    /// `[engine]`: the Pi Dash Agent engine. Empty (and not written) unless
+    /// `[engine]`: the Open Dash Agent engine. Empty (and not written) unless
     /// a developer overrides the engine binary.
     #[serde(default, skip_serializing_if = "PidashAgentSection::is_default")]
     pub engine: PidashAgentSection,
@@ -111,7 +111,7 @@ impl AuthEventReason {
 /// Top-level `[engine]` table (`src/engine/locate.rs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PidashAgentSection {
-    /// Development override for the Pi Dash Agent executable, e.g. a local
+    /// Development override for the Open Dash Agent executable, e.g. a local
     /// Codex build. When set it must exist; the installed
     /// `engine/<version>/` layouts next to `pidash` are then not searched.
     /// A leading `~/` is expanded.
@@ -598,6 +598,12 @@ pub struct RunnerConfig {
     /// parse. Only consulted when `agent.kind == grok`.
     #[serde(default)]
     pub grok: GrokSection,
+    /// Antigravity settings. Missing section falls back to
+    /// `AntigravitySection::default()` so existing `config.toml` files
+    /// (written before Antigravity support) still parse. Only consulted when
+    /// `agent.kind == antigravity`.
+    #[serde(default)]
+    pub antigravity: AntigravitySection,
     /// Muse Code settings. Missing section falls back to
     /// `MuseCodeSection::default()` so existing `config.toml` files (written
     /// before Muse Code support) still parse. Only consulted when
@@ -608,11 +614,17 @@ pub struct RunnerConfig {
     /// a minimal `config.toml` doesn't have to spell out every knob.
     #[serde(default)]
     pub approval_policy: ApprovalPolicySection,
+    /// What the runner does with its runs' pull requests
+    /// (`[runner.pull_requests]`). A runner serves one project, so this is
+    /// the project's setting on this machine. Missing section → defaults;
+    /// the default is not written back, so existing files stay unchanged.
+    #[serde(default, skip_serializing_if = "PullRequestSection::is_default")]
+    pub pull_requests: PullRequestSection,
 }
 
 impl RunnerConfig {
     /// The default model configured for this runner's agent, if any. The
-    /// Pi Dash Agent's model comes from Pi Dash, so it has none here.
+    /// Open Dash Agent's model comes from Open Dash, so it has none here.
     pub fn configured_model(&self) -> Option<&str> {
         match self.agent.kind {
             AgentKind::Codex => self.codex.model_default.as_deref(),
@@ -620,6 +632,7 @@ impl RunnerConfig {
             AgentKind::CursorAgent => self.cursor_agent.model_default.as_deref(),
             AgentKind::OpenClaw => self.openclaw.model_default.as_deref(),
             AgentKind::Grok => self.grok.model_default.as_deref(),
+            AgentKind::Antigravity => self.antigravity.model_default.as_deref(),
             AgentKind::MuseCode => self.muse_code.model_default.as_deref(),
             AgentKind::PidashAgent => None,
         }
@@ -647,7 +660,7 @@ impl RunnerConfig {
         }
     }
 
-    /// The model slot of `kind`'s section (the Pi Dash Agent has none).
+    /// The model slot of `kind`'s section (the Open Dash Agent has none).
     pub fn model_slot_mut(&mut self, kind: AgentKind) -> Option<&mut Option<String>> {
         match kind {
             AgentKind::Codex => Some(&mut self.codex.model_default),
@@ -655,6 +668,7 @@ impl RunnerConfig {
             AgentKind::CursorAgent => Some(&mut self.cursor_agent.model_default),
             AgentKind::OpenClaw => Some(&mut self.openclaw.model_default),
             AgentKind::Grok => Some(&mut self.grok.model_default),
+            AgentKind::Antigravity => Some(&mut self.antigravity.model_default),
             AgentKind::MuseCode => Some(&mut self.muse_code.model_default),
             AgentKind::PidashAgent => None,
         }
@@ -672,7 +686,7 @@ pub struct CodexSection {
     /// Managed-runner only: private `CODEX_HOME` this runner's agent uses.
     ///
     /// When set, the daemon exports it for the agent process so the bundled
-    /// engine reads Pi Dash's configuration instead of `~/.codex`, and the
+    /// engine reads Open Dash's configuration instead of `~/.codex`, and the
     /// user's own Codex install (if any) is neither read nor written. `None`
     /// for user-enrolled runners, which keeps their behaviour byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -750,11 +764,15 @@ pub enum AgentKind {
     /// xAI Grok via its native ACP server (`grok agent stdio`), which the
     /// runner drives directly over the Agent Client Protocol.
     Grok,
+    /// Google Antigravity via its native ACP server (`agy acp`), which the
+    /// runner drives directly over the Agent Client Protocol (shared driver
+    /// with Grok, `crate::acp`).
+    Antigravity,
     /// Meta Muse Code via its headless one-shot mode
     /// (`muse exec --json --prompt-file <PATH>`), whose JSONL event stream the
     /// runner drives one turn per subprocess.
     MuseCode,
-    /// Pi Dash Agent (`pidash-agent-engine`, the open-source Codex
+    /// Open Dash Agent (`pidash-agent-engine`, the open-source Codex
     /// shipped with the CLI; design §5). Driven by the Codex driver; the
     /// daemon supplies the binary, a private `CODEX_HOME` and the model
     /// token itself, so the block holds no paths. Pinned (P6): the
@@ -775,8 +793,9 @@ impl AgentKind {
             AgentKind::CursorAgent => "Cursor",
             AgentKind::OpenClaw => "OpenClaw",
             AgentKind::Grok => "Grok",
+            AgentKind::Antigravity => "Antigravity",
             AgentKind::MuseCode => "Muse Code",
-            AgentKind::PidashAgent => "Pi Dash Agent",
+            AgentKind::PidashAgent => "Open Dash Agent",
         }
     }
 
@@ -795,13 +814,16 @@ impl AgentKind {
             // Grok is its own ACP server (`grok agent stdio`), so the runner
             // invokes `grok` directly.
             AgentKind::Grok => "grok",
+            // Antigravity is its own ACP server (`agy acp`), so the runner
+            // invokes `agy` directly.
+            AgentKind::Antigravity => "agy",
             // Muse Code ships as the `muse` CLI; the runner drives `muse exec`.
             AgentKind::MuseCode => "muse",
             AgentKind::PidashAgent => crate::pidash_agent::ENGINE_BINARY_NAME,
         }
     }
 
-    /// The `agent_versions` map key (wire: `engine` for the Pi Dash
+    /// The `agent_versions` map key (wire: `engine` for the Open Dash
     /// Agent, section 8). Replaces the `format!("{:?}", kind)` probe
     /// so the key stays `engine` after the variant rename.
     pub fn as_str(self) -> &'static str {
@@ -811,6 +833,7 @@ impl AgentKind {
             AgentKind::CursorAgent => "cursoragent",
             AgentKind::OpenClaw => "openclaw",
             AgentKind::Grok => "grok",
+            AgentKind::Antigravity => "antigravity",
             AgentKind::MuseCode => "musecode",
             AgentKind::PidashAgent => "engine",
         }
@@ -826,6 +849,7 @@ impl AgentKind {
             AgentKind::CursorAgent => "https://cursor.com/download",
             AgentKind::OpenClaw => "https://github.com/openclaw/acpx",
             AgentKind::Grok => "https://x.ai/cli",
+            AgentKind::Antigravity => "https://antigravity.google/docs/getting-started/",
             AgentKind::MuseCode => "https://developer.meta.com/ai/products/muse-code/",
             AgentKind::PidashAgent => "https://github.com/The-AI-Republic/pi-dash",
         }
@@ -867,6 +891,16 @@ impl AgentKind {
                 windows: Some("irm 'https://cursor.com/install?win32=true' | iex"),
                 doc_url: "https://cursor.com/docs/cli/installation",
             }),
+            // Antigravity CLI — https://antigravity.google/docs/getting-started/
+            // (CLI tab). The unix installer was verified by running it on the
+            // dev box (installs `agy` 1.5.15 to `~/.local/bin`); the Windows
+            // `install.cmd` variant is documented on the same page but was not
+            // executed here, so Windows keeps the open-install-page fallback.
+            AgentKind::Antigravity => Some(AgentInstaller {
+                unix: Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+                windows: None,
+                doc_url: "https://antigravity.google/docs/getting-started/",
+            }),
             // OpenClaw (acpx), Grok, and Muse Code do not (yet) publish a
             // verified official one-line installer, so we keep the
             // open-install-page fallback for these agents rather than guess a
@@ -890,8 +924,11 @@ impl AgentKind {
             AgentKind::CursorAgent => Some("cursor-agent login  (or set CURSOR_API_KEY)"),
             AgentKind::OpenClaw => None,
             AgentKind::Grok => Some("set XAI_API_KEY  (or run `grok` and log in)"),
+            AgentKind::Antigravity => {
+                Some("run `agy` and sign in  (or `agy acp --login` over SSH)")
+            }
             AgentKind::MuseCode => Some("set META_API_KEY"),
-            AgentKind::PidashAgent => Some("pidash login --engine"),
+            AgentKind::PidashAgent => Some("opendash login --engine"),
         }
     }
 }
@@ -1030,6 +1067,31 @@ impl Default for GrokSection {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AntigravitySection {
+    /// The `agy` CLI binary the runner spawns as an ACP server (`agy acp`
+    /// with the Antigravity flags). Per-field default so a partial
+    /// `[antigravity]` block (e.g. only `model_default`) still parses
+    /// without spelling out `binary = "agy"`.
+    #[serde(default = "default_agy_binary")]
+    pub binary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_default: Option<String>,
+}
+
+fn default_agy_binary() -> String {
+    "agy".to_string()
+}
+
+impl Default for AntigravitySection {
+    fn default() -> Self {
+        Self {
+            binary: default_agy_binary(),
+            model_default: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MuseCodeSection {
     /// The `muse` CLI binary the runner drives as `muse exec --json`. Per-field
     /// default so a partial `[muse_code]` block (e.g. only `model_default`)
@@ -1088,6 +1150,35 @@ impl Default for ApprovalPolicySection {
                 "git branch".into(),
             ],
             denylist_commands: vec!["rm -rf /".into(), "git push".into(), "sudo".into()],
+        }
+    }
+}
+
+/// `[runner.pull_requests]` (PDASHOSS01-436).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestSection {
+    /// When a run finishes its work (`pidash run finish --result done`) and
+    /// the issue moves to review, test or completed, mark the run's draft
+    /// pull requests ready for review. Default on: reviewers and merge
+    /// bots skip drafts. Off leaves drafts alone.
+    #[serde(default = "default_mark_ready_on_finish")]
+    pub mark_ready_on_finish: bool,
+}
+
+fn default_mark_ready_on_finish() -> bool {
+    true
+}
+
+impl PullRequestSection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for PullRequestSection {
+    fn default() -> Self {
+        Self {
+            mark_ready_on_finish: default_mark_ready_on_finish(),
         }
     }
 }
@@ -1393,7 +1484,7 @@ impl std::fmt::Display for ConfigError {
             ),
             ConfigError::IncompleteManagedCodex { runner, missing } => write!(
                 f,
-                "configuration error: runner {runner:?} sets some managed Codex                  fields but is missing {missing}. These are written together by                  the Pi Dash desktop app; a partial set means the config was                  hand-edited or a write was interrupted. Re-open the project in                  Pi Dash Desktop to rewrite it."
+                "configuration error: runner {runner:?} sets some managed Codex                  fields but is missing {missing}. These are written together by                  the Open Dash desktop app; a partial set means the config was                  hand-edited or a write was interrupted. Re-open the project in                  Open Dash Desktop to rewrite it."
             ),
             ConfigError::InvalidAgentWatchdog {
                 unhealthy_after_hours,
@@ -1434,8 +1525,10 @@ mod tests {
             cursor_agent: Default::default(),
             openclaw: Default::default(),
             grok: Default::default(),
+            antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -1717,6 +1810,10 @@ mod tests {
             GrokSection::default().binary
         );
         assert_eq!(
+            AgentKind::Antigravity.default_binary(),
+            AntigravitySection::default().binary
+        );
+        assert_eq!(
             AgentKind::MuseCode.default_binary(),
             MuseCodeSection::default().binary
         );
@@ -1732,6 +1829,7 @@ mod tests {
             AgentKind::CursorAgent,
             AgentKind::OpenClaw,
             AgentKind::Grok,
+            AgentKind::Antigravity,
             AgentKind::MuseCode,
         ] {
             let url = kind.install_page_url();
@@ -1752,6 +1850,7 @@ mod tests {
             "chatgpt.com",
             "learn.chatgpt.com",
             "cursor.com",
+            "antigravity.google",
             "@openai/codex", // npm package name, not a URL host
         ];
         for kind in [
@@ -1760,6 +1859,7 @@ mod tests {
             AgentKind::CursorAgent,
             AgentKind::OpenClaw,
             AgentKind::Grok,
+            AgentKind::Antigravity,
             AgentKind::MuseCode,
         ] {
             let Some(installer) = kind.official_installer() else {
@@ -1791,12 +1891,13 @@ mod tests {
 
     #[test]
     fn agents_with_verified_installers_have_them_others_fall_back() {
-        // The three agents whose vendor scripts we verified must expose an
+        // The agents whose vendor scripts we verified must expose an
         // installer; the rest deliberately return None so `runner add` keeps
         // the open-install-page fallback.
         assert!(AgentKind::ClaudeCode.official_installer().is_some());
         assert!(AgentKind::Codex.official_installer().is_some());
         assert!(AgentKind::CursorAgent.official_installer().is_some());
+        assert!(AgentKind::Antigravity.official_installer().is_some());
         assert!(AgentKind::OpenClaw.official_installer().is_none());
         assert!(AgentKind::Grok.official_installer().is_none());
         assert!(AgentKind::MuseCode.official_installer().is_none());
@@ -1825,6 +1926,7 @@ mod tests {
             AgentKind::ClaudeCode,
             AgentKind::Codex,
             AgentKind::CursorAgent,
+            AgentKind::Antigravity,
         ] {
             assert!(
                 kind.post_install_login_hint().is_some(),
@@ -1918,7 +2020,7 @@ mod tests {
             }
             // And the message must tell the operator what to do about it.
             assert!(
-                err.to_string().contains("Pi Dash Desktop"),
+                err.to_string().contains("Open Dash Desktop"),
                 "message should point at the app that owns this config: {err}"
             );
         }
@@ -1954,6 +2056,28 @@ mod tests {
             Some(Path::new("/app/managed/runtime/model.token"))
         );
         assert_eq!(codex.binary, "/app/bin/pidash-agent-engine");
+    }
+
+    #[test]
+    fn pull_requests_section_defaults_on_and_turns_off_per_runner() {
+        // PDASHOSS01-436: missing section → mark ready on finish; the
+        // default is not written back; `false` survives a round trip.
+        let cfg = config_with(vec![runner("manual", "/work/manual")]);
+        let text = toml::to_string(&cfg).expect("serialise");
+        assert!(
+            !text.contains("pull_requests"),
+            "unexpected key in:\n{text}"
+        );
+        let back: Config = toml::from_str(&text).expect("deserialise");
+        assert!(back.runners[0].pull_requests.mark_ready_on_finish);
+
+        let mut off = config_with(vec![runner("manual", "/work/manual")]);
+        off.runners[0].pull_requests.mark_ready_on_finish = false;
+        let text = toml::to_string(&off).expect("serialise");
+        assert!(text.contains("[runner.pull_requests]"), "{text}");
+        assert!(text.contains("mark_ready_on_finish = false"), "{text}");
+        let back: Config = toml::from_str(&text).expect("deserialise");
+        assert!(!back.runners[0].pull_requests.mark_ready_on_finish);
     }
 
     #[test]

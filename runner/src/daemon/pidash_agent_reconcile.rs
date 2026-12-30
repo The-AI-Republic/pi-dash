@@ -252,6 +252,7 @@ impl RunnerSpawnCtx {
             machine_token_minted: false,
             // The server row already exists: nothing here created it.
             created: Some(false),
+            dev_machine_id: None,
         };
         let applied = apply_enroll_response(
             &self.paths,
@@ -359,8 +360,10 @@ mod tests {
             cursor_agent: Default::default(),
             openclaw: Default::default(),
             grok: Default::default(),
+            antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -390,8 +393,12 @@ mod tests {
             },
             &[],
         );
-        ctx.engine =
-            crate::pidash_agent::manager::PidashAgentManager::new(Some(url), paths.clone(), tokens, None);
+        ctx.engine = crate::pidash_agent::manager::PidashAgentManager::new(
+            Some(url),
+            paths.clone(),
+            tokens,
+            None,
+        );
         ctx
     }
 
@@ -713,6 +720,7 @@ mod tests {
             machine_token: None,
             machine_token_minted: false,
             created: None,
+            dev_machine_id: None,
         };
         apply_enroll_response(
             &paths,

@@ -1,4 +1,4 @@
-// Tests for the pidash skill package: the installer, and that the skill's
+// Tests for the opendash skill package: the installer, and that the skill's
 // documentation only names `pidash` commands the CLI source actually defines.
 //
 // Run with `npm test` from `skill/` (Node's built-in test runner, no deps).
@@ -12,10 +12,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SKILL_PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SKILL_DIR = join(SKILL_PKG_DIR, "pidash");
+const SKILL_DIR = join(SKILL_PKG_DIR, "opendash");
 const INSTALLER = join(SKILL_PKG_DIR, "install.mjs");
 const CLI_SRC_DIR = resolve(SKILL_PKG_DIR, "..", "runner", "src", "cli");
-const SKILL_DOCS = [join(SKILL_DIR, "SKILL.md"), join(SKILL_DIR, "references", "pidash-workflows.md")];
+const SKILL_DOCS = [join(SKILL_DIR, "SKILL.md")];
 
 function runInstaller(args, homes) {
   return spawnSync(process.execPath, [INSTALLER, ...args], {
@@ -39,13 +39,34 @@ test("--all installs the skill into both agents", () => {
 
     assert.equal(result.status, 0, result.stderr);
     for (const home of [homes.claude, homes.codex]) {
-      const installed = join(home, "skills", "pidash");
+      const installed = join(home, "skills", "opendash");
       assert.equal(
         readFileSync(join(installed, "SKILL.md"), "utf8"),
         readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8")
       );
-      assert.ok(existsSync(join(installed, "references", "pidash-workflows.md")));
+      // NEWPIDASH-320: the workflows reference is deleted; the thin skill
+      // points at `pidash docs` instead. Stale copies must not survive.
+      assert.ok(!existsSync(join(installed, "references")));
     }
+  });
+});
+
+test("the installed skill is thin (SKILL.md <= 2 KB, no references)", () => {
+  withTempHomes((homes) => {
+    const result = runInstaller(["--all"], homes);
+    assert.equal(result.status, 0, result.stderr);
+
+    const installed = readFileSync(join(homes.claude, "skills", "opendash", "SKILL.md"), "utf8");
+    assert.ok(
+      Buffer.byteLength(installed, "utf8") <= 2048,
+      `installed SKILL.md is ${Buffer.byteLength(installed, "utf8")} bytes; keep it <= 2 KB`
+    );
+    // First body line: inside an Open Dash agent run the prompt already has
+    // the CLI instructions, so no further references should be loaded.
+    const body = installed.split(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)[1] ?? installed;
+    const firstLine = body.trimStart().split("\n")[0];
+    assert.match(firstLine, /If `PIDASH_RUN_ID` is set you are inside an Open Dash agent run/);
+    assert.match(installed, /pidash docs <topic>/);
   });
 });
 
@@ -53,8 +74,8 @@ test("the Codex manifest is installed for Codex only", () => {
   withTempHomes((homes) => {
     runInstaller(["--all"], homes);
 
-    assert.ok(existsSync(join(homes.codex, "skills", "pidash", "agents", "openai.yaml")));
-    assert.ok(!existsSync(join(homes.claude, "skills", "pidash", "agents")));
+    assert.ok(existsSync(join(homes.codex, "skills", "opendash", "agents", "openai.yaml")));
+    assert.ok(!existsSync(join(homes.claude, "skills", "opendash", "agents")));
   });
 });
 
@@ -63,26 +84,37 @@ test("a single-target flag leaves the other agent untouched", () => {
     const result = runInstaller(["--claude-code"], homes);
 
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(existsSync(join(homes.claude, "skills", "pidash", "SKILL.md")));
+    assert.ok(existsSync(join(homes.claude, "skills", "opendash", "SKILL.md")));
     assert.ok(!existsSync(homes.codex));
   });
 });
 
-test("reinstalling replaces stale files and removes the legacy pi-dash folder", () => {
+test("reinstalling replaces stale files and removes the legacy skill folders", () => {
   withTempHomes((homes) => {
     const skillsDir = join(homes.claude, "skills");
-    const staleFile = join(skillsDir, "pidash", "stale.md");
+    const staleFile = join(skillsDir, "opendash", "stale.md");
+    const staleRef = join(skillsDir, "opendash", "references", "pidash-workflows.md");
     const legacyDir = join(skillsDir, "pi-dash");
+    // The name before the Open Dash rename: an install must not leave the
+    // old skill beside the new one.
+    const previousDir = join(skillsDir, "pidash");
+    mkdirSync(previousDir, { recursive: true });
+    writeFileSync(join(previousDir, "SKILL.md"), "---\nname: pidash\n---\n");
     mkdirSync(dirname(staleFile), { recursive: true });
     writeFileSync(staleFile, "left over from an older install");
+    mkdirSync(dirname(staleRef), { recursive: true });
+    writeFileSync(staleRef, "left over from the pre-thin skill");
     mkdirSync(legacyDir, { recursive: true });
 
     const result = runInstaller(["--claude-code"], homes);
 
     assert.equal(result.status, 0, result.stderr);
     assert.ok(!existsSync(staleFile));
+    assert.ok(!existsSync(staleRef));
+    assert.ok(!existsSync(join(skillsDir, "opendash", "references")));
     assert.ok(!existsSync(legacyDir));
-    assert.ok(existsSync(join(skillsDir, "pidash", "SKILL.md")));
+    assert.ok(!existsSync(previousDir));
+    assert.ok(existsSync(join(skillsDir, "opendash", "SKILL.md")));
   });
 });
 
@@ -109,7 +141,7 @@ test("SKILL.md frontmatter names the skill and describes when to use it", () => 
   const text = readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8");
   const frontmatter = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)?.[1] ?? "";
 
-  assert.match(frontmatter, /^name: pidash$/m);
+  assert.match(frontmatter, /^name: opendash$/m);
   const description = frontmatter.match(/^description: (.+)$/m)?.[1] ?? "";
   assert.ok(description.length > 0, "description is missing");
   assert.ok(description.length <= 1024, `description is ${description.length} chars; keep it <= 1024`);
@@ -118,7 +150,7 @@ test("SKILL.md frontmatter names the skill and describes when to use it", () => 
 test("the package ships the skill folder", () => {
   const pkg = JSON.parse(readFileSync(join(SKILL_PKG_DIR, "package.json"), "utf8"));
 
-  assert.ok(pkg.files.includes("pidash"));
+  assert.ok(pkg.files.includes("opendash"));
   assert.ok(pkg.files.includes("install.mjs"));
   assert.equal(pkg.dependencies, undefined, "the installer must stay dependency-free");
 });
@@ -139,6 +171,7 @@ const COMMAND_SOURCES = {
   workspace: "workspace.rs",
   scheduler: "scheduler.rs",
   run: "run_cmd.rs",
+  docs: "docs.rs",
   config: "config_cmd.rs",
   auth: "auth/mod.rs",
   ai: null,
@@ -200,7 +233,10 @@ test("the command check actually finds commands to check", () => {
 
   assert.ok(mentions.includes("issue create"));
   assert.ok(mentions.includes("comment add"));
-  assert.ok(mentions.length > 20, `only found ${mentions.length} command mentions`);
+  assert.ok(mentions.includes("docs"));
+  // Thin skill (NEWPIDASH-320): core commands plus the `pidash docs`
+  // pointer — far fewer mentions than the old manual, but never zero.
+  assert.ok(mentions.length > 10, `only found ${mentions.length} command mentions`);
 });
 
 // Every `--flag` the skill docs mention must be declared somewhere in the CLI
@@ -231,6 +267,10 @@ test("every flag the skill mentions is declared in the CLI source", () => {
 
   const undeclared = [...mentioned].filter((flag) => !declared.has(flag)).toSorted();
 
-  assert.ok(mentioned.size > 30, `only found ${mentioned.size} flag mentions`);
+  // Thin skill (NEWPIDASH-320): fewer flags than the old manual, but the
+  // core ones must still be mentioned and every mention must be real.
+  assert.ok(mentioned.has("project"));
+  assert.ok(mentioned.has("body-file"));
+  assert.ok(mentioned.size > 5, `only found ${mentioned.size} flag mentions`);
   assert.deepEqual(undeclared, []);
 });

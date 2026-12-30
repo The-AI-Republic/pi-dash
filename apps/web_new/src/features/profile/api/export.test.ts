@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Today's-activity export (parity/specs/profile.md §3, PROF-007): the
@@ -7,13 +7,13 @@
 // sink named for the export.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ApiClient } from "@pidash/api-client";
-import { exportUserProfileActivity } from "@pidash/api-client";
+import type { ApiClient } from "@open-dash/api-client";
+import { exportUserProfileActivity } from "@open-dash/api-client";
 
 import { activityExportFilename, downloadProfileActivity, localIsoDate, type ExportSink } from "./export.js";
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, exportUserProfileActivity: vi.fn() };
 });
 

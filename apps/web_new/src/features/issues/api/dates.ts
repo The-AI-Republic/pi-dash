@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issue date writes (parity/specs/issues.md §17, ISS-214/215). One PATCH
@@ -8,7 +8,7 @@
 // caches, rolls back with a toast on failure.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateIssue } from "@pidash/api-client";
+import { updateIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";

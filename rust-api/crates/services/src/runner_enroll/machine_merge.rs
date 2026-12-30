@@ -33,8 +33,8 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use pidash_db::entity::{
-    agent_run, dev_machine, issues, machine_session, pod as pod_entity, projects as project_entity,
-    runner as runner_entity, workspaces as workspace_entity,
+    agent_run, desktop_handoff_code, dev_machine, issues, machine_session, pod as pod_entity,
+    projects as project_entity, runner as runner_entity, workspaces as workspace_entity,
 };
 use pidash_types::runner_runs::AgentRunStatus;
 
@@ -120,22 +120,6 @@ pub async fn has_live_session(
 #[cfg(test)]
 fn merged_at_iso(now: DateTime<Utc>) -> String {
     now.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn merged_at_iso_is_drf_time() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-11-06T12:00:00.123456Z")
-            .expect("ts")
-            .with_timezone(&Utc);
-        // `isoformat()` in Django is RFC 3339 with offset; rendering
-        // here only pins that the helper is stable (wire bytes tested
-        // by contract tests, not by this pin).
-        assert!(merged_at_iso(now).contains("2026-11-06T12:00:00"));
-    }
 }
 
 /// Merge refusal (`MergeError` in `machine_identity.py`).
@@ -833,9 +817,23 @@ pub async fn merge_dev_machine(
         moved.push(runner.id.to_string());
     }
 
-    tokens::revoke_tokens_for_dev_machine(db, source.id, now)
+    // Move non-conflicting workspace tokens to target; revoke duplicates
+    // so `machine_token_one_active_per_ws_dev_machine` holds (OPENDASH-516).
+    tokens::transfer_or_revoke_tokens_on_merge(db, source.id, target.id, now)
         .await
         .map_err(|err| MergeError::Db(err.to_string()))?;
+    // Move unconsumed desktop handoff codes to target so in-flight sign-in
+    // handoffs do not dangle on a merged tombstone.
+    desktop_handoff_code::Entity::update_many()
+        .col_expr(
+            desktop_handoff_code::Column::DevMachineId,
+            Expr::value(target.id),
+        )
+        .filter(desktop_handoff_code::Column::DevMachineId.eq(source.id))
+        .filter(desktop_handoff_code::Column::ConsumedAt.is_null())
+        .exec(db)
+        .await
+        .map(drop)?;
     machine_session::Entity::update_many()
         .col_expr(machine_session::Column::RevokedAt, Expr::value(now))
         .col_expr(
@@ -855,6 +853,18 @@ pub async fn merge_dev_machine(
         "moved_runner_ids": moved,
         "collisions": collisions,
     });
+    // Flatten any earlier tombstones pointing at `source` so merged ids
+    // always resolve in one hop.
+    dev_machine::Entity::update_many()
+        .col_expr(
+            dev_machine::Column::MergedIntoId,
+            Expr::value(Some(target.id)),
+        )
+        .col_expr(dev_machine::Column::UpdatedAt, Expr::value(now))
+        .filter(dev_machine::Column::MergedIntoId.eq(Some(source.id)))
+        .exec(db)
+        .await
+        .map(drop)?;
     // Stamp the source: revoked + merged_into + stored result +
     // `updated_at` (one save).
     dev_machine::Entity::update_many()
@@ -895,4 +905,20 @@ pub async fn merge_dev_machine(
         bounce_effects,
         recreate_effects,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merged_at_iso_is_drf_time() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-06T12:00:00.123456Z")
+            .expect("ts")
+            .with_timezone(&Utc);
+        // `isoformat()` in Django is RFC 3339 with offset; rendering
+        // here only pins that the helper is stable (wire bytes tested
+        // by contract tests, not by this pin).
+        assert!(merged_at_iso(now).contains("2026-11-06T12:00:00"));
+    }
 }

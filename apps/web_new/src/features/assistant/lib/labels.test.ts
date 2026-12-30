@@ -1,9 +1,9 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation labels (AGT-044/AGT-048): archived rows hide, order is kept
 // and a blank title reads as the untitled fallback.
-import type { AssistantThread } from "@pidash/api-client";
+import type { AssistantThread } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { conversationLabel, visibleConversations } from "./labels.js";

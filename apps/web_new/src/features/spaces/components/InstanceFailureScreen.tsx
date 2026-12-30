@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Public-board instance failure (SPC-018). The instance probe is a single
 // attempt, so a failed read lands here instead of retrying behind a spinner.
 // Retry is a hard reload, which re-issues that one probe.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/document.js";
@@ -18,7 +18,7 @@ export function reloadSpacePage(): void {
 }
 
 export function SpaceInstanceFailureScreen(): React.ReactElement {
-  useDocumentHead({ title: "Pi Dash — Instance unavailable", robots: "noindex, nofollow" });
+  useDocumentHead({ title: "Open Dash — Instance unavailable", robots: "noindex, nofollow" });
   return (
     <main
       data-testid="space-instance-failure"
@@ -26,7 +26,7 @@ export function SpaceInstanceFailureScreen(): React.ReactElement {
     >
       <a href="/" className="text-emphasis flex items-center gap-(--space-2)">
         <img src="/icon.svg" alt="" width={28} height={28} />
-        <span>Pi Dash</span>
+        <span>Open Dash</span>
       </a>
       <img src={SPACE_INSTANCE_FAILURE_ART} alt="An unavailable server" width={320} height={240} />
       <h1 className="text-h2">{SPACE_INSTANCE_FAILURE_HEADING}</h1>

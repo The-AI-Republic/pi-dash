@@ -108,12 +108,13 @@ use super::clock::ClockError;
 use super::clock::{self, ClockIssue, ClockWrite, ProjectClockPolicy};
 use super::creation::{
     create_and_dispatch_run, create_continuation_run, parent_for_next_run,
-    resolve_fallback_creator, resolve_pod_for_issue, ActorRequest, ContinuationRequest,
-    CreateDispatchRequest, CreationError, CreationSeam, ExecutionError, ExecutionRequest,
-    FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
+    resolve_fallback_creator, resolve_pod_for_issue, save_rendered_prompt, ActorRequest,
+    ContinuationRequest, CreateDispatchRequest, CreationError, CreationSeam, ExecutionError,
+    ExecutionRequest, FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
     ERROR_CODE_PROMPT_BUILD_FAILED, RUN_VIEW_COLUMNS,
 };
 use pidash_compat::py::py_uuid_or_none;
+use pidash_db::tasks_ticker::TickerDisarmReason;
 
 // ---------------------------------------------------------------------------
 // Reasons, error strings, signal attributes (all verbatim)
@@ -193,6 +194,30 @@ pub const SCHEDULER_ALLOWED_ROLES: &[i32] = &[ROLE_ADMIN, ROLE_MEMBER, ROLE_GUES
 /// DESC LIMIT 21`; the ordering and page size are unobservable on a pk
 /// lookup, so the const keeps the L6 pk-read shape. `$1` is the issue id.
 pub const PRIOR_STATE_SELECT_SQL: &str = "SELECT id, state_id FROM issues WHERE id = $1";
+
+/// Transaction-scoped per-issue lock for state-transition follow-ups
+/// (`SELECT pg_advisory_xact_lock($1)`), keyed by
+/// [`transition_advisory_lock_key`]. Orders transition effects for one
+/// issue even when no `issue_agent_ticker` row exists yet, and does not
+/// contend with the row locks `preflight_eligibility_or_bounce` takes on
+/// its own transaction.
+pub const TRANSITION_ADVISORY_LOCK_SQL: &str = "SELECT pg_advisory_xact_lock($1)";
+
+/// Derive the 64-bit Postgres advisory lock key for one issue's
+/// state-transition follow-up (`OPENDASH-513`). Domain-separated from
+/// `convert_uuid_to_integer` (which hashes the bare project UUID for
+/// sequence allocation) so transition locks never collide with sequence
+/// locks.
+pub fn transition_advisory_lock_key(issue_id: Uuid) -> i64 {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"issue_state_transition:");
+    hasher.update(issue_id.as_bytes());
+    let digest = hasher.finalize();
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&digest[..8]);
+    i64::from_be_bytes(bytes)
+}
 
 /// The coalesce lookup (`service.py:392-394`):
 /// `AgentRun.objects.filter(work_item=issue, status=QUEUED).order_by("-created_at").first()`
@@ -356,6 +381,10 @@ pub struct NewSchedulerRun {
     /// path's `{"code": …}`).
     pub error_details: Value,
     pub tool_plan: Value,
+    /// The scheduler's project identifier (`NEWPIDASH-320` §6.3): stamped
+    /// into `run_config` at insert so the runner can default
+    /// `PIDASH_PROJECT` for scheduler runs.
+    pub project_identifier: String,
     /// `created_at` (`auto_now_add`, supplied explicitly).
     pub now: DateTime<Utc>,
 }
@@ -428,6 +457,11 @@ pub trait EntriesSeam: CreationSeam + FinalizeAgentRunSeam {
     /// `None` covers both a NULL pointer and a missing row (the
     /// `DoesNotExist` catch).
     async fn prior_state_id(&mut self, issue_id: Uuid) -> Result<Option<Uuid>, CreationError>;
+    /// Acquire a transaction-scoped lock ordering state-transition
+    /// follow-ups on `issue_id` ([`TRANSITION_ADVISORY_LOCK_SQL`] keyed by
+    /// [`transition_advisory_lock_key`]). Covers issues with no ticker row
+    /// yet and stays held until the caller's transaction finishes.
+    async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError>;
     /// The newest QUEUED follow-up ([`queued_follow_up_sql`]).
     async fn queued_follow_up(&mut self, issue_id: Uuid) -> Result<Option<RunView>, CreationError>;
     /// The issue's ticker row, locked (`clock::lock_ticker_sql`).
@@ -531,12 +565,16 @@ pub trait EntriesSeam: CreationSeam + FinalizeAgentRunSeam {
 pub trait PreflightSeam {
     /// `True` when dispatch may proceed; `False` when the issue was
     /// bounced (the seam owns the Backlog move + notice comment).
+    /// `preserve_state` is the PDASHOSS01-366 human-move flag: when
+    /// `true` the seam keeps the requested state instead of bouncing
+    /// to Backlog (the notice still posts and the ticker disarms).
     async fn preflight_eligibility_or_bounce(
         &mut self,
         issue_id: Uuid,
         creator_id: Uuid,
         pod_id: Uuid,
         triggered_by: &str,
+        preserve_state: bool,
     ) -> Result<bool, CreationError>;
 
     /// The `pod_once` preflight (PDASHOSS01-350, design §23.3): the
@@ -933,15 +971,31 @@ pub async fn handle_issue_state_transition<S: EntriesSeam, P: PreflightSeam>(
     };
 
     if !req.pod_once {
+        let preserve_state = req.moved_by_run.is_none();
         if !preflight
             .preflight_eligibility_or_bounce(
                 req.issue_id,
                 creator,
                 pod,
                 AgentRunTrigger::StateTransition.value(),
+                preserve_state,
             )
             .await?
         {
+            if preserve_state {
+                // PDASHOSS01-366: keep the requested state but disarm the
+                // clock so the next tick does not re-bounce. The seam's
+                // bounce already does this when alive; the fake seam used
+                // in unit tests does not, so disarm here to keep live and
+                // test tickers identical.
+                if let Some(mut row) = seam.lock_ticker(req.issue_id).await? {
+                    let _ = super::clock::disarm_ticker(
+                        Some(&mut row),
+                        TickerDisarmReason::LeftTickingState.as_str(),
+                    );
+                    seam.save_ticker(&row, ClockWrite::Update).await?;
+                }
+            }
             return Ok(TransitionOutcome {
                 created_run: None,
                 reason: REASON_NO_ELIGIBLE_RUNNER.to_owned(),
@@ -1289,6 +1343,7 @@ pub async fn dispatch_scheduler_run<S: EntriesSeam>(
                 execution.error_code.as_deref().unwrap_or_default(),
             ),
             tool_plan: execution.tool_plan.clone(),
+            project_identifier: project.identifier.clone(),
             now: req.now,
         })
         .await?;
@@ -1330,7 +1385,7 @@ pub async fn dispatch_scheduler_run<S: EntriesSeam>(
             });
         }
     };
-    seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
+    save_rendered_prompt(seam, &run, &turn).await?;
     seam.dispatch_after_commit(run.id);
     Ok(SchedulerOutcome {
         run: Some(run.id),
@@ -1372,6 +1427,7 @@ async fn render_scheduler_turn<S: EntriesSeam>(
         scheduler_name: scheduler.name.clone(),
         scheduler_description: Some(scheduler.description.clone()),
         run_id: run.id.to_string(),
+        rendered_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         executor_kind: run.executor_kind.value().to_owned(),
         available_tools: tool_plan.get("tools").cloned().unwrap_or(Value::Null),
         unavailable_capabilities: tool_plan
@@ -1467,10 +1523,14 @@ pub fn fire_transition_request(
 /// A non-transition answers [`FireOutcome::NoTransition`] without I/O.
 /// Otherwise the states resolve (`_lookup_state`: a missing `from` id
 /// answers `None`; any other storage failure propagates, as in Python
-/// where only the handler call is in `try`) and the transition driver
-/// runs with `actor=None`. A handler failure answers
-/// [`FireOutcome::Failed`] with the counter bumped and the verbatim log
-/// line — the save itself never crashes.
+/// where only the handler call is in `try`), then the handler acquires
+/// the per-issue transition lock and re-reads the issue's current state:
+/// if a later state change has already committed (`current.state_id !=
+/// req.current_state_id`), this follow-up has been overtaken and returns
+/// [`FireOutcome::NoTransition`] without writing anything or creating a
+/// run. Otherwise the transition driver runs with `actor=None`. A
+/// handler failure answers [`FireOutcome::Failed`] with the counter
+/// bumped and the verbatim log line — the save itself never crashes.
 pub async fn fire_state_transition<S: EntriesSeam, P: PreflightSeam>(
     seam: &mut S,
     preflight: &mut P,
@@ -1486,8 +1546,9 @@ pub async fn fire_state_transition<S: EntriesSeam, P: PreflightSeam>(
     };
     let to_state = seam.state(req.current_state_id).await?;
     let transition = fire_transition_request(req, from_state, to_state);
-    match handle_issue_state_transition(seam, preflight, &transition).await {
-        Ok(outcome) => Ok(FireOutcome::Called(outcome)),
+    match run_locked_state_transition(seam, preflight, req, &transition).await {
+        Ok(Some(outcome)) => Ok(FireOutcome::Called(outcome)),
+        Ok(None) => Ok(FireOutcome::NoTransition),
         Err(error) => {
             let total_errors = bump_orchestration_error_count();
             Ok(FireOutcome::Failed {
@@ -1502,6 +1563,22 @@ pub async fn fire_state_transition<S: EntriesSeam, P: PreflightSeam>(
             })
         }
     }
+}
+
+async fn run_locked_state_transition<S: EntriesSeam, P: PreflightSeam>(
+    seam: &mut S,
+    preflight: &mut P,
+    req: &FireRequest,
+    transition: &TransitionRequest,
+) -> Result<Option<TransitionOutcome>, EntriesError> {
+    seam.lock_issue_transition(req.issue_id).await?;
+    let current = seam.issue(req.issue_id).await?;
+    if current.state_id != req.current_state_id {
+        return Ok(None);
+    }
+    handle_issue_state_transition(seam, preflight, transition)
+        .await
+        .map(Some)
 }
 
 #[cfg(test)]
@@ -1609,6 +1686,7 @@ mod tests {
             description: None,
             repo_url: Some("https://example.com/fx7.git".to_owned()),
             base_branch: Some("main".to_owned()),
+            repos: vec![],
             default_agent_executor: AgentExecutorKind::LocalRunner.value().to_owned(),
             project_lead_id: Some(uid(0x41)),
             default_assignee_id: None,
@@ -1834,6 +1912,7 @@ mod tests {
         queued: HashMap<Uuid, Uuid>,
         prior_states: HashMap<Uuid, Option<Uuid>>,
         prior_state_calls: Vec<Uuid>,
+        transition_lock_calls: Vec<Uuid>,
         /// Simulate the `INSERT ... RETURNING` jsonb round-trip: stored
         /// plans come back key-normalized while the caller's value keeps
         /// insertion order (PIDASHCONV-1072).
@@ -2167,6 +2246,11 @@ mod tests {
             Ok(self.prior_states.get(&issue_id).copied().flatten())
         }
 
+        async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError> {
+            self.transition_lock_calls.push(issue_id);
+            Ok(())
+        }
+
         async fn queued_follow_up(
             &mut self,
             issue_id: Uuid,
@@ -2319,7 +2403,12 @@ mod tests {
                 trigger: AgentRunTrigger::Scheduler.value().to_owned(),
                 executor_kind: row.executor_kind,
                 phase_kind: String::new(),
-                run_config: json!({}),
+                run_config: crate::orchestration::creation::stamp_run_context(
+                    json!({}),
+                    None,
+                    Some(&row.project_identifier),
+                    None,
+                ),
                 tool_plan,
                 error_details: row.error_details.clone(),
                 prompt: String::new(),
@@ -2357,6 +2446,7 @@ mod tests {
                         .manifest
                         .map(|manifest| manifest.to_json())
                         .unwrap_or(Value::Null),
+                    opendash_text: turn.opendash_text,
                 }),
                 Err(error) => Err(error.message().to_owned()),
             }
@@ -2393,9 +2483,11 @@ mod tests {
             creator_id: Uuid,
             pod_id: Uuid,
             triggered_by: &str,
+            preserve_state: bool,
         ) -> Result<bool, CreationError> {
             self.calls
                 .push((issue_id, creator_id, pod_id, triggered_by.to_owned()));
+            let _ = preserve_state;
             match self.verdict {
                 Some(v) => Ok(v),
                 None => panic!("preflight consulted outside its script"),
@@ -2804,6 +2896,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn t10b_preserve_in_review_keeps_state() {
+        // PDASHOSS01-366: human move to In Review with no eligible
+        // runner preserves In Review (saved state, not just response),
+        // disarms the ticker, and creates no run.
+        let now = frozen_now();
+        let mut seam = FakeEntriesSeam::minimal();
+        // Seed In Review as the ticking target (id 0x32).
+        set_issue_state(&mut seam, uid(0x32));
+        let seam2 = seam.with_bundle_state(uid(0x32));
+        let mut seam = seam2;
+        set_issue_state(&mut seam, uid(0x32));
+        let from = seam.states[&uid(0x31)].clone();
+        let to = seam.states[&uid(0x32)].clone();
+        let mut preflight = FakePreflight::deny();
+        let outcome = handle_issue_state_transition(
+            &mut seam,
+            &mut preflight,
+            &transition_req(Some(from), Some(to), now),
+        )
+        .await
+        .expect("transition runs");
+        assert_eq!(outcome.reason, REASON_NO_ELIGIBLE_RUNNER);
+        assert!(outcome.created_run.is_none());
+        // Ticker was armed by reconcile then disarmed by the preserve path.
+        let row = seam.tickers.get(&uid(0x01)).expect("ticker created");
+        assert!(!row.enabled);
+        assert_eq!(row.disarm_reason, "left_ticking_state");
+        assert!(seam.dispatched.is_empty());
+        assert!(seam.inserted.is_empty());
+    }
+
+    #[tokio::test]
     async fn t11a_free_entry_creates_run() {
         let case = transition_case("T11a_created");
         let now = frozen_now();
@@ -2844,7 +2968,10 @@ mod tests {
         assert_eq!(run.error(), golden["error"].as_str().unwrap());
         assert_eq!(run.ended_at, None);
         assert!(golden["ended_at"].is_null());
-        assert_eq!(run.run_config, golden["run_config"]);
+        assert_eq!(
+            crate::prompting::cli::strip_paired_opendash(&run.run_config, &run.prompt),
+            golden["run_config"]
+        );
         assert!(!run.prompt.is_empty());
         assert!(run.prompt.contains("FX7-10"));
         assert!(run.prompt_manifest.is_some());
@@ -3523,7 +3650,10 @@ mod tests {
         assert_eq!(run.pod_id, uid(0x50));
         assert_eq!(run.work_item_id, None);
         assert!(golden["work_item"].is_null());
-        assert_eq!(run.run_config, golden["run_config"]);
+        assert_eq!(
+            crate::prompting::cli::strip_paired_opendash(&run.run_config, &run.prompt),
+            golden["run_config"]
+        );
         assert_eq!(
             run.executor_kind.value(),
             golden["executor_kind"].as_str().unwrap()
@@ -3540,7 +3670,9 @@ mod tests {
         assert!(run.prompt.contains(&run_id.to_string()));
         let manifest = run.prompt_manifest.expect("manifest stamped");
         assert!(manifest.is_array());
-        assert_eq!(manifest.as_array().expect("bare list").len(), 6);
+        // Six scheduler sections plus the `this-run` block first
+        // (NEWPIDASH-325).
+        assert_eq!(manifest.as_array().expect("bare list").len(), 7);
         assert_eq!(seam.dispatched, vec![run_id]);
         assert!(seam.finalized.is_empty());
         assert_eq!(seam.compose_calls, 1);
@@ -4044,6 +4176,7 @@ mod tests {
     async fn g5c_fire_to_deleted_state_answers_not_a_trigger() {
         let now = frozen_now();
         let mut seam = FakeEntriesSeam::minimal();
+        seam.issues.get_mut(&uid(0x01)).expect("issue").state_id = None;
         let mut preflight = FakePreflight::allow();
         let outcome = fire_state_transition(
             &mut seam,
@@ -4401,6 +4534,700 @@ mod tests {
                 now + chrono::Duration::seconds(10_800)
                     + chrono::Duration::microseconds(45_500_000)
             )
+        );
+    }
+
+    // -- OPENDASH-513: concurrent / out-of-order state-transition follow-ups --
+
+    struct SharedTransitionState {
+        issues: HashMap<Uuid, IssueView>,
+        projects: HashMap<Uuid, ProjectView>,
+        states: HashMap<Uuid, StateView>,
+        policies: HashMap<Uuid, ProjectClockPolicy>,
+        pods: HashMap<Uuid, PodView>,
+        default_pods: HashMap<Uuid, Uuid>,
+        users: HashMap<Uuid, UserFlags>,
+        tickers: HashMap<Uuid, IssueAgentTicker>,
+        runs: HashMap<Uuid, RunView>,
+    }
+
+    /// In-memory stand-in for Postgres + `LiveTransitionSeam`:
+    /// - committed rows live in `SharedTransitionState`,
+    /// - each `ConcurrentEntriesSeam` represents one `fire_transition`
+    ///   transaction (holding uncommitted `agent_run` inserts until commit),
+    /// - `transition_locks` models transaction-scoped `pg_advisory_xact_lock`
+    ///   per issue (covering issues with no ticker row yet), released on
+    ///   commit or rollback.
+    struct SharedTransitionDb {
+        state: std::sync::Mutex<SharedTransitionState>,
+        transition_locks: std::sync::Mutex<HashMap<Uuid, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+    }
+
+    impl SharedTransitionDb {
+        fn new(
+            initial_state: Uuid,
+            initial_ticker: Option<IssueAgentTicker>,
+        ) -> std::sync::Arc<Self> {
+            let mut issue = issue_view();
+            issue.state_id = Some(initial_state);
+            let mut issues = HashMap::new();
+            issues.insert(issue.id, issue);
+            let mut projects = HashMap::new();
+            projects.insert(uid(0x20), project_view());
+            let mut policies = HashMap::new();
+            policies.insert(uid(0x20), clock_policy());
+            let mut states = HashMap::new();
+            states.insert(
+                uid(0x30),
+                StateView {
+                    id: uid(0x30),
+                    name: "In Progress".to_owned(),
+                    group: "started".to_owned(),
+                },
+            );
+            states.insert(
+                uid(0x31),
+                StateView {
+                    id: uid(0x31),
+                    name: "Backlog".to_owned(),
+                    group: "backlog".to_owned(),
+                },
+            );
+            let mut pods = HashMap::new();
+            pods.insert(
+                uid(0x50),
+                PodView {
+                    id: uid(0x50),
+                    project_id: uid(0x20),
+                },
+            );
+            let mut default_pods = HashMap::new();
+            default_pods.insert(uid(0x20), uid(0x50));
+            let mut users = HashMap::new();
+            users.insert(uid(0x40), human_flags());
+            users.insert(uid(0x41), human_flags());
+            let mut tickers = HashMap::new();
+            if let Some(ticker) = initial_ticker {
+                tickers.insert(ticker.issue_id, ticker);
+            }
+            std::sync::Arc::new(Self {
+                state: std::sync::Mutex::new(SharedTransitionState {
+                    issues,
+                    projects,
+                    states,
+                    policies,
+                    pods,
+                    default_pods,
+                    users,
+                    tickers,
+                    runs: HashMap::new(),
+                }),
+                transition_locks: std::sync::Mutex::new(HashMap::new()),
+            })
+        }
+
+        /// Commit an issue state move and return the post-commit `FireRequest`
+        /// captured by that request.
+        fn commit_state_move(
+            &self,
+            issue_id: Uuid,
+            new_state: Uuid,
+            now: DateTime<Utc>,
+        ) -> FireRequest {
+            let mut state = self.state.lock().expect("db lock");
+            let issue = state.issues.get_mut(&issue_id).expect("issue exists");
+            let prev = issue.state_id;
+            issue.state_id = Some(new_state);
+            FireRequest {
+                issue_id,
+                prev_state_id: prev,
+                current_state_id: Some(new_state),
+                dispatch_immediate: true,
+                moved_by_run: None,
+                now,
+                jitter_secs: 0.0,
+                created_by: None,
+                pod_once: false,
+            }
+        }
+
+        fn transition_lock(&self, issue_id: Uuid) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+            let mut locks = self.transition_locks.lock().expect("locks");
+            locks
+                .entry(issue_id)
+                .or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        }
+    }
+
+    struct PauseGate {
+        arrived: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    impl PauseGate {
+        fn new() -> std::sync::Arc<Self> {
+            std::sync::Arc::new(Self {
+                arrived: tokio::sync::Notify::new(),
+                release: tokio::sync::Notify::new(),
+            })
+        }
+    }
+
+    struct ConcurrentEntriesSeam {
+        db: std::sync::Arc<SharedTransitionDb>,
+        pending_runs: Vec<RunView>,
+        transition_guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+        /// When set, pauses deterministically inside `insert_run` (after the
+        /// post-reconcile `active_run_for` guard, before commit) so a
+        /// concurrent follow-up with the same destination can attempt to
+        /// interleave before this transaction commits.
+        pause_before_commit: Option<std::sync::Arc<PauseGate>>,
+    }
+
+    impl ConcurrentEntriesSeam {
+        fn new(
+            db: std::sync::Arc<SharedTransitionDb>,
+            pause_before_commit: Option<std::sync::Arc<PauseGate>>,
+        ) -> Self {
+            Self {
+                db,
+                pending_runs: Vec::new(),
+                transition_guard: None,
+                pause_before_commit,
+            }
+        }
+
+        /// Mirror `fire_transition`'s commit/rollback boundary: commit queued
+        /// run inserts only on `FireOutcome::Called(_)`, then drop the
+        /// transaction-scoped lock.
+        fn finish(mut self, outcome: &FireOutcome) {
+            if matches!(outcome, FireOutcome::Called(_)) {
+                let mut state = self.db.state.lock().expect("db lock");
+                for run in self.pending_runs.drain(..) {
+                    state.runs.insert(run.id, run);
+                }
+            } else {
+                self.pending_runs.clear();
+            }
+            drop(self.transition_guard.take());
+        }
+    }
+
+    impl CreationSeam for ConcurrentEntriesSeam {
+        async fn issue(&mut self, issue_id: Uuid) -> Result<IssueView, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            state
+                .issues
+                .get(&issue_id)
+                .cloned()
+                .ok_or_else(|| CreationError::Db(format!("no issue {issue_id}")))
+        }
+
+        async fn project(&mut self, project_id: Uuid) -> Result<ProjectView, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            state
+                .projects
+                .get(&project_id)
+                .cloned()
+                .ok_or_else(|| CreationError::Db(format!("no project {project_id}")))
+        }
+
+        async fn state(
+            &mut self,
+            state_id: Option<Uuid>,
+        ) -> Result<Option<StateView>, CreationError> {
+            let Some(id) = state_id else {
+                return Ok(None);
+            };
+            let state = self.db.state.lock().expect("db lock");
+            match state.states.get(&id) {
+                Some(view) => Ok(Some(view.clone())),
+                None => Err(CreationError::MissingRow(format!("no state {id}"))),
+            }
+        }
+
+        async fn latest_prior_run(
+            &mut self,
+            issue_id: Uuid,
+        ) -> Result<Option<RunView>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state
+                .runs
+                .values()
+                .find(|run| run.work_item_id == Some(issue_id))
+                .cloned())
+        }
+
+        async fn active_run_for(
+            &mut self,
+            issue_id: Uuid,
+        ) -> Result<Option<RunView>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(self
+                .pending_runs
+                .iter()
+                .chain(state.runs.values())
+                .find(|run| run.work_item_id == Some(issue_id) && is_active_status(run.status))
+                .cloned())
+        }
+
+        async fn run(&mut self, run_id: Uuid) -> Result<Option<RunView>, CreationError> {
+            if let Some(run) = self.pending_runs.iter().find(|r| r.id == run_id) {
+                return Ok(Some(run.clone()));
+            }
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state.runs.get(&run_id).cloned())
+        }
+
+        async fn runner(&mut self, _runner_id: Uuid) -> Result<Option<RunnerView>, CreationError> {
+            Ok(None)
+        }
+
+        async fn assigned_pod(&mut self, pod_id: Uuid) -> Result<Option<PodView>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state.pods.get(&pod_id).cloned())
+        }
+
+        async fn default_pod_for_project(
+            &mut self,
+            project_id: Uuid,
+        ) -> Result<Option<PodView>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state
+                .default_pods
+                .get(&project_id)
+                .and_then(|id| state.pods.get(id).cloned()))
+        }
+
+        async fn resume_parent_run_id(
+            &mut self,
+            issue_id: Uuid,
+        ) -> Result<Option<Uuid>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state
+                .tickers
+                .get(&issue_id)
+                .and_then(|ticker| ticker.resume_parent_run_id))
+        }
+
+        async fn work_item_id_for_run(
+            &mut self,
+            _run_id: Uuid,
+        ) -> Result<Option<Uuid>, CreationError> {
+            Ok(None)
+        }
+
+        async fn lock_issue_for_handoff(
+            &mut self,
+            _issue_id: Uuid,
+        ) -> Result<Option<crate::orchestration::creation::LockedIssue>, CreationError> {
+            Ok(None)
+        }
+
+        async fn lock_run_for_handoff(
+            &mut self,
+            _run_id: Uuid,
+        ) -> Result<Option<RunView>, CreationError> {
+            Ok(None)
+        }
+
+        async fn user_flags(&mut self, user_id: Uuid) -> Result<UserFlags, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            state
+                .users
+                .get(&user_id)
+                .copied()
+                .ok_or_else(|| CreationError::Db(format!("no user {user_id}")))
+        }
+
+        async fn insert_run(&mut self, row: &NewAgentRun) -> Result<RunView, CreationError> {
+            if let Some(gate) = self.pause_before_commit.take() {
+                gate.arrived.notify_one();
+                gate.release.notified().await;
+            }
+            let run = RunView {
+                id: row.id,
+                workspace_id: row.workspace_id,
+                created_by_id: row.created_by_id,
+                pod_id: row.pod_id,
+                runner_id: None,
+                pinned_runner_id: row.pinned_runner_id,
+                pin_kind: row.pin_kind.clone(),
+                parent_run_id: row.parent_run_id,
+                work_item_id: Some(row.work_item_id),
+                status: AgentRunStatus::Queued,
+                trigger: row.trigger.clone(),
+                executor_kind: row.executor_kind,
+                phase_kind: row.phase_kind.clone(),
+                run_config: row.run_config.clone(),
+                tool_plan: row.tool_plan.clone(),
+                error_details: row.error_details.clone(),
+                prompt: String::new(),
+                prompt_manifest: None,
+                ended_at: None,
+            };
+            self.pending_runs.push(run.clone());
+            Ok(run)
+        }
+
+        async fn save_prompt(
+            &mut self,
+            run_id: Uuid,
+            prompt: &str,
+            manifest: &Value,
+        ) -> Result<(), CreationError> {
+            if let Some(run) = self.pending_runs.iter_mut().find(|r| r.id == run_id) {
+                run.prompt = prompt.to_owned();
+                run.prompt_manifest = Some(manifest.clone());
+            }
+            Ok(())
+        }
+
+        async fn save_run_config(
+            &mut self,
+            run_id: Uuid,
+            config: &Value,
+        ) -> Result<(), CreationError> {
+            if let Some(run) = self.pending_runs.iter_mut().find(|r| r.id == run_id) {
+                run.run_config = config.clone();
+            }
+            Ok(())
+        }
+
+        async fn execution_fields(
+            &mut self,
+            _req: &ExecutionRequest,
+        ) -> Result<ExecutionFields, ExecutionError> {
+            Ok(ExecutionFields::local(json!({})))
+        }
+
+        fn dispatch_after_commit(&mut self, _run_id: Uuid) {}
+
+        async fn render_bundle(
+            &mut self,
+            issue_id: Uuid,
+            _run_id: Uuid,
+            _parent_run_id: Option<Uuid>,
+            _trigger: &str,
+            _created_by_id: Uuid,
+        ) -> Result<RenderBundle, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            let issue = &state.issues[&issue_id];
+            let project = &state.projects[&issue.project_id.expect("project")];
+            let state_view = issue.state_id.and_then(|id| state.states.get(&id).cloned());
+            Ok(minimal_bundle(issue, project, state_view))
+        }
+
+        async fn dedicated_pin(
+            &mut self,
+            _args: &DedicatedPinArgs<'_>,
+        ) -> Result<PinOutcome, CreationError> {
+            Ok(PinOutcome {
+                refusal: None,
+                refusal_comment: None,
+                waiting_comment: None,
+                runner_id: None,
+                pin_kind: crate::domain::issue_assignment::PIN_LOCALITY.to_owned(),
+            })
+        }
+
+        async fn insert_system_comment(
+            &mut self,
+            _comment: &NewSystemComment,
+        ) -> Result<(), CreationError> {
+            Ok(())
+        }
+
+        async fn clear_parent_thread(&mut self, _run_id: Uuid) -> Result<(), CreationError> {
+            Ok(())
+        }
+
+        async fn pod_once_started_comment(
+            &mut self,
+            _issue_id: Uuid,
+            _pod_id: Uuid,
+            _actor_id: Uuid,
+            _now: DateTime<Utc>,
+        ) -> Result<NewSystemComment, CreationError> {
+            unreachable!("pod_once unused in race tests")
+        }
+    }
+
+    impl FinalizeAgentRunSeam for ConcurrentEntriesSeam {
+        async fn finalize_failed_run(
+            &mut self,
+            _run_id: Uuid,
+            _error_code: &str,
+            _error: &str,
+            _now: DateTime<Utc>,
+        ) -> Result<RunView, CreationError> {
+            unreachable!("finalize unused in race tests")
+        }
+    }
+
+    impl EntriesSeam for ConcurrentEntriesSeam {
+        async fn prior_state_id(&mut self, issue_id: Uuid) -> Result<Option<Uuid>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state.issues.get(&issue_id).and_then(|issue| issue.state_id))
+        }
+
+        async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError> {
+            let lock = self.db.transition_lock(issue_id);
+            let guard = lock.lock_owned().await;
+            self.transition_guard = Some(guard);
+            Ok(())
+        }
+
+        async fn queued_follow_up(
+            &mut self,
+            _issue_id: Uuid,
+        ) -> Result<Option<RunView>, CreationError> {
+            Ok(None)
+        }
+
+        async fn lock_ticker(
+            &mut self,
+            issue_id: Uuid,
+        ) -> Result<Option<IssueAgentTicker>, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            Ok(state.tickers.get(&issue_id).cloned())
+        }
+
+        async fn save_ticker(
+            &mut self,
+            row: &IssueAgentTicker,
+            _write: ClockWrite,
+        ) -> Result<(), CreationError> {
+            let mut state = self.db.state.lock().expect("db lock");
+            state.tickers.insert(row.issue_id, row.clone());
+            Ok(())
+        }
+
+        fn set_rollback(&mut self) {}
+
+        async fn clock_policy(
+            &mut self,
+            project_id: Uuid,
+        ) -> Result<ProjectClockPolicy, CreationError> {
+            let state = self.db.state.lock().expect("db lock");
+            state
+                .policies
+                .get(&project_id)
+                .copied()
+                .ok_or_else(|| CreationError::Db(format!("no clock policy {project_id}")))
+        }
+
+        async fn binding(&mut self, _binding_id: Uuid) -> Result<BindingView, CreationError> {
+            unreachable!("scheduler binding unused in race tests")
+        }
+
+        async fn scheduler_override_pod(
+            &mut self,
+            _pod_id: Uuid,
+            _project_id: Option<Uuid>,
+        ) -> Result<Option<PodView>, CreationError> {
+            unreachable!("scheduler override unused in race tests")
+        }
+
+        async fn workspace(&mut self, _workspace_id: Uuid) -> Result<WorkspaceView, CreationError> {
+            unreachable!("workspace unused in race tests")
+        }
+
+        async fn scheduler_row(
+            &mut self,
+            _scheduler_id: Uuid,
+        ) -> Result<SchedulerView, CreationError> {
+            unreachable!("scheduler row unused in race tests")
+        }
+
+        async fn scheduler_override_rows(
+            &mut self,
+            _workspace_id: Uuid,
+        ) -> Result<Vec<OverrideRow>, CreationError> {
+            unreachable!("scheduler overrides unused in race tests")
+        }
+
+        async fn project_role_facts(
+            &mut self,
+            _user_id: Uuid,
+            _workspace_slug: &str,
+            _project_id: Uuid,
+        ) -> Result<ProjectRoleFacts, CreationError> {
+            unreachable!("role facts unused in race tests")
+        }
+
+        async fn has_usable_llm_config(&mut self, _user_id: Uuid) -> Result<bool, CreationError> {
+            unreachable!("llm config unused in race tests")
+        }
+
+        async fn agent_system_user(
+            &mut self,
+        ) -> Result<Result<Uuid, AgentUserCollisionError>, CreationError> {
+            unreachable!("agent system user unused in race tests")
+        }
+
+        async fn insert_scheduler_run(
+            &mut self,
+            _row: &NewSchedulerRun,
+        ) -> Result<RunView, CreationError> {
+            unreachable!("scheduler run unused in race tests")
+        }
+
+        fn compose_scheduler_turn(
+            &mut self,
+            _ctx: &Value,
+            _index: &composer::OverrideIndex,
+            _workspace_id: Option<&str>,
+            _executor_kind: Option<&str>,
+            _tool_catalog_version: i64,
+        ) -> Result<RenderedTurn, String> {
+            unreachable!("scheduler compose unused in race tests")
+        }
+    }
+
+    async fn run_follow_up(
+        db: std::sync::Arc<SharedTransitionDb>,
+        req: FireRequest,
+        pause_before_commit: Option<std::sync::Arc<PauseGate>>,
+    ) -> FireOutcome {
+        let mut seam = ConcurrentEntriesSeam::new(db, pause_before_commit);
+        let mut preflight = FakePreflight::allow();
+        let outcome = fire_state_transition(&mut seam, &mut preflight, &req)
+            .await
+            .expect("fire_state_transition succeeds");
+        seam.finish(&outcome);
+        outcome
+    }
+
+    async fn assert_stale_leave_after_reenter(initial_ticker: Option<IssueAgentTicker>) {
+        let now = frozen_now();
+        let issue_id = uid(0x01);
+        let in_progress = uid(0x30);
+        let backlog = uid(0x31);
+        let db = SharedTransitionDb::new(in_progress, initial_ticker);
+
+        // Request A moves the issue out of In Progress -> Backlog, but its
+        // follow-up is held.
+        let req_a = db.commit_state_move(issue_id, backlog, now);
+        // Request B moves the issue back Backlog -> In Progress and its
+        // follow-up runs first.
+        let req_b = db.commit_state_move(issue_id, in_progress, now);
+        let outcome_b = run_follow_up(db.clone(), req_b, None).await;
+        assert!(
+            matches!(outcome_b, FireOutcome::Called(ref t) if t.created_run.is_some()),
+            "request B should arm the clock and create a run, got {outcome_b:?}"
+        );
+
+        // Now request A's held follow-up runs last.
+        let outcome_a = run_follow_up(db.clone(), req_a, None).await;
+
+        let state = db.state.lock().expect("db lock");
+        assert_eq!(state.issues[&issue_id].state_id, Some(in_progress));
+        let ticker = state
+            .tickers
+            .get(&issue_id)
+            .expect("scheduler row must exist");
+        assert!(
+            ticker.enabled,
+            "issue is In Progress, so its scheduler must stay on (got enabled={}, outcome_a={outcome_a:?})",
+            ticker.enabled
+        );
+        assert!(ticker.next_run_at.is_some());
+        assert_eq!(state.runs.len(), 1);
+        assert_eq!(
+            outcome_a,
+            FireOutcome::NoTransition,
+            "overtaken follow-up A should write nothing and return NoTransition"
+        );
+    }
+
+    async fn assert_three_moves_same_destination(initial_ticker: Option<IssueAgentTicker>) {
+        let now = frozen_now();
+        let issue_id = uid(0x01);
+        let in_progress = uid(0x30);
+        let backlog = uid(0x31);
+        let db = SharedTransitionDb::new(backlog, initial_ticker);
+
+        // Three quick moves: Backlog -> In Progress -> Backlog -> In Progress.
+        // Move 1 (A) and Move 3 (C) both carry destination In Progress; Move 2
+        // (B) carries stale destination Backlog.
+        let req_a = db.commit_state_move(issue_id, in_progress, now);
+        let req_b = db.commit_state_move(issue_id, backlog, now);
+        let req_c = db.commit_state_move(issue_id, in_progress, now);
+
+        // Hold A deterministically right after its active-run check (before
+        // insert_run commits), then launch C and B concurrently.
+        let gate_a = PauseGate::new();
+        let task_a = tokio::spawn(run_follow_up(db.clone(), req_a, Some(gate_a.clone())));
+        gate_a.arrived.notified().await;
+
+        let task_c = tokio::spawn(run_follow_up(db.clone(), req_c, None));
+        let task_b = tokio::spawn(run_follow_up(db.clone(), req_b, None));
+        // Deterministic cooperative yields (no sleeps): without a per-issue
+        // lock, C races past active_run_for and inserts a second run here;
+        // with the lock, C and B park until A commits and drops the lock.
+        for _ in 0..32 {
+            tokio::task::yield_now().await;
+        }
+        gate_a.release.notify_one();
+
+        let _outcome_a = task_a.await.expect("task A joins");
+        let outcome_b = task_b.await.expect("task B joins");
+        let _outcome_c = task_c.await.expect("task C joins");
+
+        let state = db.state.lock().expect("db lock");
+        assert_eq!(state.issues[&issue_id].state_id, Some(in_progress));
+        assert!(
+            state.runs.len() <= 1,
+            "at most one run must be created, got {}",
+            state.runs.len()
+        );
+        assert_eq!(state.runs.len(), 1);
+        let ticker = state
+            .tickers
+            .get(&issue_id)
+            .expect("scheduler row must exist");
+        assert!(ticker.enabled, "scheduler must be on for In Progress");
+        assert_eq!(outcome_b, FireOutcome::NoTransition);
+    }
+
+    #[tokio::test]
+    async fn race_stale_leave_after_reenter_keeps_scheduler_on_with_existing_ticker() {
+        let now = frozen_now();
+        let mut ticker = ticker_row(uid(0x01), now);
+        ticker.enabled = true;
+        ticker.next_run_at = Some(now + chrono::Duration::seconds(10_800));
+        assert_stale_leave_after_reenter(Some(ticker)).await;
+    }
+
+    #[tokio::test]
+    async fn race_stale_leave_after_reenter_keeps_scheduler_on_without_existing_ticker() {
+        assert_stale_leave_after_reenter(None).await;
+    }
+
+    #[tokio::test]
+    async fn race_three_moves_same_destination_creates_at_most_one_run_with_existing_ticker() {
+        let now = frozen_now();
+        let ticker = ticker_row(uid(0x01), now);
+        assert_three_moves_same_destination(Some(ticker)).await;
+    }
+
+    #[tokio::test]
+    async fn race_three_moves_same_destination_creates_at_most_one_run_without_existing_ticker() {
+        assert_three_moves_same_destination(None).await;
+    }
+
+    #[test]
+    fn transition_advisory_lock_key_is_deterministic_and_domain_separated() {
+        let id = uid(0x01);
+        let key = transition_advisory_lock_key(id);
+        assert_eq!(key, transition_advisory_lock_key(id));
+        assert_ne!(key, transition_advisory_lock_key(uid(0x02)));
+        assert_ne!(key, pidash_db::ops::repair::convert_uuid_to_integer(&id));
+        assert_eq!(
+            TRANSITION_ADVISORY_LOCK_SQL,
+            "SELECT pg_advisory_xact_lock($1)"
         );
     }
 }

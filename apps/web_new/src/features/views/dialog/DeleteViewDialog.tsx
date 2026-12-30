@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Delete confirmation for a saved project view (parity/specs/views.md
 // §6, VIEW-016). The dialog only asks; the caller owns the write, the
 // cache removal, the navigation back to the list and the notices.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export const DELETE_VIEW_TITLE = "Are you sure you want to delete this view?";

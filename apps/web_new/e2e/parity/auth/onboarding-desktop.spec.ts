@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop onboarding legs for AUTH-030/031/043 (NEWFRONT-491 gate). These
@@ -21,7 +21,7 @@ test(
     await test.step("no CLI-install step; the profile step shows first with no back", async () => {
       await driver.openAuthenticated("/onboarding", browserCookies(user));
       await expect.poll(() => driver.pageText(), { timeout: 30_000 }).toContain("Create your profile");
-      for (const heading of ["Connect your AI agents with Pi Dash", "Install the Pi Dash CLI"]) {
+      for (const heading of ["Connect your AI agents with Open Dash", "Install the Pi Dash CLI"]) {
         expect(await driver.pageText()).not.toContain(heading);
       }
       expect(await driver.isOnboardingBackVisible()).toBe(false);

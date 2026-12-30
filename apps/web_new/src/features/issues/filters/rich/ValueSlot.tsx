@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Rich-filter value slot (parity/specs/issues.md §9, ISS-082–105).
@@ -12,7 +12,7 @@
 // shared five-row cap with View all, and every section's rows share the
 // same applied-first ordering (ISS-089–091, ISS-094).
 
-import { Avatar, Button, Popover } from "@pidash/kit";
+import { Avatar, Button, Popover } from "@open-dash/kit";
 import { CalendarDays, Check, ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, Package } from "lucide-react";
 import * as React from "react";
 

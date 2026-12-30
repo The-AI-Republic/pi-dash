@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Full work-item peek (parity/specs/issues.md §14, ISS-165–172). The
@@ -24,13 +24,13 @@ import { canEditInProject } from "../../../shared/shell/contextual/index.js";
 import { projectDetailsQueryOptions } from "../../projects/index.js";
 import { issueKeys } from "../api/keys.js";
 import { TITLE_SAVE_FAILED_TITLE, useUpdateIssue } from "../api/mutations.js";
+import { invalidateCommentViews } from "../comments/api.js";
 import { issueDetailQueryOptions } from "../api/queries.js";
-import type { SubIssueItem } from "@pidash/api-client";
+import type { SubIssueItem } from "@open-dash/api-client";
 import { CommentThread } from "../comments/CommentThread.js";
 import { AgentStatusPanel } from "../detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../detail/DetailHeaderActions.js";
 import { DetailMainColumn } from "../detail/DetailMainColumn.js";
-import { IssueRunAIAction } from "../detail/IssueAgentActions.js";
 import { ParentBanner } from "../detail/ParentBanner.js";
 import { useSavePipeline } from "../detail/savePipeline.js";
 import { IssuePropertiesSidebar } from "../detail/sidebar/index.js";
@@ -196,9 +196,16 @@ export function IssuePeek({
   const me = useMe();
   useRefocusOrigin();
 
+  // The agent panel's poll rides this too, so it also re-reads the
+  // comment and activity feeds (ISS-164): both stay sibling keys outside
+  // the detail query, and both refetch incrementally.
   const refreshDetail = React.useCallback(
-    () => queryClient.invalidateQueries({ queryKey: issueKeys.detail(workspaceSlug, issueId) }),
-    [queryClient, issueId, workspaceSlug]
+    () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: issueKeys.detail(workspaceSlug, issueId) }),
+        invalidateCommentViews(queryClient, { workspaceSlug, projectId, issueId }),
+      ]).then(() => undefined),
+    [queryClient, issueId, projectId, workspaceSlug]
   );
 
   const writeNesting = React.useCallback(
@@ -357,17 +364,6 @@ export function IssuePeek({
           }}
           extraSections={widgetSections}
           onAttach={() => attachmentsRef.current?.openPicker()}
-          runAIAction={
-            <IssueRunAIAction
-              workspaceSlug={workspaceSlug}
-              workspaceId={workspace?.id ?? null}
-              projectId={projectId}
-              issue={issue}
-              disabled={!writable}
-              label="Manually Run AI"
-              size="medium"
-            />
-          }
           createProjects={
             project === undefined
               ? []
@@ -416,6 +412,7 @@ export function IssuePeek({
       <AgentStatusPanel workspaceSlug={workspaceSlug} issue={issue} refresh={refreshDetail} />
       <IssuePropertiesSidebar
         workspaceSlug={workspaceSlug}
+        workspaceId={workspace?.id ?? null}
         projectId={projectId}
         issue={issue}
         editable={editable}

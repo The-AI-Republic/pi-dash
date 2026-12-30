@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cloud type badge body (parity/specs/issues.md §20/§23, ISS-235): names
@@ -7,7 +7,7 @@
 // item (or a type the list no longer offers) shows nothing. Loaded as
 // its own chunk behind the provider, so the community bundle never
 // carries the type reads.
-import { Badge } from "@pidash/kit";
+import { Badge } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Execution-target picker (parity/specs/issues.md §17, ISS-218;
@@ -12,12 +12,12 @@
 // inline; the default pod carries a tag. Picks map onto the issue
 // execution-target patch. Reads resolve lazily on open; a caller that
 // has to name an existing target before the popup opens preloads them.
-import { Badge, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@pidash/kit";
+import { Badge, Button, Combobox, IconButton, type ButtonVariant, type ComboboxOption } from "@open-dash/kit";
 import { Container, Server } from "lucide-react";
 import * as React from "react";
 
 import { useWorkspace } from "../../core/session/hooks.js";
-import { PropertyChip } from "./PropertyChip.js";
+import { describeChip, PropertyChip } from "./PropertyChip.js";
 import {
   buildExecutionTargets,
   executionSelectionId,
@@ -193,7 +193,7 @@ export function PodPicker({
           icon={glyph}
           text={text}
           placeholder={!filled}
-          {...(filled ? { title: fullText } : {})}
+          tooltip={describeChip(label, filled ? fullText : null, "The agent/runner that will execute this work item.")}
           trailing={
             <>
               {podName === null ? null : (
@@ -218,7 +218,11 @@ export function PodPicker({
     }
     const podName = selectTriggerPodName(value, targets);
     return (
-      <Button variant={variant}>
+      // The wait-note/save-error wrapper below stops the sidebar row's
+      // direct-child full-width/left-align styling from reaching the
+      // trigger, so the default trigger carries it itself. Chips and the
+      // icon-only trigger keep their own sizing.
+      <Button variant={variant} className="w-full justify-start">
         {glyph === null ? null : (
           <span aria-hidden="true" className="inline-flex shrink-0 items-center">
             {glyph}

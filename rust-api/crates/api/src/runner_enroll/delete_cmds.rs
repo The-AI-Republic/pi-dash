@@ -600,6 +600,7 @@ pub const VALID_AGENTS: &[&str] = &[
     "cursor-agent",
     "open-claw",
     "grok",
+    "antigravity",
     "muse-code",
 ];
 
@@ -951,6 +952,7 @@ async fn fire_delete_bundle(
                         &triggered_by,
                         &reason,
                         &name,
+                        false,
                     )
                     .await
                     {
@@ -1508,7 +1510,7 @@ pub const INVALID_REASONING_EFFORT_BODY: &str = r#"{"error":"invalid_reasoning_e
 pub const RECONFIGURE_REVOKED_BODY: &str = r#"{"error":"runner_revoked"}"#;
 /// A legacy enrollment with no dev machine: no control channel reaches it.
 pub const NO_DEV_MACHINE_BODY: &str = r#"{"error":"no_dev_machine"}"#;
-/// The Pi Dash Agent's settings come from Pi Dash, not the runner block.
+/// The Open Dash Agent's settings come from Open Dash, not the runner block.
 pub const PIDASH_AGENT_NOT_EDITABLE_BODY: &str = r#"{"error":"pidash_agent_not_editable"}"#;
 /// A run is in flight or queued for the runner.
 pub const RECONFIGURE_BUSY_BODY: &str = r#"{"error":"runner_busy"}"#;
@@ -1686,7 +1688,7 @@ async fn reconfigure_target(pool: &PgPool, runner_id: Uuid) -> Result<Reconfigur
 /// over its control channel and answered asynchronously: 202 with a
 /// `request_id` to poll at `GET .../reconfigure/<request_id>/`. The
 /// project is never changeable. Refused (409) while the machine is
-/// offline or the runner is busy, revoked or machine-less; the Pi Dash
+/// offline or the runner is busy, revoked or machine-less; the Open Dash
 /// Agent's settings are not editable here (400).
 pub async fn runner_reconfigure(
     State(state): State<AppState>,
@@ -1987,6 +1989,10 @@ mod tests {
         ));
         // Agents without an effort setting take none.
         assert!(!effort_fits_agent(&effort(None, "high"), Some("grok")));
+        assert!(!effort_fits_agent(
+            &effort(None, "high"),
+            Some("antigravity")
+        ));
         // Claude Code takes `max` but not Muse's `ultra`.
         assert!(effort_fits_agent(&effort(None, "max"), Some("claude-code")));
         assert!(!effort_fits_agent(
@@ -2263,7 +2269,14 @@ mod tests {
             .map(|agent| agent.as_str().expect("agent str"))
             .collect();
         theirs.sort_unstable();
-        assert_eq!(ours, theirs);
+        // NEWPIDASH-396: Antigravity is new-system-only — Django's
+        // allow-list (frozen) has no such agent. Parity holds for every
+        // agent Django knows; see DIFF-65 in
+        // .ai_design/validation/differences.md.
+        let mut ours_without_new = ours.clone();
+        ours_without_new.retain(|agent| *agent != "antigravity");
+        assert_eq!(ours_without_new, theirs);
+        assert!(ours.contains(&"antigravity"));
         assert_eq!(DEFAULT_AGENT, "claude-code");
         let mut statuses = RESULT_STATUSES.to_vec();
         statuses.sort_unstable();

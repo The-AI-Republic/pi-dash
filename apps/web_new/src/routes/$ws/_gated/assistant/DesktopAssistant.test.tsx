@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Desktop assistant (NEWPIDASH-300): the availability gate chooses between
@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const contracts = vi.hoisted(() => ({ getPidashAgentProfile: vi.fn() }));
 const session = vi.hoisted(() => ({ useWorkspaces: vi.fn(), usePermissions: vi.fn() }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@pidash/api-client")>();
+vi.mock("@open-dash/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@open-dash/api-client")>();
   return { ...original, ...contracts };
 });
 vi.mock("../../../../core/session/index.js", async (importOriginal) => {
@@ -77,7 +77,7 @@ afterEach(() => {
 });
 
 describe("DesktopAssistant", () => {
-  it("mounts the local chat for the Pi Dash Agent when the agent is available", async () => {
+  it("mounts the local chat for the Open Dash Agent when the agent is available", async () => {
     render({ requestedSessionId: "s-1", initialMessage: "hello from Home" });
     const slot = await screen.findByTestId("descriptor-chat-slot");
     expect(slot).toHaveAttribute("data-runner", "pidash-builtin");
@@ -89,7 +89,7 @@ describe("DesktopAssistant", () => {
     contracts.getPidashAgentProfile.mockResolvedValue(profile(false, "managed_runner_disabled"));
     render();
     expect(await screen.findByTestId("assistant-desktop-unavailable-reason")).toHaveTextContent(
-      "The Pi Dash Agent is switched off on this server."
+      "The Open Dash Agent is switched off on this server."
     );
     expect(screen.queryByTestId("descriptor-chat-slot")).toBeNull();
   });

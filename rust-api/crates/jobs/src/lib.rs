@@ -8,7 +8,7 @@
 //! - [`queue`]: the `rust_job_queue` table with transactional enqueue
 //!   (inside the F-04 [`Transaction`][pidash_db::tx::Transaction]) and
 //!   `SKIP LOCKED` claiming.
-//! - [`worker`]: the poll loop with a handler registry. Every Pi Dash task
+//! - [`worker`]: the poll loop with a handler registry. Every Open Dash task
 //!   name has a registered handler; an unknown name parks as failed
 //!   (`unknown task <name>`), never forwarded to Python.
 //! - [`schedule`] + [`scheduler`]: the beat-equivalent loop over the 26
@@ -99,6 +99,10 @@ pub mod v1_assets;
 /// api-v1 cycles + modules task publishers (D-20, PIDASHCONV-310): Celery
 /// wire surface for the eleven `.delay()` units, no task bodies.
 pub mod v1_cycles_modules;
+/// Vendored-template fidelity pins (NEWPIDASH-376, test-only): every
+/// embedded email template byte-matches the frozen Django original.
+#[cfg(test)]
+mod vendored_templates;
 pub mod worker;
 
 pub use oss_worker::{register_oss_handlers, OssWorkerCtx};

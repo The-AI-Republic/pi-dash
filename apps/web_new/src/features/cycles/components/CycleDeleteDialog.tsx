@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Delete-cycle confirmation (parity/specs/cycles.md §8, CYC-022). The
@@ -7,7 +7,7 @@
 // The heading names the action, the body names the cycle and states
 // that deletion is permanent; both are parity reads.
 
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 export interface CycleDeleteDialogProps {

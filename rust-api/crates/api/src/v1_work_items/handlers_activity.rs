@@ -417,10 +417,12 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    // No `users.is_active` check: `validate_api_token` returns
-    // `api_token.user` unchecked, and neither DRF `IsAuthenticated` nor
-    // the project permission classes consult it — Django serves a
-    // deactivated user's token when membership passes. Port the wart.
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     Ok(user_id)
 }
 
@@ -465,6 +467,12 @@ async fn resolve_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = super::auth_reads::is_active_workspace_member(
@@ -2395,11 +2403,13 @@ async fn expand_issue(
     // soft-deletion scope, so a soft-deleted issue still renders (with its
     // `deleted_at`) instead of collapsing to null (PIDASHCONV-789#4,
     // live-probed).
-    let row = issues::Entity::find_by_id(*issue_id)
-        .one(&sea_orm_connection(pool))
-        .await
-        .map_err(|error| db_error(error, "expand-issue"))?;
-    let Some(row) = row else {
+    // The state's name and group come from the same statement (a LEFT JOIN),
+    // so an expanded page adds no `states` query per row.
+    let found =
+        pidash_services::read::fetch_issue_with_state_detail(&sea_orm_connection(pool), *issue_id)
+            .await
+            .map_err(|error| db_error(error, "expand-issue"))?;
+    let Some((row, state_detail)) = found else {
         return Ok(Value::Null);
     };
     let id = row.id.to_string();
@@ -2509,6 +2519,9 @@ async fn expand_issue(
         assigned_runner: assigned_runner.as_deref(),
         assigned_runner_detail: assigned_runner_detail.as_ref(),
         dispatch_wait: None,
+        state_detail: state_detail
+            .as_ref()
+            .map(|(name, group)| shape::StateDetail { name, group }),
     };
     let assignee_ids = fetch_assignee_ids(pool, issue_id).await?;
     let assignee_refs: Vec<&str> = assignee_ids.iter().map(String::as_str).collect();
@@ -2549,6 +2562,7 @@ async fn expand_issue(
         expanded_labels: &[],
         blockers: Some(&blockers),
         relations: None,
+        code_reviews: None,
         active_run: None,
         expansions: &[],
     })

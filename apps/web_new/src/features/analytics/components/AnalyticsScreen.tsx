@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics screen (parity/specs/analytics.md §§1, 3–10,
@@ -12,7 +12,7 @@
 // no panel.
 
 import { useQuery } from "@tanstack/react-query";
-import { Breadcrumbs, Button, Skeleton } from "@pidash/kit";
+import { Breadcrumbs, Button, Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

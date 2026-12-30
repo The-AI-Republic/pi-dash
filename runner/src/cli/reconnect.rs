@@ -34,7 +34,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
             Ok(())
         }
         Response::Error(err) if err.code == 400 => anyhow::bail!(
-            "the running daemon is too old for `pidash reconnect`; `pidash restart` also \
+            "the running daemon is too old for `opendash reconnect`; `opendash restart` also \
              retries every runner immediately."
         ),
         Response::Error(err) => anyhow::bail!("daemon rejected reconnect: {}", err.message),

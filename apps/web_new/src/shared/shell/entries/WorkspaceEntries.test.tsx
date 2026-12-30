@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace palette wiring (shell spec §8, SHELL-086-089/092).
@@ -116,8 +116,8 @@ describe("WorkspacePaletteEntries", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );
@@ -149,8 +149,8 @@ describe("WorkspacePaletteEntries", () => {
         "shell.change-theme",
         "shell.change-timezone",
         "shell.forum",
-        "shell.open-shortcuts",
         "shell.docs",
+        "shell.open-shortcuts",
         "shell.report-bug",
       ])
     );

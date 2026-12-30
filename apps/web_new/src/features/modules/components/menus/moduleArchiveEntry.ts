@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The detail header's Archive entry (parity/specs/modules.md §4.5, §7.4;
@@ -8,8 +8,8 @@
 // disabled with the reason until the module's status is finished — the
 // same gate the row menu reads from the one shared model.
 
-import type { MenuEntry } from "@pidash/kit";
-import type { ModuleRow, ModuleStatus } from "@pidash/api-client";
+import type { MenuEntry } from "@open-dash/kit";
+import type { ModuleRow, ModuleStatus } from "@open-dash/api-client";
 
 import { MODULE_MENU_ARCHIVE, moduleCanArchive, MODULE_ARCHIVE_GATE_HINT } from "./moduleMenuModel.js";
 

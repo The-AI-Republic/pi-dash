@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Navigation pane shell (parity/specs/pages.md §6.5, §6.9, PAGE-045/080):
@@ -7,7 +7,7 @@
 // the close control, the version timeline, and the edition replacement.
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { PageVersion } from "@pidash/api-client";
+import type { PageVersion } from "@open-dash/api-client";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const edition = vi.hoisted(() => ({ slots: {} as Record<string, unknown> }));
-vi.mock("@pidash/edition", () => ({ edition }));
+vi.mock("@open-dash/edition", () => ({ edition }));
 
 import {
   PAGE_CURRENT_VERSION_LABEL,
@@ -220,6 +220,24 @@ describe("PageNavigationPane", () => {
     renderPane({ search: { paneTab: "info" } }, null);
     expect(screen.getAllByRole("status", { name: "Loading versions" }).length).toBe(3);
     expect(document.querySelector("[data-version-id]")).toBeNull();
+  });
+
+  it("keeps the live row and names the failure when the history read fails", () => {
+    const onRetryVersions = vi.fn();
+    renderPane({ search: { paneTab: "info" }, versionsFailed: true, onRetryVersions }, null);
+    expect(screen.getByText(PAGE_CURRENT_VERSION_LABEL)).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading versions" })).not.toBeInTheDocument();
+    expect(document.querySelector("[data-version-id]")).toBeNull();
+    expect(screen.getByTestId("page-versions-error")).toHaveTextContent("Version history could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryVersions).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the failure without a retry when none is offered", () => {
+    renderPane({ search: { paneTab: "info" }, versionsFailed: true }, null);
+    expect(screen.getByTestId("page-versions-error")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.getByText(PAGE_CURRENT_VERSION_LABEL)).toBeInTheDocument();
   });
 
   it("shows no timeline outside the info tab", () => {

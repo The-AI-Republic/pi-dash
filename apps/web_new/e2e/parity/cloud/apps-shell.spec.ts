@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Oracle scenarios (NEWFRONT-439): Apps sidebar entry + page shell,
@@ -159,13 +159,12 @@ test(
       await driver.dismissWelcomeDialog();
       await expect.poll(() => driver.cloudAppsCatalogVisible(), { timeout: 60_000 }).toBe(true);
       // Workspace chrome around the catalog: sidebar, ownership statement,
-      // toggle, search — and the status read that gates it all.
+      // search — and the status read that gates it all.
       expect(await driver.sidebarPresent()).toBe(true);
       expect(await driver.sidebarEntryVisible("Apps")).toBe(true);
       const intro = await driver.cloudAppsIntroText();
       expect(intro.includes("yours")).toBe(true);
       expect(intro.includes("teammates")).toBe(true);
-      expect(await driver.cloudAppsToggleState()).not.toBeNull();
       expect(await driver.cloudAppsSearchVisible()).toBe(true);
       expect(stub.log.some((entry) => entry.path === "/api/openhub/status/")).toBe(true);
       // The command-palette provider: the sidebar create control works here.

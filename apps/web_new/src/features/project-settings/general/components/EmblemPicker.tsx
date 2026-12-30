@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Emblem picker (parity/specs/project-settings-general.md §PSET-007). A
@@ -8,7 +8,7 @@
 // is reachable: searching a character not in the alphabet lets the
 // operator use it directly. There is no cover, gallery or provider search.
 
-import { Button, Dialog, Input } from "@pidash/kit";
+import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import { ProjectMark, projectMark } from "../../../../shared/pickers/index.js";

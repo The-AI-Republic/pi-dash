@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle save dialog (parity/specs/cycles.md §6 and §7, CYC-014–021).
@@ -13,8 +13,8 @@
 // request; any other failure shows inline with the input intact.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { checkCycleDates, createCycle, updateCycle, type CycleRow, type ProjectDetails } from "@pidash/api-client";
-import { Button, Dialog, Input, Spinner, Textarea } from "@pidash/kit";
+import { checkCycleDates, createCycle, updateCycle, type CycleRow, type ProjectDetails } from "@open-dash/api-client";
+import { Button, Dialog, Input, Spinner, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";

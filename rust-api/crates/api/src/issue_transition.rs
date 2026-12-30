@@ -357,6 +357,9 @@ pub(crate) mod test_support {
                 .map_err(|error| CreationError::Db(error.to_string()))?;
             Ok(row.and_then(|(_, state_id)| state_id))
         }
+        async fn lock_issue_transition(&mut self, _id: Uuid) -> Result<(), CreationError> {
+            unreached()
+        }
         async fn queued_follow_up(&mut self, _id: Uuid) -> Result<Option<RunView>, CreationError> {
             unreached()
         }
@@ -458,6 +461,7 @@ pub(crate) mod test_support {
             _creator_id: Uuid,
             _pod_id: Uuid,
             _triggered_by: &str,
+            _preserve_state: bool,
         ) -> Result<bool, CreationError> {
             Err(CreationError::Db(
                 "signal test: preflight is unreachable on this path".to_owned(),

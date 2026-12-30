@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace-level browse route (SHELL-106, SHELL-076, SHELL-090;
@@ -13,7 +13,7 @@
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate, redirect, useNavigate } from "@tanstack/react-router";
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useMe, useWorkspace } from "../../../../core/session/index.js";
@@ -22,6 +22,7 @@ import { useMe, useWorkspace } from "../../../../core/session/index.js";
 // chain (NEWFRONT-732; NEWFRONT-871, size gate).
 import { issueKeys } from "../../../../features/issues/api/keys.js";
 import { liteIssueQueryOptions } from "../../../../features/issues/api/browse.js";
+import { invalidateCommentViews } from "../../../../features/issues/comments/api.js";
 import { issueDetailQueryOptions } from "../../../../features/issues/api/queries.js";
 import { CommentThread } from "../../../../features/issues/comments/CommentThread.js";
 import { DetailMissingState } from "../../../../features/issues/detail/DetailMissingState.js";
@@ -29,7 +30,6 @@ import { DetailSkeleton } from "../../../../features/issues/detail/DetailSkeleto
 import { IssueDetailRoot } from "../../../../features/issues/detail/IssueDetailRoot.js";
 import { IssuePropertiesSidebar } from "../../../../features/issues/detail/sidebar/IssuePropertiesSidebar.js";
 import { SubIssuesWidget } from "../../../../features/issues/subIssues/SubIssuesWidget.js";
-import { IssueRunAIAction } from "../../../../features/issues/detail/IssueAgentActions.js";
 import { canRunIssue, runBlockedReason } from "../../../../features/issues/runPolicy.js";
 import { AgentStatusPanel } from "../../../../features/issues/detail/agent/AgentStatusPanel.js";
 import { DetailHeaderActions } from "../../../../features/issues/detail/DetailHeaderActions.js";
@@ -161,9 +161,16 @@ function BrowseIssueDetail({
     archived: project?.archived_at != null,
   });
   // One detail re-read for the palette, the header, and the agent panel.
+  // The agent panel's poll rides this too, so it also re-reads the
+  // comment and activity feeds (ISS-164): both stay sibling keys outside
+  // the detail query, and both refetch incrementally.
   const refreshDetail = React.useCallback(
-    () => context.queryClient.invalidateQueries({ queryKey: issueKeys.detail(workspaceSlug, issueId) }),
-    [context.queryClient, issueId, workspaceSlug]
+    () =>
+      Promise.all([
+        context.queryClient.invalidateQueries({ queryKey: issueKeys.detail(workspaceSlug, issueId) }),
+        invalidateCommentViews(context.queryClient, { workspaceSlug, projectId, issueId }),
+      ]).then(() => undefined),
+    [context.queryClient, issueId, projectId, workspaceSlug]
   );
   const palette = useWorkItemPaletteContext({
     workspaceSlug,
@@ -293,18 +300,6 @@ function BrowseIssueDetail({
         projectIdentifier={projectIdentifier(project, issueKey)}
         canWrite={writable}
         onAttach={() => attachmentsRef.current?.openPicker()}
-        runAIAction={
-          <IssueRunAIAction
-            workspaceSlug={workspaceSlug}
-            workspaceId={workspace?.id ?? null}
-            projectId={projectId}
-            issue={issue}
-            disabled={!writable || !canRun}
-            label="Manually Run AI"
-            size="medium"
-            {...(runReason === undefined ? {} : { disabledReason: runReason })}
-          />
-        }
         onOpen={(row, identifier) =>
           void navigate({
             to: "/$ws/browse/$issueKey",
@@ -383,6 +378,7 @@ function BrowseIssueDetail({
             <AgentStatusPanel workspaceSlug={workspaceSlug} issue={issue} refresh={refreshDetail} />
             <IssuePropertiesSidebar
               workspaceSlug={workspaceSlug}
+              workspaceId={workspace?.id ?? null}
               projectId={projectId}
               issue={issue}
               editable={editable}

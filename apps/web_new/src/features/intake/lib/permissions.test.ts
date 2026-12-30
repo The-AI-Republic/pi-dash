@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake edit permissions (INT-026): the full actor matrix plus the
 // resolved-status rule. Triage visibility (INT-020–023, 025): who sees
 // the buttons, the menu and the delete entry.
 
-import { INTAKE_STATUS } from "@pidash/api-client";
+import { INTAKE_STATUS } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { isResolvedIntakeStatus, selectIntakeEditability, selectIntakeTriageVisibility } from "./permissions.js";

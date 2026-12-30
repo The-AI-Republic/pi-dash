@@ -1,6 +1,9 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
+# DEPRECATED (2026-12-07): the Python/Django backend is deprecated and frozen.
+# The active backend is rust-api/. Do not change or build on this file —
+# make the change in rust-api/ instead.
 
 """Regression coverage for lifecycle-wide state-group integrations."""
 
@@ -38,8 +41,12 @@ def test_test_group_is_in_the_canonical_lifecycle_order():
     # NEWPIDASH-305 added "AI Completed" as a second completed-group state
     # between "In Test" and "Done", so the group list repeats "completed"
     # (both are terminal) while canonical order is preserved.
+    # NEWPIDASH-417 added "Paused" as a second unstarted-group state
+    # between "Todo" and "In Progress", so "unstarted" repeats the same
+    # way while canonical order is preserved.
     assert tuple(state["group"] for state in DEFAULT_STATES if state["group"] != StateGroup.TRIAGE) == (
         "backlog",
+        "unstarted",
         "unstarted",
         "started",
         "review",

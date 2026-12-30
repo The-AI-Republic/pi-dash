@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Connect mechanics (written from parity/specs/cloud.md §6,
@@ -7,7 +7,7 @@
 // handling, hub-address building with its safety gate, and the
 // credential-dialog field rules (manifest fields, validation,
 // trimming, secret masking). Pure except the tab reservation itself.
-import type { OpenhubAuthStatus, OpenhubCredentialField } from "@pidash/api-client";
+import type { OpenhubAuthStatus, OpenhubCredentialField } from "@open-dash/api-client";
 
 /** How one app connects: provider tab, credential dialog, or nothing. */
 export type AppMechanism = "provider" | "key" | "none";
@@ -17,7 +17,7 @@ export type AppMechanism = "provider" | "key" | "none";
  * anything else — including an omitted mechanism on older catalogs —
  * reads as provider, which reserves the handoff tab (CLOUD-025).
  */
-export function appMechanism(authType: string | undefined): AppMechanism {
+export function appMechanism(authType: string | null | undefined): AppMechanism {
   if (authType === "api_key") return "key";
   if (authType === "none") return "none";
   return "provider";

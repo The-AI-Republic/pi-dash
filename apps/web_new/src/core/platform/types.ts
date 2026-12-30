@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Platform contract (Platform and editions page). Features program against
@@ -70,7 +70,7 @@ export interface MenuApi {
   setCommands(commands: MenuCommand[]): void;
 }
 
-/** pidash:// deep links (desktop only). */
+/** opendash:// and pidash:// deep links (desktop only). */
 export interface DeepLinkApi {
   onOpenUrl(callback: (url: string) => void): Unsubscribe;
 }
@@ -503,6 +503,11 @@ export interface ShellSignInApi {
    * be built and must refuse loudly instead of navigating the webview.
    */
   readonly bakedOrigin: string | undefined;
+  /**
+   * Callback scheme the shell registered for sign-in, or undefined when it
+   * advertised none (the handoff then asks for the released app's).
+   */
+  readonly callbackScheme?: string | undefined;
   /**
    * Open a URL in the system browser. Rejects when the bridge cannot —
    * with no webview fallback, so the caller surfaces the failure instead

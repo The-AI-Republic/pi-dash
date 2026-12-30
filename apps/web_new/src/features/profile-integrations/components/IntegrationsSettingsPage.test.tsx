@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Integrations tab body (parity/specs/profile.md §11, PROF-025): the
@@ -11,7 +11,9 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GithubAppStatus } from "@pidash/api-client";
+import type { GithubAppStatus } from "@open-dash/api-client";
+
+import { PRODUCT_NAME } from "../../instance/index.js";
 
 const harness = vi.hoisted(() => ({
   location: { searchStr: "" as string, pathname: "/settings/profile/integrations" },
@@ -101,7 +103,7 @@ describe("IntegrationsSettingsPage", () => {
     expect(within(screen.getByTestId("github-app-panel")).getByText("Installed for octo on Acme.")).toBeInTheDocument();
     await user.selectOptions(picker, "beta");
     expect(
-      within(screen.getByTestId("github-app-panel")).getByText("Install the Pi Dash GitHub App for Beta.")
+      within(screen.getByTestId("github-app-panel")).getByText("Install the Open Dash GitHub App for Beta.")
     ).toBeInTheDocument();
   });
 
@@ -149,7 +151,7 @@ describe("IntegrationsSettingsPage", () => {
     await waitFor(() =>
       expect(harness.notifyError).toHaveBeenCalledWith(
         "GitHub connection failed",
-        "Sign in to Pi Dash and start the GitHub App install again."
+        `Sign in to ${PRODUCT_NAME} and start the GitHub App install again.`
       )
     );
     expect(harness.status.refetch).not.toHaveBeenCalled();

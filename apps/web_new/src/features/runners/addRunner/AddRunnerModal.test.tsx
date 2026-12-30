@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Add-runner dialog (RUN-006–009, RUN-049). Covers both entries, project
@@ -8,7 +8,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
-import type { CreateRunnerStatus, DevMachine, Pod, Project } from "@pidash/api-client";
+import type { CreateRunnerStatus, DevMachine, Pod, Project } from "@open-dash/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const area = {
@@ -119,6 +119,7 @@ const machine = (overrides: Partial<DevMachine> = {}): DevMachine => ({
   runner_count: 0,
   online_runner_count: 0,
   control_online: true,
+  status: "online",
   last_seen_at: null,
   last_heartbeat_at: null,
   revoked_at: null,
@@ -217,7 +218,7 @@ describe("form entry (RUN-006)", () => {
     await userEvent.clear(screen.getByLabelText("Name (optional)"));
     await userEvent.type(screen.getByLabelText("Name (optional)"), "good_name-1");
     await submit();
-    expect(screen.getByText(/pidash runner add/)).toBeInTheDocument();
+    expect(screen.getByText(/opendash runner add/)).toBeInTheDocument();
   });
 
   it("leaves the project blank when the locked id is not in the list", async () => {
@@ -380,7 +381,7 @@ describe("machine path (RUN-007, RUN-009)", () => {
     machineRows.push(machine());
     const { view } = harness();
     await waitFor(() => expect(screen.getByRole("button", { name: "Dev machine" })).toHaveTextContent("Laptop"));
-    machineData = [machine({ control_online: false })];
+    machineData = [machine({ control_online: false, status: "offline" })];
     view.rerender(<AddRunnerModal open onOpenChange={() => undefined} />);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Dev machine" })).toHaveTextContent(MANUAL_MACHINE_LABEL)
@@ -648,7 +649,7 @@ describe("manual command (RUN-008)", () => {
     await pickPicker("Project", "Acme");
     await submit();
     const pre = screen.getByTestId("add-runner-command-text");
-    expect(pre).toHaveTextContent("pidash runner add");
+    expect(pre).toHaveTextContent("opendash runner add");
     expect(pre).toHaveTextContent("--project ACME");
     expect(screen.getByTestId("add-runner-origin-note")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "PowerShell" }));

@@ -208,17 +208,21 @@ impl From<operations::Error> for Denial {
             operations::Error::NotFoundBody(body) => Denial::NotFound(body),
             operations::Error::Conflict(body) => Denial::Conflict(body),
             operations::Error::ServerError => Denial::ServerError,
-            operations::Error::ProjectNotFound | operations::Error::Rejection { .. } => {
-                Denial::ServerError
-            }
+            operations::Error::ProjectNotFound
+            | operations::Error::PreconditionFailed(_)
+            | operations::Error::Rejection { .. } => Denial::ServerError,
         }
     }
 }
 
-/// Wrap an operation outcome in the v1 response. A re-pointed QUEUED run
-/// drains its pod on commit (design §13.2), exactly Django's
-/// `transaction.on_commit(_drain)`.
-async fn op_response(state: &AppState, outcome: operations::Outcome) -> Result<Response, Denial> {
+/// Drain a re-pointed QUEUED run's pod on commit (design §13.2), exactly
+/// Django's `transaction.on_commit(_drain)`. Shared by [`op_response`]
+/// and the `finish` endpoint, which applies the issue-update operation
+/// directly (NEWPIDASH-338 item 7) and so drains without rendering.
+pub(super) async fn drain_outcome_pod(
+    state: &AppState,
+    outcome: &operations::Outcome,
+) -> Result<(), Denial> {
     if let Some(pod_id) = outcome.drain_pod {
         let pool = pool_of(state).map_err(|_| Denial::ServerError)?;
         if crate::runner_enroll::teardown::drain_pod_by_id(&pool, state, pod_id)
@@ -228,6 +232,14 @@ async fn op_response(state: &AppState, outcome: operations::Outcome) -> Result<R
             return Err(Denial::ServerError);
         }
     }
+    Ok(())
+}
+
+/// Wrap an operation outcome in the v1 response. A re-pointed QUEUED run
+/// drains its pod on commit (design §13.2), exactly Django's
+/// `transaction.on_commit(_drain)`.
+async fn op_response(state: &AppState, outcome: operations::Outcome) -> Result<Response, Denial> {
+    drain_outcome_pod(state, &outcome).await?;
     let status = StatusCode::from_u16(outcome.status).map_err(|_| Denial::ServerError)?;
     Ok(json_response(status, outcome.body))
 }
@@ -253,7 +265,7 @@ fn db_error<E: std::fmt::Display>(error: E, site: &str) -> Denial {
 /// `timezone.now()` truncated to microseconds: Python datetimes carry no
 /// nanos, and `timestamptz` stores micros — an untruncated `Utc::now()`
 /// would render nanos in the response while the DB row reads back micros.
-fn now_utc() -> DateTime<Utc> {
+pub(super) fn now_utc() -> DateTime<Utc> {
     trunc_micros(Utc::now())
 }
 
@@ -411,10 +423,12 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    // No `users.is_active` check: `validate_api_token` returns
-    // `api_token.user` unchecked, and neither DRF `IsAuthenticated` nor
-    // the project permission classes consult it — Django serves a
-    // deactivated user's token when membership passes. Port the wart.
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     Ok(user_id)
 }
 
@@ -459,6 +473,12 @@ async fn resolve_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = super::auth_reads::is_active_workspace_member(
@@ -637,7 +657,7 @@ async fn identifier_membership(
 /// `ProjectEntityPermission` (see [`gate_for`]); the by-identifier routes
 /// additionally set the `project_identifier` arm.
 #[allow(clippy::too_many_arguments)]
-async fn require_gate(
+pub(super) async fn require_gate(
     pool: &PgPool,
     workspace_id: &uuid::Uuid,
     workspace_slug: &str,
@@ -693,8 +713,9 @@ async fn render_decoded(
     decoded: &DecodedIssue,
     tz: &Tz,
     req: &RenderRequest<'_>,
+    run: read::ActiveRunOptions,
 ) -> Result<Value, Denial> {
-    read::render_decoded(pool, decoded, tz, req)
+    read::render_decoded_with_run(pool, decoded, tz, req, run)
         .await
         .map_err(|error| match error {
             read::Error::NotFound | read::Error::Failed(_) => Denial::ServerError,
@@ -706,7 +727,7 @@ async fn render_decoded(
 }
 
 /// Fetch one row for the write paths via the public read service.
-async fn fetch_issue_for_write(
+pub(super) async fn fetch_issue_for_write(
     pool: &PgPool,
     slug: &str,
     project_id: &Uuid,
@@ -725,15 +746,15 @@ async fn fetch_issue_for_write(
         })
 }
 
-/// Render a write response / `current_instance` image via the public
-/// read service.
-async fn render_write_response(
+/// Render the `current_instance` before-image via the public read
+/// service (no `active_run` block: the image is persisted).
+pub(super) async fn render_current_instance(
     pool: &PgPool,
     decoded: &DecodedIssue,
     tz: &Tz,
     web_base: Option<&str>,
 ) -> Result<Value, Denial> {
-    read::render_write_response(pool, decoded, tz, web_base)
+    read::render_current_instance(pool, decoded, tz, web_base)
         .await
         .map_err(|error| match error {
             read::Error::NotFound | read::Error::Failed(_) => Denial::ServerError,
@@ -745,7 +766,10 @@ async fn render_write_response(
 }
 
 /// Fetch the project row for the write paths via the public read service.
-async fn fetch_project_for_write(pool: &PgPool, project_id: &Uuid) -> Result<WriteProject, Denial> {
+pub(super) async fn fetch_project_for_write(
+    pool: &PgPool,
+    project_id: &Uuid,
+) -> Result<WriteProject, Denial> {
     read::fetch_project_for_write(pool, project_id)
         .await
         .map_err(|error| match error {
@@ -1102,6 +1126,10 @@ async fn by_identifier_inner(
             viewer: Some(pre.actor.id),
             web_base: web_base.as_deref(),
         },
+        read::ActiveRunOptions {
+            render: read::ActiveRunRender::NullWhenIdle,
+            viewer: Some(pre.actor.id),
+        },
     )
     .await?;
     Ok(json_response(
@@ -1272,6 +1300,10 @@ async fn issue_list_inner(
                 viewer: None,
                 web_base: web_base.as_deref(),
             },
+            read::ActiveRunOptions {
+                render: read::ActiveRunRender::NullWhenIdle,
+                viewer: Some(pre.actor.id),
+            },
         )
         .await?;
         return Ok(json_response(
@@ -1329,6 +1361,10 @@ async fn issue_list_inner(
                     is_list: true,
                     viewer: None,
                     web_base: web_base.as_deref(),
+                },
+                read::ActiveRunOptions {
+                    render: read::ActiveRunRender::Omit,
+                    viewer: None,
                 },
             )
             .await?,
@@ -1420,6 +1456,10 @@ async fn issue_detail_inner(
             viewer: Some(pre.actor.id),
             web_base: web_base.as_deref(),
         },
+        read::ActiveRunOptions {
+            render: read::ActiveRunRender::NullWhenIdle,
+            viewer: Some(pre.actor.id),
+        },
     )
     .await?;
     Ok(json_response(
@@ -1436,7 +1476,7 @@ async fn issue_detail_inner(
 /// `model_activity` origin: `APP_BASE_URL`, else `WEB_URL`, else the
 /// `ImproperlyConfigured` 500 (raised after every write lands, so the row
 /// persists and only the response is the 500).
-fn app_origin(urls: &pidash_db::config::UrlSettings) -> Result<String, Denial> {
+pub(super) fn app_origin(urls: &pidash_db::config::UrlSettings) -> Result<String, Denial> {
     if let Some(url) = urls.app_base_url.as_deref().filter(|s| !s.is_empty()) {
         return Ok(url.to_owned());
     }
@@ -1448,7 +1488,7 @@ fn app_origin(urls: &pidash_db::config::UrlSettings) -> Result<String, Denial> {
 
 /// The domain-write context for a v1 work-item request: the API actor
 /// (with their stored time zone name) plus the gated tenant scope.
-fn domain_write_ctx(pre: &Preamble, project_id: &Uuid) -> WriteCtx {
+pub(super) fn domain_write_ctx(pre: &Preamble, project_id: &Uuid) -> WriteCtx {
     WriteCtx::new(WriteActor {
         user_id: pre.actor.id,
         timezone: pre.actor.timezone.clone(),
@@ -1640,16 +1680,10 @@ async fn gate_agent_state_change(
     let Some((group, name)) = target else {
         return Ok(None);
     };
-    let settings: Option<Value> = pidash_db::entity::projects::Entity::find_by_id(project_id)
-        .select_only()
-        .column(pidash_db::entity::projects::Column::Settings)
-        .into_tuple()
-        .one(&orm)
-        .await
-        .map_err(|error| db_error(error, "agent-move-settings"))?;
-    let switches = pidash_services::domain::project_settings::stage_switches_of(
-        &settings.unwrap_or(Value::Null),
-    );
+    let switches =
+        pidash_services::domain::project_settings::stage_switches_for_project(&orm, project_id)
+            .await
+            .map_err(|error| db_error(error, "agent-move-settings"))?;
     let state = pidash_types::orchestration::StateRef {
         group: &group,
         name: &name,
@@ -1766,8 +1800,7 @@ pub(super) async fn patch_issue_inner(
     // caller's active run, a malformed id 400s. The resolved run id
     // stamps `MOVED_BY_RUN_ATTR` for the post-save orchestration
     // signal (PIDASHCONV-804); it has no wire effect on its own.
-    let header = headers
-        .get("X-Pi-Dash-Run-Id")
+    let header = super::perms::run_id_header(headers)
         .map(|value| value.to_str().unwrap_or("\u{fffd}").to_owned());
     let header_ref = header.as_deref();
     let run_by_id = match header_ref.map(str::trim).filter(|h| !h.is_empty()) {
@@ -1801,7 +1834,7 @@ pub(super) async fn patch_issue_inner(
         state.settings().urls.app_base_url.as_deref(),
     );
     let current_rendered =
-        render_write_response(&pre.pool, &current, &tz, web_base.as_deref()).await?;
+        render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await?;
     let current_text =
         pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
 
@@ -1991,7 +2024,7 @@ async fn delete_issue_inner(
         state.settings().urls.app_base_url.as_deref(),
     );
     let current_rendered =
-        render_write_response(&pre.pool, &current, &tz, web_base.as_deref()).await?;
+        render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await?;
     let current_text =
         pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
 

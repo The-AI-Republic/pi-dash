@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Narrow-viewport request header (INT-030): the list toggle with its
 // expanded state, the neighbour chevrons, the status chip, and the
 // always-present overflow menu.
 
-import { INTAKE_STATUS } from "@pidash/api-client";
-import type { MenuEntry } from "@pidash/kit";
+import { INTAKE_STATUS } from "@open-dash/api-client";
+import type { MenuEntry } from "@open-dash/kit";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";

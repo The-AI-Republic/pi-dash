@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Creator display for the detail sidebar (parity/specs/issues.md §13,
@@ -7,10 +7,10 @@
 // with no person attached; every other member, bot or not, keeps its
 // own name.
 
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 
 /** Product name that masks intake-bot creators. */
-export const PRODUCT_CREATOR_NAME = "Pi Dash";
+export const PRODUCT_CREATOR_NAME = "Open Dash";
 
 /** Fallback when the creator is no longer in the directory. */
 export const UNKNOWN_CREATOR_NAME = "Unknown member";

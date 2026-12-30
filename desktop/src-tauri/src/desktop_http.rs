@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! The bundled UI is cross-site to its API. WKWebView/WebView2 can store the
@@ -79,9 +79,10 @@ impl DesktopHttp {
             api_url,
             refresh_url: None,
             refresh_timeout: Duration::from_secs(30),
-            client: Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            client: crate::system_proxy::configure(
+                Client::builder().redirect(reqwest::redirect::Policy::none()),
+            )
+            .build()?,
             generation: Mutex::new(0),
             refresh: Arc::new(Mutex::new(RefreshState {
                 epoch: 0,
@@ -104,6 +105,17 @@ impl DesktopHttp {
             .ok_or_else(|| format!("session refresh path is not an API path: {path}"))?;
         self.refresh_url = Some(url);
         Ok(self)
+    }
+
+    /// Whether the server at `url` sends any HTTP response within `limit`.
+    /// The status does not matter: only that a page load there will not hang.
+    pub async fn answers(&self, url: &Url, limit: Duration) -> bool {
+        self.client
+            .get(url.clone())
+            .timeout(limit)
+            .send()
+            .await
+            .is_ok()
     }
 
     pub fn refreshes_session(&self) -> bool {
@@ -985,6 +997,7 @@ mod tests {
             target_url: Url::parse("http://localhost:8000").unwrap(),
             bundle_root: Some(crate::bundle_root_for(Some(&dev_url))),
             web_base: Url::parse("http://localhost:8000").unwrap(),
+            schemes: vec![],
         };
         let page = Url::parse("http://127.0.0.1:1430/acme/projects/").unwrap();
         assert!(from_app_ui("main", &page, &config));
@@ -1005,6 +1018,7 @@ mod tests {
             target_url: Url::parse("https://pidash.example.com").unwrap(),
             bundle_root: Some(crate::bundle_root_for(None)),
             web_base: Url::parse("https://pidash.example.com").unwrap(),
+            schemes: vec![],
         };
         let page = Url::parse(crate::BUNDLE_ORIGIN)
             .unwrap()
@@ -1190,5 +1204,35 @@ mod tests {
             !csp_str.contains("apipidash.airepublic.com"),
             "csp leaks API: {csp_str}"
         );
+    }
+
+    #[tokio::test]
+    async fn answers_accepts_any_status_and_gives_up_on_a_silent_server() {
+        use std::io::{Read, Write};
+        let listen = || {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            (listener, url)
+        };
+        let limit = Duration::from_millis(500);
+
+        let (up, url) = listen();
+        std::thread::spawn(move || {
+            let (mut stream, _) = up.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 1024]);
+            let _ = stream.write_all(
+                b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let http = DesktopHttp::new(url.clone()).unwrap();
+        assert!(http.answers(&url, Duration::from_secs(5)).await);
+
+        // Connects, never replies: the shape of an unreachable server.
+        let (_silent, url) = listen();
+        assert!(!http.answers(&url, limit).await);
+
+        let (closed, url) = listen();
+        drop(closed);
+        assert!(!http.answers(&url, limit).await);
     }
 }

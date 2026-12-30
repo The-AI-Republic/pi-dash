@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Activity block on the issue detail (parity/specs/issues.md §16,
@@ -11,14 +11,15 @@
 // that card into view on arrival and keeps a highlight on it for a few
 // seconds.
 
-import { cn } from "@pidash/kit";
-import type { IssueComment } from "@pidash/api-client";
+import { cn } from "@open-dash/kit";
+import type { IssueComment } from "@open-dash/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { useMe } from "../../../core/session/index.js";
 import { useTriggerAgentRun } from "../../runners/index.js";
 import { ActivityFeed } from "../activity/ActivityFeed.js";
+import type { TimelinePosition } from "../activity/TimelineRow.js";
 import { issueKeys } from "../api/keys.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";
 import { canLogWorklog } from "../detail/widgets/worklog/eligibility.js";
@@ -83,8 +84,9 @@ export interface CommentThreadProps {
   memberRole?: number | null;
   /**
    * Comment & Run (ISS-193): post the draft, then dispatch a continuation
-   * run. Undefined hides the action; a null workspace id (the workspace
-   * read still landing) hides it too.
+   * run. Undefined hides the run option (the composer posts comments
+   * alone); a null workspace id (the workspace read still landing) hides
+   * it too.
    */
   commentAndRun?: { workspaceId: string | null; disabled: boolean; disabledReason?: string | undefined } | undefined;
 }
@@ -178,7 +180,7 @@ export function CommentThread({
     }
   };
 
-  const renderComment = (comment: IssueComment): React.ReactNode => (
+  const renderComment = (comment: IssueComment, position?: TimelinePosition): React.ReactNode => (
     <div
       className={cn(
         "rounded-(--radius-control) p-(--space-2) transition-colors duration-500",
@@ -191,6 +193,7 @@ export function CommentThread({
         comment={comment}
         viewerId={viewerId}
         readOnly={archived}
+        position={position}
         access={{ toggle: flags.accessToggle, copyLink: flags.copyLink }}
         onEdit={(commentId, html) => update.mutateAsync({ commentId, patch: { comment_html: html } })}
         onDelete={(commentId) => remove.mutate(commentId)}

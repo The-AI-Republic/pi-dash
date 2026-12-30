@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Profile tab body (parity/specs/profile.md §1–§3, PROF-002/006/007). One
@@ -23,7 +23,7 @@ import { ProfileActivityTab } from "../../../../../features/profile/components/P
 import { ProfileIssuesTab } from "../../../../../features/profile/components/ProfileIssuesTab.js";
 import { PROFILE_DENIED_TABS, profileTabBySegment } from "../../../../../features/profile/lib/tabs.js";
 
-import type { UserActivityPage } from "@pidash/api-client";
+import type { UserActivityPage } from "@open-dash/api-client";
 
 export const Route = createFileRoute("/$ws/_gated/profile/$userId/$tabId")({
   loader: async ({ context, params }) => {

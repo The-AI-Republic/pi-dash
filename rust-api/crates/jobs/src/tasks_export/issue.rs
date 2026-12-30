@@ -1275,7 +1275,7 @@ pub async fn upload_to_s3(
             .map_err(|error| format!("issue_export_task: S3 sign failed ({error})"))?;
             put_object(&signed, payload).await?;
             let (protocol, custom_domain) = minio_presign_parts(s3)?;
-            let endpoint = ex::minio_presign_endpoint(&protocol, &custom_domain);
+            let endpoint = ex::minio_presign_endpoint(&protocol, &custom_domain, &s3.bucket);
             let (base, host) = endpoint_parts(&endpoint)?;
             let url = presign_get_url_with_creds(
                 &PresignEndpoint {

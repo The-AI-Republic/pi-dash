@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page state over the collaboration channel (parity/specs/pages.md §2.3,
@@ -12,7 +12,7 @@
 // visibility or delete, so those broadcasts stay ignored.
 
 import type { QueryClient } from "@tanstack/react-query";
-import type { PageRow as PageRowData } from "@pidash/api-client";
+import type { PageRow as PageRowData } from "@open-dash/api-client";
 
 import { PAGE_EVENT_LOCKED, PAGE_EVENT_UNLOCKED, patchPageRow } from "../api/rowMutations.js";
 

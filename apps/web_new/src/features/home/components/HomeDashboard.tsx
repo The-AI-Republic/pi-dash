@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Home dashboard composition (SHELL-003; written from parity/specs/shell.md
@@ -8,7 +8,7 @@
 // sibling home slices (NEWFRONT-279, NEWFRONT-280) fill; the dashboard
 // never forks their composition, it only hosts it.
 
-import type { ProjectList } from "@pidash/api-client";
+import type { ProjectList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useWorkspace } from "../../../core/session/index.js";

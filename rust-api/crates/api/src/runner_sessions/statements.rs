@@ -287,14 +287,16 @@ fn runner_pod_rel() -> sea_orm::RelationDef {
 /// `resolve_runner_project_slug` (`resolve_runner_slug_sql`):
 /// `select_related("pod", "pod__project")` inner-joins both tables, so
 /// a podless runner (or a pod without a project) yields no row; the
-/// `Runner` default ordering, first row. Reads the two cells the
-/// kernel consumes: `pod_id` and the project `identifier`.
+/// `Runner` default ordering, first row. Reads the three cells the
+/// open handler consumes: `pod_id`, `pod.project_id`, and the project
+/// `identifier`.
 pub(super) fn resolve_runner_slug_select(
     runner_id: Uuid,
-) -> Selector<SelectGetableTuple<(Uuid, Option<String>)>> {
+) -> Selector<SelectGetableTuple<(Uuid, Uuid, Option<String>)>> {
     runner::Entity::find()
         .select_only()
         .column(runner::Column::PodId)
+        .column_as(pod::Column::ProjectId, "project_id")
         .column_as(projects::Column::Identifier, "identifier")
         .join(JoinType::InnerJoin, runner_pod_rel())
         .join(JoinType::InnerJoin, pod::Relation::Projects.def())
@@ -791,7 +793,8 @@ mod tests {
         let slug = pg_selector(resolve_runner_slug_select(Uuid::nil()));
         assert!(
             slug.starts_with(
-                "SELECT \"runner\".\"pod_id\", \"projects\".\"identifier\" AS \"identifier\" FROM \
+                "SELECT \"runner\".\"pod_id\", \"pod\".\"project_id\" AS \"project_id\", \
+             \"projects\".\"identifier\" AS \"identifier\" FROM \
              \"runner\" INNER JOIN \"pod\" ON \"runner\".\"pod_id\" = \"pod\".\"id\" INNER JOIN \
              \"projects\" ON \"pod\".\"project_id\" = \"projects\".\"id\" WHERE"
             ),
@@ -1066,7 +1069,10 @@ mod tests {
                 .await
                 .expect("slug")
                 .expect("row");
-            assert_eq!((slug.0, slug.1.as_deref()), (pod_id, Some("PRJ")));
+            assert_eq!(
+                (slug.0, slug.1, slug.2.as_deref()),
+                (pod_id, project_id, Some("PRJ"))
+            );
             let ack = resume_ack_lookup_select(fresh_id, runner_id)
                 .one(&conn)
                 .await

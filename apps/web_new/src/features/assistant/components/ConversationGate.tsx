@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation shell (parity/specs/agents.md §9/§10, AGT-039/AGT-040 and
@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { Spinner } from "@pidash/kit";
+import { Spinner } from "@open-dash/kit";
 
 import { useAssistantConfig } from "../api/queries.js";
 import { needsLaneSetup } from "../lib/gate.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module field writes for the analytics sidebar (parity/specs/modules.md
@@ -10,7 +10,7 @@
 // the server sentence when there is one.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { isApiError, updateModule, type ApiClient, type ModulePatch } from "@pidash/api-client";
+import { isApiError, updateModule, type ApiClient, type ModulePatch } from "@open-dash/api-client";
 
 import { rollbackSnapshots, snapshotQueries } from "../../../../core/query/optimistic.js";
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";

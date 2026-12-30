@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Archived work-item count (parity/specs/archives.md §1.3, ARCH-002).
@@ -7,7 +7,7 @@
 // through the hook, never through the HTTP client directly.
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { listArchivedIssues, type ApiClient } from "@pidash/api-client";
+import { listArchivedIssues, type ApiClient } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

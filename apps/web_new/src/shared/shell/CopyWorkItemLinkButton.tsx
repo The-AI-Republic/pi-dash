@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Copy-link control the detail header and the peek panels share (DESK-019).
@@ -6,7 +6,7 @@
 // so the desktop bundle hands out the hosted app's address and never its
 // own private origin.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Link2 } from "lucide-react";
 import * as React from "react";
 

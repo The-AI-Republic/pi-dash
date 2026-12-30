@@ -19,7 +19,7 @@ struct Manifest {
     executable: PathBuf,
 }
 
-/// A validated local entry point compatible with one of Pi Dash's bridges.
+/// A validated local entry point compatible with one of Open Dash's bridges.
 ///
 /// `protocol` describes the CLI/wire contract, not the package's vendor. For
 /// example, a developer's own engine can implement the Codex app-server
@@ -103,10 +103,11 @@ impl AgentPackage {
             AgentKind::CursorAgent => runner.cursor_agent.binary = executable,
             AgentKind::OpenClaw => runner.openclaw.binary = executable,
             AgentKind::Grok => runner.grok.binary = executable,
+            AgentKind::Antigravity => runner.antigravity.binary = executable,
             AgentKind::MuseCode => runner.muse_code.binary = executable,
             AgentKind::PidashAgent => {
                 anyhow::bail!(
-                    "the Pi Dash Agent ships with pidash; it cannot be an agent package"
+                    "the Open Dash Agent ships with pidash; it cannot be an agent package"
                 )
             }
         }

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation history column (NEWFRONT-549, RUN-026; on-machine history
@@ -13,7 +13,7 @@
 import { Eraser, MessageSquare, MoreHorizontal, SquarePen } from "lucide-react";
 import * as React from "react";
 
-import { Button, IconButton, Menu, cn } from "@pidash/kit";
+import { Button, IconButton, Menu, cn } from "@open-dash/kit";
 
 import type { ChatHistoryEntry } from "./chatState.js";
 import { CLEAR_ACTION, DELETE_ACTION, RENAME_ACTION } from "./historyActions.js";

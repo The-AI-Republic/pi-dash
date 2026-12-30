@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace-creation restriction toggle (ADM-037, from
@@ -8,7 +8,7 @@
 // The write persists immediately with a progress notice resolving to
 // success or failure. The row is a skeleton while configuration
 // loads, and the switch locks while a save is in flight.
-import { Button, Skeleton, Switch } from "@pidash/kit";
+import { Button, Skeleton, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { useInstanceConfigurations, useRestrictWorkspaceCreation } from "../hooks.js";

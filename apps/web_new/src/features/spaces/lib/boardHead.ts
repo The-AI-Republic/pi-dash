@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Per-board document head (SPC-007). The claim is built from the public
@@ -7,12 +7,12 @@
 // images are never emitted — not even when the payload carries one —
 // and crawlers are always told to stay out (SPC-008).
 
-import type { SpaceBoardMeta } from "@pidash/api-client";
+import type { SpaceBoardMeta } from "@open-dash/api-client";
 
 import type { HeadTag } from "../../../shared/shell/document.js";
 
 /** Generic title when the board carries no usable name. */
-export const SPACE_HEAD_TITLE_FALLBACK = "Pi Dash";
+export const SPACE_HEAD_TITLE_FALLBACK = "Open Dash";
 
 /** Generic description when the board carries no usable summary. */
 export const SPACE_HEAD_DESCRIPTION_FALLBACK = "Projects, issues and agents in one place.";

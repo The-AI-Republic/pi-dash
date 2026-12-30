@@ -1,4 +1,4 @@
-# Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+# Copyright (c) 2023-present AI Republic, Inc. and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
@@ -183,8 +183,10 @@ def _send_kwargs(hook, probe_id):
 def test_rust_webhook_send_executes_locally(db_conn, webhook_sink):
     """Send path, Rust side: EXECUTE locally (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_send_success`` (same payload incl. the
-    header-spaces bug surface): the Rust worker POSTs through the raw
+    Diverges from ``test_webhook_send_success`` on purpose: Django's
+    header names carried spaces (``X-Pi Dash-Event``), so receivers got
+    neither the custom headers nor the body. Rust sends the valid
+    ``X-Open-Dash-*`` names, so both arrive. The Rust worker POSTs through the raw
     requests-faithful client and writes the ``webhook_logs`` row
     itself. Settlement plus the sink receipt plus the row diff is the
     proof: with the Django worker stopped, a forward could never
@@ -200,10 +202,11 @@ def test_rust_webhook_send_executes_locally(db_conn, webhook_sink):
     (delivery,) = webhook_sink.wait_for_count(1, what="webhook POST")
     assert delivery["headers"].get("Content-Type") == "application/json"
     assert delivery["headers"].get("User-Agent") == "Autopilot"
-    assert "X-Pi Dash-Event" not in delivery["headers"]
-    assert "X-Pi Dash-Delivery" not in delivery["headers"]
-    assert "X-Pi Dash-Signature" not in delivery["headers"]
-    assert delivery["body"] == ""
+    assert delivery["headers"].get("X-Open-Dash-Event") == "issue"
+    assert delivery["headers"].get("X-Open-Dash-Delivery")
+    # The seeded hook has a secret, so the signature header arrives too.
+    assert delivery["headers"].get("X-Open-Dash-Signature")
+    assert json.loads(delivery["body"]) == _expected_payload(hook, "rust-replay-probe")
 
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
@@ -212,7 +215,7 @@ def test_rust_webhook_send_executes_locally(db_conn, webhook_sink):
     assert str(row["response_status"]) == "200"
     assert row["retry_count"] == 0
     assert row["request_method"] == "create"
-    assert "X-Pi Dash-Event" in row["request_headers"]
+    assert "X-Open-Dash-Event" in row["request_headers"]
     assert "rust-replay-probe" in row["request_body"]
     assert "create" in row["request_body"]
 
@@ -454,11 +457,11 @@ def test_rust_webhook_send_query_on_bare_host_posts_to_root(
 def test_rust_webhook_redelivery_executes_locally(db_conn, webhook_sink):
     """Redelivery: two publishes → two POSTs, two rows (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_redelivery_posts_twice_with_identical_bodies``:
-    Django intends distinct per-execution delivery ids, but the
-    ``X-Pi Dash-Delivery`` header never reaches the wire, so parity is
-    two POSTs with identical (empty) bodies plus two ``webhook_logs``
-    rows. Both ``rust_job_queue`` rows settle.
+    Diverges from ``test_webhook_redelivery_posts_twice_with_identical_bodies``
+    on purpose: Django's space-named delivery header never reached the
+    wire. Rust delivers ``X-Open-Dash-Delivery``, so the two POSTs carry
+    distinct per-execution ids and the same JSON body, plus two
+    ``webhook_logs`` rows. Both ``rust_job_queue`` rows settle.
     """
     hook = _seed_sink_hook(db_conn)
     webhook_sink.clear()
@@ -470,8 +473,10 @@ def test_rust_webhook_redelivery_executes_locally(db_conn, webhook_sink):
     for celery_id in celery_ids:
         rust_queue.wait_for_settled(celery_id, what="redelivered webhook executed")
     deliveries = webhook_sink.wait_for_count(2, what="redelivered webhook POSTs")
-    assert all("X-Pi Dash-Delivery" not in d["headers"] for d in deliveries)
-    assert [d["body"] for d in deliveries] == [""] * 2
+    delivery_ids = [d["headers"].get("X-Open-Dash-Delivery") for d in deliveries]
+    assert all(delivery_ids) and len(set(delivery_ids)) == 2
+    expected = _expected_payload(hook, "rust-replay-redelivery")
+    assert [json.loads(d["body"]) for d in deliveries] == [expected] * 2
     logged = wait_for(
         lambda: _logs_with_count(db_conn, before, 2),
         what="two redelivered webhook_logs rows",
@@ -511,7 +516,8 @@ def test_rust_activity_chain_executes_locally(db_conn, webhook_sink):
     )
     rust_queue.wait_for_settled(celery_id, what=f"{MODEL_ACTIVITY} executed")
     (delivery,) = webhook_sink.wait_for_count(1, what="chained webhook POST")
-    assert delivery["body"] == ""
+    assert delivery["headers"].get("X-Open-Dash-Event") == "issue"
+    assert json.loads(delivery["body"])["event"] == "issue"
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
         what="chained webhook_logs row",
@@ -613,7 +619,8 @@ def test_rust_project_chain_executes_locally(db_conn, broker_url, webhook_sink):
     )
     rust_queue.wait_for_settled(celery_id, what=f"{MODEL_ACTIVITY} executed for project")
     (delivery,) = webhook_sink.wait_for_count(1, what="project chained webhook POST")
-    assert delivery["body"] == ""
+    assert delivery["headers"].get("X-Open-Dash-Event") == "project"
+    assert json.loads(delivery["body"])["event"] == "project"
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
         what="project chained webhook_logs row",
@@ -804,11 +811,13 @@ def _expected_signature(secret, payload):
 def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
     """Fixed secret, Rust side: identical HMAC over the envelope (PIDASHCONV-1105).
 
-    Mirrors ``test_webhook_send_signature_logged``: the logged
-    ``X-Pi Dash-Signature`` must equal the same recomputation, and the
-    logged headers/body must parse (``ast.literal_eval``) to the same
-    ordered dicts — pinning the signature input bytes, the HMAC, and
-    the ``str()`` log rendering on both backends.
+    Follows ``test_webhook_send_signature_logged`` except for the header
+    names (``X-Open-Dash-*`` here; Django logs the space-named
+    ``X-Pi Dash-*``, #3724): the logged ``X-Open-Dash-Signature`` must
+    equal the same recomputation, the delivered one must be the HMAC of
+    the delivered body, and the logged headers/body must parse
+    (``ast.literal_eval``) to the expected ordered dicts — pinning the
+    signature input bytes, the HMAC, and the ``str()`` log rendering.
     """
     hook = _seed_sink_hook(db_conn, secret_key="contract-secret-1105")
     probe_id = "rust-replay-signature"
@@ -819,7 +828,13 @@ def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
         WEBHOOK_SEND, kwargs=_send_kwargs(hook, probe_id)
     )
     rust_queue.wait_for_settled(celery_id, what=f"{WEBHOOK_SEND} executed")
-    webhook_sink.wait_for_count(1, what="signed webhook POST")
+    (delivery,) = webhook_sink.wait_for_count(1, what="signed webhook POST")
+    # The receiver can verify: the delivered signature is the HMAC of the
+    # exact delivered body.
+    assert delivery["headers"].get("X-Open-Dash-Signature") == hmac.new(
+        b"contract-secret-1105", delivery["body"].encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    assert json.loads(delivery["body"]) == payload
     (row,) = wait_for(
         lambda: _log_diff_rows(db_conn, before) or None,
         what="signed webhook_logs row",
@@ -828,11 +843,11 @@ def test_rust_webhook_send_signature_logged(db_conn, webhook_sink):
     assert list(logged_headers) == [
         "Content-Type",
         "User-Agent",
-        "X-Pi Dash-Delivery",
-        "X-Pi Dash-Event",
-        "X-Pi Dash-Signature",
+        "X-Open-Dash-Delivery",
+        "X-Open-Dash-Event",
+        "X-Open-Dash-Signature",
     ]
-    assert logged_headers["X-Pi Dash-Signature"] == _expected_signature(
+    assert logged_headers["X-Open-Dash-Signature"] == _expected_signature(
         "contract-secret-1105", payload
     )
     logged_body = ast.literal_eval(row["request_body"])
@@ -1682,7 +1697,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     (same auto-close payload): the Rust worker resolves ``closed_to``
     through the project-scoped states snapshot
     (``activity_dispatch.rs``), writes the one
-    ``"Pi Dash updated the state to "`` row, and enqueues + executes
+    ``"Open Dash updated the state to "`` row, and enqueues + executes
     ``notifications`` for the subscriber. Settlement plus the row
     diffs is the proof: with the Django worker stopped, a forward
     could never produce local rows.
@@ -1714,7 +1729,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     )
     assert row["field"] == "state"
     assert row["verb"] == "updated"
-    assert row["comment"] == "Pi Dash updated the state to "
+    assert row["comment"] == "Open Dash updated the state to "
     assert row["new_value"] == close_state["name"]
     assert row["new_identifier"] == str(close_state["id"])
     assert row["old_value"] is None
@@ -1731,7 +1746,7 @@ def test_rust_issue_activity_closed_to_writes_state_row_and_notifies(db_conn):
     assert note["receiver_id"] == str(sub["id"])
     assert note["entity_identifier"] == str(issue["id"])
     assert note["sender"] == "in_app:issue_activities:subscribed"
-    assert note["title"] == "Pi Dash updated the state to "
+    assert note["title"] == "Open Dash updated the state to "
     assert note["triggered_by_id"] == str(owner["id"])
     assert len(_added_rows(db_conn, "email_notification_logs", before)) == 1
 

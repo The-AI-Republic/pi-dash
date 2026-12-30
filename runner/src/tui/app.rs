@@ -350,7 +350,7 @@ impl App {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .title(" Pi Dash Runner "),
+                    .title(" Open Dash Runner "),
             )
             .select(self.tab.idx())
             .highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED));
@@ -1444,8 +1444,10 @@ mod tests {
             cursor_agent: Default::default(),
             openclaw: Default::default(),
             grok: Default::default(),
+            antigravity: Default::default(),
             muse_code: Default::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Instance fetch-failure screen (ADM-003, from parity/specs/admin.md
@@ -6,13 +6,13 @@
 // screen whose retry is a full page reload. No silent auto-retry, no
 // retry counter.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";
 
 export const INSTANCE_FAILURE_ART = "/illustrations/instance-failure.svg";
-export const INSTANCE_FAILURE_TITLE = "Instance unavailable — Pi Dash instance admin";
+export const INSTANCE_FAILURE_TITLE = "Instance unavailable — Open Dash instance admin";
 
 /** Manual retry: a full reload re-issues the single info fetch. */
 export function reloadEntryPage(): void {

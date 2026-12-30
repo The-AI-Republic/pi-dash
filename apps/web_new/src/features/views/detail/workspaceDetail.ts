@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Workspace view detail model (parity/specs/views.md §11, VIEW-038/040).
@@ -7,7 +7,7 @@
 // issue-read inputs (a default's static condition or a custom's stored
 // expression), and decides which stored layout the body renders.
 
-import type { SavedView, SavedViewPatch } from "@pidash/api-client";
+import type { SavedView, SavedViewPatch } from "@open-dash/api-client";
 
 import type { Edition } from "../../../core/edition/index.js";
 import { isLayoutKind, type LayoutKind } from "../../issues/index.js";

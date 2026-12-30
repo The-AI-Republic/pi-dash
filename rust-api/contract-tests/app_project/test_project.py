@@ -6,7 +6,7 @@ response key set. Value assertions only where the test controls the value.
 
 from psycopg.rows import dict_row
 
-from _harness.diffs import expect
+from _harness.diffs import expect, is_rust
 
 from .conftest import assert_keys
 
@@ -25,7 +25,7 @@ DETAIL_KEYS = [
     "archive_in", "archived_at", "base_branch", "close_in", "cover_image",
     "cover_image_asset", "cover_image_url", "created_at", "created_by",
     "cycle_view", "dedicated_runner_lost_action", "default_agent_executor", "default_assignee",
-    "default_state", "deleted_at", "description", "description_html",
+    "default_state", "default_work_type", "deleted_at", "description", "description_html",
     "description_text", "emoji", "estimate", "external_id", "external_source",
     "guest_view_all_features", "icon_prop", "id", "identifier", "inbox_view",
     "intake_view", "is_default", "is_favorite", "is_issue_type_enabled",
@@ -35,6 +35,10 @@ DETAIL_KEYS = [
     "project_lead", "repo_url", "settings", "sort_order", "timezone", "updated_at",
     "updated_by", "workspace",
 ]
+if is_rust():
+    # DIFF-75 (NEWPIDASH-409): the merged `settings.repos` + legacy
+    # columns list. Django renders no `repos` key.
+    DETAIL_KEYS = DETAIL_KEYS + ["repos"]
 
 INVITE_KEYS = [
     "accepted", "created_at", "created_by", "deleted_at", "email", "id",
@@ -172,7 +176,7 @@ def test_create_project_shape_and_side_effects(world, db):
     pid = resp.json()["id"]
     with db.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT COUNT(*) AS n FROM states WHERE project_id=%s", (pid,))
-        assert cur.fetchone()["n"] == 9  # NEWPIDASH-305: +AI Completed
+        assert cur.fetchone()["n"] == 10  # NEWPIDASH-417: +Paused
         # Default pod (runner post_save signal): one active row, named
         # {identifier}_pod_1, carrying the signal's description verbatim.
         cur.execute(
@@ -197,7 +201,7 @@ def test_create_project_shape_and_side_effects(world, db):
         cur.execute(
             "SELECT COUNT(*) AS n FROM states WHERE project_id=%s AND \"group\"<>'triage'",
             (pid,))
-        assert cur.fetchone()["n"] == 8  # NEWPIDASH-305: +AI Completed
+        assert cur.fetchone()["n"] == 9  # NEWPIDASH-417: +Paused
         cur.execute(
             "SELECT role FROM project_members WHERE project_id=%s AND member_id=%s",
             (pid, str(user["id"])))

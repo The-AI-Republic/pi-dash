@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Modules timeline writes (parity/specs/modules.md §6, MOD-021). The
@@ -10,7 +10,7 @@
 // nothing and stays silent.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateModule, type ApiClient, type ModuleRow } from "@pidash/api-client";
+import { updateModule, type ApiClient, type ModuleRow } from "@open-dash/api-client";
 
 import { rollbackSnapshots, snapshotQueries } from "../../../../core/query/optimistic.js";
 import { notifyError } from "../../../../shared/shell/index.js";

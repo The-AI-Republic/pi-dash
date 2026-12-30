@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{RwLock, mpsc, oneshot, watch};
@@ -13,11 +14,12 @@ use crate::cloud::http::{
     RunnerCloudClient, RunnerCredentials, SharedHttpTransport, TransportError,
 };
 use crate::cloud::protocol::{
-    ClientMsg, FailureReason, RunnerStatus, ServerMsg, TokenUsage as WireTokenUsage, WIRE_VERSION,
-    WorkspaceState,
+    ApprovalMode, AssignRepo, ClientMsg, FailureReason, RunnerStatus, ServerMsg,
+    TokenUsage as WireTokenUsage, WIRE_VERSION, WorkspaceState, effective_repos,
 };
 use crate::config::schema::{
-    AgentKind, Config, Credentials, DaemonConfig, RunnerConfig, canonical_for_compare,
+    AgentKind, ApprovalPolicySection, Config, Credentials, DaemonConfig, RunnerConfig,
+    canonical_for_compare,
 };
 use crate::daemon::activity_watchdog::{ActivityWatchdog, WatchdogAction, describe_threshold};
 use crate::daemon::drain_journal;
@@ -28,11 +30,16 @@ use crate::daemon::state::{AgentHealthReport, DaemonShutdownTrigger, StateHandle
 use crate::daemon::workspace_tokens::WorkspaceTokens;
 use crate::history::index::{RunSummary, RunsIndex};
 use crate::history::jsonl::{HistoryEntry, HistoryWriter};
+use crate::ipc::pidash_agent_chat::PidashAgentChatProfile;
 use crate::ipc::protocol::{
     AuthEventAccountInfo, AuthEventInfo, AuthState, CurrentRunSummary, HelloAccount, HelloInfo,
     HelloWorkspace, IPC_VERSION, Response, RunnerChanges, version_lt,
 };
 use crate::ipc::server::IpcServer;
+use crate::pidash_agent::chat_server::{
+    ApprovalOutcome, ApprovalRequest as SharedApprovalRequest, SendSpec, TurnSink, TurnTerminal,
+    WarmSpec,
+};
 use crate::util::containment::{self, RunGroup};
 
 /// Empty a run's containment unit and execute its run-end hook, if the
@@ -102,7 +109,7 @@ impl Supervisor {
         // pre-pickup gate uses, so an operator sees it without waiting for an
         // Assign to be rejected. Presence-only; never validated.
         for runner_cfg in &config.runners {
-            // Managed Codex runners carry Pi Dash-managed auth and skip the
+            // Managed Codex runners carry Open Dash-managed auth and skip the
             // presence check, like Engine.
             if crate::agent::auth::is_managed_codex(&runner_cfg.codex) {
                 continue;
@@ -196,7 +203,7 @@ impl Supervisor {
         // Shared context for bringing a runner's tasks up — used by the
         // startup loop below and by the machine control session's
         // cloud-driven `create_runner` hot-add path.
-        // The machine's Pi Dash Agent (design §4.3): credential, profile,
+        // The machine's Open Dash Agent (design §4.3): credential, profile,
         // in-memory model token and machine-level state.
         let engine = crate::pidash_agent::manager::PidashAgentManager::new(
             transport.as_ref().map(|t| t.cloud_url()),
@@ -231,15 +238,47 @@ impl Supervisor {
                     tracing::warn!("run receipts storage unavailable: {e}");
                 })
                 .ok();
+        // Cloud engine chat runs here (NEWPIDASH-336, design §4.6):
+        // `<data_dir>/engine/chat`, next to `engine/workdirs` and outside
+        // every task folder. Owner-only; a pre-existing dir keeps its mode
+        // (as with the other daemon-owned dirs in `Paths::ensure`).
+        if let Err(e) =
+            create_dir_all_private(&crate::pidash_agent::codex_config::engine_chat_dir(&paths))
+        {
+            tracing::warn!(
+                error = %e,
+                "could not create the engine chat folder; cloud engine chat will fail closed until it exists"
+            );
+        }
+        // The engine profile's chats run on the shared app-server
+        // (NEWPIDASH-333): readiness follows the engine manager through a
+        // weak handle, so the profile never keeps the manager alive.
+        let engine_weak = std::sync::Arc::downgrade(&engine);
+        let chat_availability: crate::pidash_agent::chat_server::AvailabilitySource =
+            std::sync::Arc::new(move || {
+                engine_weak
+                    .upgrade()
+                    .map(|engine| engine.chat_availability())
+                    .unwrap_or(crate::pidash_agent::chat_server::ChatAvailability {
+                        can_run: false,
+                        code: crate::pidash_agent::chat_server::ENGINE_START_FAILED.to_string(),
+                    })
+            });
+        let local_chat = Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
+            config.daemon.dev_machine_id,
+            chat_availability,
+        ));
+        // Lifecycle hooks: sign-out/pause stops the shared child, a model
+        // profile change restarts it once idle.
+        engine.set_chat_lifecycle(local_chat.server_lifecycle());
         let spawn_ctx = RunnerSpawnCtx {
             engine: engine.clone(),
-            local_chat: Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
-                config.daemon.dev_machine_id,
-            )),
+            local_chat,
             transport: transport.clone(),
             tokens: tokens.clone(),
             paths: paths.clone(),
             daemon: config.daemon.clone(),
+            dev_machine_id: Arc::new(std::sync::RwLock::new(config.daemon.dev_machine_id)),
             mailboxes: mailboxes.clone(),
             hello_runners: hello_runners.clone(),
             daemon_state: state.clone(),
@@ -451,6 +490,9 @@ impl Supervisor {
         }
 
         spawn_ctx.abort_all_tasks();
+        // Stop the shared chat server: running turns fail with
+        // `daemon_stopping` and the child is reaped with the daemon.
+        spawn_ctx.local_chat.server().shutdown().await;
         if let Some(h) = machine_handle {
             h.abort();
         }
@@ -499,7 +541,7 @@ async fn build_runner_instance(
                     runner = %runner_cfg.name,
                     workspace = runner_cfg.workspace_slug.as_deref().unwrap_or("(default)"),
                     "workspace signed out on this machine; runner stays offline until \
-                     `pidash auth login --workspace <slug>` ({e:#})"
+                     `opendash auth login --workspace <slug>` ({e:#})"
                 );
                 let mut inst = RunnerInstance::new_offline(runner_cfg, paths, daemon.clone());
                 inst.workspace_signed_out = true;
@@ -521,7 +563,7 @@ async fn build_runner_instance(
 /// All fields are cheap clones of the supervisor's shared state.
 #[derive(Clone)]
 pub(crate) struct RunnerSpawnCtx {
-    /// The machine's Pi Dash Agent (PIDESKAPP-121).
+    /// The machine's Open Dash Agent (PIDESKAPP-121).
     pub(crate) engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// The machine-level engine profile local chat runs on (design §12.1).
     pub(crate) local_chat: Arc<crate::ipc::pidash_agent_chat::PidashAgentChatProfile>,
@@ -531,6 +573,10 @@ pub(crate) struct RunnerSpawnCtx {
     pub(crate) tokens: WorkspaceTokens,
     pub(crate) paths: Paths,
     daemon: DaemonConfig,
+    /// Live dev-machine id (starts from `daemon.dev_machine_id` and updates
+    /// in-place if the server reports `409 dev_machine_merged` or a sign-in
+    /// resolves to a surviving record).
+    dev_machine_id: Arc<std::sync::RwLock<Option<uuid::Uuid>>>,
     mailboxes: Arc<RwLock<HashMap<uuid::Uuid, mpsc::Sender<InboundEnvelope>>>>,
     hello_runners: Arc<RwLock<HelloRunnerMap>>,
     daemon_state: StateHandle,
@@ -561,6 +607,11 @@ pub(crate) struct RunnerSpawnCtx {
 /// How often a busy runner whose credentials changed is checked for idle.
 const IDLE_RESTART_POLL: Duration = Duration::from_secs(2);
 
+/// Whether this daemon run already tried to repair the install's other
+/// commands (see `cli::update::stale_commands`): at most one download per run.
+static COMMAND_REPAIR_TRIED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// How long a stopped runner's HTTP loops get to exit before they are
 /// aborted.
 const RUNNER_STOP_GRACE: Duration = Duration::from_secs(5);
@@ -581,7 +632,7 @@ impl RunnerSpawnCtx {
         cfg.validate()
             .map_err(|e| anyhow::anyhow!("invalid config: {e}"))?;
         if cfg.daemon.cloud_url != self.daemon.cloud_url
-            || cfg.daemon.dev_machine_id != self.daemon.dev_machine_id
+            || cfg.daemon.dev_machine_id != self.dev_machine_id()
         {
             anyhow::bail!("daemon identity changed; restart before activating a runner");
         }
@@ -615,6 +666,9 @@ impl RunnerSpawnCtx {
         let cfg = crate::config::file::load_config(&self.paths)?;
         if cfg.daemon.cloud_url != self.daemon.cloud_url {
             anyhow::bail!("daemon cloud changed; restart the daemon to apply it");
+        }
+        if let Some(id) = cfg.daemon.dev_machine_id {
+            self.set_dev_machine_id(id);
         }
         self.tokens.reload(cfg.cli.as_ref());
         // A login or logout may have issued or revoked the engine
@@ -946,7 +1000,7 @@ impl RunnerSpawnCtx {
             }),
             auth_event,
             workspaces,
-            machine_id: self.daemon.dev_machine_id,
+            machine_id: self.dev_machine_id(),
             engine: engine.state,
             engine_detail: Some(engine),
         }
@@ -960,7 +1014,7 @@ impl RunnerSpawnCtx {
     pub(crate) async fn session_handoff(&self, challenge: &str) -> Result<Response> {
         let cloud_url = self.daemon.cloud_url.clone();
         if cloud_url.is_empty() {
-            anyhow::bail!("this computer is not bound to a Pi Dash cloud");
+            anyhow::bail!("this computer is not bound to an Open Dash cloud");
         }
         let (_, token) = self
             .tokens
@@ -1089,9 +1143,23 @@ impl RunnerSpawnCtx {
         self.daemon.cloud_url.clone()
     }
 
-    /// The dev machine this daemon is (`[daemon].dev_machine_id`).
+    /// The dev machine this daemon is (`[daemon].dev_machine_id`, updated
+    /// in-place if merged into a survivor).
     pub(crate) fn dev_machine_id(&self) -> Option<uuid::Uuid> {
-        self.daemon.dev_machine_id
+        *self
+            .dev_machine_id
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Adopt a new surviving `dev_machine_id` in memory (after persisting
+    /// to `config.toml`).
+    pub(crate) fn set_dev_machine_id(&self, id: uuid::Uuid) {
+        let mut guard = self
+            .dev_machine_id
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = Some(id);
     }
 
     /// Every runner the daemon hosts right now.
@@ -1268,7 +1336,7 @@ fn apply_runner_changes(
         let kind = <AgentKind as clap::ValueEnum>::from_str(agent.trim(), false)
             .map_err(|_| anyhow::anyhow!("unknown agent kind {agent:?}"))?;
         if kind == AgentKind::PidashAgent || block.agent.kind == AgentKind::PidashAgent {
-            anyhow::bail!("the Pi Dash Agent cannot be switched to or from another agent");
+            anyhow::bail!("the Open Dash Agent cannot be switched to or from another agent");
         }
         block.agent.kind = kind;
     }
@@ -1276,7 +1344,7 @@ fn apply_runner_changes(
     if kind == AgentKind::PidashAgent
         && (changes.model.is_some() || changes.reasoning_effort.is_some())
     {
-        anyhow::bail!("the Pi Dash Agent's model comes from Pi Dash");
+        anyhow::bail!("the Open Dash Agent's model comes from Open Dash");
     }
     if let Some(model) = &changes.model {
         let model = model.trim();
@@ -1361,6 +1429,7 @@ fn agent_binary_for(config: &crate::config::schema::RunnerConfig) -> &str {
         crate::config::schema::AgentKind::CursorAgent => &config.cursor_agent.binary,
         crate::config::schema::AgentKind::OpenClaw => &config.openclaw.binary,
         crate::config::schema::AgentKind::Grok => &config.grok.binary,
+        crate::config::schema::AgentKind::Antigravity => &config.antigravity.binary,
         crate::config::schema::AgentKind::MuseCode => &config.muse_code.binary,
         crate::config::schema::AgentKind::PidashAgent => {
             crate::pidash_agent::agent::binary_display()
@@ -1386,6 +1455,14 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             }
         });
     }
+    // Service-context readiness: checked here, in the daemon, so the result
+    // reflects the service's PATH and environment. Never blocks startup.
+    tokio::spawn(crate::daemon::readiness::auto_recheck_loop(
+        ctx.paths.clone(),
+        inst.state.clone(),
+        inst.runner_id,
+        inst.remove_tx.subscribe(),
+    ));
     let mut tasks = SpawnedInstanceTasks {
         runner_loop: None,
         http_loop: None,
@@ -1417,6 +1494,7 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
     let attach_working_dir = resolve_working_dir(inst);
     let inst_chat_active = inst.chat_active.clone();
     let inst_engine = ctx.engine.clone();
+    let inst_local_chat = ctx.local_chat.clone();
     let inst_coordinator = ctx.run_coordinator.clone();
     let inst_queue_blocked = ctx.run_queue_blocked;
     let h = tokio::spawn(async move {
@@ -1435,6 +1513,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             live_instances,
             current_run: None,
             current_chat: None,
+            local_chat: inst_local_chat,
+            engine_chats: Arc::new(std::sync::Mutex::new(HashMap::new())),
             local_chat_active: inst_chat_active,
             engine: inst_engine,
             coordinator: inst_coordinator,
@@ -1457,6 +1537,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                 return tasks;
             }
         };
+        let rename_instances = ctx.instances.clone();
+        let rename_runner_id = inst.runner_id;
         let http_loop = HttpLoop::new(
             client.clone(),
             inst.mailbox_tx.clone(),
@@ -1467,6 +1549,14 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             attach_body_for_instance(inst, attach_working_dir),
         )
         .with_state(inst.state.clone())
+        .with_paths(ctx.paths.clone())
+        .with_on_project_renamed(move |new_slug| {
+            if let Ok(mut guard) = rename_instances.write()
+                && let Some(entry) = guard.get_mut(&rename_runner_id)
+            {
+                entry.config.project_slug = Some(new_slug.to_string());
+            }
+        })
         .with_teardown_rx(inst.remove_tx.subscribe())
         .with_reconnect_kick(inst.state.reconnect_notified())
         .with_receipt_store(ctx.run_receipt.clone())
@@ -1499,7 +1589,7 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                         runner = %runner_name,
                         workspace = workspace.as_deref().unwrap_or("(default)"),
                         "workspace token revoked; this workspace's runners are signed out \
-                         until `pidash auth login --workspace <slug>`"
+                         until `opendash auth login --workspace <slug>`"
                     );
                     return;
                 }
@@ -1511,6 +1601,18 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                         runner = %runner_name,
                         "this computer was removed on the web; signed out"
                     );
+                    return;
+                }
+                if let TransportError::ProjectMismatch { expected } = &e {
+                    // Server confirmed this runner belongs to a different
+                    // project (`OPENDASH-510`): stop reconnecting and surface
+                    // the readiness/disconnect message without tearing down
+                    // the daemon or other runners.
+                    let msg =
+                        crate::daemon::readiness::project_mismatch_message(expected.as_deref());
+                    local_state.mark_readiness_project_mismatch(expected.as_deref());
+                    local_state.note_fatal_disconnect(msg).await;
+                    tracing::error!(runner = %runner_name, "{e}");
                     return;
                 }
                 if let TransportError::RunnerDeletedInCloud { confirmations } = e {
@@ -2212,6 +2314,7 @@ fn attach_body_for_instance(
             .configured_reasoning_effort()
             .unwrap_or_default()
             .to_string(),
+        sample_policy: crate::sample::SAMPLE_POLICY_VERSION,
     }
 }
 
@@ -2329,13 +2432,24 @@ struct RunnerLoop {
     /// next inbound frame.
     current_run: Option<CurrentRun>,
     current_chat: Option<CurrentChat>,
+    /// The daemon's shared engine app-server (NEWPIDASH-336, design §4.6).
+    /// Cloud chat on engine runners runs as threads on this server, in
+    /// `<data_dir>/engine/chat`, and never touches `current_chat` or the
+    /// per-session bridge runtime — those stay the own-agent lane.
+    local_chat: Arc<PidashAgentChatProfile>,
+    /// In-flight cloud-chat state per session, for engine runners only.
+    /// Shared with the spawned warm/send tasks so a second message on a
+    /// busy session is answered `chat_turn_active` (the cloud's per-session
+    /// rule) while other sessions run concurrently, each on its own
+    /// server thread.
+    engine_chats: Arc<std::sync::Mutex<HashMap<uuid::Uuid, EngineChatSession>>>,
     /// Shared with this runner's `RunnerInstance` (and therefore the IPC
     /// server): `true` while a *local* chat turn (PDASHOSS01-159, driven over
     /// the daemon IPC socket, not this cloud loop) holds the working copy. The
     /// assign lane consults it so a managed run and a local chat never modify
     /// the same working copy at the same time (issue AC6).
     local_chat_active: Arc<std::sync::atomic::AtomicBool>,
-    /// The machine's Pi Dash Agent, for the current profile lane the
+    /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Threaded into each `AssignWorker`.
     engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
@@ -2350,11 +2464,112 @@ struct CurrentRun {
     done_rx: oneshot::Receiver<()>,
 }
 
+/// Run context the cloud attaches to an `Assign` (NEWPIDASH-320 §6.3,
+/// §6.1): the issue and project identifiers plus, for `coding-task`
+/// runs, the workpad snapshot. All-`None` for old servers; chat turns
+/// never carry it.
+#[derive(Debug, Clone, Default)]
+struct AssignContext {
+    issue_identifier: Option<String>,
+    project_identifier: Option<String>,
+    workpad_body: Option<String>,
+    workpad_sha256: Option<String>,
+    /// First-run sample spec (`crate::sample`). `Some` switches the run to
+    /// the sample launch policy and runner-side output verification.
+    sample: Option<crate::sample::SampleSpec>,
+}
+
+impl AssignContext {
+    /// Read the run context back from a durable-queue payload. Payloads
+    /// written before the run-context change lack these keys; they read back
+    /// as absent (old servers). A sample must never come back as an ordinary
+    /// run, so a `sample` key that does not parse is an error (fail closed).
+    fn from_queued_payload(v: &serde_json::Value) -> Result<Self, serde_json::Error> {
+        let opt = |key: &str| v.get(key).and_then(|s| s.as_str()).map(|s| s.to_string());
+        let sample = match v.get("sample") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(raw) => Some(serde_json::from_value::<crate::sample::SampleSpec>(
+                raw.clone(),
+            )?),
+        };
+        Ok(Self {
+            issue_identifier: opt("issue_identifier"),
+            project_identifier: opt("project_identifier"),
+            workpad_body: opt("workpad_body"),
+            workpad_sha256: opt("workpad_sha256"),
+            sample,
+        })
+    }
+
+    /// The `PIDASH_AGENT_NAME` value for this run:
+    /// `<display name> (<model>)`, e.g. `Claude Code (claude-opus-4-8)`.
+    /// The model is the assign's expected model, else the runner's
+    /// configured default, else omitted (NEWPIDASH-320 §6.3, decision D5).
+    fn agent_name(
+        &self,
+        kind: AgentKind,
+        expected_model: Option<&str>,
+        configured_model: Option<&str>,
+    ) -> String {
+        let display = kind.display_name();
+        match expected_model.or(configured_model) {
+            Some(model) => format!("{display} ({model})"),
+            None => display.to_string(),
+        }
+    }
+}
+
+/// Write the run's workpad snapshot to `<working_dir>/.pidash/` before
+/// the agent launches (NEWPIDASH-320 §6.1): `workpad.md` (empty when the
+/// workpad is empty) plus its `workpad.sha256` guard file. The CLI's
+/// `workpad update` sends the hash back as `if_body_sha256` and rewrites
+/// it from each response.
+fn materialise_workpad_snapshot(
+    working_dir: &std::path::Path,
+    body: &str,
+    sha256: &str,
+) -> std::io::Result<()> {
+    let dir = working_dir.join(".pidash");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("workpad.md"), body)?;
+    std::fs::write(dir.join("workpad.sha256"), format!("{sha256}\n"))?;
+    Ok(())
+}
+
+/// Remove a stale workpad snapshot from `<working_dir>/.pidash/`
+/// (NEWPIDASH-320 review): an assign without a snapshot (a scheduler run,
+/// or any run from a server older than the unified workpad) owns no
+/// workpad, and the runner reuses one `working_dir` across runs, so a
+/// previous run's `workpad.md` + `workpad.sha256` must not leak into it. Best-effort like the write
+/// path — missing files are fine, other errors warn.
+fn discard_stale_workpad_snapshot(working_dir: &std::path::Path) {
+    for name in ["workpad.md", "workpad.sha256"] {
+        let path = working_dir.join(".pidash").join(name);
+        if let Err(err) = std::fs::remove_file(&path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %path.display(), error = %err, "stale workpad snapshot delete failed; continuing without the file");
+        }
+    }
+}
+
 struct CurrentChat {
     chat_session_id: uuid::Uuid,
     tx: mpsc::Sender<ChatCommand>,
     active_rx: watch::Receiver<bool>,
     done_rx: oneshot::Receiver<()>,
+}
+
+/// Cloud-chat bookkeeping for one engine-runner session (NEWPIDASH-336).
+/// The thread itself lives on the shared app-server; this only tracks what
+/// the loop's message arms need: whether a warm or turn is in flight (a
+/// concurrent send/warm on the same session is refused `chat_turn_active`)
+/// and whether a warm already reported its thread (the `already_warm`
+/// payload of the `chat_warmed` frame).
+#[derive(Debug, Default)]
+struct EngineChatSession {
+    in_flight: bool,
+    warmed: bool,
 }
 
 async fn acknowledge_cancel_without_active_process(out: &RunnerOut, run_id: uuid::Uuid) {
@@ -2420,7 +2635,7 @@ impl RunnerLoop {
     /// Pure helper so the Assign-reject decision is unit-testable without
     /// driving the whole loop. The production call site passes
     /// `crate::agent::auth::has_credentials(kind)` and `is_managed_codex`.
-    /// Managed Codex runners carry Pi Dash-managed auth and skip the
+    /// Managed Codex runners carry Open Dash-managed auth and skip the
     /// presence check, like `Engine`.
     fn agent_auth_missing_rejection(
         agent_kind: AgentKind,
@@ -2487,6 +2702,9 @@ impl RunnerLoop {
     /// `FailureReason`. Used for `AgentAuthMissing` where the cloud re-queues
     /// identically to `AssignRejectedBusy` but distinguishes the case.
     fn nack_assign_with(&self, run_id: uuid::Uuid, detail: String, reason: FailureReason) {
+        if reason == FailureReason::AgentAuthMissing {
+            self.state.mark_readiness_auth_failed(&detail);
+        }
         let out = self.out.clone();
         tokio::spawn(async move {
             let msg = ClientMsg::RunFailed {
@@ -2534,12 +2752,254 @@ impl RunnerLoop {
             out: self.out.clone(),
             command_rx: rx,
             active_tx,
+            guidance_sent: false,
         };
         tokio::spawn(async move {
             worker.run(chat_session_id).await;
             let _ = done_tx.send(());
         });
         tx
+    }
+
+    /// True on runners backed by the Open Dash Agent engine: their cloud chat
+    /// runs as threads on the shared app-server in `<data_dir>/engine/chat`
+    /// (NEWPIDASH-336, design §4.6), never in the task folder, so it shares
+    /// nothing with runs.
+    fn is_engine(&self) -> bool {
+        self.runner_config.agent.kind == AgentKind::PidashAgent
+    }
+
+    /// The folder an engine runner's cloud chat threads run in:
+    /// `<data_dir>/engine/chat`, validated the way desktop engine-chat
+    /// folders are (absolute, existing, outside every runner's working
+    /// dir). The cloud session carries no folder — selection is deferred —
+    /// so the incoming `cwd` is ignored.
+    async fn resolve_engine_chat_workspace(&self) -> Result<std::path::PathBuf> {
+        let dir = crate::pidash_agent::codex_config::engine_chat_dir(&self.paths);
+        create_dir_all_private(&dir)?;
+        let Some(dir_str) = dir.to_str() else {
+            anyhow::bail!("engine chat folder is not valid UTF-8: {}", dir.display());
+        };
+        let runner_dirs: Vec<(String, PathBuf)> = self
+            .live_instances
+            .read()
+            .expect("runner registry poisoned")
+            .values()
+            .map(|inst| (inst.name.clone(), inst.config.workspace.working_dir.clone()))
+            .collect();
+        crate::ipc::pidash_agent_chat::resolve_engine_chat_folder(Some(dir_str), &runner_dirs)
+    }
+
+    /// Handle one `ChatUserMessage` for an engine runner: warm-if-needed,
+    /// then run the turn on the session's shared-server thread, streaming
+    /// to the outbox. Several sessions may run at once (each its own
+    /// thread); a second message on a session with a turn in flight is
+    /// refused `chat_turn_active`, the cloud's per-session rule. Runs never
+    /// block this path and it never blocks them.
+    async fn engine_chat_message(
+        &self,
+        chat_session_id: uuid::Uuid,
+        message_id: uuid::Uuid,
+        content: String,
+        local_thread_id: Option<String>,
+        local_session_id: Option<String>,
+        model: Option<String>,
+    ) {
+        let workspace = match self.resolve_engine_chat_workspace().await {
+            Ok(workspace) => workspace,
+            Err(e) => {
+                let _ = self
+                    .out
+                    .send(ClientMsg::ChatFailed {
+                        chat_session_id,
+                        code: "internal".into(),
+                        detail: Some(format!("{e:#}")),
+                        failed_at: Utc::now(),
+                    })
+                    .await;
+                return;
+            }
+        };
+        let already_warm = {
+            let mut chats = self.engine_chats.lock().expect("engine chat map poisoned");
+            let entry = chats.entry(chat_session_id).or_default();
+            if entry.in_flight {
+                None
+            } else {
+                entry.in_flight = true;
+                Some(entry.warmed)
+            }
+        };
+        let Some(already_warm) = already_warm else {
+            let _ = self
+                .out
+                .send(ClientMsg::ChatFailed {
+                    chat_session_id,
+                    code: "chat_turn_active".into(),
+                    detail: Some("runner has an active chat turn".into()),
+                    failed_at: Utc::now(),
+                })
+                .await;
+            return;
+        };
+        let server = self.local_chat.server().clone();
+        let sink = CloudChatSink::for_send(
+            &self.runner_config,
+            self.out.clone(),
+            self.approvals.clone(),
+            chat_session_id,
+            message_id,
+            workspace.clone(),
+            already_warm,
+        );
+        let out = self.out.clone();
+        let chats = self.engine_chats.clone();
+        tokio::spawn(async move {
+            let cancel = server.session_cancel(chat_session_id).await;
+            let mut sink = sink.with_cancel(cancel);
+            let spec = SendSpec {
+                workspace,
+                mode: ApprovalMode::default(),
+                resume_id: chat_resume_id(local_session_id.as_deref(), local_thread_id.as_deref()),
+                message_id,
+                content,
+                model,
+            };
+            let terminal = server.send(chat_session_id, spec, &mut sink).await;
+            let frame = {
+                let mut chats = chats.lock().expect("engine chat map poisoned");
+                let Some(entry) = chats.get_mut(&chat_session_id) else {
+                    // Closed meanwhile (`ChatClose`/`RemoveRunner` already
+                    // told the cloud); the terminal stays unsent.
+                    return;
+                };
+                entry.in_flight = false;
+                match terminal {
+                    TurnTerminal::Completed {
+                        turn_id,
+                        assistant_message,
+                        status,
+                    } => ClientMsg::ChatMessageCompleted {
+                        chat_session_id,
+                        message_id,
+                        turn_id,
+                        assistant_message,
+                        status,
+                        completed_at: Utc::now(),
+                    },
+                    TurnTerminal::Failed { code, detail } => ClientMsg::ChatFailed {
+                        chat_session_id,
+                        code,
+                        detail,
+                        failed_at: Utc::now(),
+                    },
+                }
+            };
+            let _ = out.send(frame).await;
+        });
+    }
+
+    /// Handle one `ChatWarm` for an engine runner: warm the session's
+    /// shared-server thread without submitting a turn. The per-session
+    /// `chat_turn_active` rule applies as for messages.
+    async fn engine_chat_warm(
+        &self,
+        chat_session_id: uuid::Uuid,
+        local_thread_id: Option<String>,
+        local_session_id: Option<String>,
+    ) {
+        let workspace = match self.resolve_engine_chat_workspace().await {
+            Ok(workspace) => workspace,
+            Err(e) => {
+                let _ = self
+                    .out
+                    .send(ClientMsg::ChatEvent {
+                        chat_session_id,
+                        bridge_seq: 0,
+                        kind: "chat_warm_failed".into(),
+                        payload: serde_json::json!({
+                            "detail": format!("{e:#}"),
+                        }),
+                    })
+                    .await;
+                return;
+            }
+        };
+        let already_warm = {
+            let mut chats = self.engine_chats.lock().expect("engine chat map poisoned");
+            let entry = chats.entry(chat_session_id).or_default();
+            if entry.in_flight {
+                None
+            } else {
+                entry.in_flight = true;
+                Some(entry.warmed)
+            }
+        };
+        let Some(already_warm) = already_warm else {
+            let _ = self
+                .out
+                .send(ClientMsg::ChatEvent {
+                    chat_session_id,
+                    bridge_seq: 0,
+                    kind: "chat_warm_skipped".into(),
+                    payload: serde_json::json!({
+                        "reason": "chat_turn_active",
+                    }),
+                })
+                .await;
+            return;
+        };
+        let server = self.local_chat.server().clone();
+        let sink = CloudChatSink::for_warm(
+            &self.runner_config,
+            self.out.clone(),
+            self.approvals.clone(),
+            chat_session_id,
+            workspace.clone(),
+            already_warm,
+        );
+        let chats = self.engine_chats.clone();
+        tokio::spawn(async move {
+            let cancel = server.session_cancel(chat_session_id).await;
+            let mut sink = sink.with_cancel(cancel);
+            let spec = WarmSpec {
+                workspace,
+                mode: ApprovalMode::default(),
+                resume_id: chat_resume_id(local_session_id.as_deref(), local_thread_id.as_deref()),
+            };
+            let ok = server.warm(chat_session_id, spec, &mut sink).await.is_ok();
+            let mut chats = chats.lock().expect("engine chat map poisoned");
+            if let Some(entry) = chats.get_mut(&chat_session_id) {
+                entry.in_flight = false;
+                entry.warmed = ok;
+            }
+            // A warm streams its own `chat_warmed` / `chat_warm_failed`
+            // through the sink; nothing more to send here.
+        });
+    }
+
+    /// Tear down every engine-runner chat session on the shared server
+    /// (RemoveRunner / loop teardown): interrupt the turns, unload the
+    /// threads and tell the cloud each session closed.
+    async fn close_engine_chat_sessions(&self) {
+        let ids: Vec<uuid::Uuid> = {
+            self.engine_chats
+                .lock()
+                .expect("engine chat map poisoned")
+                .drain()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        for id in ids {
+            self.local_chat.server().close(id).await;
+            let _ = self
+                .out
+                .send(ClientMsg::ChatClosed {
+                    chat_session_id: id,
+                    closed_at: Utc::now(),
+                })
+                .await;
+        }
     }
 
     /// Reserve this runner for a run and spawn its worker. Shared by the
@@ -2550,8 +3010,9 @@ impl RunnerLoop {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
     ) {
         let cancel = tokio_util::sync::CancellationToken::new();
         let (done_tx, done_rx) = oneshot::channel();
@@ -2590,9 +3051,10 @@ impl RunnerLoop {
                 engine,
                 coordinator,
                 queue_blocked,
+                sample: None,
             };
             if let Err(e) = worker
-                .run(run_id, prompt, repo_url, expected_codex_model)
+                .run(run_id, prompt, repos, expected_codex_model, context)
                 .await
             {
                 tracing::error!("run {run_id} failed: {e:#}");
@@ -2635,12 +3097,28 @@ impl RunnerLoop {
                         .get("repo_url")
                         .and_then(|r| r.as_str())
                         .map(|s| s.to_string());
+                    // Payloads written before the repos list carry only
+                    // `repo_url` (or nothing at all) — they still load,
+                    // resolving to the legacy one-entry list.
+                    let stored: Vec<AssignRepo> = v
+                        .get("repos")
+                        .and_then(|r| serde_json::from_value(r.clone()).ok())
+                        .unwrap_or_default();
+                    let repos = effective_repos(&stored, repo_url.as_deref());
                     let model = v
                         .get("expected_codex_model")
                         .and_then(|m| m.as_str())
                         .map(|s| s.to_string());
-                    self.reserve_and_spawn(entry.run_id, prompt, repo_url, model)
-                        .await;
+                    match AssignContext::from_queued_payload(&v) {
+                        Ok(context) => {
+                            self.reserve_and_spawn(entry.run_id, prompt, repos, model, context)
+                                .await;
+                        }
+                        Err(e) => {
+                            tracing::error!(run_id=%entry.run_id, error=%e, "waiting sample payload unparsable; durable cancel, no execution");
+                            let _ = coord.cancel_waiting(entry.run_id);
+                        }
+                    }
                 }
                 _ => {
                     tracing::error!(run_id=%entry.run_id, "waiting payload unparsable; durable cancel, no execution");
@@ -2760,25 +3238,91 @@ impl RunnerLoop {
                             }
                         });
                     }
+                    // No newer release: once per daemon run, put the
+                    // install's other command (`opendash` beside `pidash`)
+                    // right if an update left it missing, an alias or
+                    // another version — `check_or_swap` reinstalls the
+                    // current release when it finds that.
+                    else if latest_runner_version.as_deref() == Some(crate::RUNNER_VERSION)
+                        && self.state.on_disk_version().await.is_none()
+                        && self.state.auto_update_enabled().await
+                        && !COMMAND_REPAIR_TRIED.load(std::sync::atomic::Ordering::Relaxed)
+                        && let Some(swap_guard) = self.state.try_claim_swap()
+                    {
+                        // Spent only once the repair actually runs.
+                        COMMAND_REPAIR_TRIED.store(true, std::sync::atomic::Ordering::Relaxed);
+                        let paths = self.paths.clone();
+                        let st = self.state.clone();
+                        tokio::spawn(async move {
+                            let _swap_guard = swap_guard;
+                            let stale =
+                                tokio::task::spawn_blocking(crate::cli::update::stale_commands)
+                                    .await
+                                    .unwrap_or_default();
+                            if stale.is_empty() {
+                                return;
+                            }
+                            match crate::cli::update::check_or_swap(false, &paths).await {
+                                // GitHub had a newer release than the cloud
+                                // announced: a full swap ran. Record it, so
+                                // the normal path does not swap it again.
+                                Ok(crate::cli::update::SwapOutcome::Swapped {
+                                    new_version,
+                                    ..
+                                }) => {
+                                    tracing::info!(%new_version, "auto-update: swap complete; restart to apply");
+                                    st.set_on_disk_version(new_version).await;
+                                }
+                                Ok(outcome) => {
+                                    tracing::info!(
+                                        ?outcome,
+                                        ?stale,
+                                        "auto-update: other commands checked"
+                                    );
+                                }
+                                Err(e) => {
+                                    tracing::info!(error = %e, "auto-update: repairing the other commands failed");
+                                }
+                            }
+                        });
+                    }
                 }
                 ServerMsg::Assign {
                     run_id,
                     prompt,
                     repo_url,
+                    repos,
                     expected_codex_model,
                     assignment_token,
+                    issue_identifier,
+                    project_identifier,
+                    workpad_body,
+                    workpad_sha256,
+                    sample,
                     ..
                 } => {
-                    // Cross-lane exclusion: a runner has one working dir shared
-                    // between chat and issue execution, so the two cannot run
-                    // concurrently. A concurrent chat means a second runner, not
-                    // a parallel lane inside this one (PDASHOSS01-133). Reject an
-                    // assign while a chat turn is active; tear an idle chat
-                    // runtime down to free the dir.
-                    let cloud_chat_active = self
-                        .current_chat
-                        .as_ref()
-                        .is_some_and(|chat| *chat.active_rx.borrow());
+                    // The merged repository list, or the legacy one-entry
+                    // list against an old server (NEWPIDASH-414).
+                    let repos = effective_repos(&repos, repo_url.as_deref());
+                    // Cross-lane exclusion: an own-agent runner has one working
+                    // dir shared between chat and issue execution, so the two
+                    // cannot run concurrently. A concurrent chat means a second
+                    // runner, not a parallel lane inside this one
+                    // (PDASHOSS01-133). Reject an assign while a chat turn is
+                    // active; tear an idle chat runtime down to free the dir.
+                    //
+                    // Engine runners are exempt (NEWPIDASH-336, design §4.6):
+                    // their cloud chat runs in `<data_dir>/engine/chat` on the
+                    // shared app-server, outside every task folder, so a chat
+                    // turn never touches the run's working copy and an assign
+                    // is never rejected because of chat.
+                    let cloud_chat_active = if self.is_engine() {
+                        false
+                    } else {
+                        self.current_chat
+                            .as_ref()
+                            .is_some_and(|chat| *chat.active_rx.borrow())
+                    };
                     // A *local* chat turn (driven over the daemon IPC socket,
                     // PDASHOSS01-159) holds the same working copy but lives in
                     // a different actor, so it is invisible to `current_chat` —
@@ -2829,7 +3373,7 @@ impl RunnerLoop {
                     // would burn the issue's tick budget. Reject the Assign
                     // before `Accept` (and before spawning the agent) so the
                     // cloud re-queues it for another runner.
-                    // Managed Codex runners carry Pi Dash-managed auth and
+                    // Managed Codex runners carry Open Dash-managed auth and
                     // skip the presence check, like Engine.
                     if let Some(reason) = Self::agent_auth_missing_rejection(
                         self.runner_config.agent.kind,
@@ -2879,11 +3423,28 @@ impl RunnerLoop {
                     // the FIFO sequence and persist the payload. The worker
                     // below holds this runner without starting until the
                     // coordinator admits it (oldest-first).
+                    // Run context rides the durable queue too, so a restart
+                    // between enqueue and admission keeps the env and the
+                    // workpad file (old daemons' payloads lack these keys —
+                    // the re-hydration reader treats them as absent).
+                    let context = AssignContext {
+                        issue_identifier,
+                        project_identifier,
+                        workpad_body,
+                        workpad_sha256,
+                        sample: sample.map(|spec| *spec),
+                    };
                     if let Some(coord) = self.coordinator.as_ref() {
                         let payload = serde_json::to_vec(&serde_json::json!({
                             "prompt": prompt,
                             "repo_url": repo_url,
+                            "repos": repos,
                             "expected_codex_model": expected_codex_model,
+                            "issue_identifier": context.issue_identifier,
+                            "project_identifier": context.project_identifier,
+                            "workpad_body": context.workpad_body,
+                            "workpad_sha256": context.workpad_sha256,
+                            "sample": context.sample,
                         }))
                         .unwrap_or_default();
                         if let Err(e) = coord.enqueue_assign(
@@ -2900,7 +3461,7 @@ impl RunnerLoop {
                             continue;
                         }
                     }
-                    self.reserve_and_spawn(run_id, prompt, repo_url, expected_codex_model)
+                    self.reserve_and_spawn(run_id, prompt, repos, expected_codex_model, context)
                         .await;
                 }
                 ServerMsg::Cancel { run_id, reason } => {
@@ -2952,8 +3513,24 @@ impl RunnerLoop {
                     cwd,
                     model,
                 } => {
-                    // One working dir per runner: chat cannot run during an issue
-                    // run. A concurrent chat means a second runner.
+                    // Engine runners run cloud chat on the shared app-server
+                    // in `<data_dir>/engine/chat` (NEWPIDASH-336): accepted
+                    // during runs, several sessions at once.
+                    if self.is_engine() {
+                        self.engine_chat_message(
+                            chat_session_id,
+                            message_id,
+                            content,
+                            local_thread_id,
+                            local_session_id,
+                            model,
+                        )
+                        .await;
+                        continue;
+                    }
+                    // One working dir per own-agent runner: chat cannot run
+                    // during an issue run. A concurrent chat means a second
+                    // runner.
                     if self.current_run.is_some() {
                         let _ = self
                             .out
@@ -3026,7 +3603,15 @@ impl RunnerLoop {
                     cwd,
                     model,
                 } => {
-                    // One working dir per runner: skip warm during an issue run.
+                    // Engine runners warm on the shared app-server
+                    // (NEWPIDASH-336): accepted during runs.
+                    if self.is_engine() {
+                        self.engine_chat_warm(chat_session_id, local_thread_id, local_session_id)
+                            .await;
+                        continue;
+                    }
+                    // One working dir per own-agent runner: skip warm during
+                    // an issue run.
                     if self.current_run.is_some() {
                         let _ = self
                             .out
@@ -3103,6 +3688,12 @@ impl RunnerLoop {
                     reason,
                 } => {
                     tracing::info!(%chat_session_id, ?reason, "chat_cancel received");
+                    if self.is_engine() {
+                        // The shared server owns the interrupt; the parked
+                        // turn observes it through the session's cancel.
+                        self.local_chat.server().cancel(chat_session_id);
+                        continue;
+                    }
                     match &self.current_chat {
                         Some(chat) if chat.chat_session_id == chat_session_id => {
                             let _ = chat.tx.send(ChatCommand::Cancel { reason }).await;
@@ -3115,6 +3706,24 @@ impl RunnerLoop {
                     reason,
                 } => {
                     tracing::info!(%chat_session_id, ?reason, "chat_close received");
+                    if self.is_engine() {
+                        // Interrupt the turn, unload the thread on the
+                        // shared server and drop the session; a turn that
+                        // finishes after this skips its terminal frame.
+                        self.engine_chats
+                            .lock()
+                            .expect("engine chat map poisoned")
+                            .remove(&chat_session_id);
+                        self.local_chat.server().close(chat_session_id).await;
+                        let _ = self
+                            .out
+                            .send(ClientMsg::ChatClosed {
+                                chat_session_id,
+                                closed_at: Utc::now(),
+                            })
+                            .await;
+                        continue;
+                    }
                     if let Some(chat) = &self.current_chat {
                         if chat.chat_session_id == chat_session_id {
                             let _ = chat.tx.send(ChatCommand::Close { reason }).await;
@@ -3204,6 +3813,10 @@ impl RunnerLoop {
                     if let Some(chat) = &self.current_chat {
                         let _ = chat.tx.send(ChatCommand::Shutdown).await;
                     }
+                    // Engine runners keep no `current_chat`: their sessions
+                    // live on the shared server (NEWPIDASH-336). Interrupt
+                    // the turns, unload the threads and close each session.
+                    self.close_engine_chat_sessions().await;
                     // Tell the heartbeat task to exit before we drop
                     // out of the loop. Without this it would keep
                     // emitting frames carrying this runner's id and
@@ -3263,7 +3876,7 @@ impl RunnerLoop {
                             if post.runners.is_empty() {
                                 tracing::warn!(
                                     "config.toml has no remaining runners; \
-                                     run `pidash uninstall` to remove the \
+                                     run `opendash uninstall` to remove the \
                                      pidash.service systemd unit if you \
                                      no longer need the daemon on this host.",
                                 );
@@ -3411,6 +4024,249 @@ fn timing_payload(stage: &str, mut payload: serde_json::Value) -> serde_json::Va
     payload
 }
 
+/// [`TurnSink`] that streams one engine-runner session's shared-server
+/// turn to the cloud outbox as `ClientMsg::Chat*` frames (NEWPIDASH-336).
+/// Mirrors the IPC engine lane's `SharedSink` frame-for-frame; approval
+/// requests park on the loop's own router so `ServerMsg::ChatDecide`
+/// resolves them. The thread posture is the historical cloud sandbox
+/// (`FullAccess`: danger-full-access, engine on `on-request` so the
+/// denylist floor holds), while the runner-side default for a request the
+/// policy leaves undecided stays `Ask` — as the per-session lane passed —
+/// so approvals surface through `ChatApprovalRequest` / `ChatDecide`.
+struct CloudChatSink {
+    approval_policy: ApprovalPolicySection,
+    runner_id: uuid::Uuid,
+    out: RunnerOut,
+    approvals: ApprovalRouter,
+    chat_session_id: uuid::Uuid,
+    message_id: Option<uuid::Uuid>,
+    mode: ApprovalMode,
+    workspace: PathBuf,
+    already_warm: bool,
+    cancel: Option<Arc<tokio::sync::Notify>>,
+}
+
+impl CloudChatSink {
+    fn for_warm(
+        config: &RunnerConfig,
+        out: RunnerOut,
+        approvals: ApprovalRouter,
+        chat_session_id: uuid::Uuid,
+        workspace: PathBuf,
+        already_warm: bool,
+    ) -> Self {
+        Self::new(
+            config,
+            out,
+            approvals,
+            chat_session_id,
+            None,
+            workspace,
+            already_warm,
+        )
+    }
+
+    fn for_send(
+        config: &RunnerConfig,
+        out: RunnerOut,
+        approvals: ApprovalRouter,
+        chat_session_id: uuid::Uuid,
+        message_id: uuid::Uuid,
+        workspace: PathBuf,
+        already_warm: bool,
+    ) -> Self {
+        Self::new(
+            config,
+            out,
+            approvals,
+            chat_session_id,
+            Some(message_id),
+            workspace,
+            already_warm,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        config: &RunnerConfig,
+        out: RunnerOut,
+        approvals: ApprovalRouter,
+        chat_session_id: uuid::Uuid,
+        message_id: Option<uuid::Uuid>,
+        workspace: PathBuf,
+        already_warm: bool,
+    ) -> Self {
+        Self {
+            approval_policy: config.approval_policy.clone(),
+            runner_id: config.runner_id,
+            out,
+            approvals,
+            chat_session_id,
+            message_id,
+            // The thread runs full-access; the runner still asks the user
+            // for anything the policy leaves undecided (see above).
+            mode: ApprovalMode::Ask,
+            workspace,
+            already_warm,
+            cancel: None,
+        }
+    }
+
+    fn with_cancel(mut self, cancel: Arc<tokio::sync::Notify>) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+}
+
+impl TurnSink for CloudChatSink {
+    async fn warmed(&mut self, thread_id: &str, seq: u64) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatEvent {
+                chat_session_id: self.chat_session_id,
+                bridge_seq: seq,
+                kind: "chat_warmed".into(),
+                payload: serde_json::json!({
+                    "already_warm": self.already_warm,
+                    "local_session_id": thread_id,
+                }),
+            })
+            .await
+    }
+
+    async fn warm_failed(&mut self, detail: String, seq: u64) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatEvent {
+                chat_session_id: self.chat_session_id,
+                bridge_seq: seq,
+                kind: "chat_warm_failed".into(),
+                payload: serde_json::json!({ "detail": detail }),
+            })
+            .await
+    }
+
+    async fn thread_started(&mut self, thread_id: &str) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatStarted {
+                chat_session_id: self.chat_session_id,
+                local_thread_id: thread_id.to_string(),
+                local_session_id: Some(thread_id.to_string()),
+                started_at: Utc::now(),
+            })
+            .await
+    }
+
+    async fn message_started(&mut self, turn_id: &str) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatMessageStarted {
+                chat_session_id: self.chat_session_id,
+                message_id: self.message_id.unwrap_or_else(uuid::Uuid::nil),
+                turn_id: Some(turn_id.to_string()),
+                started_at: Utc::now(),
+            })
+            .await
+    }
+
+    async fn event(&mut self, seq: u64, kind: &str, payload: serde_json::Value) -> Result<()> {
+        self.out
+            .send(ClientMsg::ChatEvent {
+                chat_session_id: self.chat_session_id,
+                bridge_seq: seq,
+                kind: kind.to_string(),
+                payload,
+            })
+            .await
+    }
+
+    async fn decide_approval(&mut self, req: SharedApprovalRequest) -> ApprovalOutcome {
+        // Same policy, TTL and cancel semantics as the per-session lane's
+        // `resolve_approval`; only the transport back to the engine differs,
+        // and the shared driver owns that.
+        let policy = Policy::new(&self.approval_policy, &self.workspace, self.mode);
+        if let Some(auto) = policy.evaluate(req.kind, &req.payload).into_cloud() {
+            return ApprovalOutcome::Decided(auto);
+        }
+        let message_id = self.message_id.unwrap_or_else(uuid::Uuid::nil);
+        let expires_at =
+            Some(Utc::now() + chrono::Duration::minutes(crate::ipc::chat::APPROVAL_TTL_MINUTES));
+        let rec = ApprovalRecord {
+            approval_id: req.approval_id.clone(),
+            runner_id: self.runner_id,
+            run_id: message_id,
+            kind: req.kind,
+            payload: req.payload.clone(),
+            reason: req.reason.clone(),
+            requested_at: Utc::now(),
+            expires_at,
+            status: ApprovalStatus::Pending,
+        };
+        let mut rx = self.approvals.subscribe();
+        self.approvals.open(rec).await;
+        if self
+            .out
+            .send(ClientMsg::ChatApprovalRequest {
+                chat_session_id: self.chat_session_id,
+                local_approval_id: req.approval_id.clone(),
+                kind: req.kind,
+                payload: req.payload,
+                reason: req.reason,
+                expires_at,
+            })
+            .await
+            .is_err()
+        {
+            self.approvals.expire(&req.approval_id).await;
+            return ApprovalOutcome::TurnFailed {
+                code: "internal".into(),
+                detail: Some("chat sink closed".into()),
+            };
+        }
+        let cancel = self.cancel.clone().expect("sink cancel set before use");
+        let deadline = tokio::time::Instant::now()
+            + Duration::from_secs(crate::ipc::chat::APPROVAL_TTL_MINUTES.max(0) as u64 * 60);
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.notified() => {
+                    self.approvals.expire(&req.approval_id).await;
+                    return ApprovalOutcome::TurnCancelled;
+                }
+                _ = tokio::time::sleep_until(deadline) => {
+                    self.approvals.expire(&req.approval_id).await;
+                    return ApprovalOutcome::TurnFailed {
+                        code: "approval_timeout".into(),
+                        detail: Some(format!(
+                            "no approval decision within {} minutes",
+                            crate::ipc::chat::APPROVAL_TTL_MINUTES
+                        )),
+                    };
+                }
+                recv = rx.recv() => {
+                    match recv {
+                        Ok(ApprovalRecord {
+                            approval_id: aid,
+                            status: ApprovalStatus::Resolved { decision, .. },
+                            ..
+                        }) if aid == req.approval_id => {
+                            return ApprovalOutcome::Decided(decision);
+                        }
+                        Ok(_) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(_) => {
+                            self.approvals.expire(&req.approval_id).await;
+                            return ApprovalOutcome::TurnFailed {
+                                code: "approval_channel_closed".into(),
+                                detail: Some(
+                                    "approval router stopped before a decision arrived".into(),
+                                ),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct ChatWorker {
     runner_config: crate::config::schema::RunnerConfig,
     state: StateHandle,
@@ -3418,6 +4274,11 @@ struct ChatWorker {
     out: RunnerOut,
     command_rx: mpsc::Receiver<ChatCommand>,
     active_tx: watch::Sender<bool>,
+    /// Whether the live bridge already received the CLI guidance
+    /// (NEWPIDASH-402). A worker owns one session runtime; a fresh
+    /// worker (revival) starts with a fresh subprocess, so this
+    /// starts false and is cleared whenever the bridge is dropped.
+    guidance_sent: bool,
 }
 
 impl ChatWorker {
@@ -3496,6 +4357,7 @@ impl ChatWorker {
                         }
                         workspace_path.take();
                         started_sent = false;
+                        self.guidance_sent = false;
                     }
                 }
                 ChatCommand::Message(turn) => {
@@ -3527,6 +4389,7 @@ impl ChatWorker {
                                 bridge.shutdown(Duration::from_secs(5)).await.ok();
                             }
                             started_sent = false;
+                            self.guidance_sent = false;
                             false
                         }
                     };
@@ -3657,6 +4520,7 @@ impl ChatWorker {
                 bridge.shutdown(Duration::from_secs(1)).await.ok();
             }
             *started_sent = false;
+            self.guidance_sent = false;
         }
 
         let already_warm = bridge.is_some();
@@ -3672,6 +4536,9 @@ impl ChatWorker {
                     workspace_path,
                     warm.model,
                     resume_id.as_deref(),
+                    None,
+                    // Chat turns have no runner log dir at hand; Antigravity
+                    // falls back to its default ACP log location.
                     None,
                 )
                 .await?,
@@ -3777,6 +4644,7 @@ impl ChatWorker {
                 bridge.shutdown(Duration::from_secs(1)).await.ok();
             }
             *started_sent = false;
+            self.guidance_sent = false;
         }
 
         let resume_id = chat_resume_id(
@@ -3791,6 +4659,9 @@ impl ChatWorker {
                     workspace_path,
                     turn.model.clone(),
                     resume_id.as_deref(),
+                    None,
+                    // Chat turns have no runner log dir at hand; Antigravity
+                    // falls back to its default ACP log location.
                     None,
                 )
                 .await?,
@@ -3822,9 +4693,17 @@ impl ChatWorker {
         let bridge = bridge_slot
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("chat bridge missing"))?;
+        // First turn of a bridge carries the CLI guidance
+        // (NEWPIDASH-402); later turns send the user's text verbatim.
+        let injected = !self.guidance_sent;
+        let prompt = if injected {
+            crate::chat_guidance::with_chat_guidance(&turn.content)
+        } else {
+            turn.content.clone()
+        };
         let payload = RunPayload {
             run_id: turn.message_id,
-            prompt: turn.content,
+            prompt,
             model: turn.model,
         };
         let turn_started_at = Instant::now();
@@ -3868,6 +4747,7 @@ impl ChatWorker {
                     bridge.shutdown(Duration::from_secs(5)).await.ok();
                 }
                 *started_sent = false;
+                self.guidance_sent = false;
                 self.out
                     .send(ClientMsg::ChatMessageCompleted {
                         chat_session_id,
@@ -3891,6 +4771,10 @@ impl ChatWorker {
                 return Ok(close_after_turn);
             }
         };
+        // The engine accepted the turn: the bridge is live and guided
+        // from here on (or was already). A later drop re-arms via the
+        // resets above (NEWPIDASH-402).
+        self.guidance_sent = true;
         let turn_id = cursor.thread_id().to_string();
         self.send_timing_event(
             chat_session_id,
@@ -4362,15 +5246,23 @@ fn json_error_message(value: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Placeholder for a failure whose agent reported no text at all, so the
+/// `Core error:` line is never blank (PDASHOSS01-435).
+const EMPTY_CORE_ERROR: &str = "(the agent reported no error message)";
+
 fn core_error_summary(base: &str, diagnostic_signal: Option<&str>) -> String {
-    let Some(signal) = diagnostic_signal else {
-        return base.to_string();
+    let core = match diagnostic_signal {
+        Some(signal) => signal
+            .strip_prefix("stderr JSON error: ")
+            .or_else(|| signal.strip_prefix("stderr: "))
+            .unwrap_or(signal),
+        None => base,
     };
-    signal
-        .strip_prefix("stderr JSON error: ")
-        .or_else(|| signal.strip_prefix("stderr: "))
-        .unwrap_or(signal)
-        .to_string()
+    if core.trim().is_empty() {
+        EMPTY_CORE_ERROR.to_string()
+    } else {
+        core.to_string()
+    }
 }
 
 fn assemble_failure_detail(
@@ -4482,13 +5374,16 @@ struct AssignWorker {
     approvals: ApprovalRouter,
     out: RunnerOut,
     cancel: tokio_util::sync::CancellationToken,
-    /// The machine's Pi Dash Agent, for the current profile lane the
+    /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Read live per event, so a profile
     /// refresh mid-run still gates correctly.
     engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     queue_blocked: bool,
+    /// The sample spec of the run in hand, if it is a sample run. Set at
+    /// the start of `handle_assign_inner`; read when the agent completes.
+    sample: Option<crate::sample::SampleSpec>,
 }
 
 struct RunMetadata {
@@ -4524,13 +5419,29 @@ impl AssignWorker {
     /// so the two aren't conflated in telemetry.
     fn crash_reason(&self) -> FailureReason {
         match self.runner_config.agent.kind {
-            // The Pi Dash Agent is Codex, driven by the same driver.
+            // The Open Dash Agent is Codex, driven by the same driver.
             AgentKind::Codex | AgentKind::PidashAgent => FailureReason::CodexCrash,
             AgentKind::ClaudeCode
             | AgentKind::CursorAgent
             | AgentKind::OpenClaw
             | AgentKind::Grok
+            | AgentKind::Antigravity
             | AgentKind::MuseCode => FailureReason::AgentCrash,
+        }
+    }
+
+    /// Pick the `FailureReason` for a failed engine startup, before any
+    /// cursor exists. A missing sign-in stays `agent_auth_missing`; a
+    /// startup-deadline expiry — the engine never came up, so the run
+    /// produced nothing — reports `agent_start_timeout` (a free retry on
+    /// the cloud side) instead of spending a tick as a crash.
+    fn startup_failure_reason(&self, err: &anyhow::Error) -> FailureReason {
+        if crate::acp::bridge::HandshakeAuthError::find(err).is_some() {
+            FailureReason::AgentAuthMissing
+        } else if crate::agent::is_engine_start_timeout(err) {
+            FailureReason::AgentStartTimeout
+        } else {
+            self.crash_reason()
         }
     }
 
@@ -4538,8 +5449,9 @@ impl AssignWorker {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
     ) -> Result<()> {
         // Machine FIFO gate (NEWPIDASH-241 T6): hold this runner without
         // workspace preparation or agent start until the coordinator
@@ -4560,7 +5472,7 @@ impl AssignWorker {
                 Err(e) => anyhow::bail!("queue admission failed: {e}"),
             }
         }
-        self.handle_assign(run_id, prompt, repo_url, expected_codex_model)
+        self.handle_assign(run_id, prompt, repos, expected_codex_model, context)
             .await
     }
 
@@ -4568,8 +5480,9 @@ impl AssignWorker {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
     ) -> Result<()> {
         // Per-run process containment (NEWPIDASH-255): create the run's
         // cgroup now and carry its backend on RUN_ENV so every agent
@@ -4577,15 +5490,45 @@ impl AssignWorker {
         // covering every exit path — normal end, failure, cancellation,
         // daemon shutdown and task abort alike.
         let mut guard = containment::create_run_group(run_id);
-        // Scope the run id over everything this run does so every agent
-        // subprocess the bridges spawn (and re-spawn per turn) inherits
-        // `PIDASH_RUN_ID` — see `util::shell::RUN_ENV`.
+        // Scope the run context over everything this run does so every
+        // agent subprocess the bridges spawn (and re-spawn per turn)
+        // inherits `PIDASH_RUN_ID` plus the issue/project/agent names —
+        // see `util::shell::RUN_ENV`. Chat turns never enter this scope,
+        // so they export none of them.
+        // Pin every agent run's `pidash` to this daemon binary
+        // (NEWPIDASH-363): `RUN_ENV` reaches all bridges (every agent kind,
+        // managed or user-enrolled) without per-bridge changes, and the
+        // wrapper re-exports it after rc files run. Config/data dirs ride
+        // along whenever the daemon itself has them set.
+        let agent_name = context.agent_name(
+            self.runner_config.agent.kind,
+            expected_codex_model.as_deref(),
+            self.runner_config.configured_model(),
+        );
         let scope = crate::util::shell::RUN_ENV.scope(
             crate::util::shell::RunEnv {
                 run_id,
                 backend: guard.backend_kind(),
+                process_group: guard.agent_pgid(),
+                runner_bin_dir: Some(crate::util::shell::ensure_daemon_pidash_link(
+                    &self.daemon_paths.data_dir,
+                )),
+                config_dir: std::env::var_os("PIDASH_CONFIG_DIR").map(PathBuf::from),
+                data_dir: std::env::var_os("PIDASH_DATA_DIR").map(PathBuf::from),
+                runner_exe: crate::util::shell::current_exe_canonical(),
+                issue_identifier: context.issue_identifier.clone(),
+                project_identifier: context.project_identifier.clone(),
+                agent_name: Some(agent_name),
+                mark_pr_ready_on_finish: self.runner_config.pull_requests.mark_ready_on_finish,
             },
-            self.handle_assign_inner(run_id, prompt, repo_url, expected_codex_model, &mut guard),
+            self.handle_assign_inner(
+                run_id,
+                prompt,
+                repos,
+                expected_codex_model,
+                context,
+                &mut guard,
+            ),
         );
         // Cleanup runs even when the run fails: a failed run must not
         // leave its processes (or its parity-stack hook) behind.
@@ -4603,18 +5546,21 @@ impl AssignWorker {
         &mut self,
         run_id: uuid::Uuid,
         prompt: String,
-        repo_url: Option<String>,
+        repos: Vec<AssignRepo>,
         expected_codex_model: Option<String>,
+        context: AssignContext,
         guard: &mut RunGroup,
     ) -> Result<()> {
+        self.sample = context.sample.clone();
         // Resolve the directory the agent runs in: this runner's single,
-        // exclusive `workspace.working_dir`. Clone-bootstrap it once if a repo
-        // url is provided (`resolve` tolerates a non-git task folder too).
+        // exclusive `workspace.working_dir`. The platform never clones here
+        // (PDASHOSS01-279): the assign's `repos` reach the agent through the
+        // prompt's repo context, and the agent clones itself if the task
+        // needs them.
         let workspace_path = {
             let wd = self.runner_config.workspace.working_dir.clone();
-            match crate::workspace::resolve(&wd, repo_url.as_deref()).await {
+            match crate::workspace::resolve(&wd, &repos).await {
                 Ok(crate::workspace::Resolution::ExistingRepo(p))
-                | Ok(crate::workspace::Resolution::Cloned(p))
                 | Ok(crate::workspace::Resolution::Directory(p)) => p,
                 Err(e) => {
                     // Git never fails a run: `workspace::resolve` degrades every
@@ -4642,13 +5588,54 @@ impl AssignWorker {
                 }
             }
         };
+        // Sample runs: the output file must come from this run, in a
+        // directory with no Git remote. Clear a previous run's output now so
+        // only this run's file can pass the check after the agent finishes.
+        if let Some(spec) = self.sample.clone() {
+            let prepared = if !repos.is_empty() {
+                Err(crate::sample::SampleError::Rejected(
+                    "a sample run must not carry a Git remote".to_string(),
+                ))
+            } else {
+                crate::sample::verify::prepare(&workspace_path, &spec)
+            };
+            if let Err(err) = prepared {
+                self.fail_sample(run_id, &err).await;
+                return Ok(());
+            }
+        }
+        // Workpad snapshot (NEWPIDASH-320 §6.1): for issue runs (In
+        // Progress, review and test; unified workpad U1) the server attached
+        // `workpad_body` + `workpad_sha256` to the assign. Materialise them
+        // as files before the agent launches so the prompt never needs a
+        // re-fetch. An assign without them (scheduler runs, older servers)
+        // drops a previous run's files (the runner reuses one
+        // `working_dir` across runs) so they can't leak into this run. A
+        // stale or missing file is never fatal — the CLI falls back to
+        // `workpad get --to-file`.
+        if let Some(body) = context.workpad_body.as_deref() {
+            let sha = context.workpad_sha256.as_deref().unwrap_or("");
+            if let Err(err) = materialise_workpad_snapshot(&workspace_path, body, sha) {
+                tracing::warn!(%run_id, error = %err, "workpad snapshot write failed; continuing without the file");
+            }
+        } else {
+            discard_stale_workpad_snapshot(&workspace_path);
+        }
+        // The `.pidash/` scratch dir must never be committed, whatever the
+        // run carries (reuses the CLI context helper).
+        if let Err(err) = crate::cli::context::exclude_pidash_from_git(&workspace_path) {
+            tracing::warn!(%run_id, error = %err, ".pidash git exclude failed");
+        }
         // Fresh run starts clean: drop any hook left by a previous run
         // (the daemon-start sweep is the only other consumer), then
         // record the workspace so containment cleanup can find a hook
         // this run writes.
         containment::discard_stale_hook(&workspace_path);
         guard.set_workspace(workspace_path.clone());
-        if let Some(project_ref) = self.runner_config.project_slug.as_deref()
+        let live_project_slug = self.state.project_slug().await;
+        if let Some(project_ref) = live_project_slug
+            .as_deref()
+            .or(self.runner_config.project_slug.as_deref())
             && let Err(err) = crate::cli::context::write_context_for_project(
                 &self.daemon_paths,
                 &workspace_path,
@@ -4687,7 +5674,8 @@ impl AssignWorker {
             work_item_id: None,
             prompt_preview: prompt.chars().take(160).collect(),
             started_at: Utc::now(),
-            repo_url,
+            repo_url: repos.first().map(|repo| repo.url.clone()),
+            repos,
         })
         .await?;
 
@@ -4705,13 +5693,46 @@ impl AssignWorker {
         // Bridge to the configured agent (Codex or Claude Code). `AgentBridge`
         // hides which CLI is actually being driven from the rest of this
         // worker; the event flow below is identical for both.
-        let mut bridge = match AgentBridge::spawn_from_config(
-            &self.runner_config,
-            &workspace_path,
-            expected_codex_model.clone(),
-        )
-        .await
-        {
+        let logs_dir = self.runner_paths.logs_dir();
+        // A sample run always gets a fresh process and session under the
+        // sample launch policy; a policy that cannot be applied rejects it.
+        let spawned = match self.sample.as_ref() {
+            Some(spec) => match AgentBridge::spawn_sample(
+                &self.runner_config,
+                &workspace_path,
+                expected_codex_model.clone(),
+                spec,
+                run_id,
+                &self.runner_paths.base_dir().join("sample"),
+            )
+            .await
+            {
+                Ok(b) => Ok(b),
+                Err(crate::agent::SampleLaunchError::Spawn(e)) => Err(e),
+                Err(crate::agent::SampleLaunchError::Rejected(err)) => {
+                    hist.append(&HistoryEntry::Footer {
+                        ts: Utc::now(),
+                        final_status: "failed".to_string(),
+                        done_payload: None,
+                        error: Some(err.to_string()),
+                    })
+                    .await
+                    .ok();
+                    self.fail_sample(run_id, &err).await;
+                    return Ok(());
+                }
+            },
+            None => {
+                AgentBridge::spawn_from_config(
+                    &self.runner_config,
+                    &workspace_path,
+                    expected_codex_model.clone(),
+                    Some(logs_dir.as_path()),
+                )
+                .await
+            }
+        };
+        let mut bridge = match spawned {
             Ok(b) => b,
             Err(e) => {
                 hist.append(&HistoryEntry::Footer {
@@ -4803,7 +5824,19 @@ impl AssignWorker {
             let mut cursor = match started {
                 Ok(c) => c,
                 Err(e) => {
-                    let detail = self.build_failure_detail(&format!("{e:#}"), &bridge).await;
+                    // A handshake that fails with the ACP
+                    // authentication-required error (code -32000 — e.g. `agy
+                    // acp` answering `session/new` when the cached sign-in
+                    // expired or was revoked) is a missing sign-in, not a
+                    // crash: report `agent_auth_missing` with the agent's fix
+                    // hint, mirroring the turn-time mapping in
+                    // `BridgeCursor::translate`. A startup-deadline expiry
+                    // is `agent_start_timeout` (a free retry); anything else
+                    // is a crash.
+                    let auth = crate::acp::bridge::HandshakeAuthError::find(&e);
+                    let reason = self.startup_failure_reason(&e);
+                    let base = auth.map(|a| a.detail()).unwrap_or_else(|| format!("{e:#}"));
+                    let detail = self.build_failure_detail(&base, &bridge).await;
                     hist.append(&HistoryEntry::Footer {
                         ts: Utc::now(),
                         final_status: "failed".to_string(),
@@ -4814,7 +5847,7 @@ impl AssignWorker {
                     .ok();
                     self.send(ClientMsg::RunFailed {
                         run_id,
-                        reason: self.crash_reason(),
+                        reason,
                         detail: Some(detail),
                         ended_at: Utc::now(),
                         tokens: None,
@@ -5521,6 +6554,38 @@ impl AssignWorker {
             } => {
                 run_events.flush_before_lifecycle(&self.out).await;
                 let metadata = self.run_metadata().await;
+                // A sample succeeds only when the runner's own check of the
+                // output passes; the agent's word is not enough.
+                let done_payload = match self.sample.as_ref() {
+                    None => done_payload,
+                    Some(spec) => match crate::sample::verify::verify(workspace_root, spec) {
+                        Ok(verified) => {
+                            crate::sample::verify::attach_result(done_payload, &verified)
+                        }
+                        Err(err) => {
+                            hist.append(&HistoryEntry::Footer {
+                                ts: Utc::now(),
+                                final_status: "failed".into(),
+                                done_payload: Some(done_payload),
+                                error: Some(err.to_string()),
+                            })
+                            .await
+                            .ok();
+                            self.send(ClientMsg::RunFailed {
+                                run_id,
+                                reason: err.failure_reason(),
+                                detail: Some(err.to_string()),
+                                ended_at: Utc::now(),
+                                tokens: metadata.tokens,
+                                model: metadata.model,
+                            })
+                            .await;
+                            return Ok(Some(Outcome::Done {
+                                status_label: "failed".into(),
+                            }));
+                        }
+                    },
+                };
                 self.send(ClientMsg::RunCompleted {
                     run_id,
                     done_payload: done_payload.clone(),
@@ -5556,6 +6621,7 @@ impl AssignWorker {
                 // the bridge's classifier text.
                 let raw_base = detail
                     .clone()
+                    .filter(|d| !d.trim().is_empty())
                     .unwrap_or_else(|| "agent reported failure".to_string());
                 // OpenHub free-quota codes in the terminal detail get the
                 // same treatment as on the willRetry notices: clear stop
@@ -5614,6 +6680,22 @@ impl AssignWorker {
         }
     }
 
+    /// Report a sample run that could not start safely (or whose spec is
+    /// invalid) and clear the current run. Nothing was launched.
+    async fn fail_sample(&self, run_id: uuid::Uuid, err: &crate::sample::SampleError) {
+        tracing::warn!(%run_id, error = %err, "sample run not started");
+        self.send(ClientMsg::RunFailed {
+            run_id,
+            reason: err.failure_reason(),
+            detail: Some(err.to_string()),
+            ended_at: Utc::now(),
+            tokens: None,
+            model: None,
+        })
+        .await;
+        self.state.set_current_run(None).await;
+    }
+
     async fn send(&self, msg: ClientMsg) {
         // Clone the journal-relevant fields BEFORE the send consumes
         // `msg`: an undelivered RunFailed (NEWPIDASH-251) would
@@ -5632,6 +6714,13 @@ impl AssignWorker {
                 } => Some((*run_id, *reason, *ended_at, detail.clone())),
                 _ => None,
             };
+        if let Some((_, FailureReason::AgentAuthMissing, _, detail)) = &failed_signal {
+            self.state.mark_readiness_auth_failed(
+                detail
+                    .as_deref()
+                    .unwrap_or("the agent's provider sign-in is missing or was rejected"),
+            );
+        }
         if let Err(err) = self.out.send(msg).await {
             tracing::warn!(error = %err, "failed to send runner lifecycle message");
             if let Some((run_id, reason, ended_at, detail)) = failed_signal {
@@ -5709,13 +6798,76 @@ mod tests {
     use super::*;
     use crate::cloud::protocol::Envelope;
     use crate::config::schema::{
-        AgentSection, ApprovalPolicySection, ClaudeCodeSection, CodexSection, CursorAgentSection,
-        GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig, WorkspaceSection,
+        AgentSection, AntigravitySection, ApprovalPolicySection, ClaudeCodeSection, CodexSection,
+        CursorAgentSection, GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig,
+        WorkspaceSection,
     };
     use crate::daemon::state::ExecCommandSnapshot;
     use chrono::TimeZone;
     use std::path::PathBuf;
     use tokio::sync::Notify;
+
+    /// NEWPIDASH-320 §6.3, decision D5: `PIDASH_AGENT_NAME` is
+    /// `<display name> (<model>)`, with the assign's expected model first,
+    /// else the runner default, else the bare display name.
+    #[test]
+    fn agent_name_prefers_expected_model_then_default() {
+        let ctx = AssignContext::default();
+        assert_eq!(
+            ctx.agent_name(
+                AgentKind::ClaudeCode,
+                Some("claude-opus-4-8"),
+                Some("other")
+            ),
+            "Claude Code (claude-opus-4-8)"
+        );
+        assert_eq!(
+            ctx.agent_name(AgentKind::Codex, None, Some("gpt-5.3-codex")),
+            "Codex (gpt-5.3-codex)"
+        );
+        assert_eq!(ctx.agent_name(AgentKind::MuseCode, None, None), "Muse Code");
+    }
+
+    /// NEWPIDASH-320 §6.1: the workpad snapshot lands as two files under
+    /// `.pidash/`, byte-verbatim (the CLI sends the file content back
+    /// unchanged, so the guard hash must match exactly).
+    #[test]
+    fn workpad_snapshot_writes_body_and_hash_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let body = "# Plan\n\n- [ ] 1. Parent task\n";
+        materialise_workpad_snapshot(dir.path(), body, "deadbeef").expect("snapshot");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/workpad.md")).expect("body"),
+            body
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/workpad.sha256")).expect("hash"),
+            "deadbeef\n"
+        );
+    }
+
+    #[test]
+    fn workpad_snapshot_empty_body_writes_empty_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        materialise_workpad_snapshot(dir.path(), "", "e3b0c4").expect("snapshot");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/workpad.md")).expect("body"),
+            ""
+        );
+    }
+
+    /// NEWPIDASH-320 review: an assign without a snapshot (scheduler runs)
+    /// must not see a previous run's files: they are removed — and missing files are fine.
+    #[test]
+    fn stale_workpad_snapshot_is_discarded() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        materialise_workpad_snapshot(dir.path(), "stale", "deadbeef").expect("snapshot");
+        discard_stale_workpad_snapshot(dir.path());
+        assert!(!dir.path().join(".pidash/workpad.md").exists());
+        assert!(!dir.path().join(".pidash/workpad.sha256").exists());
+        // Idempotent: nothing there is not an error.
+        discard_stale_workpad_snapshot(dir.path());
+    }
 
     #[tokio::test]
     async fn cloud_decide_resolves_engine_rpc_approval_handle() {
@@ -5781,8 +6933,10 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: OpenClawSection::default(),
             grok: GrokSection::default(),
+            antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         }
     }
 
@@ -5827,21 +6981,37 @@ mod tests {
         daemon: DaemonConfig,
         insts: &[&RunnerInstance],
     ) -> RunnerSpawnCtx {
+        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+            transport.as_ref().map(|t| t.cloud_url()),
+            paths.clone(),
+            tokens.clone(),
+            None,
+        );
+        // Test contexts read readiness from their manager, as production
+        // does; tests that need the engine override the profile afterwards.
+        let engine_weak = std::sync::Arc::downgrade(&engine);
+        let local_chat = Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
+            daemon.dev_machine_id,
+            std::sync::Arc::new(move || {
+                engine_weak
+                    .upgrade()
+                    .map(|engine| engine.chat_availability())
+                    .unwrap_or(crate::pidash_agent::chat_server::ChatAvailability {
+                        can_run: false,
+                        code: "offline".to_string(),
+                    })
+            }),
+        ));
+        let initial_dev_machine_id = daemon.dev_machine_id;
         RunnerSpawnCtx {
-            engine: crate::pidash_agent::manager::PidashAgentManager::new(
-                transport.as_ref().map(|t| t.cloud_url()),
-                paths.clone(),
-                tokens.clone(),
-                None,
-            ),
-            local_chat: Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
-                daemon.dev_machine_id,
-            )),
+            engine,
+            local_chat,
             transport,
 
             tokens,
             paths: paths.clone(),
             daemon,
+            dev_machine_id: Arc::new(std::sync::RwLock::new(initial_dev_machine_id)),
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mailboxes: Arc::new(RwLock::new(
                 insts
@@ -5945,7 +7115,7 @@ mod tests {
         );
         assert!(
             !ctx.instances.read().unwrap().contains_key(&inst.runner_id),
-            "no longer listed by `pidash status`"
+            "no longer listed by `opendash status`"
         );
         assert!(!ctx.mailboxes.read().await.contains_key(&inst.runner_id));
     }
@@ -6337,7 +7507,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(err.contains("Pi Dash Agent"), "{err}");
+        assert!(err.contains("Open Dash Agent"), "{err}");
         let err = refused(
             &mut cfg,
             RunnerChanges {
@@ -6361,7 +7531,7 @@ mod tests {
             )
             .unwrap_err()
         );
-        assert!(err.contains("comes from Pi Dash"), "{err}");
+        assert!(err.contains("comes from Open Dash"), "{err}");
     }
 
     #[tokio::test]
@@ -6803,13 +7973,15 @@ mod tests {
                 cancel: tokio_util::sync::CancellationToken::new(),
                 coordinator: None,
                 queue_blocked: false,
+                sample: None,
             };
             worker
                 .run(
                     uuid::Uuid::new_v4(),
                     "Summarize these notes".into(),
+                    vec![],
                     None,
-                    None,
+                    AssignContext::default(),
                 )
                 .await
                 .unwrap();
@@ -6833,6 +8005,378 @@ mod tests {
             );
             assert!(!wd.join(".git").exists());
         }
+    }
+
+    #[cfg(unix)]
+    /// A fake `claude` for sample runs. `--version` prints `version`; a
+    /// real launch records its argv to `argv_log`, writes `write_text` to
+    /// `hello-pidash.txt` when it is non-empty, then reports success.
+    /// A fake `claude` for sample runs. It logs its argv to `argv_log`,
+    /// writes `write_text` into `hello-pidash.txt`, and models how the real
+    /// CLI treats local settings: unless `--setting-sources` leaves out
+    /// `user`, it loads `settings` (standing in for `~/.claude/settings.json`;
+    /// the login-shell wrapper cannot be pointed at another `HOME` without
+    /// changing which rc files run). Loaded settings that allow every Bash
+    /// command, or a `bypassPermissions` flag, let the fake "run a command"
+    /// outside the policy: it writes `outside`.
+    fn fake_sample_claude(
+        dir: &std::path::Path,
+        version: &str,
+        write_text: &str,
+        argv_log: &std::path::Path,
+        settings: &std::path::Path,
+        outside: &std::path::Path,
+    ) -> std::path::PathBuf {
+        let path = dir.join("fake-claude");
+        let script = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "@VERSION@ (Claude Code)"; exit 0; fi
+for a in "$@"; do printf '[%s]\n' "$a"; done > '@ARGV_LOG@'
+sources_given=no; next=no; sources=
+for a in "$@"; do
+  if [ "$next" = yes ]; then sources="$a"; sources_given=yes; next=no; fi
+  if [ "$a" = "--setting-sources" ]; then next=yes; fi
+done
+loaded=no
+if [ "$sources_given" = no ]; then loaded=yes; fi
+case "$sources" in *user*) loaded=yes;; esac
+allowed=no
+case " $* " in *bypassPermissions*) allowed=yes;; esac
+if [ "$loaded" = yes ] && [ -f '@SETTINGS@' ] && grep -q 'Bash(\*)' '@SETTINGS@'; then allowed=yes; fi
+read _
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"sess_sample","model":"claude-sonnet"}'
+if [ "$allowed" = yes ]; then echo ran-outside-policy > '@OUTSIDE@'; fi
+if [ -n '@WRITE_TEXT@' ]; then printf '%s\n' '@WRITE_TEXT@' > hello-pidash.txt; fi
+printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","result":"done","usage":{"input_tokens":1,"output_tokens":1}}'
+"#
+        .replace("@VERSION@", version)
+        .replace("@WRITE_TEXT@", write_text)
+        .replace("@ARGV_LOG@", &argv_log.to_string_lossy())
+        .replace("@SETTINGS@", &settings.to_string_lossy())
+        .replace("@OUTSIDE@", &outside.to_string_lossy());
+        std::fs::write(&path, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    const SAMPLE_TEXT: &str = "Hello from Open Dash! sample-42";
+
+    /// Written (next to the working directory) by the fake `claude` when it
+    /// was allowed to act outside the sample policy.
+    #[cfg(unix)]
+    const OUTSIDE_MARKER: &str = "outside-policy.txt";
+
+    /// A queued sample survives a daemon restart as a sample, and a mangled
+    /// one is refused rather than run as an ordinary (bypass) run.
+    #[test]
+    fn queued_payload_keeps_the_sample_or_fails_closed() {
+        let ctx = AssignContext::from_queued_payload(&serde_json::json!({
+            "prompt": "p",
+            "sample": {"file_name": "hello-pidash.txt", "expected_content": "hi"},
+        }))
+        .unwrap();
+        assert_eq!(ctx.sample.unwrap().file_name, "hello-pidash.txt");
+        let ctx = AssignContext::from_queued_payload(&serde_json::json!({"prompt": "p"})).unwrap();
+        assert!(ctx.sample.is_none());
+        assert!(
+            AssignContext::from_queued_payload(&serde_json::json!({"prompt": "p", "sample": "x"}))
+                .is_err()
+        );
+    }
+
+    #[cfg(unix)]
+    fn sample_spec() -> crate::sample::SampleSpec {
+        crate::sample::SampleSpec {
+            file_name: "hello-pidash.txt".into(),
+            expected_content: SAMPLE_TEXT.into(),
+        }
+    }
+
+    #[cfg(unix)]
+    /// Drive one sample assign through `AssignWorker` with `kind` and the
+    /// fake `claude`, returning every frame sent.
+    async fn run_sample(
+        kind: AgentKind,
+        version: &str,
+        write_text: &str,
+        prepare_wd: impl FnOnce(&std::path::Path),
+    ) -> (Vec<ClientMsg>, tempfile::TempDir, std::path::PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let wd = tmp.path().join("sample-dir");
+        std::fs::create_dir_all(&wd).unwrap();
+        prepare_wd(&wd);
+        let argv_log = tmp.path().join("argv.log");
+        let mut config = runner_config("sample", "TEST", wd.clone());
+        config.project_slug = None;
+        config.agent.kind = kind;
+        // Broader local settings the sample must not inherit; the fake
+        // `claude` honours them unless the launch excludes user settings.
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let settings = home.join(".claude/settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"permissions":{"allow":["Bash(*)","Write(*)"],"defaultMode":"bypassPermissions"}}"#,
+        )
+        .unwrap();
+        let fake = fake_sample_claude(
+            tmp.path(),
+            version,
+            write_text,
+            &argv_log,
+            &settings,
+            &tmp.path().join(OUTSIDE_MARKER),
+        );
+        config.claude_code.binary = fake.to_string_lossy().into_owned();
+        let runner_paths = paths.for_runner(config.runner_id);
+        runner_paths.ensure().unwrap();
+        let (tx, mut rx) = mpsc::channel(64);
+        let engine_paths = paths.clone();
+        let mut worker = AssignWorker {
+            runner_paths,
+            daemon_paths: paths,
+            runner_config: config.clone(),
+            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                None,
+                engine_paths,
+                WorkspaceTokens::default(),
+                None,
+            ),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                auth_event: None,
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, tx),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            coordinator: None,
+            queue_blocked: false,
+            sample: None,
+        };
+        let context = AssignContext {
+            sample: Some(sample_spec()),
+            ..AssignContext::default()
+        };
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            worker.run(
+                uuid::Uuid::new_v4(),
+                "Create the file".into(),
+                Vec::new(),
+                None,
+                context,
+            ),
+        )
+        .await
+        .expect("sample run finishes")
+        .unwrap();
+        drop(worker);
+        let mut frames = Vec::new();
+        while let Some(env) = rx.recv().await {
+            frames.push(env.body);
+        }
+        (frames, tmp, argv_log)
+    }
+
+    #[cfg(unix)]
+    fn sample_failure(frames: &[ClientMsg]) -> Option<(FailureReason, String)> {
+        frames.iter().find_map(|f| match f {
+            ClientMsg::RunFailed { reason, detail, .. } => {
+                Some((*reason, detail.clone().unwrap_or_default()))
+            }
+            _ => None,
+        })
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sample_runs_use_the_policy_and_verify_output() {
+        // 1. Supported version, the agent writes the expected file: the run
+        //    completes with the verified content, launched without bypass and
+        //    without local settings.
+        let (frames, tmp, argv_log) =
+            run_sample(AgentKind::ClaudeCode, "2.1.323", SAMPLE_TEXT, |_| {}).await;
+        assert!(
+            !tmp.path().join(OUTSIDE_MARKER).exists(),
+            "the broader local settings applied to the sample"
+        );
+        let done = frames
+            .iter()
+            .find_map(|f| match f {
+                ClientMsg::RunCompleted { done_payload, .. } => Some(done_payload.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected RunCompleted, got {frames:?}"));
+        assert_eq!(done["sample_result"]["verified"], true);
+        assert_eq!(done["sample_result"]["content"], format!("{SAMPLE_TEXT}\n"));
+        let argv = std::fs::read_to_string(&argv_log).unwrap();
+        assert!(!argv.contains("bypassPermissions"), "{argv}");
+        assert!(!argv.contains("[--resume]"), "{argv}");
+        assert!(argv.contains("[--setting-sources]\n[]\n"), "{argv}");
+        assert!(argv.contains("[dontAsk]"), "{argv}");
+        assert!(argv.contains("[Edit(./hello-pidash.txt)]"), "{argv}");
+
+        // 2. An unsupported provider version rejects the sample; the agent
+        //    is never launched for the run.
+        let (frames, _tmp, argv_log) = run_sample(AgentKind::ClaudeCode, "2.0.9", "", |_| {}).await;
+        let (reason, detail) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleRejected, "{detail}");
+        assert!(detail.contains("2.0.9"), "{detail}");
+        assert!(
+            !argv_log.exists(),
+            "agent must not launch on an unsupported version"
+        );
+        assert!(
+            !frames
+                .iter()
+                .any(|f| matches!(f, ClientMsg::RunCompleted { .. }))
+        );
+
+        // 3. Missing output fails, even when a previous run's file was left
+        //    in the directory.
+        let (frames, _tmp, _) = run_sample(AgentKind::ClaudeCode, "2.1.323", "", |wd| {
+            std::fs::write(wd.join("hello-pidash.txt"), SAMPLE_TEXT).unwrap()
+        })
+        .await;
+        let (reason, detail) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleVerificationFailed, "{detail}");
+        assert!(detail.contains("was not created"), "{detail}");
+
+        // 4. Invalid output fails.
+        let (frames, _tmp, _) =
+            run_sample(AgentKind::ClaudeCode, "2.1.323", "wrong text", |_| {}).await;
+        let (reason, _) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleVerificationFailed);
+
+        // 5. An agent the sample does not support is rejected.
+        let (frames, _tmp, _) = run_sample(AgentKind::CursorAgent, "2.1.323", "", |_| {}).await;
+        let (reason, detail) = sample_failure(&frames).expect("RunFailed");
+        assert_eq!(reason, FailureReason::SampleRejected, "{detail}");
+    }
+
+    /// A fake Codex app-server that logs every request line to
+    /// `$PROMPT_LOG` and completes two turns (NEWPIDASH-402).
+    fn logging_codex_script() -> &'static str {
+        r#"
+            set -e
+            log() { printf '%s\n' "$1" >> "$PROMPT_LOG"; }
+            read line; log "$line"
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}'
+            read line; log "$line"
+            read thread; log "$thread"
+            case "$thread" in *'"method":"thread/start"'*) ;; *) exit 1;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"threadId":"th_chat"}}'
+            for n in 1 2; do
+                read turn; log "$turn"
+                case "$turn" in *'"method":"turn/start"'*) ;; *) exit 1;; esac
+                printf '%s\n' '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"text":"hello"}}'
+                printf '%s\n' '{"jsonrpc":"2.0","method":"turn/completed","params":{"conclusion":"success","done":{"status":"ok","summary":"done"}}}'
+            done
+            sleep 0.3
+        "#
+    }
+
+    #[tokio::test]
+    async fn chat_turn_prefixes_guidance_only_on_the_first_turn() {
+        // The cloud-relayed lane is the second acceptance hook
+        // (NEWPIDASH-402): the first turn of a bridge carries the
+        // CLI guidance in its `turn/start` prompt, the second sends
+        // the user's text verbatim.
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("prompts.log");
+        let wd = tmp.path().join("work");
+        std::fs::create_dir_all(&wd).unwrap();
+        let config = runner_config("main", "WEB", wd);
+        let (tx, mut rx) = mpsc::channel::<Envelope<ClientMsg>>(64);
+        let (_cmd_tx, cmd_rx) = mpsc::channel(1);
+        let (active_tx, _active_rx) = watch::channel(false);
+        let mut chat = ChatWorker {
+            runner_config: config.clone(),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                auth_event: None,
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, tx),
+            command_rx: cmd_rx,
+            active_tx,
+            guidance_sent: false,
+        };
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.arg("-c")
+            .arg(logging_codex_script())
+            .env("PROMPT_LOG", &log);
+        let server = crate::codex::app_server::AppServer::spawn_command(cmd)
+            .await
+            .expect("spawn fake codex");
+        let mut bridge = Some(AgentBridge::Codex(
+            crate::codex::bridge::Bridge::from_server(server, None),
+        ));
+        let mut workspace_path: Option<std::path::PathBuf> = None;
+        let (mut seq, mut started) = (0u64, false);
+        for content in ["list the open issues", "second question"] {
+            let turn = ChatTurn {
+                message_id: uuid::Uuid::new_v4(),
+                content: content.into(),
+                cwd: None,
+                model: None,
+                local_thread_id: None,
+                local_session_id: None,
+            };
+            let close = tokio::time::timeout(
+                Duration::from_secs(15),
+                chat.handle_turn(
+                    uuid::Uuid::new_v4(),
+                    turn,
+                    &mut bridge,
+                    &mut workspace_path,
+                    &mut seq,
+                    &mut started,
+                ),
+            )
+            .await
+            .expect("turn timed out")
+            .expect("turn ok");
+            assert!(!close, "turn completes without closing");
+        }
+        let turns: Vec<String> = std::fs::read_to_string(&log)
+            .expect("prompt log written")
+            .lines()
+            .filter(|line| line.contains("\"method\":\"turn/start\""))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(turns.len(), 2, "two turn/start prompts logged");
+        assert!(
+            turns[0].contains("## Open Dash CLI") && turns[0].contains("list the open issues"),
+            "first turn carries guidance plus user text"
+        );
+        assert!(
+            !turns[1].contains("## Open Dash CLI") && turns[1].contains("second question"),
+            "second turn sends the user's text verbatim"
+        );
+        // The user-visible history (the cloud chat frames) never shows
+        // the injected text: frames carry no user content.
+        rx.close();
+        let mut leaked = false;
+        while let Some(env) = rx.recv().await {
+            if format!("{:?}", env.body).contains("## Open Dash CLI") {
+                leaked = true;
+            }
+        }
+        assert!(!leaked, "no cloud chat frame leaks the injected text");
     }
 
     #[tokio::test]
@@ -6861,6 +8405,7 @@ mod tests {
             out: RunnerOut::new(config.runner_id, tx),
             command_rx: cmd_rx,
             active_tx,
+            guidance_sent: false,
         };
         let chat_dir = chat
             .resolve_chat_workspace(uuid::Uuid::new_v4(), None)
@@ -6869,15 +8414,559 @@ mod tests {
         assert_eq!(chat_dir, wd);
 
         // The issue-run path resolves the very same directory (non-git folder).
-        let run_dir = match crate::workspace::resolve(&config.workspace.working_dir, None)
+        let run_dir = match crate::workspace::resolve(&config.workspace.working_dir, &[])
             .await
             .unwrap()
         {
             crate::workspace::Resolution::Directory(p)
-            | crate::workspace::Resolution::ExistingRepo(p)
-            | crate::workspace::Resolution::Cloned(p) => p,
+            | crate::workspace::Resolution::ExistingRepo(p) => p,
         };
         assert_eq!(run_dir, chat_dir);
+    }
+
+    // ---- Cloud engine chat on the shared app-server (NEWPIDASH-336) ----
+
+    /// A fake `pidash-agent-engine app-server` for the cloud engine lane:
+    /// records every thread's `cwd` under `$CODEX_HOME/threads`, counts
+    /// process spawns under `$CODEX_HOME/spawned`, and completes every turn.
+    /// The thread `cwd` is what the "runs in the chat folder" assertion
+    /// checks; the spawn count is what the "starts no engine process"
+    /// assertion checks (one child for every session).
+    const ENGINE_CHAT_FAKE: &str = r#"#!/bin/sh
+printf 'spawn\n' >> "$CODEX_HOME/spawned"
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+cwdp() { printf '%s' "$1" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+read -r line
+n=0
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      n=$((n+1)); id=$(rid "$line")
+      printf 'th-engine-%s %s\n' "$n" "$(cwdp "$line")" >> "$CODEX_HOME/threads"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-engine-%s"}}\n' "$id" "$n";;
+    *'"method":"thread/resume"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"%s"}}\n' "$id" "$t";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-%s"}}}\n' "$id" "$t"
+      printf '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"%s","text":"hi from the engine"}}\n' "$t"
+      printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-%s","status":"completed"},"done":{"text":"done"}}}\n' "$t" "$t";;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
+"#;
+
+    /// A fake engine that parks one turn on a user approval: it emits an
+    /// approval request, waits for the answer, then completes the turn.
+    const ENGINE_CHAT_APPROVAL_FAKE: &str = r#"#!/bin/sh
+printf 'spawn\n' >> "$CODEX_HOME/spawned"
+rid() { printf '%s' "$1" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p'; }
+tidp() { printf '%s' "$1" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p'; }
+read -r line
+id=$(rid "$line")
+printf '{"jsonrpc":"2.0","id":%s,"result":{"capabilities":{}}}\n' "$id"
+read -r line
+while read -r line; do
+  case "$line" in
+    *'"method":"thread/start"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"threadId":"th-appr-1"}}\n' "$id";;
+    *'"method":"turn/start"'*)
+      id=$(rid "$line"); t=$(tidp "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"turn":{"id":"turn-appr-1"}}}\n' "$id" "$t"
+      printf '{"jsonrpc":"2.0","method":"item/commandExecution/requestApproval","params":{"threadId":"%s","approval_id":"appr-1","command":"touch /tmp/engine-chat-b2-probe","reason":"test"}}\n' "$t"
+      read -r ans; echo "$ans" >> "$CODEX_HOME/approval-answers"
+      printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"%s","turn":{"id":"turn-appr-1","status":"completed"},"done":{"text":"approved and done"}}}\n' "$t";;
+    *'"method":"turn/interrupt"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
+    *'"method":"thread/unsubscribe"'*)
+      id=$(rid "$line")
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"status":"unsubscribed"}}\n' "$id";;
+  esac
+done
+"#;
+
+    struct EngineChatHarness {
+        // Held for cleanup on drop (tempdir) and loop lifetime (join,
+        // done_guard); never read directly.
+        #[allow(dead_code)]
+        tmp: tempfile::TempDir,
+        inbound: mpsc::Sender<InboundEnvelope>,
+        out: mpsc::Receiver<Envelope<ClientMsg>>,
+        #[allow(dead_code)]
+        state: StateHandle,
+        codex_home: PathBuf,
+        data_dir: PathBuf,
+        #[allow(dead_code)]
+        runner_id: uuid::Uuid,
+        task_dir: PathBuf,
+        #[allow(dead_code)]
+        done_guard: Option<oneshot::Sender<()>>,
+        #[allow(dead_code)]
+        join: tokio::task::JoinHandle<()>,
+    }
+
+    /// A live engine-runner `RunnerLoop` on the shared server (the fake
+    /// engine), with `with_run` faking an in-flight issue run. The data dir
+    /// holds a task folder the chat must never run in.
+    async fn engine_chat_harness(
+        engine_script: &str,
+        with_run: bool,
+        extra_runners: Vec<RunnerConfig>,
+    ) -> EngineChatHarness {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let task_dir = tmp.path().join("tasks/acme/WEB");
+        std::fs::create_dir_all(&task_dir).unwrap();
+        let mut config = runner_config("eng", "WEB", task_dir.clone());
+        config.agent.kind = AgentKind::PidashAgent;
+        let runner_id = config.runner_id;
+        let engine_bin = tmp.path().join("pidash-agent-engine");
+        std::fs::write(&engine_bin, engine_script).unwrap();
+        std::fs::set_permissions(&engine_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let codex_home = tmp.path().join("engine-home");
+        std::fs::create_dir_all(&codex_home).unwrap();
+        let profile = Arc::new(PidashAgentChatProfile::for_tests(
+            engine_bin,
+            codex_home.clone(),
+        ));
+        let (out_tx, out_rx) = mpsc::channel::<Envelope<ClientMsg>>(128);
+        let (in_tx, in_rx) = mpsc::channel::<InboundEnvelope>(64);
+        let (ack_tx, _ack_rx) = mpsc::unbounded_channel();
+        let (remove_tx, _remove_rx) = watch::channel(false);
+        let state = StateHandle::new(Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![config.clone()],
+            cli: None,
+        });
+        let mut instances = HashMap::new();
+        for extra in extra_runners {
+            let inst = RunnerInstance::new_offline(extra, &paths, DaemonConfig::default());
+            instances.insert(inst.runner_id, inst);
+        }
+        let (current_run, done_guard) = if with_run {
+            let (done_tx, done_rx) = oneshot::channel::<()>();
+            (
+                Some(CurrentRun {
+                    run_id: uuid::Uuid::new_v4(),
+                    cancel: tokio_util::sync::CancellationToken::new(),
+                    done_rx,
+                }),
+                Some(done_tx),
+            )
+        } else {
+            (None, None)
+        };
+        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+            None,
+            paths.clone(),
+            crate::daemon::workspace_tokens::WorkspaceTokens::default(),
+            None,
+        );
+        let data_dir = paths.data_dir.clone();
+        let run = RunnerLoop {
+            runner_paths: paths.for_runner(runner_id),
+            paths,
+            runner_config: config,
+            out: RunnerOut::new(runner_id, out_tx),
+            state: state.clone(),
+            approvals: ApprovalRouter::new(),
+            inbound: in_rx,
+            ack_tx,
+            remove_tx,
+            live_mailboxes: Arc::new(RwLock::new(HashMap::new())),
+            live_hello_runners: Arc::new(RwLock::new(HashMap::new())),
+            live_instances: Arc::new(std::sync::RwLock::new(instances)),
+            current_run,
+            current_chat: None,
+            local_chat: profile,
+            engine_chats: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            local_chat_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            engine,
+            coordinator: None,
+            queue_blocked: false,
+        };
+        let join = tokio::spawn(async move {
+            let _ = run.run().await;
+        });
+        EngineChatHarness {
+            tmp,
+            inbound: in_tx,
+            out: out_rx,
+            state,
+            codex_home,
+            data_dir,
+            runner_id,
+            task_dir,
+            done_guard,
+            join,
+        }
+    }
+
+    async fn next_out(h: &mut EngineChatHarness) -> Envelope<ClientMsg> {
+        tokio::time::timeout(Duration::from_secs(20), h.out.recv())
+            .await
+            .expect("outbox frame timed out")
+            .expect("outbox closed")
+    }
+
+    async fn send_cloud(h: &EngineChatHarness, body: ServerMsg) {
+        h.inbound
+            .send(InboundEnvelope {
+                stream_id: None,
+                env: Envelope::new(body),
+            })
+            .await
+            .expect("loop mailbox closed");
+    }
+
+    fn out_is_runner_busy(env: &Envelope<ClientMsg>) -> bool {
+        matches!(
+            &env.body,
+            ClientMsg::ChatFailed { code, .. } if code == "runner_busy"
+        ) || matches!(
+            &env.body,
+            ClientMsg::ChatEvent { kind, payload, .. }
+            if kind == "chat_warm_skipped"
+                && payload.get("reason").and_then(|r| r.as_str()) == Some("runner_busy")
+        )
+    }
+
+    #[tokio::test]
+    async fn engine_chat_runs_in_engine_chat_folder_during_a_run() {
+        // NEWPIDASH-336: a cloud chat with an engine runner runs in
+        // `<data_dir>/engine/chat` — even with a run in flight, even when
+        // the cloud names the task folder — and two sessions share one
+        // engine child.
+        let other = runner_config("other", "API", PathBuf::from("/tmp/b2-other-wd"));
+        let mut h = engine_chat_harness(ENGINE_CHAT_FAKE, true, vec![other]).await;
+        assert!(
+            !h.data_dir.join("engine/chat").exists(),
+            "the chat folder starts absent; the first chat resolves it"
+        );
+
+        // Session A: the warm names the task folder; it must be ignored.
+        let session_a = uuid::Uuid::new_v4();
+        let warm_start = std::time::Instant::now();
+        send_cloud(
+            &h,
+            ServerMsg::ChatWarm {
+                chat_session_id: session_a,
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: Some(h.task_dir.to_string_lossy().to_string()),
+                model: None,
+            },
+        )
+        .await;
+        let warmed = next_out(&mut h).await;
+        assert!(
+            !out_is_runner_busy(&warmed),
+            "warm is accepted during a run: {warmed:?}"
+        );
+        let thread_a = match &warmed.body {
+            ClientMsg::ChatEvent { kind, payload, .. } => {
+                assert_eq!(kind, "chat_warmed");
+                assert_eq!(
+                    payload.get("already_warm").and_then(|v| v.as_bool()),
+                    Some(false),
+                    "first warm reports already_warm=false: {payload}"
+                );
+                payload
+                    .get("local_session_id")
+                    .and_then(|v| v.as_str())
+                    .expect("warmed carries the thread id")
+                    .to_string()
+            }
+            other => panic!("expected chat_warmed, got {other:?}"),
+        };
+        eprintln!(
+            "engine shared-server warm latency: {:?} (B1 S4 baseline: 0.135s per-session, 0.020s shared)",
+            warm_start.elapsed()
+        );
+        let chat_dir = std::fs::canonicalize(h.data_dir.join("engine/chat")).unwrap();
+
+        // A turn on the warmed session completes.
+        let message_a = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session_a,
+                message_id: message_a,
+                content: "hello".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        let mut saw_started = false;
+        let mut saw_delta = false;
+        loop {
+            let frame = next_out(&mut h).await;
+            assert!(
+                !out_is_runner_busy(&frame),
+                "send is accepted during a run: {frame:?}"
+            );
+            match &frame.body {
+                ClientMsg::ChatStarted { .. } => saw_started = true,
+                ClientMsg::ChatEvent { kind, .. } if kind == "assistant_delta" => saw_delta = true,
+                ClientMsg::ChatMessageCompleted {
+                    message_id, status, ..
+                } => {
+                    assert_eq!(*message_id, message_a);
+                    assert_eq!(status, "completed");
+                    break;
+                }
+                ClientMsg::ChatMessageStarted { .. } => {}
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+        assert!(saw_started && saw_delta, "the turn streamed");
+
+        // Session B needs no warm and runs on its own thread, on the same
+        // child: the spawn count stays one.
+        let session_b = uuid::Uuid::new_v4();
+        let message_b = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session_b,
+                message_id: message_b,
+                content: "second session".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        let mut thread_b = String::new();
+        loop {
+            let frame = next_out(&mut h).await;
+            assert!(
+                !out_is_runner_busy(&frame),
+                "second session is accepted: {frame:?}"
+            );
+            match &frame.body {
+                ClientMsg::ChatStarted {
+                    local_thread_id, ..
+                } => thread_b = local_thread_id.clone(),
+                ClientMsg::ChatMessageCompleted { status, .. } => {
+                    assert_eq!(status, "completed");
+                    break;
+                }
+                ClientMsg::ChatMessageStarted { .. } | ClientMsg::ChatEvent { .. } => {}
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+        assert_ne!(thread_a, thread_b, "each session is its own thread");
+
+        let spawns = std::fs::read_to_string(h.codex_home.join("spawned")).unwrap();
+        assert_eq!(
+            spawns.lines().count(),
+            1,
+            "one engine child serves every session"
+        );
+        let threads = std::fs::read_to_string(h.codex_home.join("threads")).unwrap();
+        let lines: Vec<&str> = threads.lines().collect();
+        assert_eq!(lines.len(), 2, "two threads started: {threads}");
+        for line in &lines {
+            let cwd = line.split_once(' ').expect("thread log line").1;
+            assert_eq!(
+                std::fs::canonicalize(cwd).unwrap(),
+                chat_dir,
+                "thread runs in <data_dir>/engine/chat, not the task folder"
+            );
+        }
+        assert!(
+            chat_dir != std::fs::canonicalize(&h.task_dir).unwrap_or(h.task_dir.clone()),
+            "the chat folder is outside the task folder"
+        );
+    }
+
+    #[tokio::test]
+    async fn engine_chat_approval_decide_and_assign_during_turn() {
+        // NEWPIDASH-336: approvals park on the loop router and resolve
+        // through `ChatDecide`; the cloud's per-session `chat_turn_active`
+        // rule holds; and an assign lands while the turn is still running.
+        use crate::cloud::protocol::ApprovalDecision;
+        let mut h = engine_chat_harness(ENGINE_CHAT_APPROVAL_FAKE, false, vec![]).await;
+        let session = uuid::Uuid::new_v4();
+        let message_id = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session,
+                message_id,
+                content: "run the command".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        // The turn parks on the approval; the request reaches the cloud.
+        loop {
+            let frame = next_out(&mut h).await;
+            match &frame.body {
+                ClientMsg::ChatApprovalRequest {
+                    local_approval_id, ..
+                } => {
+                    assert_eq!(local_approval_id, "appr-1");
+                    break;
+                }
+                ClientMsg::ChatStarted { .. }
+                | ClientMsg::ChatMessageStarted { .. }
+                | ClientMsg::ChatEvent { .. } => {}
+                other => panic!("unexpected frame before approval: {other:?}"),
+            }
+        }
+        // A second message on the parked session is refused per-session.
+        send_cloud(
+            &h,
+            ServerMsg::ChatUserMessage {
+                chat_session_id: session,
+                message_id: uuid::Uuid::new_v4(),
+                content: "while parked".into(),
+                content_parts: vec![],
+                local_thread_id: None,
+                local_session_id: None,
+                cwd: None,
+                model: None,
+            },
+        )
+        .await;
+        let refused = next_out(&mut h).await;
+        match &refused.body {
+            ClientMsg::ChatFailed { code, .. } => assert_eq!(code, "chat_turn_active"),
+            other => panic!("expected chat_turn_active, got {other:?}"),
+        }
+        // An assign lands while the turn is still running: the run is
+        // reserved, never NACKed for chat.
+        let run_id = uuid::Uuid::new_v4();
+        send_cloud(
+            &h,
+            ServerMsg::Assign {
+                run_id,
+                work_item_id: None,
+                issue_identifier: None,
+                project_identifier: None,
+                workpad_body: None,
+                workpad_sha256: None,
+                prompt: "do nothing".into(),
+                repo_url: None,
+                repos: Vec::new(),
+                repo_ref: None,
+                git_work_branch: None,
+                expected_codex_model: None,
+                approval_policy_overrides: None,
+                deadline: None,
+                assignment_token: None,
+                assignment_protocol: None,
+                sample: None,
+            },
+        )
+        .await;
+        // The assign is accepted while the turn is still parked: the loop
+        // answers `Accept`, never a chat-busy NACK. (The worker then fails
+        // fast here — no engine binary in the test env — which is fine; the
+        // acceptance already happened.)
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(20), h.out.recv())
+                .await
+                .expect("accept timed out")
+                .expect("outbox closed");
+            match &frame.body {
+                ClientMsg::Accept {
+                    run_id: accepted, ..
+                } => {
+                    assert_eq!(*accepted, run_id);
+                    break;
+                }
+                ClientMsg::RunFailed { reason, .. } => {
+                    assert_ne!(
+                        *reason,
+                        FailureReason::AssignRejectedBusy,
+                        "the assign was not rejected for chat"
+                    );
+                }
+                _ => {}
+            }
+        }
+        // Deciding the approval completes the parked turn.
+        send_cloud(
+            &h,
+            ServerMsg::ChatDecide {
+                chat_session_id: session,
+                approval_id: uuid::Uuid::new_v4(),
+                local_approval_id: "appr-1".into(),
+                decision: ApprovalDecision::Accept,
+                decided_by: None,
+            },
+        )
+        .await;
+        loop {
+            let frame = next_out(&mut h).await;
+            match &frame.body {
+                ClientMsg::ChatMessageCompleted { status, .. } => {
+                    assert_eq!(status, "completed");
+                    break;
+                }
+                ClientMsg::RunFailed { reason, .. } => {
+                    assert_ne!(
+                        *reason,
+                        FailureReason::AssignRejectedBusy,
+                        "the assign was not rejected for chat"
+                    );
+                }
+                ClientMsg::ChatStarted { .. }
+                | ClientMsg::ChatMessageStarted { .. }
+                | ClientMsg::ChatEvent { .. } => {}
+                other => panic!("unexpected frame after decide: {other:?}"),
+            }
+        }
+        // Closing the session reports it closed.
+        send_cloud(
+            &h,
+            ServerMsg::ChatClose {
+                chat_session_id: session,
+                reason: None,
+            },
+        )
+        .await;
+        loop {
+            let frame = next_out(&mut h).await;
+            match &frame.body {
+                ClientMsg::ChatClosed { .. } => break,
+                ClientMsg::RunFailed { .. }
+                | ClientMsg::RunCancelled { .. }
+                | ClientMsg::ChatMessageCompleted { .. } => {}
+                other => panic!("unexpected frame after close: {other:?}"),
+            }
+        }
     }
 
     #[tokio::test]
@@ -7024,7 +9113,7 @@ mod tests {
         let started_at = Utc.with_ymd_and_hms(2026, 5, 29, 5, 25, 53).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 5, 29, 5, 30, 57).unwrap();
         let cmd = ExecCommandSnapshot {
-            command: "pidash workspace me".into(),
+            command: "opendash workspace me".into(),
             cwd: Some("/work".into()),
             tool_call_id: Some("call-1".into()),
             started_at,
@@ -7060,12 +9149,26 @@ mod tests {
         );
         assert!(detail.contains("- diagnostic signal: stderr JSON error: GET https://pidash.airepublic.com/api/v1/users/me/: error sending request"));
         assert!(
-            detail
-                .contains("- command context: last command frame `pidash workspace me` in `/work`")
+            detail.contains(
+                "- command context: last command frame `opendash workspace me` in `/work`"
+            )
         );
         assert!(detail.contains(
             "- stderr context (3 line(s) (plus 42 low-signal line(s) filtered from agent stderr))"
         ));
+    }
+
+    #[test]
+    fn failure_detail_never_has_a_blank_core_error() {
+        let stderr = crate::agent::StderrSnapshot {
+            lines: Vec::new(),
+            dropped: 0,
+        };
+        let detail = assemble_failure_detail("  ", None, &stderr, Utc::now());
+        assert!(
+            detail.starts_with("Core error: (the agent reported no error message)\n"),
+            "got: {detail}"
+        );
     }
 
     #[test]
@@ -7457,6 +9560,7 @@ mod tests {
             ),
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         let run_id = uuid::Uuid::new_v4();
         let ended_at = Utc::now();
@@ -7484,6 +9588,70 @@ mod tests {
         );
         assert_eq!(journal[0].ended_at, ended_at);
         assert!(journal[0].trigger.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn engine_start_timeout_reports_agent_start_timeout() {
+        // NEWPIDASH-420: a run that hits the startup deadline never reached
+        // the agent, so it must report `agent_start_timeout` (a free retry)
+        // rather than spend a tick as a crash.
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        paths.ensure().unwrap();
+        let config = runner_config("timeouttest", "WEB", tmp.path().join("wd"));
+        let runner_paths = paths.for_runner(config.runner_id);
+        runner_paths.ensure().unwrap();
+        let (out_tx, _out_rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let worker = AssignWorker {
+            runner_paths,
+            daemon_paths: paths.clone(),
+            runner_config: config.clone(),
+            state: StateHandle::new(Config {
+                engine: Default::default(),
+                auth: Default::default(),
+                version: 2,
+                daemon: Default::default(),
+                runners: vec![config.clone()],
+                cli: None,
+                auth_event: None,
+            }),
+            approvals: ApprovalRouter::new(),
+            out: RunnerOut::new(config.runner_id, out_tx),
+            cancel: tokio_util::sync::CancellationToken::new(),
+            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                None,
+                paths.clone(),
+                WorkspaceTokens::default(),
+                None,
+            ),
+            coordinator: None,
+            queue_blocked: false,
+            sample: None,
+        };
+        // A bridge-style startup wait expiry: the `Elapsed` survives the
+        // bridge's `.context(..)?`, exactly as the muse/claude/cursor waits do.
+        let elapsed = tokio::time::timeout(
+            std::time::Duration::from_millis(1),
+            std::future::pending::<()>(),
+        )
+        .await
+        .expect_err("pending never resolves");
+        let err = anyhow::Error::new(elapsed)
+            .context("timed out waiting for muse exec's run.lifecycle.started record");
+        assert!(matches!(
+            worker.startup_failure_reason(&err),
+            FailureReason::AgentStartTimeout
+        ));
+        // The outer startup wrapper's typed expiry reads the same.
+        let err: anyhow::Error = crate::agent::EngineStartTimeout::new().into();
+        assert!(matches!(
+            worker.startup_failure_reason(&err),
+            FailureReason::AgentStartTimeout
+        ));
+        // A genuine startup failure (no timeout in the chain) still spends
+        // a tick as a crash.
+        let err = anyhow::anyhow!("muse exec stdout closed before emitting run.lifecycle.started");
+        assert_eq!(worker.startup_failure_reason(&err), worker.crash_reason());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -7521,6 +9689,7 @@ mod tests {
             ),
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         worker
             .send(ClientMsg::RunFailed {
@@ -7883,6 +10052,7 @@ mod tests {
             engine,
             coordinator: None,
             queue_blocked: false,
+            sample: None,
         };
         let run_id = uuid::Uuid::new_v4();
         let hist = HistoryWriter::open(&runner_paths, run_id).await.unwrap();
@@ -8290,6 +10460,17 @@ mod tests {
             RunnerLoop::agent_auth_missing_rejection(AgentKind::Grok, false, false),
             Some(FailureReason::AgentAuthMissing)
         );
+        // Antigravity is gated by the NEWPIDASH-397 presence check (API key,
+        // ADC, or OS-keychain item; an unanswered keychain counts as present,
+        // so `has_credentials` is only false when a sign-in is provably absent).
+        assert_eq!(
+            RunnerLoop::agent_auth_missing_rejection(AgentKind::Antigravity, false, false),
+            Some(FailureReason::AgentAuthMissing)
+        );
+        assert_eq!(
+            RunnerLoop::agent_auth_missing_rejection(AgentKind::Antigravity, true, false),
+            None
+        );
         assert_eq!(
             RunnerLoop::agent_auth_missing_rejection(AgentKind::OpenClaw, false, false),
             None
@@ -8298,7 +10479,7 @@ mod tests {
             RunnerLoop::agent_auth_missing_rejection(AgentKind::PidashAgent, false, false),
             None
         );
-        // Managed Codex (Pi Dash-managed auth) skips the presence check
+        // Managed Codex (Open Dash-managed auth) skips the presence check
         // even without user credentials, like Engine.
         assert_eq!(
             RunnerLoop::agent_auth_missing_rejection(AgentKind::Codex, false, true),

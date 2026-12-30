@@ -1391,7 +1391,8 @@ async fn insert_instance(
     let mut whitelist_emails_val: Option<String> = None;
     let last_checked_at_val = now_tz;
     // defaults for flags
-    let mut is_telemetry_enabled = true;
+    let mut is_telemetry_enabled =
+        pidash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT;
     let mut is_support_required = true;
     let mut is_setup_done = false;
     let mut is_signup_screen_visited = false;
@@ -1492,6 +1493,9 @@ async fn insert_instance(
         is_verified: Set(is_verified),
         is_test: Set(is_test),
         is_current_version_deprecated: Set(is_current_version_deprecated),
+        // Not serializer fields: the instance API never writes the proof.
+        setup_proof_hash: Set(None),
+        setup_proof_issued_at: Set(None),
     };
     // last_checked_at was always provided via now in original insert, so keep Set(now)
     model.last_checked_at = Set(now_tz);

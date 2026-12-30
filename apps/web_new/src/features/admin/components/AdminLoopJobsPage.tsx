@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loop jobs list page (ADM-051–055, from parity/specs/admin.md
@@ -9,8 +9,8 @@
 // Strings marked oracle-pinned are asserted verbatim by
 // e2e/parity/admin/loop.spec.ts.
 import { Link } from "@tanstack/react-router";
-import { Button, Skeleton, Switch } from "@pidash/kit";
-import type { LoopJobList } from "@pidash/api-client";
+import { Button, Skeleton, Switch } from "@open-dash/kit";
+import type { LoopJobList } from "@open-dash/api-client";
 import * as React from "react";
 
 import { useLoopJobs, useToggleLoopJob, type LoopJobToggle } from "../hooks.js";

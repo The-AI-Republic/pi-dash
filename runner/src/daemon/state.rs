@@ -10,7 +10,9 @@ use crate::approval::ApprovalRouter;
 use crate::cloud::protocol::RunnerStatus;
 use crate::config::schema::{AgentWatchdogConfig, Config};
 use crate::daemon::observability::TokenUsage;
+use crate::daemon::readiness::ReadinessTracker;
 use crate::ipc::protocol::{CurrentRunSummary, RunnerStatusSnapshot};
+use pidash_ipc::dto::{Check, ReadinessReport};
 
 static AUTO_SWAP_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
@@ -94,7 +96,7 @@ struct Inner {
     /// ``runner_snapshot()`` doesn't lock ``cfg`` on every poll. Empty
     /// string when the connection has no runners yet.
     name: String,
-    project_slug: Option<String>,
+    project_slug: Mutex<Option<String>>,
     pod_id: Option<Uuid>,
     /// Cached at construction; the daemon doesn't reload `agent_observability_v1`
     /// at runtime in v1, so reading from `Inner` saves a `Mutex<Config>` lock
@@ -169,6 +171,8 @@ struct Inner {
     /// regardless of `agent_observability_v1` (it is lifecycle, not optional
     /// telemetry). Wiped with `run_snapshot` on run-id change.
     agent_health: Mutex<AgentHealthReport>,
+    /// Service-context readiness of this runner (`daemon::readiness`).
+    readiness: std::sync::Mutex<ReadinessTracker>,
 }
 
 /// Activity-watchdog health of the in-flight run, as the supervisor last
@@ -211,7 +215,7 @@ impl StateHandle {
             inner: Arc::new(Inner {
                 cfg: Mutex::new(cfg),
                 name,
-                project_slug,
+                project_slug: Mutex::new(project_slug),
                 pod_id,
                 agent_observability_v1,
                 agent_watchdog,
@@ -231,6 +235,7 @@ impl StateHandle {
                 on_disk_version: Mutex::new(None),
                 run_snapshot: Mutex::new(ObservabilitySnapshot::default()),
                 agent_health: Mutex::new(AgentHealthReport::default()),
+                readiness: std::sync::Mutex::new(ReadinessTracker::default()),
             }),
             tx_tick,
             rx_tick,
@@ -321,7 +326,87 @@ impl StateHandle {
 
     pub async fn set_connected(&self, v: bool) {
         *self.inner.connected.lock().await = v;
+        if !v {
+            // Readiness is only good for the session it was checked in.
+            self.readiness()
+                .expire("the runner went offline since the last check");
+        }
         self.tick();
+    }
+
+    fn readiness(&self) -> std::sync::MutexGuard<'_, ReadinessTracker> {
+        self.inner
+            .readiness
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Store a readiness check result (`explicit` for `pidash recheck`).
+    pub fn record_readiness(&self, fingerprint: u64, checks: Vec<Check>, explicit: bool) {
+        self.readiness()
+            .record(Utc::now(), fingerprint, checks, explicit);
+        self.tick();
+    }
+
+    /// A run failed on the provider sign-in: unready until a recheck.
+    pub fn mark_readiness_auth_failed(&self, detail: &str) {
+        self.readiness().mark_auth_failed(detail);
+        self.tick();
+    }
+
+    /// Server refused session open with `409 project_mismatch` (`OPENDASH-510`):
+    /// mark readiness unready with the actionable message.
+    pub fn mark_readiness_project_mismatch(&self, expected: Option<&str>) {
+        self.readiness().mark_project_mismatch(expected);
+        self.tick();
+    }
+
+    /// Record a fatal disconnect with no further retry scheduled (e.g.
+    /// `409 project_mismatch`).
+    pub async fn note_fatal_disconnect(&self, reason: String) {
+        *self.inner.connected.lock().await = false;
+        *self.inner.retry.lock().await = RetryStatus {
+            next_retry_at: None,
+            reason: Some(reason),
+            cloud_deleted_confirmations: 0,
+        };
+        self.tick();
+    }
+
+    /// Live project identifier for this runner (updated in-place when the
+    /// server announces a project rename on session open).
+    pub async fn project_slug(&self) -> Option<String> {
+        self.inner.project_slug.lock().await.clone()
+    }
+
+    /// Update this runner's in-memory `project_slug` (both the cached
+    /// snapshot value and the runner entry in `cfg`).
+    pub async fn set_project_slug(&self, slug: String) {
+        *self.inner.project_slug.lock().await = Some(slug.clone());
+        let runner_id = *self.inner.runner_id.lock().await;
+        let mut cfg = self.inner.cfg.lock().await;
+        if let Some(rid) = runner_id {
+            if let Some(r) = cfg.runners.iter_mut().find(|r| r.runner_id == rid) {
+                r.project_slug = Some(slug);
+            }
+        } else if let Some(r) = cfg.runners.first_mut() {
+            r.project_slug = Some(slug);
+        }
+        drop(cfg);
+        self.tick();
+    }
+
+    /// This runner's readiness now, given its config fingerprint on disk.
+    pub async fn readiness_report(&self, fingerprint: Option<u64>) -> ReadinessReport {
+        let connected = *self.inner.connected.lock().await;
+        self.readiness().report(Utc::now(), fingerprint, connected)
+    }
+
+    /// Whether the daemon should re-run the readiness checks on its own.
+    pub async fn readiness_wants_auto_recheck(&self, fingerprint: Option<u64>) -> bool {
+        let connected = *self.inner.connected.lock().await;
+        self.readiness()
+            .wants_auto_recheck(Utc::now(), fingerprint, connected)
     }
 
     pub async fn set_heartbeat(&self, ts: DateTime<Utc>) {
@@ -362,6 +447,10 @@ impl StateHandle {
     /// it DISCONNECTED with when the next poll is due.
     pub async fn note_poll_failure(&self, next_retry_at: DateTime<Utc>, reason: String) {
         *self.inner.connected.lock().await = false;
+        // Offline, like `set_connected(false)`: readiness must be checked
+        // again once a poll gets through.
+        self.readiness()
+            .expire("the runner went offline since the last check");
         *self.inner.retry.lock().await = RetryStatus {
             next_retry_at: Some(next_retry_at),
             reason: Some(reason),
@@ -620,10 +709,11 @@ impl StateHandle {
         } else {
             None
         };
+        let project_slug = self.inner.project_slug.lock().await.clone();
         RunnerStatusSnapshot {
             runner_id: runner_id.unwrap_or_else(Uuid::nil),
             name: self.inner.name.clone(),
-            project_slug: self.inner.project_slug.clone(),
+            project_slug,
             pod_id: self.inner.pod_id,
             status,
             connected,
@@ -636,6 +726,7 @@ impl StateHandle {
             disconnect_reason: if connected { None } else { retry.reason },
             cloud_deleted_confirmations: retry.cloud_deleted_confirmations,
             workspace_signed_out: false,
+            readiness: None,
             observability,
         }
     }

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI settings page (ADM-046, ADM-047, ADM-048, from
@@ -7,7 +7,7 @@
 // header/grid/button skeleton while configurations load. Both fields
 // are optional and the save stays enabled; a failed configurations
 // read offers a retry instead of hanging on the skeleton.
-import { Button, IconButton, Input, Skeleton } from "@pidash/kit";
+import { Button, IconButton, Input, Skeleton } from "@open-dash/kit";
 import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 

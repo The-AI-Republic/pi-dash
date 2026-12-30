@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One workspace draft (parity/specs/issues.md §12, ISS-137/138/139/140;
@@ -14,8 +14,8 @@
 // `data-draft-block` so parity hooks can find it without the old app's
 // element ids.
 
-import { Tooltip, cn } from "@pidash/kit";
-import type { DraftIssue, ProjectDetails } from "@pidash/api-client";
+import { Tooltip, cn } from "@open-dash/kit";
+import type { DraftIssue, ProjectDetails } from "@open-dash/api-client";
 import { Copy, Ellipsis, PenLine, Shapes, SquareStack, Trash2 } from "lucide-react";
 import * as React from "react";
 

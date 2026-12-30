@@ -273,6 +273,12 @@ async fn authenticate_api(pool: &sqlx::PgPool, presented: &str) -> Result<Caller
             return Err(invalid_token());
         }
     }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Failure::server_error().into_response())?
+    {
+        return Err(invalid_token());
+    }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
     pidash_services::domain::tokens::touch_api_token_last_used_by_id(
         &pidash_db::pool::sea_orm_connection(pool),
@@ -349,6 +355,12 @@ async fn authenticate_machine(
                 None => return Err(Failure::server_error().into_response()),
             }
         }
+    }
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|_| Failure::server_error().into_response())?
+    {
+        return Err(invalid_token());
     }
     if !is_member(pool, workspace_id, user_id).await? {
         // `machine_token.revoke()` on the way out (`revoked_at` is `None`
@@ -594,16 +606,38 @@ fn or_blank(field: Option<&BodyField>) -> Result<String, Failure> {
     }
 }
 
-/// The three validated machine-token inputs, in view-check order.
+/// The validated machine-token inputs, in view-check order.
 #[derive(Debug)]
 struct MachineTokenParams {
     workspace_slug: String,
     dev_machine_id: Uuid,
     host_label: String,
+    machine_fingerprint: String,
+}
+
+fn parse_body_fingerprint(field: Option<&BodyField>) -> Result<String, Failure> {
+    let Some(field) = field else {
+        return Ok(String::new());
+    };
+    match field {
+        BodyField::File { .. } => Err(Failure::bare_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_machine_fingerprint",
+        )),
+        BodyField::Json(value) => {
+            pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(Some(
+                value,
+            ))
+            .map_err(|_| {
+                Failure::bare_error(StatusCode::BAD_REQUEST, "invalid_machine_fingerprint")
+            })
+        }
+    }
 }
 
 /// Body validation in `device.py:420-444` order: the three required
-/// fields, then the UUID shape. Returns the first failure.
+/// fields, then the UUID shape, then optional `machine_fingerprint`.
+/// Returns the first failure.
 fn validate_machine_token_params(fields: &BodyMap) -> Result<MachineTokenParams, Failure> {
     let workspace_slug = or_blank(body_get(fields, "workspace_slug"))?
         .trim()
@@ -636,10 +670,12 @@ fn validate_machine_token_params(fields: &BodyMap) -> Result<MachineTokenParams,
     // `_uuid.UUID(...)` over `(TypeError, ValueError, AttributeError)`.
     let dev_machine_id = Uuid::parse_str(&dev_machine_id_raw)
         .map_err(|_| Failure::bare_error(StatusCode::BAD_REQUEST, "invalid_dev_machine_id"))?;
+    let machine_fingerprint = parse_body_fingerprint(body_get(fields, "machine_fingerprint"))?;
     Ok(MachineTokenParams {
         workspace_slug,
         dev_machine_id,
         host_label,
+        machine_fingerprint,
     })
 }
 
@@ -721,7 +757,14 @@ async fn post_machine_token(
         false
     };
 
-    // `with transaction.atomic()` over get-or-create, rotate and bridge
+    // Resolve the system actor before opening the write transaction in case
+    // hardware-fingerprint resolution triggers an automatic merge.
+    let system_actor = match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+        Ok(actor) => actor,
+        Err(_) => return Failure::server_error().into_response(),
+    };
+
+    // `with transaction.atomic()` over resolve, rotate and bridge
     // deactivation (`device.py:453-467`).
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
@@ -735,6 +778,7 @@ async fn post_machine_token(
         &caller,
         user_id,
         workspace_id,
+        system_actor,
         &params,
         now,
     )
@@ -747,10 +791,18 @@ async fn post_machine_token(
             engine_sign_in_state,
             engine_credential,
             pause_effects,
+            merge_outcomes,
         )) => {
             if tx.commit().await.is_err() {
                 return Failure::server_error().into_response();
             }
+            crate::runner_enroll::machine_identity::fire_merge_outcomes(
+                &pool,
+                &state,
+                user_id,
+                &merge_outcomes,
+            )
+            .await;
             drain_pause_effects(&pool, &state, &pause_effects).await;
             let cred_opt: Option<(String, String)> = engine_credential.clone();
             json_response(
@@ -819,9 +871,10 @@ fn machine_token_response_body(
     serde_json::to_string(&serde_json::Value::Object(entry)).expect("machine-token body serializes")
 }
 
-#[allow(clippy::too_many_arguments)]
-/// The transactional core of the exchange: get-or-create the dev machine
-/// (ownership conflicts are 404), revoke-then-mint the machine token,
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+/// The transactional core of the exchange: resolve the dev machine through
+/// the shared hardware-identity rule (ownership conflicts without a
+/// fingerprint are 404), revoke-then-mint the machine token,
 /// opportunistically issue an engine credential via
 /// `_maybe_issue_engine_credential`, and deactivate the `APIToken` bridge
 /// for API-key callers.
@@ -833,6 +886,7 @@ async fn exchange_in_transaction(
     caller: &Caller,
     user_id: Uuid,
     workspace_id: Uuid,
+    system_actor: Uuid,
     params: &MachineTokenParams,
     now: DateTime<Utc>,
 ) -> Result<
@@ -843,134 +897,40 @@ async fn exchange_in_transaction(
         String,
         Option<(String, String)>,
         PauseEffects,
+        Vec<pidash_services::runner_enroll::machine_merge::MergeOutcome>,
     ),
     Response,
 > {
-    // `_get_or_create_dev_machine` (`device.py:88-109`): lock, then
-    // create-or-retry through the Done-layer kernels.
-    let locked = {
-        let db = pidash_db::orm_tx::TxConn::new(tx);
-        dev_machine::fetch_locked_machine(&db, params.dev_machine_id)
-            .await
-            .map_err(|_| Failure::server_error().into_response())?
+    use pidash_services::runner_enroll::machine_identity::{
+        resolve_dev_machine, ResolveError, ResolveMachineInput,
     };
-    match locked {
-        Some(machine) => {
-            // Owner mismatch raises (`device.py:92-94`); the dropped
-            // transaction rolls back (`device.py` aborts the atomic
-            // block the same way).
-            if dev_machine::check_owner(machine.owner_id, user_id).is_err() {
-                return Err(not_found("dev_machine_not_found").into_response());
-            }
-            {
-                let db = pidash_db::orm_tx::TxConn::new(tx);
-                dev_machine::touch_dev_machine(
-                    &db,
-                    machine.id,
-                    &machine.host_label,
-                    &machine.label,
-                    Some(&params.host_label),
-                    now,
-                )
-                .await
-                .map_err(|_| Failure::server_error().into_response())?;
-            }
-        }
-        None => {
-            // Racing insert under a savepoint (the inner
-            // `transaction.atomic()` savepoint of `device.py:96-101`):
-            // a sqlx nested transaction stands in for the savepoint; a
-            // unique violation rolls it back and re-locks; anything else
-            // aborts the exchange.
-            use sqlx::Connection as _;
-            let mut savepoint = (**tx)
-                .begin()
-                .await
-                .map_err(|_| Failure::server_error().into_response())?;
-            let created = {
-                let db = pidash_db::orm_tx::TxConn::new(&mut savepoint);
-                dev_machine::insert_dev_machine(
-                    &db,
-                    &dev_machine::NewDevMachine {
-                        id: params.dev_machine_id,
-                        owner_id: user_id,
-                        host_label: &params.host_label,
-                        now,
-                    },
-                    &params.host_label,
-                    now,
-                )
-                .await
-            };
-            match created {
-                Ok(()) => {
-                    savepoint
-                        .commit()
-                        .await
-                        .map_err(|_| Failure::server_error().into_response())?;
-                }
-                Err(err)
-                    if {
-                        use sea_orm::{DbErr, RuntimeErr};
-                        match &err {
-                            DbErr::Exec(RuntimeErr::SqlxError(inner)) => {
-                                dev_machine::is_unique_violation(inner)
-                            }
-                            DbErr::Query(RuntimeErr::SqlxError(inner)) => {
-                                dev_machine::is_unique_violation(inner)
-                            }
-                            DbErr::Conn(RuntimeErr::SqlxError(inner)) => {
-                                dev_machine::is_unique_violation(inner)
-                            }
-                            _ => false,
-                        }
-                    } =>
-                {
-                    savepoint
-                        .rollback()
-                        .await
-                        .map_err(|_| Failure::server_error().into_response())?;
-                    // `locked is None or owner mismatch -> raise`
-                    // (`device.py:105-108`).
-                    let relocked = {
-                        let db = pidash_db::orm_tx::TxConn::new(tx);
-                        dev_machine::fetch_locked_machine(&db, params.dev_machine_id)
-                            .await
-                            .map_err(|_| Failure::server_error().into_response())?
-                    };
-                    let same_owner = relocked.filter(|machine| {
-                        dev_machine::check_owner(machine.owner_id, user_id).is_ok()
-                    });
-                    let Some(machine) = same_owner else {
-                        return Err(not_found("dev_machine_not_found").into_response());
-                    };
-                    {
-                        let db = pidash_db::orm_tx::TxConn::new(tx);
-                        dev_machine::touch_dev_machine(
-                            &db,
-                            machine.id,
-                            &machine.host_label,
-                            &machine.label,
-                            Some(&params.host_label),
-                            now,
-                        )
-                        .await
-                        .map_err(|_| Failure::server_error().into_response())?;
-                    }
-                }
-                Err(_) => {
-                    let _ = savepoint.rollback().await;
-                    return Err(Failure::server_error().into_response());
-                }
-            }
-        }
-    }
+    let resolved = resolve_dev_machine(
+        tx,
+        &ResolveMachineInput {
+            user_id,
+            dev_machine_id: Some(params.dev_machine_id),
+            host_label: &params.host_label,
+            fingerprint: &params.machine_fingerprint,
+            provisioning: None,
+            actor_id: system_actor,
+            now,
+        },
+    )
+    .await
+    .map_err(|err| match err {
+        ResolveError::Ownership => not_found("dev_machine_not_found").into_response(),
+        ResolveError::Db(_) => Failure::server_error().into_response(),
+    })?
+    .ok_or_else(|| Failure::server_error().into_response())?;
+    let resolved_id = resolved.machine.id;
+    let merge_outcomes = resolved.merge_outcomes;
+
     // `_rotate_machine_token` (`device.py:112-129`): revoke every live
     // token for the pair, then mint.
     pidash_services::domain::tokens::revoke_tokens_for_device_pair(
         &pidash_db::orm_tx::TxConn::new(tx),
         workspace_id,
-        params.dev_machine_id,
+        resolved_id,
         now,
     )
     .await
@@ -986,7 +946,7 @@ async fn exchange_in_transaction(
         &pidash_services::domain::tokens::NewMachineToken {
             id: token_id,
             user_id,
-            dev_machine_id: Some(params.dev_machine_id),
+            dev_machine_id: Some(resolved_id),
             workspace_id,
             host_label: dev_machine::rotate_host_label(&params.host_label),
             token_hash: token_kernel::hash_token(&raw, secret_key),
@@ -1007,7 +967,7 @@ async fn exchange_in_transaction(
     let mut pause_effects = PauseEffects::default();
     let mut engine_state = {
         use sea_orm::EntityTrait;
-        let m = pidash_db::entity::dev_machine::Entity::find_by_id(params.dev_machine_id)
+        let m = pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
             .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
             .await
             .unwrap_or(None);
@@ -1055,7 +1015,7 @@ async fn exchange_in_transaction(
             // Check machine revoked.
             let machine_revoked = {
                 use sea_orm::EntityTrait;
-                let m = pidash_db::entity::dev_machine::Entity::find_by_id(params.dev_machine_id)
+                let m = pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
                     .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
                     .await
                     .unwrap_or(None);
@@ -1066,7 +1026,7 @@ async fn exchange_in_transaction(
                 // Check silent allowed via machine's current state.
                 let machine_for_silent = {
                     use sea_orm::EntityTrait;
-                    pidash_db::entity::dev_machine::Entity::find_by_id(params.dev_machine_id)
+                    pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
                         .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
                         .await
                         .unwrap_or(None)
@@ -1094,7 +1054,7 @@ async fn exchange_in_transaction(
                             &dbc,
                             secret_key,
                             user_id,
-                            params.dev_machine_id,
+                            resolved_id,
                             silent,
                             "cli",
                             now,
@@ -1108,12 +1068,10 @@ async fn exchange_in_transaction(
                         ));
                         engine_state = {
                             use sea_orm::EntityTrait;
-                            let m = pidash_db::entity::dev_machine::Entity::find_by_id(
-                                params.dev_machine_id,
-                            )
-                            .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
-                            .await
-                            .unwrap_or(None);
+                            let m = pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
+                                .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
+                                .await
+                                .unwrap_or(None);
                             m.map(|m| {
                                 pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                                     &m.engine_sign_in_state,
@@ -1147,12 +1105,13 @@ async fn exchange_in_transaction(
         }
     }
     Ok((
-        params.dev_machine_id,
+        resolved_id,
         params.host_label.clone(),
         raw,
         engine_state,
         engine_cred,
         pause_effects,
+        merge_outcomes,
     ))
 }
 

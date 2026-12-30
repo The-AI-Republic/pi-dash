@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Personal-access-token presentation rules (parity/specs/workspace-settings.md
@@ -6,7 +6,7 @@
 // tests: title validation, expiry presets, the live expiry line, row
 // liveness/wording, and the one-time CSV backup. No React, no network.
 
-import type { PersonalApiToken } from "@pidash/api-client";
+import type { PersonalApiToken } from "@open-dash/api-client";
 
 export const TOKEN_HEADING = "Personal Access Tokens";
 export const TOKEN_ADD_LABEL = "Add personal access token";

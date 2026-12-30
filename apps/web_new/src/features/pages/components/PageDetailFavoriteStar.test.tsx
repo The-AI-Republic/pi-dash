@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Detail header star (parity/specs/pages.md §7.2; PAGE-056): the pinned
@@ -18,8 +18,8 @@ const shell = vi.hoisted(() => ({
   setFavoritesSectionOpen: vi.fn(),
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   addPageFavorite: favorites.add,
   removePageFavorite: favorites.remove,
 }));

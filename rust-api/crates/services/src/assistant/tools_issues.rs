@@ -269,7 +269,7 @@ pub fn brief_row(row: &BriefRow<'_>) -> Value {
 }
 
 /// Author rule in `get_issue` (`issues.py:161-165`): agent turns render
-/// `Pi Dash AI`; otherwise the actor's display name, falling back to
+/// `Open Dash AI`; otherwise the actor's display name, falling back to
 /// email, falling back to `Unknown` when there is no actor row.
 /// `(display_name or email)` is `None` — JSON null, not `""` — when
 /// the display name is empty and the email is NULL.
@@ -280,7 +280,7 @@ pub fn comment_author(
     has_actor: bool,
 ) -> Option<String> {
     if speaker_type == "agent" {
-        return Some("Pi Dash AI".to_owned());
+        return Some("Open Dash AI".to_owned());
     }
     if !has_actor {
         return Some("Unknown".to_owned());
@@ -1931,7 +1931,7 @@ mod tests {
     fn comment_author_matrix() {
         assert_eq!(
             comment_author("agent", Some("X"), Some("x@y"), true).as_deref(),
-            Some("Pi Dash AI")
+            Some("Open Dash AI")
         );
         assert_eq!(
             comment_author("user", Some("Ann"), Some("a@b"), true).as_deref(),

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One detail-widget disclosure (parity/specs/issues.md §15, ISS-179/184).
@@ -9,7 +9,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 
 import { loadPreference, storePreference } from "../../../shared/shell/index.js";
 

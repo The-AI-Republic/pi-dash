@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Conversation writes (parity/specs/agents.md §10, AGT-042/AGT-043): send
@@ -13,7 +13,7 @@ import {
   cancelAssistantTurn,
   sendAssistantMessage,
   type AssistantSendResponse,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { assistantKeys } from "./keys.js";

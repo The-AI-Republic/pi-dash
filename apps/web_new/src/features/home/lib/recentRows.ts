@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Recent-visit row models (SHELL-014–017; written from parity/specs/shell.md
@@ -8,7 +8,7 @@
 // or of an unknown kind are skipped, and missing fields degrade to null
 // (their marker is omitted) instead of breaking the row.
 
-import type { ProjectList, RecentVisit, RecentVisitList, StateList } from "@pidash/api-client";
+import type { ProjectList, RecentVisit, RecentVisitList, StateList } from "@open-dash/api-client";
 
 export type RecentFilter = "all" | "issue" | "page" | "project";
 

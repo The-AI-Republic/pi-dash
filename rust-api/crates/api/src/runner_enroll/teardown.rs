@@ -234,7 +234,7 @@ fn unix_now_secs() -> i64 {
 
 /// Session → `(pool, user_id)`: anonymous answers the DRF
 /// `NotAuthenticated` 401, pool/db failures the JSON 500.
-async fn web_actor(
+pub(crate) async fn web_actor(
     state: &AppState,
     extension: Option<Extension<SessionHandle>>,
 ) -> Result<(PgPool, Uuid), Response> {
@@ -271,7 +271,7 @@ async fn workspace_role(
 
 /// The active, non-soft-deleted membership's role (`WorkspaceMember`
 /// default manager + `is_active`), newest first; `None` without one.
-async fn workspace_role_in(
+pub(crate) async fn workspace_role_in(
     db: &impl ConnectionTrait,
     workspace_id: Uuid,
     user_id: Uuid,
@@ -304,7 +304,7 @@ fn parse_uuid(raw: &str) -> Result<Uuid, Response> {
 /// form reproduces the converter exactly (neither side checks
 /// version bits). The `enroll.rs` position (PIDASHCONV-791), twinned —
 /// the sibling's helper is private.
-fn strict_uuid(segment: &str) -> Option<Uuid> {
+pub(crate) fn strict_uuid(segment: &str) -> Option<Uuid> {
     match segment.parse::<Uuid>() {
         Ok(id) if id.hyphenated().to_string() == segment => Some(id),
         _ => None,
@@ -1229,7 +1229,8 @@ struct MachineRender {
     provisioning: String,
     runner_count: Option<i64>,
     online_runner_count: Option<i64>,
-    control_online: Option<bool>,
+    control_online: bool,
+    has_connected: bool,
     engine_paused_by_owner: bool,
     engine_auto_pause_reason: String,
     engine_team_runs: bool,
@@ -1256,6 +1257,7 @@ impl MachineRender {
             runner_count: self.runner_count,
             online_runner_count: self.online_runner_count,
             control_online: self.control_online,
+            has_connected: self.has_connected,
             engine_paused_by_owner: self.engine_paused_by_owner,
             engine_auto_pause_reason: &self.engine_auto_pause_reason,
             engine_team_runs: self.engine_team_runs,
@@ -1304,9 +1306,16 @@ async fn serialize_machine(
     .await
     .map_err(|_| server_error())?;
     let Some(row) = row else {
-        // QUIRK-m5-fallback: counts omitted, `control_online` false,
-        // model fields from the in-memory instance (stamped when the
-        // revoke write ran).
+        // QUIRK-m5-fallback: runner counts omitted, connection state
+        // computed directly from `machine_session`, model fields from
+        // the in-memory instance (stamped when the revoke write ran).
+        let conn_state = manage_reads::machine_connection_state(
+            &pidash_db::pool::sea_orm_connection(pool),
+            machine.id,
+            cutoff,
+        )
+        .await
+        .map_err(|_| server_error())?;
         let (revoked_at, updated_at) = match stamped {
             Some((revoked_at, updated_at)) => (Some(revoked_at), updated_at),
             None => (machine.revoked_at, machine.updated_at),
@@ -1325,7 +1334,8 @@ async fn serialize_machine(
             provisioning: machine.provisioning.clone(),
             runner_count: None,
             online_runner_count: None,
-            control_online: None,
+            control_online: conn_state.control_online,
+            has_connected: conn_state.has_connected,
             engine_paused_by_owner: machine.engine_paused_by_owner,
             engine_auto_pause_reason: machine.engine_auto_pause_reason.clone(),
             engine_team_runs: machine.engine_team_runs,
@@ -1365,7 +1375,8 @@ async fn serialize_machine(
         provisioning: row.provisioning,
         runner_count: Some(row.runner_count),
         online_runner_count: Some(row.online_runner_count),
-        control_online: Some(row.control_online),
+        control_online: row.control_online,
+        has_connected: row.has_connected,
         engine_paused_by_owner: row.engine_paused_by_owner,
         engine_auto_pause_reason: row.engine_auto_pause_reason,
         engine_team_runs: row.engine_team_runs,
@@ -2605,6 +2616,7 @@ async fn fire_bundle(
                         &triggered_by,
                         &reason,
                         &name,
+                        false,
                     )
                     .await
                     {

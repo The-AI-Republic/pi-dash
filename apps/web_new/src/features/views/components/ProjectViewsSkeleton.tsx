@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Loading skeleton (parity/specs/views.md §3, VIEW-008). Row placeholders
@@ -6,7 +6,7 @@
 // exclusive with rows and both empty states: the screen swaps it out in
 // one commit once data arrives.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const PLACEHOLDER_ROWS = 6;

@@ -204,10 +204,10 @@
       "summary": "<first non-empty line>"
     },
     "matched_inputs": {
-      "'... authentication_failed ...'|'invalid authentication credentials'|'failed to authenticate'": "{source:agent, source_label:<agent label from enriched error or 'Agent CLI'>, kind:agent_authentication, summary, action:'Re-authenticate <agent or the agent CLI> on the runner machine, then restart the Pi Dash runner.'}",
+      "'... authentication_failed ...'|'invalid authentication credentials'|'failed to authenticate'": "{source:agent, source_label:<agent label from enriched error or 'Agent CLI'>, kind:agent_authentication, summary, action:'Re-authenticate <agent or the agent CLI> on the runner machine, then restart the Open Dash runner.'}",
       "'...selected model...may not exist|may not have access'": "{source:agent, source_label:'Agent CLI', kind:agent_model_access, action:'Choose a model the agent account can access, then retry the run.'}",
-      "'...runner_not_found|run_not_owned_by_runner'": "{source:pidash_cloud, source_label:'Pi Dash cloud', kind:runner_registration, action:'Remove or re-add the stale local runner registration.'}",
-      "'daemon shutdown requested|runner revoked|session_evicted'": "{source:pidash_runner, source_label:'Pi Dash runner', kind:runner_lifecycle, action:'Check runner service status and restart the runner if it should still accept work.'}",
+      "'...runner_not_found|run_not_owned_by_runner'": "{source:pidash_cloud, source_label:'Open Dash cloud', kind:runner_registration, action:'Remove or re-add the stale local runner registration.'}",
+      "'daemon shutdown requested|runner revoked|session_evicted'": "{source:pidash_runner, source_label:'Open Dash runner', kind:runner_lifecycle, action:'Check runner service status and restart the runner if it should still accept work.'}",
       "'agent stalled|without new agent events'": "{source:agent, source_label:'Agent CLI', kind:agent_stalled, action:'Inspect the runner machine for a stuck agent process or long-running tool call.'}"
     },
     "matching": "case-insensitive substring on the stripped error; first matching branch wins, in the order above (:173-244)",

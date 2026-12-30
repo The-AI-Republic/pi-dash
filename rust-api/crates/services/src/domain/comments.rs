@@ -35,6 +35,7 @@ use super::activity::{TaskEnqueueHook, ISSUE_ACTIVITY_TASK, MODEL_ACTIVITY_TASK}
 use super::ctx::WriteCtx;
 use super::error::DomainError;
 use super::issues::{enqueue_hook, ChainOutcome, ChainStop};
+use super::scope::ScopedIssue;
 use super::txn::WriteTxn;
 
 /// The `deleted` sweep (`db/mixins.py:77`): full Celery name.
@@ -551,9 +552,11 @@ pub struct CommentRows<'a> {
     pub updated_at: DateTime<Utc>,
     pub desc_created_at: DateTime<Utc>,
     pub desc_updated_at: DateTime<Utc>,
-    pub workspace_id: Uuid,
-    pub project_id: Uuid,
-    pub issue_id: Uuid,
+    /// The target scope: the work item proven (by [`ScopedIssue::resolve`])
+    /// to belong to the gated project. The comment, description and
+    /// activity rows all bind these three ids — writers cannot name a
+    /// work item outside the gated project.
+    pub issue: ScopedIssue,
     pub actor_id: Option<Uuid>,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
@@ -611,9 +614,9 @@ fn comment_row(
         created_by_id: ActiveValue::Set(v.created_by),
         updated_by_id: ActiveValue::Set(v.updated_by),
         deleted_at: ActiveValue::Set(deleted_at.map(Into::into)),
-        workspace_id: ActiveValue::Set(v.workspace_id),
-        project_id: ActiveValue::Set(v.project_id),
-        issue_id: ActiveValue::Set(v.issue_id),
+        workspace_id: ActiveValue::Set(v.issue.workspace_id()),
+        project_id: ActiveValue::Set(v.issue.project_id()),
+        issue_id: ActiveValue::Set(v.issue.id()),
         actor_id: ActiveValue::Set(v.actor_id),
         comment_html: ActiveValue::Set(v.html.to_owned()),
         comment_stripped: ActiveValue::Set(v.stripped.to_owned()),
@@ -659,8 +662,8 @@ pub async fn insert_description_row(
         updated_at: v.desc_updated_at,
         created_by: v.created_by,
         updated_by: v.updated_by,
-        workspace_id: v.workspace_id,
-        project_id: v.project_id,
+        workspace_id: v.issue.workspace_id(),
+        project_id: v.issue.project_id(),
         json: v.json,
         html: v.html,
         stripped: v.desc_stripped,
@@ -2160,6 +2163,13 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "twin").await;
+        let scope = ScopedIssue::resolve(
+            &pidash_db::pool::sea_orm_connection(&pool),
+            seed.issue_id,
+            seed.project_id,
+        )
+        .await
+        .expect("seed scope");
         let now = Utc::now();
         let desc_now = Utc::now();
         let json = serde_json::json!({});
@@ -2172,9 +2182,7 @@ mod tests {
             updated_at: now,
             desc_created_at: desc_now,
             desc_updated_at: desc_now,
-            workspace_id: seed.workspace_id,
-            project_id: seed.project_id,
-            issue_id: seed.issue_id,
+            issue: scope,
             actor_id: Some(seed.actor),
             created_by: Some(seed.actor),
             updated_by: None,
@@ -2282,6 +2290,13 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "mcpupd").await;
+        let scope = ScopedIssue::resolve(
+            &pidash_db::pool::sea_orm_connection(&pool),
+            seed.issue_id,
+            seed.project_id,
+        )
+        .await
+        .expect("seed scope");
         // A distinct updater: the row must stamp `updated_by_id` with
         // this user while `created_by_id` keeps the seed actor (no
         // restamp — unlike the sync shape).
@@ -2299,9 +2314,7 @@ mod tests {
             updated_at: created,
             desc_created_at: created,
             desc_updated_at: created,
-            workspace_id: seed.workspace_id,
-            project_id: seed.project_id,
-            issue_id: seed.issue_id,
+            issue: scope,
             actor_id: Some(seed.actor),
             created_by: Some(seed.actor),
             updated_by: None,
@@ -2412,6 +2425,13 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "sync").await;
+        let scope = ScopedIssue::resolve(
+            &pidash_db::pool::sea_orm_connection(&pool),
+            seed.issue_id,
+            seed.project_id,
+        )
+        .await
+        .expect("seed scope");
         let now = Utc::now();
         let desc_now = Utc::now();
         let json = serde_json::json!({});
@@ -2444,9 +2464,7 @@ mod tests {
             updated_at: now,
             desc_created_at: desc_now,
             desc_updated_at: desc_now,
-            workspace_id: seed.workspace_id,
-            project_id: seed.project_id,
-            issue_id: seed.issue_id,
+            issue: scope,
             actor_id: Some(other_actor),
             created_by: Some(other_actor),
             updated_by: Some(other_actor),
@@ -2574,7 +2592,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect to scratch DATABASE_URL");
-        for table in ["issue_comments", "descriptions"] {
+        for table in ["issue_comments", "descriptions", "issues"] {
             sqlx::query(&format!(
                 "CREATE TEMP TABLE {table} AS SELECT * FROM public.{table} WITH NO DATA"
             ))
@@ -2582,7 +2600,27 @@ mod tests {
             .await
             .expect("temp table");
         }
+        // The scope handle resolves through the temp `issues` table (an
+        // unqualified `"issues"` hits `pg_temp` first), so the fake work
+        // item lives there — no constraints are copied by `CREATE TABLE
+        // AS`, only the columns.
+        sqlx::query(
+            "INSERT INTO issues (id, created_at, updated_at, project_id, workspace_id, state_id, \
+             name, description_json, description_html, sequence_id, sort_order, priority, \
+             complexity_score, is_draft, git_work_branch, workpad) VALUES ($1, $2, $2, $3, $4, \
+             $1, 'twin', '{}', '<p>t</p>', 1, 1.0, 'none', 0, false, '', '')",
+        )
+        .bind(uid(5))
+        .bind(pin_time())
+        .bind(uid(4))
+        .bind(uid(3))
+        .execute(&pool)
+        .await
+        .expect("temp issue");
         let db = pidash_db::sea_orm_connection(&pool);
+        let scope = ScopedIssue::resolve(&db, uid(5), uid(4))
+            .await
+            .expect("twin scope");
         let json = serde_json::json!({"k": 1});
         let tags = vec!["a".to_owned(), "b".to_owned()];
         let created = pin_time();
@@ -2593,9 +2631,7 @@ mod tests {
             updated_at: created,
             desc_created_at: created,
             desc_updated_at: created,
-            workspace_id: uid(3),
-            project_id: uid(4),
-            issue_id: uid(5),
+            issue: scope,
             actor_id: Some(uid(6)),
             created_by: Some(uid(6)),
             updated_by: None,

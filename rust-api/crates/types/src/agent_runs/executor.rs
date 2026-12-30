@@ -63,8 +63,8 @@ impl AgentExecutorKind {
     pub fn label(&self) -> &'static str {
         match self {
             AgentExecutorKind::LocalRunner => "Local Runner",
-            AgentExecutorKind::RetiredCloudRun => "Pi Dash Cloud Agent",
-            AgentExecutorKind::PidashAgent => "Pi Dash Agent",
+            AgentExecutorKind::RetiredCloudRun => "Open Dash Cloud Agent",
+            AgentExecutorKind::PidashAgent => "Open Dash Agent",
         }
     }
 

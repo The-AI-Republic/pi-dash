@@ -31,7 +31,7 @@ use crate::util::paths::Paths;
 /// Called at the tail of `pidash runner add`, after enrollment and service
 /// setup have succeeded. Non-fatal by design — every path returns `()`; the
 /// binary only has to exist by the time the daemon spawns a run, and
-/// `pidash doctor` re-checks it.
+/// `opendash doctor` re-checks it.
 ///
 /// Flow:
 ///   1. If the binary already runs, do nothing.
@@ -54,11 +54,11 @@ pub async fn ensure_agent_installed(
 
     let name = agent.display_name();
     println!();
-    println!("⚠ Pi Dash could not run the {name} CLI (`{binary}`) on this machine.");
+    println!("⚠ Open Dash could not run the {name} CLI (`{binary}`) on this machine.");
     println!("  This runner drives {name}, so its runs will fail until `{binary}` is installed.");
 
     if skip_install {
-        println!("  --skip-agent-install was set, so Pi Dash won't install it for you.");
+        println!("  --skip-agent-install was set, so Open Dash won't install it for you.");
         open_install_page(agent);
         return;
     }
@@ -67,7 +67,7 @@ pub async fn ensure_agent_installed(
     let installer = match agent.official_installer() {
         Some(i) => i,
         None => {
-            println!("  Pi Dash has no verified official installer wired up for {name}.");
+            println!("  Open Dash has no verified official installer wired up for {name}.");
             open_install_page(agent);
             return;
         }
@@ -106,7 +106,7 @@ pub async fn ensure_agent_installed(
                 Ok(()) => println!("    Recorded its path in this runner's config."),
                 Err(e) => println!(
                     "    (Installed, but recording the path in config failed: {e:#}. \
-                     `pidash doctor` will still find it if it's on PATH.)"
+                     `opendash doctor` will still find it if it's on PATH.)"
                 ),
             }
             // Installers place the binary but never authenticate it — remind the
@@ -120,7 +120,7 @@ pub async fn ensure_agent_installed(
             println!(
                 "  {name} installer finished but `{binary}` still isn't resolvable from here."
             );
-            println!("  Open a new terminal so your PATH picks it up, then run `pidash doctor`.");
+            println!("  Open a new terminal so your PATH picks it up, then run `opendash doctor`.");
             open_install_page(agent);
         }
     }
@@ -250,6 +250,7 @@ pub fn set_runner_agent_binary(runner: &mut RunnerConfig, agent: AgentKind, path
         AgentKind::CursorAgent => runner.cursor_agent.binary = p,
         AgentKind::OpenClaw => runner.openclaw.binary = p,
         AgentKind::Grok => runner.grok.binary = p,
+        AgentKind::Antigravity => runner.antigravity.binary = p,
         AgentKind::MuseCode => runner.muse_code.binary = p,
         // The daemon resolves the engine itself (`engine::locate`).
         AgentKind::PidashAgent => {}
@@ -275,8 +276,8 @@ fn open_install_page(agent: AgentKind) {
 mod tests {
     use super::*;
     use crate::config::schema::{
-        AgentKind, ClaudeCodeSection, CodexSection, CursorAgentSection, GrokSection,
-        MuseCodeSection, OpenClawSection, RunnerConfig, WorkspaceSection,
+        AgentKind, AntigravitySection, ClaudeCodeSection, CodexSection, CursorAgentSection,
+        GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig, WorkspaceSection,
     };
     use std::path::PathBuf;
 
@@ -296,8 +297,10 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: OpenClawSection::default(),
             grok: GrokSection::default(),
+            antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: Default::default(),
+            pull_requests: Default::default(),
         }
     }
 

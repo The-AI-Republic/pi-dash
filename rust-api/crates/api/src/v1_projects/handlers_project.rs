@@ -127,6 +127,37 @@ pub fn settings_patch_denial(
     }
 }
 
+/// NEWPIDASH-409 column/list sync for a v1 project write: the settings
+/// fragment's `repos` list is authoritative for membership while a
+/// legacy `repo_url`/`base_branch` change updates the matching entry,
+/// refusing the write when it would duplicate another entry. The
+/// duplicate refusal answers the `repo_url` field body.
+fn plan_repo_sync_v1(
+    instance_settings: &Value,
+    instance_repo_url: &str,
+    instance_base_branch: &str,
+    fragment_repos: Option<&Value>,
+    new_repo_url: Option<&str>,
+    new_base_branch: Option<&str>,
+) -> Result<pidash_services::domain::project_repos::RepoSyncPlan, Denial> {
+    use pidash_services::domain::project_repos as repos;
+    match repos::plan_repo_sync(
+        instance_settings,
+        instance_repo_url,
+        instance_base_branch,
+        fragment_repos,
+        new_repo_url,
+        new_base_branch,
+    ) {
+        Ok(plan) => Ok(plan),
+        Err(repos::RepoSyncError::DuplicateLegacyUrl) => Err(Denial::FieldErrors(
+            r#"{"repo_url":["This repository is already in the project's repository list."]}"#
+                .to_owned(),
+        )),
+        Err(repos::RepoSyncError::InvalidFragment) => Err(Denial::ServerError),
+    }
+}
+
 /// Handler failure with its exact status + body.
 #[derive(Debug)]
 pub enum Denial {
@@ -545,10 +576,12 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    // No `users.is_active` check: `validate_api_token` returns
-    // `api_token.user` unchecked, and neither DRF `IsAuthenticated` nor
-    // the project permission classes consult it — Django serves a
-    // deactivated user's token when membership passes. Port the wart.
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     Ok(user_id)
 }
 
@@ -591,6 +624,12 @@ async fn resolve_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
+    if !pidash_services::read::is_user_active(pool, user_id)
+        .await
+        .map_err(|error| db_error(&error, error.site()))?
+    {
+        return Err(Denial::InvalidToken);
+    }
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = is_active_workspace_member(&db, workspace_id, user_id)
@@ -827,6 +866,9 @@ const READ_FIELD_ORDER: &[&str] = &[
     "external_id",
     "repo_url",
     "base_branch",
+    // NEWPIDASH-409: merged `settings.repos` + legacy columns. Django
+    // renders no `repos` key (differences ledger).
+    "repos",
     "agent_default_interval_seconds",
     "agent_default_max_ticks",
     "agent_review_default_interval_seconds",
@@ -834,6 +876,7 @@ const READ_FIELD_ORDER: &[&str] = &[
     "agent_ticking_enabled",
     "default_agent_executor",
     "dedicated_runner_lost_action",
+    "default_work_type",
     "settings",
     "created_by",
     "updated_by",
@@ -982,6 +1025,7 @@ pub async fn render_project(
     tz: &Tz,
     fields: Option<&[String]>,
     expand: Option<&[String]>,
+    actor: &uuid::Uuid,
 ) -> Result<String, Denial> {
     let keep = |key: &str| fields.map(|f| f.iter().any(|v| v == key)).unwrap_or(true);
     let mut map = serde_json::Map::with_capacity(READ_FIELD_ORDER.len());
@@ -1148,6 +1192,32 @@ pub async fn render_project(
         "base_branch",
         Value::String(row_string_opt(row, "base_branch")?.unwrap_or("main".to_owned())),
     );
+    // NEWPIDASH-409: merged `settings.repos` + legacy columns. Any
+    // reader triggers the temporary copy when the legacy repo is
+    // otherwise unlisted; every other case writes nothing.
+    let settings_raw: Value = row
+        .try_get("", "settings")
+        .map_err(|_| Denial::ServerError)?;
+    let repo_url_value: String = row_string_opt(row, "repo_url")?.unwrap_or_default();
+    let stored_repos = pidash_services::domain::project_repos::repos_from_stored(&settings_raw);
+    let merged_repos = pidash_services::domain::project_repos::merged_project_repos(
+        pool,
+        id,
+        &stored_repos,
+        &repo_url_value,
+        *actor,
+        chrono::Utc::now(),
+    )
+    .await
+    .map_err(|_| Denial::ServerError)?;
+    put(
+        &mut map,
+        "repos",
+        serde_json::to_value(pidash_services::domain::project_repos::render_repos(
+            &merged_repos,
+        ))
+        .map_err(|_| Denial::ServerError)?,
+    );
     for key in [
         "agent_default_interval_seconds",
         "agent_default_max_ticks",
@@ -1172,10 +1242,15 @@ pub async fn render_project(
         "dedicated_runner_lost_action",
         Value::String(row_string(row, "dedicated_runner_lost_action")?),
     );
+    // PDASHOSS01-234: the resolved work-type key (`ProjectSerializer`
+    // `fields="__all__"` renders the model column verbatim, right after
+    // `dedicated_runner_lost_action` in model definition order).
+    put(
+        &mut map,
+        "default_work_type",
+        Value::String(row_string(row, "default_work_type")?),
+    );
     // NEWPIDASH-278: validated settings with defaults filled in.
-    let settings_raw: Value = row
-        .try_get("", "settings")
-        .map_err(|_| Denial::ServerError)?;
     let settings = pidash_services::domain::project_settings::parse_row_settings(&settings_raw)
         .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
         .map_err(|_| Denial::ServerError)?;
@@ -1860,6 +1935,7 @@ pub const CREATE_FIELD_ORDER: &[&str] = &[
     "base_branch",
     "default_agent_executor",
     "dedicated_runner_lost_action",
+    "default_work_type",
 ];
 
 /// `ProjectUpdateSerializer` extra writable fields
@@ -1937,6 +2013,10 @@ async fn coerce_field(
         "dedicated_runner_lost_action" => {
             FieldValue::Str(coerce_choice(value, &["fail_to_backlog", "fall_back"])?)
         }
+        // PDASHOSS01-234: blank passes (`Project.save` resolves it on
+        // create); overlong answers the field `max_length` message before
+        // `validate()` runs the registry check, exactly like DRF.
+        "default_work_type" => FieldValue::Str(coerce_char(value, true, Some(32))?),
         _ => return Ok(None),
     }))
 }
@@ -2782,6 +2862,7 @@ pub async fn list_projects_inner(
             &timezone,
             fields.as_deref(),
             expand.as_deref(),
+            &pre.actor.id,
         )
         .await?;
         rendered.push(serde_json::from_str(&text).map_err(|_| Denial::ServerError)?);
@@ -3036,13 +3117,31 @@ pub async fn create_project_inner(
                 .to_owned(),
         }
     };
+    // NEWPIDASH-409: create accepts a validated settings bag (Django
+    // stores it; Rust type-checks it with the PATCH rules but no role
+    // gate — the creator owns the initial settings).
+    let create_settings = match input.get("settings") {
+        None => None,
+        Some(fragment) => {
+            match pidash_services::domain::project_settings::validate_update(fragment) {
+                Ok(merge) => Some(merge),
+                Err(error) => return Err(settings_patch_denial(error)),
+            }
+        }
+    };
     // `Project.save()` on create: a blank `default_work_type` resolves from
-    // the repo binding (`db/models/project.py`, PDASHOSS01-234).
+    // the repo binding (`db/models/project.py`, PDASHOSS01-234);
+    // NEWPIDASH-409 counts a non-empty `settings.repos` like a `repo_url`.
     let repo_url = field_str(&data, "repo_url").unwrap_or_default();
     let default_work_type = match work_type.as_deref() {
         Some(wt) if !wt.is_empty() => wt.to_owned(),
-        _ => pidash_services::prompting::work_types::default_for_new_project(Some(&repo_url))
-            .to_owned(),
+        _ => pidash_services::prompting::work_types::default_for_new_project(
+            pidash_services::domain::project_repos::create_request_has_repo(
+                Some(repo_url.as_str()),
+                create_settings.as_ref(),
+            ),
+        )
+        .to_owned(),
     };
     // `save()` auto-default (`db/models/project.py:261-270`): the first
     // project of a workspace becomes default.
@@ -3173,15 +3272,15 @@ pub async fn create_project_inner(
     // DRF `ValidationError`, so that escapes to `handle_exception` → 400
     // `{"error":"Please provide valid detail"}` — with no `ATOMIC_REQUESTS`,
     // the project row, its pod and the creator membership are already
-    // committed, while the lead membership, the 8 `DEFAULT_STATES` and
+    // committed, while the lead membership, the 10 `DEFAULT_STATES` and
     // `model_activity` never happen. Ported verbatim: any validated
     // `project_lead` (the creator included) ends the request here.
     if lead.is_some() {
         return Err(Denial::BadError("Please provide valid detail".to_owned()));
     }
-    // The 9 `DEFAULT_STATES` (`views/project.py:240-254`): `bulk_create`
+    // The 10 `DEFAULT_STATES` (`views/project.py:240-256`): `bulk_create`
     // calls no `save()`, so every row keeps `slug ""`.
-    for (name, color, sequence, group, default) in
+    for (name, color, sequence, group, default, is_hidden) in
         pidash_db::v1_projects::models::state::DEFAULT_STATES.iter()
     {
         insert_default_state(
@@ -3194,9 +3293,23 @@ pub async fn create_project_inner(
             *sequence,
             group,
             *default,
+            *is_hidden,
             &now,
         )
         .await?;
+    }
+    // NEWPIDASH-409: store a validated create-time settings bag right
+    // after the row (the creator owns the initial settings).
+    if let Some(settings) = &create_settings {
+        pidash_services::domain::project_settings::apply_settings_merge(
+            &orm(&pre.pool),
+            settings,
+            chrono::Utc::now(),
+            pre.actor.id,
+            project_id,
+        )
+        .await
+        .map_err(|_| Denial::ServerError)?;
     }
     let row = fetch_detail_row(&pre.pool, slug, &pre.actor.id, &project_id)
         .await?
@@ -3218,7 +3331,17 @@ pub async fn create_project_inner(
         kwargs,
     )
     .await;
-    let text = render_project(&pre.pool, &row, Some(&ann), false, &render_tz, None, None).await?;
+    let text = render_project(
+        &pre.pool,
+        &row,
+        Some(&ann),
+        false,
+        &render_tz,
+        None,
+        None,
+        &pre.actor.id,
+    )
+    .await?;
     Ok(json_created(text))
 }
 
@@ -3329,13 +3452,12 @@ pub async fn retrieve_project_inner(
         &timezone,
         fields.as_deref(),
         expand.as_deref(),
+        &pre.actor.id,
     )
     .await?;
     Ok(json_ok(text))
 }
 
-/// `RUN_ID_HEADER` (`api/views/issue.py`): the agent run-id header.
-pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 /// 403 message of the agent-run `default_work_type` lock
 /// (`views/project.py` patch, PDASHOSS01-234).
 pub const DEFAULT_WORK_TYPE_LOCKED_MESSAGE: &str =
@@ -3363,8 +3485,7 @@ fn default_work_type_locked(
     from_form: bool,
     stored: &str,
 ) -> bool {
-    let run_id = headers
-        .get(RUN_ID_HEADER)
+    let run_id = crate::v1_work_items::perms::run_id_header(headers)
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
         .unwrap_or_default();
     if run_id.trim().is_empty() {
@@ -3443,7 +3564,17 @@ pub async fn patch_project_inner(
     }
     // Before-image for the activity call (`views/project.py:412`): a plain
     // instance, so the annotation keys are absent (`SkipField`).
-    let snapshot = render_project(&pre.pool, &plain, None, false, &timezone, None, None).await?;
+    let snapshot = render_project(
+        &pre.pool,
+        &plain,
+        None,
+        false,
+        &timezone,
+        None,
+        None,
+        &pre.actor.id,
+    )
+    .await?;
     let project_name: String = plain.try_get("", "name").map_err(|_| Denial::ServerError)?;
     let was_default: bool = plain
         .try_get("", "is_default")
@@ -3493,7 +3624,7 @@ pub async fn patch_project_inner(
     // serializer field — `coerce_write` ignores the key — so it is
     // handled here: per-key permission (403), strict validation
     // (400), then the atomic merge after the update write below.
-    let settings_merge = match merged.get("settings") {
+    let mut settings_merge = match merged.get("settings") {
         None => None,
         Some(fragment) => {
             let facts =
@@ -3519,7 +3650,7 @@ pub async fn patch_project_inner(
             }
         }
     };
-    let data = coerce_write(&pre.pool, &merged, true, true).await?;
+    let mut data = coerce_write(&pre.pool, &merged, true, true).await?;
     // Inherited `validate()` first (`ProjectCreateSerializer.validate`).
     let name = field_str(&data, "name");
     let identifier_raw = field_str(&data, "identifier");
@@ -3576,6 +3707,55 @@ pub async fn patch_project_inner(
         return Err(Denial::Conflict(
             pidash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned(),
         ));
+    }
+    // NEWPIDASH-409: the `repos` fragment is authoritative for list
+    // membership while a legacy `repo_url`/`base_branch` change updates
+    // the matching entry; the columns follow a rename or clear on
+    // remove (double delete).
+    // Re-read: the `snapshot` render above may have copied a legacy-only
+    // repo into `settings.repos`, so `plain` is stale for planning (else
+    // a `repo_url` change keeps the old repo too).
+    let current: Row = ConnectionTrait::query_one(
+        &orm(&pre.pool),
+        projects::Entity::find()
+            .filter(projects::Column::Id.eq(project_id))
+            .filter(projects::Column::DeletedAt.is_null())
+            .build(DbBackend::Postgres),
+    )
+    .await
+    .map_err(|_| Denial::ServerError)?
+    .ok_or_else(|| Denial::NotFoundError("Project does not exist".to_owned()))?;
+    let instance_settings: Value = current
+        .try_get("", "settings")
+        .map_err(|_| Denial::ServerError)?;
+    let instance_repo_url: String = current
+        .try_get("", "repo_url")
+        .map_err(|_| Denial::ServerError)?;
+    let instance_base_branch: String = current
+        .try_get("", "base_branch")
+        .map_err(|_| Denial::ServerError)?;
+    let repo_plan = plan_repo_sync_v1(
+        &instance_settings,
+        &instance_repo_url,
+        &instance_base_branch,
+        settings_merge.as_ref().and_then(|merge| merge.get("repos")),
+        field_str(&data, "repo_url").as_deref(),
+        field_str(&data, "base_branch").as_deref(),
+    )?;
+    if let Some(url) = repo_plan.repo_url {
+        data.fields
+            .insert("repo_url".to_owned(), FieldValue::Str(url));
+    }
+    if let Some(branch) = repo_plan.base_branch {
+        data.fields
+            .insert("base_branch".to_owned(), FieldValue::Str(branch));
+    }
+    if let Some(fragment) = repo_plan.repos_fragment {
+        settings_merge
+            .get_or_insert_with(|| Value::Object(serde_json::Map::new()))
+            .as_object_mut()
+            .expect("settings merge is an object")
+            .insert("repos".to_owned(), fragment);
     }
     apply_project_update(
         &pre.pool,
@@ -3669,7 +3849,17 @@ pub async fn patch_project_inner(
         kwargs,
     )
     .await;
-    let text = render_project(&pre.pool, &row, Some(&ann), false, &timezone, None, None).await?;
+    let text = render_project(
+        &pre.pool,
+        &row,
+        Some(&ann),
+        false,
+        &timezone,
+        None,
+        None,
+        &pre.actor.id,
+    )
+    .await?;
     Ok(json_ok(text))
 }
 
@@ -3943,9 +4133,9 @@ pub async fn delete_project_inner(
     Ok(no_content())
 }
 
-/// One `DEFAULT_STATES` row (`views/project.py:240-254`).
+/// One `DEFAULT_STATES` row (`views/project.py:240-256`).
 /// `bulk_create` calls no `save()`, so `slug` keeps the field default
-/// `""` (`db/models/state.py:97`) — the `save()` slugification (`:132`)
+/// `""` (`db/models/state.py:124`) — the `save()` slugification (`:160`)
 /// never runs on this path (PIDASHCONV-893).
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_default_state(
@@ -3958,6 +4148,7 @@ pub async fn insert_default_state(
     sequence: f64,
     group: &str,
     default: bool,
+    is_hidden: bool,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Result<(), Denial> {
     pidash_services::domain::projects::states::add_default(
@@ -3970,6 +4161,7 @@ pub async fn insert_default_state(
             sequence,
             group,
             default,
+            is_hidden,
             created_by: *actor_id,
             now: *now,
         },
@@ -4423,16 +4615,22 @@ mod tests {
             ]
         );
         // `settings` (NEWPIDASH-278): Django renders it after
-        // `default_work_type` (which the Rust render does not carry);
-        // here it follows `dedicated_runner_lost_action`.
+        // `default_work_type`, which follows `dedicated_runner_lost_action`
+        // (NEWPIDASH-313: model definition order).
+        let dedicated_at = READ_FIELD_ORDER
+            .iter()
+            .position(|key| *key == "dedicated_runner_lost_action")
+            .expect("dedicated_runner_lost_action");
+        let work_type_at = READ_FIELD_ORDER
+            .iter()
+            .position(|key| *key == "default_work_type")
+            .expect("default_work_type");
+        assert_eq!(work_type_at, dedicated_at + 1);
         let settings_at = READ_FIELD_ORDER
             .iter()
             .position(|key| *key == "settings")
             .expect("settings");
-        assert_eq!(
-            READ_FIELD_ORDER[settings_at - 1],
-            "dedicated_runner_lost_action"
-        );
+        assert_eq!(READ_FIELD_ORDER[settings_at - 1], "default_work_type");
         assert_eq!(ALLOWED_SUMMARY_FIELDS.len(), 8);
     }
 
@@ -4571,6 +4769,7 @@ mod live_tests {
             Expr::value("fail_to_backlog"),
             Alias::new("dedicated_runner_lost_action"),
         );
+        sel.expr_as(Expr::value("general"), Alias::new("default_work_type"));
         sel.expr_as(Expr::value(None::<uuid::Uuid>), Alias::new("created_by_id"));
         sel.expr_as(Expr::value(None::<uuid::Uuid>), Alias::new("updated_by_id"));
         sel.expr_as(Expr::value(ws_id), Alias::new("workspace_id"));
@@ -4605,9 +4804,18 @@ mod live_tests {
         let tz: Tz = chrono_tz::UTC;
 
         // List combination: all 8 annotation keys, in wire order.
-        let text = render_project(&pool, &row, Some(&ann), true, &tz, None, None)
-            .await
-            .expect("renders");
+        let text = render_project(
+            &pool,
+            &row,
+            Some(&ann),
+            true,
+            &tz,
+            None,
+            None,
+            &uuid::Uuid::nil(),
+        )
+        .await
+        .expect("renders");
         let body: serde_json::Value = serde_json::from_str(&text).expect("json");
         let obj = body.as_object().expect("object");
         let keys: Vec<&str> = obj.keys().map(String::as_str).collect();
@@ -4638,9 +4846,18 @@ mod live_tests {
 
         // Detail combination (`get_project`): `sort_order` omitted, the
         // other 7 annotation keys kept.
-        let text = render_project(&pool, &row, Some(&ann), false, &tz, None, None)
-            .await
-            .expect("renders");
+        let text = render_project(
+            &pool,
+            &row,
+            Some(&ann),
+            false,
+            &tz,
+            None,
+            None,
+            &uuid::Uuid::nil(),
+        )
+        .await
+        .expect("renders");
         let body: serde_json::Value = serde_json::from_str(&text).expect("json");
         let obj = body.as_object().expect("object");
         assert!(!obj.contains_key("sort_order"));

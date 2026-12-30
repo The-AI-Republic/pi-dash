@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Email settings page (ADM-018/022, from parity/specs/admin.md §3.1 and
@@ -10,7 +10,7 @@
 // in for the toggle; with no configuration behind an on toggle, a
 // five-row skeleton stands in for the form. Skeletons never render
 // beside the real controls.
-import { Skeleton, Switch } from "@pidash/kit";
+import { Skeleton, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { useDocumentHead } from "../../../shared/shell/index.js";
@@ -19,7 +19,7 @@ import { configValueMap, useDisableEmailFeature, useInstanceConfigurations } fro
 import { AdminEmailForm } from "./AdminEmailForm.js";
 
 /** Document title for the email settings route. */
-export const EMAIL_PAGE_TITLE = "Email settings — Pi Dash";
+export const EMAIL_PAGE_TITLE = "Email settings — Open Dash";
 
 /** Form skeleton rows while an on toggle has no configuration (ADM-022). */
 const FORM_SKELETON_ROWS = [0, 1, 2, 3, 4];

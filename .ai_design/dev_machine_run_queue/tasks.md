@@ -2,18 +2,18 @@
 
 Specification: [design.md](design.md) and [implementation.md](implementation.md). Review history: [review.md](review.md).
 
-Status: implemented and merged (NEWPIDASH-241). OSS runtime PR #3340 merged at `42442525a`; private native migrator PR #402 merged at `419dd174`. Validation evidence per task below. Design PR #3309 carries this evidence update; no Python/old-web work (Rust-only scope per 2026-11-15 correction).
+Status: implemented and merged (NEWPIDASH-241). OSS runtime PR #3340 merged at `42442525a`; the private native migrator merged in the private repository. Validation evidence per task below. Design PR #3309 carries this evidence update; no Python/old-web work (Rust-only scope per 2026-11-15 correction).
 
 ## T1 — Schema, capability and attempt identity
 
-- [x] Add native SeaORM migration(s) in `private-pi-dash/rust-cloud/crates/cloud-migration/` for `assignment_token`, `assignment_protocol`, `capacity_wait`, and negotiated RunnerSession capability; update OSS Rust entities. No Django model/migration work.
+- [x] Add native SeaORM migration(s) in the cloud edition's migrator for `assignment_token`, `assignment_protocol`, `capacity_wait`, and negotiated RunnerSession capability; update OSS Rust entities. No Django model/migration work.
 - [x] Extend the current port-only migration registry/status/check/up to support native-only steps without fake Django history. Preserve historical source verification and shipped port identities; test matching-column adoption and incompatible-column rejection.
 - [x] Add defaulted capability fields to session open request, welcome response, HTTP welcome conversion and server protocol types.
 - [x] Centralize attempt construction; update pod drain, dedicated/direct assignment, requeue/reassignment and session redelivery in the Rust backend.
 - [x] Implement legacy assigned-run adoption and preserve already-running legacy attempts without conversion.
 - [x] Prove fresh assignment rotates token, redelivery preserves it, and tokenless messages cannot mutate protocol-1 attempts.
 
-Entry points: private `rust-cloud/crates/cloud-migration/`, `rust-cloud/tests/migrations/`, `.github/workflows/rust-cloud-migrations.yml`; OSS Rust `crates/db/src/entity/agent_run.rs`, runner session entities, `services/src/runner_sessions/live_drains.rs`, `drain.rs`, API runner session handlers; daemon `cloud/http.rs`, `cloud/protocol.rs`.
+Entry points: the cloud edition's migrator and its tests; OSS Rust `crates/db/src/entity/agent_run.rs`, runner session entities, `services/src/runner_sessions/live_drains.rs`, `drain.rs`, API runner session handlers; daemon `cloud/http.rs`, `cloud/protocol.rs`.
 
 Done when the native migrator upgrades/adopts the supported existing schema, Rust emits protocol-1 assignments, and old-daemon fixtures still pass. Test upgrade, rerun, partial-schema rejection and prior compatible column adoption; the native migrator does not bootstrap an empty legacy database.
 

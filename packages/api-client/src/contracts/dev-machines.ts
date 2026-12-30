@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machine contracts: the machines table with its rotate/revoke/delete
@@ -52,9 +52,17 @@ export const DevMachineMini = z.object({
 export type DevMachineMini = z.infer<typeof DevMachineMini>;
 
 /**
+ * Backend-owned dev-machine connection status (OPENDASH-515). First match
+ * wins; runner counts never affect it.
+ */
+export const DEV_MACHINE_STATUSES = ["online", "offline", "registered", "revoked"] as const;
+export type DevMachineStatus = (typeof DEV_MACHINE_STATUSES)[number];
+
+/**
  * One dev-machine row. The counts and the heartbeat are annotated per
  * workspace; `control_online` tells whether the daemon can take a
- * cloud-pushed command right now.
+ * cloud-pushed command right now, and `status` is the backend's canonical
+ * machine status.
  */
 export const DevMachine = z.object({
   id: uuid(),
@@ -66,6 +74,7 @@ export const DevMachine = z.object({
   runner_count: z.number(),
   online_runner_count: z.number(),
   control_online: z.boolean(),
+  status: z.enum(DEV_MACHINE_STATUSES),
   /**
    * Agent ids the daemon advertises (main#539). Absent from older servers
    * and empty for a daemon that predates the capability: both mean

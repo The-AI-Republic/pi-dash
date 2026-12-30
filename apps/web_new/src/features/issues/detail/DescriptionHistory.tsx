@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Description version history (parity/specs/issues.md §13, ISS-147).
@@ -8,8 +8,8 @@
 // the update. Restoring hides for archived, synced, and guest views.
 
 import { useQuery } from "@tanstack/react-query";
-import { Avatar, Button, Dialog, IconButton, Menu, Skeleton, type MenuEntry } from "@pidash/kit";
-import type { WorkspaceMemberList } from "@pidash/api-client";
+import { Avatar, Button, Dialog, IconButton, Menu, Skeleton, type MenuEntry } from "@open-dash/kit";
+import type { WorkspaceMemberList } from "@open-dash/api-client";
 import { ChevronLeft, ChevronRight, History } from "lucide-react";
 import * as React from "react";
 

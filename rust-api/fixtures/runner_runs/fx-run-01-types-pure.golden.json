@@ -950,19 +950,19 @@
     "case": "auth-401",
     "in": "Error 401: Invalid authentication credentials",
     "kwargs": {},
-    "out": "401 authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine and re-authenticate the AI agent, then restart the Pi Dash runner.\n\nRaw agent error:\nError 401: Invalid authentication credentials"
+    "out": "401 authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine and re-authenticate the AI agent, then restart the Open Dash runner.\n\nRaw agent error:\nError 401: Invalid authentication credentials"
    },
    {
     "case": "auth-403",
     "in": "403 failed to authenticate token",
     "kwargs": {},
-    "out": "403 authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine and re-authenticate the AI agent, then restart the Pi Dash runner.\n\nRaw agent error:\n403 failed to authenticate token"
+    "out": "403 authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine and re-authenticate the AI agent, then restart the Open Dash runner.\n\nRaw agent error:\n403 failed to authenticate token"
    },
    {
     "case": "auth-no-code",
     "in": "failed to authenticate",
     "kwargs": {},
-    "out": "authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine and re-authenticate the AI agent, then restart the Pi Dash runner.\n\nRaw agent error:\nfailed to authenticate"
+    "out": "authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine and re-authenticate the AI agent, then restart the Open Dash runner.\n\nRaw agent error:\nfailed to authenticate"
    },
    {
     "case": "auth-with-runner",
@@ -975,7 +975,7 @@
       "dev_machine": "<__main__.FakeMachine object at 0x10f5bd0d0>"
      }
     },
-    "out": "authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine \"mac\" for runner \"r1\" and re-authenticate the AI agent, then restart the Pi Dash runner.\n\nRaw agent error:\nInvalid authentication credentials"
+    "out": "authentication_failed\nAI agent: AI agent auth appears expired or invalid. Go to the dev machine \"mac\" for runner \"r1\" and re-authenticate the AI agent, then restart the Open Dash runner.\n\nRaw agent error:\nInvalid authentication credentials"
    },
    {
     "case": "auth-with-model",
@@ -983,7 +983,7 @@
     "kwargs": {
      "model": "codex-mini"
     },
-    "out": "authentication_failed\nAI agent: Codex auth appears expired or invalid. Go to the dev machine and re-authenticate Codex, then restart the Pi Dash runner.\n\nRaw agent error:\nInvalid authentication credentials"
+    "out": "authentication_failed\nAI agent: Codex auth appears expired or invalid. Go to the dev machine and re-authenticate Codex, then restart the Open Dash runner.\n\nRaw agent error:\nInvalid authentication credentials"
    }
   ],
   "classify_run_error": [
@@ -1010,7 +1010,7 @@
      "source_label": "Agent CLI",
      "kind": "agent_authentication",
      "summary": "Invalid authentication credentials for model",
-     "action": "Re-authenticate the agent CLI on the runner machine, then restart the Pi Dash runner."
+     "action": "Re-authenticate the agent CLI on the runner machine, then restart the Open Dash runner."
     }
    },
    {
@@ -1020,7 +1020,7 @@
      "source_label": "Agent CLI",
      "kind": "agent_authentication",
      "summary": "authentication_failed: bad token",
-     "action": "Re-authenticate the agent CLI on the runner machine, then restart the Pi Dash runner."
+     "action": "Re-authenticate the agent CLI on the runner machine, then restart the Open Dash runner."
     }
    },
    {
@@ -1030,7 +1030,7 @@
      "source_label": "Agent CLI",
      "kind": "agent_authentication",
      "summary": "Failed to authenticate with provider",
-     "action": "Re-authenticate the agent CLI on the runner machine, then restart the Pi Dash runner."
+     "action": "Re-authenticate the agent CLI on the runner machine, then restart the Open Dash runner."
     }
    },
    {
@@ -1057,7 +1057,7 @@
     "in": "'runner_not_found: gone'",
     "out": {
      "source": "pidash_cloud",
-     "source_label": "Pi Dash cloud",
+     "source_label": "Open Dash cloud",
      "kind": "runner_registration",
      "summary": "runner_not_found: gone",
      "action": "Remove or re-add the stale local runner registration."
@@ -1067,7 +1067,7 @@
     "in": "'run_not_owned_by_runner'",
     "out": {
      "source": "pidash_cloud",
-     "source_label": "Pi Dash cloud",
+     "source_label": "Open Dash cloud",
      "kind": "runner_registration",
      "summary": "run_not_owned_by_runner",
      "action": "Remove or re-add the stale local runner registration."
@@ -1077,7 +1077,7 @@
     "in": "'daemon shutdown requested'",
     "out": {
      "source": "pidash_runner",
-     "source_label": "Pi Dash runner",
+     "source_label": "Open Dash runner",
      "kind": "runner_lifecycle",
      "summary": "daemon shutdown requested",
      "action": "Check runner service status and restart the runner if it should still accept work."
@@ -1087,7 +1087,7 @@
     "in": "'runner revoked by admin'",
     "out": {
      "source": "pidash_runner",
-     "source_label": "Pi Dash runner",
+     "source_label": "Open Dash runner",
      "kind": "runner_lifecycle",
      "summary": "runner revoked by admin",
      "action": "Check runner service status and restart the runner if it should still accept work."
@@ -1097,7 +1097,7 @@
     "in": "'session_evicted from pool'",
     "out": {
      "source": "pidash_runner",
-     "source_label": "Pi Dash runner",
+     "source_label": "Open Dash runner",
      "kind": "runner_lifecycle",
      "summary": "session_evicted from pool",
      "action": "Check runner service status and restart the runner if it should still accept work."
@@ -1140,7 +1140,7 @@
      "source_label": "Codex",
      "kind": "agent_authentication",
      "summary": "401 authentication_failed",
-     "action": "Re-authenticate Codex on the runner machine, then restart the Pi Dash runner."
+     "action": "Re-authenticate Codex on the runner machine, then restart the Open Dash runner."
     }
    }
   ],

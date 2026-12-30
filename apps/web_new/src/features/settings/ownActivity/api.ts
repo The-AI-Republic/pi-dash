@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Own-history read (parity/specs/profile.md §7, PROF-019). The settings
@@ -7,7 +7,7 @@
 // for more, and the server's own flag decides whether "Load more" shows.
 
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
-import { listMyActivities, type ApiClient, type UserActivityPage } from "@pidash/api-client";
+import { listMyActivities, type ApiClient, type UserActivityPage } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";

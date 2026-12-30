@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Forgot-password card. Posts the address to the reset-link endpoint,
@@ -7,7 +7,7 @@
 // Failures toast without leaking account existence. Written from
 // parity/specs/auth.md AUTH-012 on the sign-in card's conventions.
 
-import { Button, IconButton, Input } from "@pidash/kit";
+import { Button, IconButton, Input } from "@open-dash/kit";
 import { X } from "lucide-react";
 import * as React from "react";
 

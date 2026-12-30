@@ -1,6 +1,6 @@
 # Dev-machine run queue: implementation handoff
 
-**Status: Rust-only backend specification ready; feature not implemented by this documentation.** Scope updated 2026-11-15 against OSS `5852f02e7` and private `d3ad2a3`.
+**Status: Rust-only backend specification ready; feature not implemented by this documentation.** Scope updated 2026-11-15 against OSS `5852f02e7` and the private repository at the same date.
 
 Read in this order:
 
@@ -11,7 +11,7 @@ Read in this order:
 
 The feature preserves cloud runner selection and adds a durable FIFO execution queue in the shared dev-machine daemon. It defaults to three concurrent issue runs, configurable live in the TUI. Assigned waiting runs keep their runners busy. Interactive chats on other runners, automatic resource sizing and cross-daemon scheduling are outside this version.
 
-**Backend scope:** Rust only. Production schema changes go through the native SeaORM migrator in `private-pi-dash/rust-cloud/crates/cloud-migration/`; runtime changes go in OSS `rust-api/`. The daemon/IPC/TUI and `apps/web_new` remain included. Python runtime, Django models/migration files and old-web presentation are excluded. Historical Django baseline/source checks stay intact; they are not a requirement to build this feature in Python. This revision supersedes the earlier dual-backend checklist and the Python-first issue split; issue descriptions/statuses must be reconciled separately and have not been changed by this documentation update.
+**Backend scope:** Rust only. Production schema changes go through the cloud edition's native SeaORM migrator; runtime changes go in OSS `rust-api/`. The daemon/IPC/TUI and `apps/web_new` remain included. Python runtime, Django models/migration files and old-web presentation are excluded. Historical Django baseline/source checks stay intact; they are not a requirement to build this feature in Python. This revision supersedes the earlier dual-backend checklist and the Python-first issue split; issue descriptions/statuses must be reconciled separately and have not been changed by this documentation update.
 
 ## Prompt for the implementing agent
 

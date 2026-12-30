@@ -153,6 +153,7 @@ use crate::state::AppState;
 use pidash_compat::py::{py_is_space, py_strip};
 use pidash_compat::response::json_response;
 pub use pidash_compat::response::SERVER_ERROR_BODY;
+use pidash_services::domain::{self, pages as page_domain, WriteActor, WriteCtx};
 
 use pidash_db::entity::{
     labels, page_labels, page_logs, pages, project_members, project_pages, projects,
@@ -773,12 +774,26 @@ fn label_ids_annotation() -> &'static str {
 }
 
 /// The `project_ids` annotation (`base.py:120-123`): distinct project ids
-/// over the traversal join with the observed nil-plus-one predicate and no
-/// soft-delete predicate (matches the printed Django SQL).
-fn project_ids_annotation() -> String {
+/// over the filtered join — the caller's active-membership, unarchived
+/// projects — with the observed nil-plus-one predicate. Django's `ArrayAgg`
+/// runs over the already-filtered M2M join, so links carry no live-link
+/// predicate (a soft-deleted link to an accessible project stays, verified
+/// against live Django in NEWPIDASH-344); only the membership and archived
+/// legs filter. The archived-project list (NEWPIDASH-240) keeps the URL
+/// project in the array via `url_project`.
+/// Binds: `user`, then `url_project` when `Some`.
+fn project_ids_annotation(user: &str, url_project: Option<&str>) -> String {
+    let archived_leg = match url_project {
+        Some(project) => {
+            format!("AND (p2.archived_at IS NULL OR pp2.project_id = {project})")
+        }
+        None => "AND p2.archived_at IS NULL".to_owned(),
+    };
     format!(
         "COALESCE((SELECT ARRAY_AGG(DISTINCT pp2.project_id) FROM project_pages pp2 \
-         WHERE pp2.page_id = pages.id \
+         JOIN projects p2 ON p2.id = pp2.project_id \
+         JOIN project_members pm2 ON pm2.project_id = p2.id AND pm2.member_id = {user} AND pm2.is_active = TRUE \
+         WHERE pp2.page_id = pages.id {archived_leg} \
          AND NOT (pp2.project_id = '{PROJECT_IDS_NIL_PLUS_ONE}')), '{{}}')"
     )
 }
@@ -1140,7 +1155,7 @@ fn read_rows_sql_with_archived(
         favorite_annotation("$2", "$1"),
         project_annotation("$3"),
         label_ids_annotation(),
-        project_ids_annotation(),
+        project_ids_annotation("$2", include_archived.then_some("$3")),
     );
     let scope = if include_archived {
         read_scope_where_archived("$1", "$2")
@@ -1226,10 +1241,21 @@ fn summary_query(
                 .add(pages::Column::Access.eq(0)),
         )
         .filter(
-            Condition::all().add(
-                sea_orm::sea_query::Expr::col((Alias::new("pp"), project_pages::Column::ProjectId))
+            Condition::all()
+                .add(
+                    sea_orm::sea_query::Expr::col((
+                        Alias::new("pp"),
+                        project_pages::Column::ProjectId,
+                    ))
                     .eq(*project_id),
-            ),
+                )
+                .add(
+                    sea_orm::sea_query::Expr::col((
+                        Alias::new("pp"),
+                        project_pages::Column::DeletedAt,
+                    ))
+                    .is_null(),
+                ),
         );
     query = query
         .filter(workspaces::Column::Slug.eq(slug))
@@ -2535,6 +2561,8 @@ pub async fn access_page(
 /// description endpoints fetch (`base.py:502-508` retrieve, `:522-528`
 /// partial_update): workspace slug, project bridge (live rows only), live
 /// page, owner-or-public predicate. A miss is `DoesNotExist` → 404.
+/// `owned_by` rides along for the DIFF-63 guest rule (retrieve's
+/// `base.py:212-229` needs the owner; the PATCH below ignores it).
 async fn fetch_description_page(
     pool: &PgPool,
     slug: &str,
@@ -2546,6 +2574,7 @@ async fn fetch_description_page(
         .select_only()
         .column(pages::Column::IsLocked)
         .column(pages::Column::ArchivedAt)
+        .column(pages::Column::OwnedById)
         .column(pages::Column::DescriptionHtml)
         .column(pages::Column::DescriptionBinary)
         .column(pages::Column::DescriptionJson)
@@ -2568,13 +2597,53 @@ async fn fetch_description_page(
 }
 
 /// One description-scoped page row (`archived_at` is a `DateField`).
+/// `owned_by_id` serves the DIFF-63 guest rule only.
 #[derive(Debug, sea_orm::FromQueryResult)]
 struct DescriptionPage {
     is_locked: bool,
     archived_at: Option<chrono::NaiveDate>,
+    owned_by_id: uuid::Uuid,
     description_html: String,
     description_binary: Option<Vec<u8>>,
     description_json: Option<Value>,
+}
+
+/// DIFF-63 (NEWPIDASH-341): the page-visibility owner lookup the version
+/// reads resolve through — retrieve's project-scoped visibility
+/// (`visible_pages`' URL-project leg plus owner-or-public): workspace slug,
+/// a live `project_pages` link to the URL project, a live page, and
+/// `owned_by = requester OR access = public`. Returns the page owner when
+/// visible, `None` when not. Callers answer what retrieve answers for the
+/// same URL: 404 `"Page not found"` for invisible pages, 400 for restricted
+/// guests reading another member's page. A missing page 404s even for
+/// restricted guests — retrieve's `AttributeError`-into-500 on that edge
+/// (PB-0462) is Django wrongness, not visibility to copy.
+async fn page_visibility_owner(
+    pool: &PgPool,
+    slug: &str,
+    project_id: &uuid::Uuid,
+    page_id: &uuid::Uuid,
+    user_id: &uuid::Uuid,
+) -> Result<Option<uuid::Uuid>, Denial> {
+    pages::Entity::find()
+        .select_only()
+        .column(pages::Column::OwnedById)
+        .join(JoinType::InnerJoin, pages::Relation::Workspaces.def())
+        .join(JoinType::InnerJoin, pages::Relation::ProjectPages.def())
+        .filter(pages::Column::Id.eq(*page_id))
+        .filter(workspaces::Column::Slug.eq(slug))
+        .filter(project_pages::Column::ProjectId.eq(*project_id))
+        .filter(project_pages::Column::DeletedAt.is_null())
+        .filter(pages::Column::DeletedAt.is_null())
+        .filter(
+            Condition::any()
+                .add(pages::Column::OwnedById.eq(*user_id))
+                .add(pages::Column::Access.eq(0)),
+        )
+        .into_tuple()
+        .one(&orm(pool))
+        .await
+        .map_err(|_| Denial::ServerError)
 }
 
 /// `GET .../pages/<page_id>/description/` (`PagesDescriptionViewSet.retrieve`,
@@ -2624,6 +2693,17 @@ pub async fn description_retrieve(
     let Some(page) = page else {
         return Denial::ObjectNotFound.into_response();
     };
+    // DIFF-63 (NEWPIDASH-341): retrieve's restricted-guest rule
+    // (`base.py:212-229`), which Django's description retrieve never
+    // applied: a restricted guest reading another member's page answers
+    // what retrieve answers. The fetch above already 404s invisible pages
+    // with the description miss body, so only found pages reach this rule.
+    if gate.guest_scoped && page.owned_by_id != gate.user_id {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            gate::RETRIEVE_GUEST_BODY.to_owned(),
+        );
+    }
     // `stream_data` (`base.py:509-514`): exactly one chunk either way, so
     // the response is chunked with no content-length like Django's
     // `StreamingHttpResponse` (never a `Body::from` with a fixed length).
@@ -3882,9 +3962,11 @@ struct ScopedPage {
 /// narrowed to one `pk`): the scope predicates that can still miss
 /// (`parent__isnull`, owner-or-public, project bridge) plus the
 /// `is_favorite` / `label_ids` / `project_ids` annotations. `project_ids`
-/// keeps the ported `~Q(projects__id=True)` no-op shape: Django compiles
+/// keeps the ported `~Q(projects__id=True)` no-op shape (Django compiles
 /// the `True` through `UUIDField.get_prep_value` into `UUID(int=1)`, so the
-/// predicate below compares against the zero-`1` UUID, never boolean `TRUE`.
+/// predicate below compares against the zero-`1` UUID, never boolean `TRUE`)
+/// over the filtered join: the caller's active-membership, unarchived
+/// projects (NEWPIDASH-344; no live-link leg, matching Django's join).
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct DetailRow {
     #[sqlx(flatten)]
@@ -3970,9 +4052,10 @@ async fn fetch_detail_row(
                      WHERE pl.page_id = p.id AND pl.label_id IS NOT NULL
                      AND pl.deleted_at IS NULL), '{{}}') AS label_ids,
            COALESCE((SELECT ARRAY_AGG(DISTINCT pp2.project_id) FROM project_pages pp2
-                     WHERE pp2.page_id = p.id
-                     AND NOT (pp2.project_id = '00000000-0000-0000-0000-000000000001')
-                     AND pp2.deleted_at IS NULL), '{{}}') AS project_ids
+                     JOIN projects p2 ON p2.id = pp2.project_id
+                     JOIN project_members pm2 ON pm2.project_id = p2.id AND pm2.member_id = $4 AND pm2.is_active = TRUE
+                     WHERE pp2.page_id = p.id AND p2.archived_at IS NULL
+                     AND NOT (pp2.project_id = '00000000-0000-0000-0000-000000000001')), '{{}}') AS project_ids
            FROM pages p
            JOIN workspaces w ON w.id = p.workspace_id
            JOIN project_pages pp ON pp.page_id = p.id
@@ -4593,10 +4676,21 @@ fn parent_probe_query(
                 .add(pages::Column::Access.eq(0)),
         )
         .filter(
-            Condition::all().add(
-                sea_orm::sea_query::Expr::col((Alias::new("pp"), project_pages::Column::ProjectId))
+            Condition::all()
+                .add(
+                    sea_orm::sea_query::Expr::col((
+                        Alias::new("pp"),
+                        project_pages::Column::ProjectId,
+                    ))
                     .eq(*project_id),
-            ),
+                )
+                .add(
+                    sea_orm::sea_query::Expr::col((
+                        Alias::new("pp"),
+                        project_pages::Column::DeletedAt,
+                    ))
+                    .is_null(),
+                ),
         )
 }
 
@@ -5143,10 +5237,11 @@ pub async fn page_move(
         Ok(id) => id,
         Err(denial) => return denial.into_response(),
     };
-    // Source gate: the caller must be able to VIEW the source page. `GET`
-    // with the page id carries the guest/owner matrix (private non-owners
-    // deny). A source archived project still views via this gate — the
-    // archived check is intentionally skipped for move, the one exception.
+    // Source page gate: the caller must be able to VIEW the source page.
+    // `GET` with the page id carries the guest/owner matrix (private
+    // non-owners deny). A source archived project still views via this
+    // gate — the archived check is intentionally skipped for move, the one
+    // exception. The edit gate below then requires source membership.
     let source_gate = match gate::resolve_gate(
         &state,
         "GET",
@@ -5160,6 +5255,21 @@ pub async fn page_move(
         Ok(gate) => gate,
         Err(denial) => return denial.into_response(),
     };
+    // Source edit gate (PDASHOSS01-347): viewing is not enough; the caller
+    // must be an ADMIN/MEMBER of the source project, the same `POST` gate
+    // the target uses. A guest or viewer of the source is refused here.
+    if let Err(denial) = gate::resolve_gate(
+        &state,
+        "POST",
+        &slug,
+        &source_project_id,
+        None,
+        extension.clone(),
+    )
+    .await
+    {
+        return denial.into_response();
+    }
     if let Err(denial) = require_live_project(pool, &source_project_id).await {
         return denial.into_response();
     }
@@ -5282,76 +5392,53 @@ pub async fn page_move(
     if source_link.is_none() {
         return Denial::ObjectNotFound.into_response();
     }
-    // Re-point: if the target link already exists, drop the source row
-    // (soft delete); otherwise update the source row's `project_id` to the
-    // target. The `pages` row, `page_versions` and `page_logs` are
-    // untouched. One conditional `update_many` runs per call, so no
-    // explicit transaction is needed; each statement is atomic on its own.
     // A self-move (target == source) is a no-op: the page is already
-    // linked, so the write is skipped entirely below — otherwise the
-    // soft-delete branch would unlink the page from its only project
-    // and the read-back would 404.
-    let existing_target: Option<uuid::Uuid> = match project_pages::Entity::find()
-        .select_only()
-        .column(project_pages::Column::Id)
-        .filter(project_pages::Column::PageId.eq(page_id))
-        .filter(project_pages::Column::ProjectId.eq(target_project_id))
-        .filter(project_pages::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(pool))
-        .await
-    {
-        Ok(row) => row,
-        Err(_) => return Denial::ServerError.into_response(),
-    };
-    let now = chrono::Utc::now().fixed_offset();
-    if target_project_id == source_project_id {
-        // No-op: page stays linked; fall through to the read-back.
-    } else if existing_target.is_some() {
-        if project_pages::Entity::update_many()
-            .col_expr(
-                project_pages::Column::DeletedAt,
-                sea_orm::sea_query::Expr::value(Some(now)),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(now),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedById,
-                sea_orm::sea_query::Expr::value(Some(source_gate.user_id)),
-            )
-            .filter(project_pages::Column::PageId.eq(page_id))
-            .filter(project_pages::Column::ProjectId.eq(source_project_id))
-            .filter(project_pages::Column::DeletedAt.is_null())
-            .exec(&orm(pool))
+    // linked, so nothing is written and the read-back answers it as is.
+    // Otherwise the shared domain write moves the page and its live
+    // sub-pages in one transaction (PDASHOSS01-347).
+    if target_project_id != source_project_id {
+        let workspace_id: Option<uuid::Uuid> = match pages::Entity::find_by_id(page_id)
+            .select_only()
+            .column(pages::Column::WorkspaceId)
+            .into_tuple()
+            .one(&orm(pool))
             .await
-            .is_err()
         {
-            return Denial::ServerError.into_response();
-        }
-    } else {
-        if project_pages::Entity::update_many()
-            .col_expr(
-                project_pages::Column::ProjectId,
-                sea_orm::sea_query::Expr::value(target_project_id),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedAt,
-                sea_orm::sea_query::Expr::value(now),
-            )
-            .col_expr(
-                project_pages::Column::UpdatedById,
-                sea_orm::sea_query::Expr::value(Some(source_gate.user_id)),
-            )
-            .filter(project_pages::Column::PageId.eq(page_id))
-            .filter(project_pages::Column::ProjectId.eq(source_project_id))
-            .filter(project_pages::Column::DeletedAt.is_null())
-            .exec(&orm(pool))
-            .await
-            .is_err()
-        {
-            return Denial::ServerError.into_response();
+            Ok(row) => row,
+            Err(_) => return Denial::ServerError.into_response(),
+        };
+        let Some(workspace_id) = workspace_id else {
+            return Denial::ObjectNotFound.into_response();
+        };
+        let ctx = WriteCtx::new(WriteActor {
+            user_id: source_gate.user_id,
+            timezone: None,
+        });
+        let input = page_domain::PageMove {
+            page_id,
+            workspace_id,
+            source_project_id,
+            target_project_id,
+        };
+        let now = chrono::Utc::now();
+        let now =
+            now - chrono::Duration::nanoseconds(i64::from(now.timestamp_subsec_nanos() % 1000));
+        let db = orm(pool);
+        let outcome = domain::run(&ctx, &db, |txn| {
+            let ctx = ctx.clone();
+            Box::pin(async move { page_domain::move_to_project(&ctx, txn, input, now).await })
+        })
+        .await;
+        match outcome {
+            Ok(Ok(_)) => {}
+            Ok(Err(page_domain::MoveRefusal::Locked)) => {
+                return Denial::BadError(page_domain::LOCKED_MESSAGE.to_owned()).into_response();
+            }
+            Ok(Err(_)) => return Denial::Forbidden.into_response(),
+            Err(error) => {
+                tracing::warn!(%error, "app page move failed");
+                return Denial::ServerError.into_response();
+            }
         }
     }
     // Read back the moved page in the target project and answer the detail
@@ -6591,6 +6678,21 @@ mod tests {
         bridge(&pool, ws, p7, archived_project).await;
         bridge(&pool, ws, p8, project).await;
         // p9: no bridge.
+        // p10: soft-deleted URL-project link + a live link to the other
+        // project (NEWPIDASH-343: the NEWPIDASH-240 move state). The legacy
+        // scope ignores the soft-deleted bridge, so p10 stays out of the
+        // counts and the probe.
+        let p10 = seed_page(&pool, ws, "p10", user, 0, None, None, false).await;
+        bridge(&pool, ws, p10, project).await;
+        sqlx::query(
+            "UPDATE project_pages SET deleted_at = now() WHERE page_id = $1 AND project_id = $2",
+        )
+        .bind(p10)
+        .bind(project)
+        .execute(&pool)
+        .await
+        .expect("soft-delete bridge");
+        bridge(&pool, ws, p10, other_project).await;
 
         // Legacy summary SQL (pre-conversion form, binds slug/user/project).
         let legacy_summary: String = "SELECT COUNT(CASE WHEN __r.access = 0 AND __r.archived_at IS NULL THEN 1 END) AS public_pages, \
@@ -6633,6 +6735,7 @@ mod tests {
             "converted summary matches legacy"
         );
         // Expected shape: p1 (public) + p5 (public, other) = 2; p2 = 1; p3+p4 archived = 2.
+        // p10 (soft-deleted URL-project link) is excluded.
         assert_eq!(legacy, (2, 1, 2));
 
         // Guest-only view: only owned rows. The owned-by predicate goes
@@ -6671,13 +6774,13 @@ mod tests {
         assert_eq!(legacy_guest, (1, 1, 2));
 
         // Parent probe differential (visible archived parent, visible live
-        // parent, invisible parent p9).
+        // parent, invisible parent p9, soft-deleted-link parent p10).
         let legacy_probe = format!(
             "SELECT pages.archived_at IS NOT NULL FROM pages WHERE {} AND ({}) = TRUE AND pages.id = $4",
             read_scope_where("$1", "$2"),
             project_annotation("$3"),
         );
-        for (target, want) in [(p3, Some(true)), (p1, Some(false)), (p9, None)] {
+        for (target, want) in [(p3, Some(true)), (p1, Some(false)), (p9, None), (p10, None)] {
             let old: Option<(bool,)> = sqlx::query_as(&legacy_probe)
                 .bind(&slug)
                 .bind(user)
@@ -7048,6 +7151,45 @@ mod read_tests {
             "{list}"
         );
         assert_eq!(INVALID_PARENT_MESSAGE, "Invalid parent page id");
+    }
+
+    /// `project_ids` aggregates the filtered join (NEWPIDASH-344): the
+    /// caller's active-membership, unarchived projects — never the raw
+    /// traversal ids. No live-link leg: Django's M2M join carries no
+    /// `deleted_at` predicate, so a soft-deleted link to an accessible
+    /// project stays. The archived-project list keeps the URL project.
+    #[test]
+    fn project_ids_annotation_filters_join() {
+        let list = project_ids_annotation("$2", None);
+        assert!(
+            list.contains("JOIN projects p2 ON p2.id = pp2.project_id"),
+            "{list}"
+        );
+        assert!(
+            list.contains(
+                "JOIN project_members pm2 ON pm2.project_id = p2.id \
+                 AND pm2.member_id = $2 AND pm2.is_active = TRUE"
+            ),
+            "{list}"
+        );
+        assert!(list.contains("pp2.page_id = pages.id"), "{list}");
+        assert!(list.contains("AND p2.archived_at IS NULL"), "{list}");
+        assert!(!list.contains("pp2.deleted_at"), "{list}");
+        assert!(
+            list.contains(&format!(
+                "NOT (pp2.project_id = '{PROJECT_IDS_NIL_PLUS_ONE}')"
+            )),
+            "{list}"
+        );
+        let archived = project_ids_annotation("$2", Some("$3"));
+        assert!(
+            archived.contains("AND (p2.archived_at IS NULL OR pp2.project_id = $3)"),
+            "{archived}"
+        );
+        let sql = read_rows_sql_with_archived(false, RowFilter::TopLevel, false, &[], true);
+        assert!(sql.contains("OR pp2.project_id = $3"), "{sql}");
+        let live = read_rows_sql_with_archived(false, RowFilter::TopLevel, false, &[], false);
+        assert!(!live.contains("OR pp2.project_id = $3"), "{live}");
     }
 
     /// Datetime shaping: aware values render in the request zone with the

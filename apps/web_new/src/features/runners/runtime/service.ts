@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Local agent-runtime service (RUN-044, RUN-045, RUN-047; PIDESKAPP-222).
@@ -31,7 +31,7 @@ import {
   getProject,
   startDeviceGrant,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,
@@ -65,7 +65,7 @@ export const SILENT_RENEW_RETRY_MS = 10 * 60 * 1000;
 export const RECONNECT_MIN_INTERVAL_MS = 30_000;
 
 export const PIDASH_AGENT_STILL_CONNECTING_TEXT =
-  "The Pi Dash Agent on this computer has not connected yet. Try Run again shortly.";
+  "The Open Dash Agent on this computer has not connected yet. Try Run again shortly.";
 
 /** The daemon reports the engine unavailable; carries its reason code. */
 export class PidashAgentUnavailableError extends Error {
@@ -210,27 +210,27 @@ export function daemonAccountKey(hello: DaemonHello | null): string | undefined 
  * the daemon is compatible. Every other part of the app keeps working.
  */
 export function discoveryProblem(discovery: DaemonDiscovery | null, appCloudUrl?: string | undefined): string | null {
-  if (!discovery) return "Looking for Pi Dash on this computer…";
+  if (!discovery) return "Looking for Open Dash on this computer…";
   switch (discovery.kind) {
     case "compatible":
       return null;
     case "no_daemon":
-      return "Pi Dash is not set up on this computer yet.";
+      return "Open Dash is not set up on this computer yet.";
     case "too_old":
-      return "Pi Dash on this computer is too old for this app. Update it to use the Pi Dash Agent.";
+      return "Open Dash on this computer is too old for this app. Update it to use the Open Dash Agent.";
     case "app_too_old":
-      return `Pi Dash on this computer (${discovery.daemon_version}) is newer than this app understands. Update the app.`;
+      return `Open Dash on this computer (${discovery.daemon_version}) is newer than this app understands. Update the app.`;
     case "not_answering":
-      return "Pi Dash on this computer is not answering right now. The app will try again.";
+      return "Open Dash on this computer is not answering right now. The app will try again.";
     case "signed_out":
-      return "Pi Dash on this computer is signed out.";
+      return "Open Dash on this computer is signed out.";
     case "account_mismatch": {
       // A daemon on another cloud: the app cannot follow (§6.2), so the
       // notice names the cloud instead of the account.
       if (appCloudUrl !== undefined && !sameCloud(appCloudUrl, discovery.daemon_cloud_url)) {
-        return `Pi Dash on this computer is signed in to ${discovery.daemon_cloud_url}.`;
+        return `Open Dash on this computer is signed in to ${discovery.daemon_cloud_url}.`;
       }
-      return `Pi Dash on this computer is signed in as ${discovery.daemon_account}.`;
+      return `Open Dash on this computer is signed in as ${discovery.daemon_account}.`;
     }
   }
 }
@@ -387,10 +387,10 @@ export function setUpDaemon(
   if (!runtime || !identity) return Promise.reject(new Error("The local agent is signed out."));
   if (setupFlight) {
     if (setupFlight.identity === identity) return setupFlight.promise;
-    return Promise.reject(new Error("Pi Dash is finishing setup for another account. Try again shortly."));
+    return Promise.reject(new Error("Open Dash is finishing setup for another account. Try again shortly."));
   }
   const assertAccount = (): void => {
-    if (state.identity !== identity) throw new Error("The signed-in account changed during Pi Dash setup.");
+    if (state.identity !== identity) throw new Error("The signed-in account changed during Open Dash setup.");
   };
   const onStep = (step: DaemonSetUpStep): void => {
     assertAccount();
@@ -400,7 +400,7 @@ export function setUpDaemon(
   const promise = Promise.resolve().then(async () => {
     try {
       assertAccount();
-      if (!cli) throw new Error("This build cannot set up Pi Dash on this computer.");
+      if (!cli) throw new Error("This build cannot set up Open Dash on this computer.");
       onStep("install_cli");
       const status = await cli.detect();
       assertAccount();
@@ -410,7 +410,9 @@ export function setUpDaemon(
       assertAccount();
       if (!compatibleHello(found)) {
         if (found?.kind !== "no_daemon" && found?.kind !== "signed_out") {
-          throw new Error(discoveryProblem(found, identity.cloudUrl) ?? "Cannot connect to Pi Dash on this computer.");
+          throw new Error(
+            discoveryProblem(found, identity.cloudUrl) ?? "Cannot connect to Open Dash on this computer."
+          );
         }
         onStep("sign_in");
         const grant = await startDeviceGrant(client);
@@ -448,7 +450,7 @@ export async function signInWorkspace(
   const { client, runtime, cli, workspaceSlug } = input;
   const identity = state.identity;
   if (!runtime || !identity) throw new Error("The local agent is signed out.");
-  if (!cli) throw new Error("This build cannot sign Pi Dash on this computer in to that workspace.");
+  if (!cli) throw new Error("This build cannot sign Open Dash on this computer in to that workspace.");
   const grant = await startDeviceGrant(client);
   await approveDeviceCode(client, grant.user_code, { interactive: false, workspaceSlug });
   // The tool finishes the exchange and owns everything it writes.
@@ -471,7 +473,7 @@ export async function signInDaemonForAccount(
   const { client, runtime, cli, force } = input;
   const identity = state.identity;
   if (!runtime || !identity) throw new Error("The local agent is signed out.");
-  if (!cli) throw new Error("This build cannot sign Pi Dash on this computer in.");
+  if (!cli) throw new Error("This build cannot sign Open Dash on this computer in.");
   const grant = await startDeviceGrant(client);
   await approveDeviceCode(client, grant.user_code, { interactive: false });
   // The tool finishes the exchange and owns everything it writes; an
@@ -487,7 +489,7 @@ export async function signInDaemonForAccount(
  */
 export async function ensureDaemon(workspaceSlug: string, deps: RuntimeDeps): Promise<DaemonHello> {
   const { runtime } = deps;
-  if (!runtime) throw new Error("Pi Dash is not available on this build.");
+  if (!runtime) throw new Error("Open Dash is not available on this build.");
   if (setupFlight) await setupFlight.promise;
   const found = await rediscover(runtime);
   const ready = compatibleHello(found);
@@ -498,7 +500,7 @@ export async function ensureDaemon(workspaceSlug: string, deps: RuntimeDeps): Pr
     if (after) return after;
   }
   throw new Error(
-    discoveryProblem(state.discovery, state.identity?.cloudUrl) ?? "Pi Dash is not set up on this computer."
+    discoveryProblem(state.discovery, state.identity?.cloudUrl) ?? "Open Dash is not set up on this computer."
   );
 }
 
@@ -528,7 +530,7 @@ export async function ensureChatRuntime(input: { workspaceSlug: string } & Runti
   const hello = compatibleHello();
   if (!hello)
     throw new Error(
-      discoveryProblem(state.discovery, state.identity?.cloudUrl) ?? "Pi Dash is not set up on this computer."
+      discoveryProblem(state.discovery, state.identity?.cloudUrl) ?? "Open Dash is not set up on this computer."
     );
   assertPidashAgentUsable(hello);
 }
@@ -543,7 +545,7 @@ export async function refreshModelCredential(deps: RuntimeDeps): Promise<void> {
   const { runtime } = deps;
   if (!runtime) return;
   await rediscover(runtime);
-  if (!(await renewPidashAgentIfAllowed(deps))) throw new Error("The Pi Dash Agent needs a new sign-in.");
+  if (!(await renewPidashAgentIfAllowed(deps))) throw new Error("The Open Dash Agent needs a new sign-in.");
 }
 
 /** The engine runner this computer has for a project, if any. */
@@ -566,7 +568,7 @@ export async function turnOnPidashAgentForProject(
   input: { workspaceSlug: string; project: string; workingDir?: string | undefined } & RuntimeDeps
 ): Promise<DaemonPidashAgentRunner | DaemonLocalRunner> {
   const { runtime, workspaceSlug, project, workingDir } = input;
-  if (!runtime) throw new Error("Pi Dash is not available on this build.");
+  if (!runtime) throw new Error("Open Dash is not available on this build.");
   await ensureDaemon(workspaceSlug, input);
   const existing = await localPidashAgentRunner(runtime, workspaceSlug, project);
   if (existing) return existing;

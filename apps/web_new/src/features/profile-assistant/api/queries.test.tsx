@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI-assistant reads (parity/specs/profile.md §10): each hook calls its own
 // own-record endpoint, caches under the assistant subtree, and never
 // refetches on focus (PROF-027).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Transport, TransportInit } from "@pidash/api-client";
+import type { Transport, TransportInit } from "@open-dash/api-client";
 import { renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";

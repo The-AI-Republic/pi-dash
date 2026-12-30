@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Cycle option shaping (parity/specs/issues.md §17, ISS-212). Project
@@ -6,7 +6,7 @@
 // assigned cycle stays listed unless the caller excludes it. A No-cycle
 // clear row leads the list when allowed. The list stays thin: full
 // cycle ownership lives in the cycles area.
-import type { CycleList } from "@pidash/api-client";
+import type { CycleList } from "@open-dash/api-client";
 
 /** One cycle row in display order. */
 export interface CycleOption {

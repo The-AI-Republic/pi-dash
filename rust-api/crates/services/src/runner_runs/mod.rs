@@ -99,6 +99,7 @@ pub mod failure_effects;
 pub mod finalization;
 pub mod guards;
 pub mod lifecycle;
+pub mod sample;
 pub mod scheduler_hook;
 pub mod shape;
 pub mod signals;

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Created-vs-resolved shaping (parity/specs/analytics.md §9,
@@ -6,8 +6,8 @@
 // series' keys and legend names, and the series colors per chart
 // scheme. Components pass the result to the shared area wrapper;
 // nothing here touches React or the network.
-import type { ChartScheme } from "@pidash/kit";
-import type { AnalyticsWorkItemsChartPoint } from "@pidash/api-client";
+import type { ChartScheme } from "@open-dash/kit";
+import type { AnalyticsWorkItemsChartPoint } from "@open-dash/api-client";
 
 /** Series key for the resolved (completed) line. */
 export const RESOLVED_SERIES_KEY = "resolved";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The app's one-time notices (design §13), kept in the host's per-account
@@ -16,7 +16,7 @@
 // so a retried migration that records it again shows nothing. The same store
 // remembers each declined "Is this <label>? Replace it" prompt (§4.10).
 
-import { getRunner, updateRunner, type ApiClient, type Runner } from "@pidash/api-client";
+import { getRunner, updateRunner, type ApiClient, type Runner } from "@open-dash/api-client";
 
 import type {
   AgentRuntimeApi,

@@ -63,11 +63,11 @@ async fn default_pod<C: ConnectionTrait>(db: &C, project_id: Uuid) -> Result<Opt
         .await
 }
 
-/// The NULL-state default assignment (`issue.py:288-301`): the default
+/// The NULL-state default assignment (`issue.py:326-340`): the default
 /// state first, else the first non-triage state, both `ORDER BY sequence`.
-/// Predicates are the `State.objects` manager (live + non-triage group)
-/// plus the explicit `~is_triage` filter — `is_triage` is a plain boolean
-/// with no save-sync, so both predicates stay.
+/// Predicates are the `State.objects` manager (live + non-triage group +
+/// non-hidden) plus the explicit `~is_triage` filter — `is_triage` is a
+/// plain boolean with no save-sync, so both predicates stay.
 ///
 /// The two pre-consolidation copies spelled the group guard differently
 /// (`NOT (s."group" = 'triage')` vs `s."group" != 'triage'`); the forms
@@ -84,6 +84,7 @@ async fn default_state_first<C: ConnectionTrait>(
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
         .filter(states::Column::IsTriage.eq(false))
+        .filter(states::Column::IsHidden.eq(false))
         .order_by_asc(states::Column::Sequence)
         .limit(1)
         .select_only()
@@ -104,6 +105,7 @@ async fn default_state_marked<C: ConnectionTrait>(
         .filter(states::Column::DeletedAt.is_null())
         .filter(states::Column::Group.ne("triage"))
         .filter(states::Column::IsTriage.eq(false))
+        .filter(states::Column::IsHidden.eq(false))
         .filter(states::Column::Default.eq(true))
         .order_by_asc(states::Column::Sequence)
         .limit(1)
@@ -112,6 +114,21 @@ async fn default_state_marked<C: ConnectionTrait>(
         .into_tuple::<Uuid>()
         .one(db)
         .await
+}
+
+/// The stored `state_id` of the row under save (update legs only): the
+/// DIFF-62 transition check compares it against the incoming state so
+/// `completed_at` moves only when the group changes.
+async fn stored_state<C: ConnectionTrait>(db: &C, issue_id: Uuid) -> Result<Option<Uuid>, DbErr> {
+    use super::issues;
+    use sea_orm::{EntityTrait, QuerySelect};
+    issues::Entity::find_by_id(issue_id)
+        .select_only()
+        .column(issues::Column::StateId)
+        .into_tuple::<Option<Uuid>>()
+        .one(db)
+        .await
+        .map(|row| row.flatten())
 }
 
 /// `self.state` on a save (`issue.py:306`): a forward-FK read, which Django
@@ -223,10 +240,22 @@ impl ActiveModelBehavior for ActiveModel {
         }
 
         // `if self.state is None: <default assignment> else: <completed_at
-        // recompute>` (`issue.py:288-311`). Runs on every save, insert and
-        // update alike. When the id starts `None` the `completed_at` branch
-        // is skipped even if a default state is found — the assembled
-        // value persists, exactly as Django's `if/else` falls.
+        // recompute>` (`issue.py:288-311`). The default leg runs on every
+        // save, insert and update alike: when the id starts `None` the
+        // `completed_at` branch is skipped even if a default state is
+        // found — the assembled value persists, exactly as Django's
+        // `if/else` falls.
+        //
+        // DIFF-62 (old bug fix): Django's `else` arm restamps
+        // `completed_at` from the group on EVERY save, so archiving,
+        // unarchiving or editing an unrelated field of a completed issue
+        // moves its completion date to now. The port keeps the stamp only
+        // across real transitions: on creation the stamp follows the new
+        // group (entering a state from nothing); on update the stored
+        // row's group is compared against the new one — stamp `now` only
+        // when entering `completed`, clear only when leaving it, and
+        // leave the driver's value (the stored stamp on full saves,
+        // unwritten on sparse saves) otherwise.
         match active_opt_uuid(&self.state_id) {
             None => {
                 let default = default_state_marked(db, project_id).await?;
@@ -239,15 +268,48 @@ impl ActiveModelBehavior for ActiveModel {
                 }
             }
             Some(state_id) => {
-                let group = state_group(db, state_id)
-                    .await?
-                    .ok_or_else(|| DbErr::RecordNotFound("state for issue save".to_owned()))?;
-                if group == "completed" {
-                    // `DateTimeWithTimeZone` is `FixedOffset`; the instant
-                    // is the same one the handlers stamp as `Utc`.
-                    self.completed_at = Set(Some(now_micros().into()));
+                if insert {
+                    let group = state_group(db, state_id)
+                        .await?
+                        .ok_or_else(|| DbErr::RecordNotFound("state for issue save".to_owned()))?;
+                    if group == "completed" {
+                        // `DateTimeWithTimeZone` is `FixedOffset`; the instant
+                        // is the same one the handlers stamp as `Utc`.
+                        self.completed_at = Set(Some(now_micros().into()));
+                    } else {
+                        self.completed_at = Set(None);
+                    }
                 } else {
-                    self.completed_at = Set(None);
+                    let issue_id = require_uuid(&self.id, "id")?;
+                    let prior = stored_state(db, issue_id).await?;
+                    if prior != Some(state_id) {
+                        let new_group = state_group(db, state_id).await?.ok_or_else(|| {
+                            DbErr::RecordNotFound("state for issue save".to_owned())
+                        })?;
+                        // A missing (or NULL) prior state counts as
+                        // non-completed: only a real transition out of a
+                        // completed group clears the stamp.
+                        let was_completed = match prior {
+                            Some(old_id) => {
+                                state_group(db, old_id).await?.as_deref() == Some("completed")
+                            }
+                            None => false,
+                        };
+                        if new_group == "completed" && !was_completed {
+                            // `DateTimeWithTimeZone` is `FixedOffset`; the
+                            // instant is the same one the handlers stamp as
+                            // `Utc`.
+                            self.completed_at = Set(Some(now_micros().into()));
+                        } else if new_group != "completed" && was_completed {
+                            self.completed_at = Set(None);
+                        }
+                        // Same-group moves (including
+                        // completed-to-completed) and non-completed
+                        // shuffles leave the driver's `completed_at` alone.
+                    }
+                    // Unchanged state: the driver's value rides through
+                    // untouched (the stored stamp on full saves, `NotSet`
+                    // — unwritten — on sparse saves).
                 }
             }
         }
@@ -360,14 +422,16 @@ mod tests {
             "default pod shape: {sql}"
         );
 
-        // DEFAULT_STATE_*_SQL: live + non-triage group + non-triage flag,
-        // least sequence first; marked-default adds the default column.
+        // DEFAULT_STATE_*_SQL: live + non-triage group + non-hidden +
+        // non-triage flag, least sequence first; marked-default adds the
+        // default column.
         for marked in [false, true] {
             let query = states::Entity::find()
                 .filter(states::Column::ProjectId.eq(Uuid::nil()))
                 .filter(states::Column::DeletedAt.is_null())
                 .filter(states::Column::Group.ne("triage"))
-                .filter(states::Column::IsTriage.eq(false));
+                .filter(states::Column::IsTriage.eq(false))
+                .filter(states::Column::IsHidden.eq(false));
             let query = if marked {
                 query.filter(states::Column::Default.eq(true))
             } else {
@@ -383,6 +447,7 @@ mod tests {
             assert!(
                 sql.contains("\"states\".\"group\" <> 'triage'")
                     && sql.contains("\"states\".\"is_triage\" = FALSE")
+                    && sql.contains("\"states\".\"is_hidden\" = FALSE")
                     && sql.contains("ORDER BY \"states\".\"sequence\" ASC"),
                 "default state shape (marked={marked}): {sql}"
             );

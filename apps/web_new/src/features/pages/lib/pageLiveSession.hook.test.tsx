@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Collaboration session hook (parity/specs/pages.md §8.4, PAGE-067): the
@@ -25,8 +25,8 @@ vi.mock("../../../shared/shell/toaster.js", () => ({
   notifyError: shell.notifyError,
 }));
 
-vi.mock("@pidash/api-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@pidash/api-client")>()),
+vi.mock("@open-dash/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@open-dash/api-client")>()),
   getPageDescriptionBinary: contracts.getPageDescriptionBinary,
 }));
 

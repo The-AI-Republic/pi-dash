@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project access wall (AUTH-024, parity/specs/modules.md §8.1, §10.3,
@@ -11,7 +11,7 @@
 // action; the copy and the focus handling stay here so the wall cannot
 // drift into two shapes.
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { authStepInputProps } from "../focus.js";

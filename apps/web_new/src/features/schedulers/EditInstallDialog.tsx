@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edit one project install (parity/specs/agents.md §3, AGT-010). The same
@@ -8,8 +8,8 @@
 // the stored binding, saves the whole set in one PATCH, and leaves itself
 // open with a notice when the server refuses, so nothing typed is lost.
 
-import type { SchedulerBinding } from "@pidash/api-client";
-import { Button, Dialog } from "@pidash/kit";
+import type { SchedulerBinding } from "@open-dash/api-client";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { DEFAULT_TZID, isoToLocalStart, localStartToIso, type ScheduleValue } from "./schedule.js";

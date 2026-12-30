@@ -73,7 +73,7 @@ impl MachineControl {
     /// With no live token left the session waits until a sign-in adds one
     /// (`CredentialsReload`) instead of ending. Only a revoked dev machine
     /// ends it.
-    pub async fn run(self) {
+    pub async fn run(mut self) {
         let shutdown = self.daemon_state.shutdown_notified();
         let shutdown_fut = shutdown.notified();
         tokio::pin!(shutdown_fut);
@@ -94,6 +94,9 @@ impl MachineControl {
         let mut poll_backoff = Backoff::poll();
 
         loop {
+            if let Some(current_id) = self.spawn_ctx.dev_machine_id() {
+                self.dev_machine_id = current_id;
+            }
             let token_change = tokens_changed.notified();
             tokio::pin!(token_change);
             let Some((workspace, token)) = tokens.session_candidates().into_iter().next() else {
@@ -130,6 +133,14 @@ impl MachineControl {
                     );
                     resp.session_id
                 }
+                Err(TransportError::DevMachineMerged {
+                    dev_machine_id: survivor,
+                }) => {
+                    self.adopt_merged_id(survivor);
+                    open_backoff.reset();
+                    poll_backoff.reset();
+                    continue;
+                }
                 Err(e) if is_token_fatal(&e) => {
                     tokens.mark_fatal(
                         client.machine_token(),
@@ -164,6 +175,15 @@ impl MachineControl {
 
             let mut acks: Vec<String> = Vec::new();
             'poll: loop {
+                if self
+                    .spawn_ctx
+                    .dev_machine_id()
+                    .is_some_and(|id| id != self.dev_machine_id)
+                {
+                    open_backoff.reset();
+                    poll_backoff.reset();
+                    break 'poll;
+                }
                 let polled = tokio::select! {
                     biased;
                     _ = &mut shutdown_fut => {
@@ -193,6 +213,14 @@ impl MachineControl {
                             }
                             self.handle_message(&client, msg).await;
                         }
+                    }
+                    Err(TransportError::DevMachineMerged {
+                        dev_machine_id: survivor,
+                    }) => {
+                        self.adopt_merged_id(survivor);
+                        open_backoff.reset();
+                        poll_backoff.reset();
+                        break 'poll;
                     }
                     Err(TransportError::SessionEvicted { reason }) => {
                         tracing::info!("machine session evicted ({reason}); reopening");
@@ -229,6 +257,28 @@ impl MachineControl {
                     }
                 }
             }
+        }
+    }
+
+    /// Switch to the surviving dev machine id returned by a `409
+    /// dev_machine_merged` answer and persist it to `config.toml` before
+    /// reconnecting (OPENDASH-516).
+    fn adopt_merged_id(&mut self, survivor: Uuid) {
+        let old = self.dev_machine_id;
+        tracing::info!(
+            old_dev_machine_id = %old,
+            new_dev_machine_id = %survivor,
+            "dev machine was merged; switching to surviving id and reconnecting"
+        );
+        self.dev_machine_id = survivor;
+        self.spawn_ctx.set_dev_machine_id(survivor);
+        if let Err(err) =
+            crate::cli::runner_ops::set_dev_machine_id(&self.spawn_ctx.paths, survivor)
+        {
+            tracing::warn!(
+                new_dev_machine_id = %survivor,
+                "failed to persist merged dev_machine_id to config.toml: {err:#}"
+            );
         }
     }
 
@@ -411,6 +461,10 @@ impl MachineControl {
         )
         .await
         .map_err(|e| anyhow::anyhow!("cloud registration failed: {e}"))?;
+        if let Some(resolved_id) = resp.dev_machine_id.filter(|id| *id != self.dev_machine_id) {
+            self.spawn_ctx.set_dev_machine_id(resolved_id);
+            let _ = crate::cli::runner_ops::set_dev_machine_id(&self.spawn_ctx.paths, resolved_id);
+        }
 
         // 2. Persist the `[[runner]]` block. The runner gets one exclusive
         //    working directory: the caller's `working_dir` when supplied;
@@ -592,7 +646,7 @@ fn command_token(
     }
     tokens.token_for(Some(workspace_slug)).ok_or_else(|| {
         anyhow::anyhow!(
-            "workspace {workspace_slug:?} is not signed in on this machine — run `pidash auth login --workspace {workspace_slug}` on it"
+            "workspace {workspace_slug:?} is not signed in on this machine — run `opendash auth login --workspace {workspace_slug}` on it"
         )
     })
 }
@@ -673,8 +727,10 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: OpenClawSection::default(),
             grok: GrokSection::default(),
+            antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         };
         let mut cfg = Config {
             version: 2,
@@ -712,8 +768,10 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: OpenClawSection::default(),
             grok: GrokSection::default(),
+            antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         };
         let cfg = Config {
             version: 2,
@@ -785,6 +843,10 @@ mod tests {
         );
         assert_eq!(parse_agent_kind("open-claw").unwrap(), AgentKind::OpenClaw);
         assert_eq!(parse_agent_kind("grok").unwrap(), AgentKind::Grok);
+        assert_eq!(
+            parse_agent_kind("antigravity").unwrap(),
+            AgentKind::Antigravity
+        );
         assert_eq!(parse_agent_kind("muse-code").unwrap(), AgentKind::MuseCode);
         assert_eq!(parse_agent_kind("").unwrap(), AgentKind::default());
         assert!(parse_agent_kind("skynet").is_err());
@@ -1310,6 +1372,7 @@ mod tests {
             machine_token: None,
             machine_token_minted: false,
             created: None,
+            dev_machine_id: None,
         };
         apply_enroll_response(
             &paths,
@@ -1338,5 +1401,135 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn machine_control_switches_dev_machine_id_and_reconnects_on_409_merged() {
+        use crate::pidash_agent::test_server::{self, Handler};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("config"),
+            data_dir: tmp.path().join("data"),
+            runtime_dir: tmp.path().join("runtime"),
+            machine_context_dir: tmp.path().join("config"),
+        };
+        paths.ensure().unwrap();
+        let old_id = Uuid::new_v4();
+        let survivor_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+        let reconnected = Arc::new(AtomicBool::new(false));
+        let reconnected_flag = reconnected.clone();
+        let daemon_state = StateHandle::new(crate::config::schema::Config {
+            version: 2,
+            daemon: crate::config::schema::DaemonConfig {
+                cloud_url: "http://127.0.0.1:1".into(),
+                dev_machine_id: Some(old_id),
+                ..Default::default()
+            },
+            runners: vec![],
+            cli: None,
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        });
+        let shutdown_trigger = daemon_state.clone();
+
+        let old_path = format!("/api/v1/runner/dev-machines/{old_id}/sessions/");
+        let survivor_path = format!("/api/v1/runner/dev-machines/{survivor_id}/sessions/");
+        let survivor_poll =
+            format!("/api/v1/runner/dev-machines/{survivor_id}/sessions/{session_id}/poll");
+
+        let handler: Handler = Arc::new(move |req| {
+            if req.path == old_path {
+                // Verify fingerprint is well-formed when present on this host.
+                if let Some(fp) = req
+                    .json()
+                    .get("machine_fingerprint")
+                    .and_then(|v| v.as_str())
+                {
+                    assert_eq!(fp.len(), 64);
+                    assert!(fp.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+                }
+                return (
+                    409,
+                    serde_json::json!({
+                        "error": "dev_machine_merged",
+                        "dev_machine_id": survivor_id,
+                    })
+                    .to_string(),
+                );
+            }
+            if req.path == survivor_path {
+                reconnected_flag.store(true, Ordering::SeqCst);
+                return (
+                    201,
+                    serde_json::json!({
+                        "session_id": session_id,
+                        "welcome": {
+                            "type": "welcome",
+                            "dev_machine_id": survivor_id,
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            if req.path == survivor_poll {
+                shutdown_trigger.shutdown();
+                return (
+                    200,
+                    serde_json::json!({
+                        "messages": [],
+                        "server_time": "2026-12-28T00:00:00Z",
+                        "long_poll_interval_secs": 1
+                    })
+                    .to_string(),
+                );
+            }
+            (204, String::new())
+        });
+        let server = test_server::start(handler).await;
+        let cfg = crate::config::schema::Config {
+            version: 2,
+            daemon: crate::config::schema::DaemonConfig {
+                cloud_url: server.url.clone(),
+                dev_machine_id: Some(old_id),
+                ..Default::default()
+            },
+            runners: vec![],
+            cli: Some(CliSection {
+                token: Some("mt_acme".into()),
+                workspace_slug: Some("acme".into()),
+                ..Default::default()
+            }),
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        };
+        crate::config::file::write_config(&paths, &cfg).unwrap();
+
+        let tokens = WorkspaceTokens::from_cli(cfg.cli.as_ref());
+        let transport = SharedHttpTransport::new(server.url.clone()).unwrap();
+        let spawn_ctx = RunnerSpawnCtx::for_tests_with_daemon(
+            Some(transport.clone()),
+            tokens,
+            &paths,
+            cfg.daemon.clone(),
+            &[],
+        );
+        let control = MachineControl::new(transport, old_id, spawn_ctx.clone(), daemon_state);
+        tokio::time::timeout(std::time::Duration::from_secs(5), control.run())
+            .await
+            .expect("machine control should reconnect and exit on shutdown");
+
+        assert!(
+            reconnected.load(Ordering::SeqCst),
+            "daemon must reconnect to the survivor dev_machine_id"
+        );
+        assert_eq!(spawn_ctx.dev_machine_id(), Some(survivor_id));
+        let persisted = crate::config::file::load_config(&paths).unwrap();
+        assert_eq!(persisted.daemon.dev_machine_id, Some(survivor_id));
     }
 }

@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Registration entry for the upkeep tab (parity/specs/profile.md §5 seam,
 // §11). Loading the page on demand keeps the shell's chunk free of the
 // upkeep queries and their optimistic helpers.
 
-import { Skeleton } from "@pidash/kit";
+import { Skeleton } from "@open-dash/kit";
 import * as React from "react";
 
 const LazyUpkeepSettingsPage = React.lazy(() =>

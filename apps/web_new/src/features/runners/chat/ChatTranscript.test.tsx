@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Transcript (NEWFRONT-549 RUN-026, streaming NEWFRONT-551 RUN-029): saved
 // and streamed rows in order, the person's turn on the trailing edge,
 // assistant prose rendered as markdown, a never-blank streaming bubble,
 // and the live activity strip beneath the rows.
-import type { ChatMessage } from "@pidash/api-client";
+import type { ChatMessage } from "@open-dash/api-client";
 import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it } from "vitest";

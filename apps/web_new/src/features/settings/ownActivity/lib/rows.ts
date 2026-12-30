@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Own-history row model (parity/specs/profile.md §7, PROF-019). The feed
@@ -8,7 +8,7 @@
 // Rows the server no longer can name (a deleted item, a deleted project)
 // still render: they keep the change verb and drop the link.
 
-import type { IssueActivity } from "@pidash/api-client";
+import type { IssueActivity } from "@open-dash/api-client";
 
 /** One rendered row of the own-activity feed. */
 export interface OwnActivityRow {

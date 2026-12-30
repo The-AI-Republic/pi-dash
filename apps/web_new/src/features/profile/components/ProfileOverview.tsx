@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Summary tab (parity/specs/profile.md §1, PROF-003/004/005). Three count
@@ -9,8 +9,8 @@
 // member has no assigned work; recent activity closes the page, with a
 // compact empty illustration when the feed is quiet.
 
-import type { IssueActivity, UserProfileStats } from "@pidash/api-client";
-import { Skeleton } from "@pidash/kit";
+import type { IssueActivity, UserProfileStats } from "@open-dash/api-client";
+import { Skeleton } from "@open-dash/kit";
 import { Activity, CircleSlash } from "lucide-react";
 import * as React from "react";
 

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Drag resolution and ordering arithmetic for the States tab
@@ -9,7 +9,7 @@
 // row's neighbours so the list lands between them without a rewrite of
 // the whole group. Pure: the view only measures and commits.
 
-import type { State } from "@pidash/api-client";
+import type { State } from "@open-dash/api-client";
 import { compareStateSequence, isWorkflowGroup, type WorkflowGroup } from "./groups.js";
 
 /** Distance appended past the tail (and used at an empty edge). */

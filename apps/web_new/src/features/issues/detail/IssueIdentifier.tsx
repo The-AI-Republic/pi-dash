@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Work-item identifier for the detail header (parity/specs/issues.md §13,
 // ISS-163). Renders the short code plus sequence as one click-to-copy
 // control with a tooltip and a toast. The copyable id is all the community
 // build shows; a cloud build mounts its type badge beside it (ISS-235).
-import { Tooltip } from "@pidash/kit";
+import { Tooltip } from "@open-dash/kit";
 import * as React from "react";
 
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

@@ -1,4 +1,4 @@
-# 02 — Pi Dash Cloud Quickstart
+# 02 — Open Dash Cloud Quickstart
 
 ## 1. Sign up
 
@@ -53,7 +53,7 @@ pidash status
 
 ## 6. Run your first work item
 
-1. In Pi Dash, **Work items → + Create work item**.
+1. In Open Dash, **Work items → + Create work item**.
 2. Write a specific title + description + acceptance criteria.
 3. Click **Run agent**.
 4. Watch in the work item's **Run** panel or `pidash tui`.

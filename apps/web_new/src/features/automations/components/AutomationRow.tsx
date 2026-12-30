@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One idle-automation row (parity/specs/agents.md §8, AGT-034/035).
@@ -7,7 +7,7 @@
 // supplies. Callers own the write, so a refused update leaves the row
 // exactly as the server last stored it.
 
-import { Switch } from "@pidash/kit";
+import { Switch } from "@open-dash/kit";
 import * as React from "react";
 
 export interface AutomationRowProps {

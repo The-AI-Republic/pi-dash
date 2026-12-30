@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The editable body's transient surfaces (parity/specs/pages.md
@@ -9,7 +9,7 @@
 
 import * as React from "react";
 
-import { searchMentionPeople } from "@pidash/api-client";
+import { searchMentionPeople } from "@open-dash/api-client";
 import { getAppClient } from "../../../core/api/client.js";
 import { edition } from "../../../core/edition/index.js";
 import type { PageEditorHandle, PageHoveredBlock, PageTextRange } from "../lib/pageEditorAdapter.js";

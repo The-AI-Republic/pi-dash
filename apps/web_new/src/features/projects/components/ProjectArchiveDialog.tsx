@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project archive/restore dialog (SHELL-037; written from
@@ -8,7 +8,7 @@
 // the list; a refused write toasts and keeps the dialog open. The
 // list cards and the future settings danger zone share this
 // component.
-import { Button, Dialog } from "@pidash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { useArchiveProject, useRestoreProject } from "../api/mutations.js";

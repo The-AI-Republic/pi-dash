@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Admin query subtree (parity/specs/admin.md §0.3): server data for the
@@ -26,7 +26,7 @@ import {
   type AdminWorkspaceListResponse,
   type ApiClient,
   type InstanceConfigurationList,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 export const adminKeys = {
   root: ["admin"],

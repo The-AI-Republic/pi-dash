@@ -1,11 +1,11 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pure rules for the install flows (parity/specs/agents.md §2, AGT-006,
 // AGT-008, AGT-009): which definitions a project may install, how a set
 // of per-target writes partitions, and the first failure worth quoting.
 
-import type { Scheduler } from "@pidash/api-client";
+import type { Scheduler } from "@open-dash/api-client";
 
 /** Enabled definitions this project has not installed yet, list order kept. */
 export function eligibleDefinitions(

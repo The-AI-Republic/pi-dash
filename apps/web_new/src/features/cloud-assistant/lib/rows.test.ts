@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Connection row model (CLOUD-032–034): titles per kind, markers, which
@@ -6,7 +6,7 @@
 // stale session must still show with its notice.
 import { describe, expect, it } from "vitest";
 
-import type { AssistantConnectionList, AssistantConnectionListItem } from "@pidash/api-client";
+import type { AssistantConnectionList, AssistantConnectionListItem } from "@open-dash/api-client";
 
 import {
   BUILTIN_CODEX_MODELS,

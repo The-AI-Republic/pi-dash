@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Writes behind the members page (parity/specs/workspace-settings.md
@@ -22,7 +22,7 @@ import {
   updateWorkspaceMemberRole,
   withdrawWorkspaceInvite,
   type WorkspaceInvitee,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../../shared/shell/index.js";

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The board's content area (SPC-023–026). One wrapper owns the empty test so
@@ -7,14 +7,14 @@
 // navbar above stays live, so the visitor can still switch layouts or undo a
 // filter that emptied the board.
 
-import { EmptyState } from "@pidash/kit";
+import { EmptyState } from "@open-dash/kit";
 import type {
   ApiClient,
   SpaceBoardIssue,
   SpaceBoardIssuePage,
   SpaceBoardLabel,
   SpaceBoardState,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 import * as React from "react";
 
 import { SPACE_LANDING_HREF, type SpaceBoardFilters, type SpaceLayout } from "../lib/address.js";

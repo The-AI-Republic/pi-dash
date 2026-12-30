@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // OpenHub model picker (NEWPIDASH-303). A compact dropdown that lives in
@@ -17,11 +17,11 @@
 // gates its pending branch on that read, so a mount-time refetch here
 // would flip the host back to its spinner, unmount the picker, and loop.
 
-import { cn } from "@pidash/kit";
+import { cn } from "@open-dash/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
-import type { LlmConfig } from "@pidash/api-client";
+import type { LlmConfig } from "@open-dash/api-client";
 
 import {
   actionFailureDetail,

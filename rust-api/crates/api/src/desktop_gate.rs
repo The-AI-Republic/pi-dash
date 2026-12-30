@@ -73,13 +73,10 @@ pub struct CePidashAgentPidashAgentDesktopRequestGate;
 
 impl PidashAgentDesktopRequestGate for CePidashAgentPidashAgentDesktopRequestGate {
     fn is_desktop(&self, credential: &PidashAgentDesktopCredential) -> bool {
+        use pidash_auth::permissions::desktop::desktop_session_value;
         use pidash_auth::permissions::desktop::DesktopGate;
         use pidash_auth::permissions::desktop::SessionDesktopGate;
-        use pidash_auth::permissions::desktop::DESKTOP_SESSION_KEY;
-        let value = credential
-            .session
-            .and_then(|data| data.get(DESKTOP_SESSION_KEY))
-            .and_then(Value::as_str);
+        let value = credential.session.and_then(desktop_session_value);
         SessionDesktopGate.is_desktop(true, value)
     }
 }

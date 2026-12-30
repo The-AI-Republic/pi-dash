@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics table foundation (parity/specs/analytics.md §§11, 12,
@@ -6,7 +6,7 @@
 // first-column live filter, fixed-noun count labels, and the two
 // table column builders. Components render these; nothing here touches
 // React, the router, or the network.
-import type { AnalyticsCustomChartRow, AnalyticsStatsRow, AnalyticsXAxis, Project } from "@pidash/api-client";
+import type { AnalyticsCustomChartRow, AnalyticsStatsRow, AnalyticsXAxis, Project } from "@open-dash/api-client";
 
 import { customAxisLabel } from "./customAxes.js";
 import { selectCustomBarLabel, selectCustomSegmentLabel } from "./customChart.js";

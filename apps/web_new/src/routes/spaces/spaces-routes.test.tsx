@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-import { createClient, type Transport } from "@pidash/api-client";
+import { createClient, type Transport } from "@open-dash/api-client";
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -80,7 +80,7 @@ const instance = {
     created_by: null,
     updated_by: null,
     deleted_at: null,
-    instance_name: "Pi Dash",
+    instance_name: "Open Dash",
     whitelist_emails: null,
     instance_id: "instance-1",
     current_version: "1.0.0",
@@ -226,7 +226,7 @@ describe("spaces route tree", () => {
   it("claims noindex with the landing title at the public root", async () => {
     renderSpace("/spaces/");
     await screen.findByTestId("space-landing");
-    await waitFor(() => expect(document.title).toBe("Pi Dash — Public boards"));
+    await waitFor(() => expect(document.title).toBe("Open Dash — Public boards"));
     expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   });
 

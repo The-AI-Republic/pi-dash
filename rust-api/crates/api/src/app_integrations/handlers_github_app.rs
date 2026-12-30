@@ -1437,7 +1437,7 @@ async fn get_or_create_workspace_integration(
                 provider: Set("github".to_owned()),
                 network: Set(1_i32),
                 description: Set(
-                    serde_json::json!({"summary": "Mirror GitHub issues into Pi Dash projects."}),
+                    serde_json::json!({"summary": "Mirror GitHub issues into Open Dash projects."}),
                 ),
                 author: Set(String::new()),
                 webhook_url: Set(String::new()),

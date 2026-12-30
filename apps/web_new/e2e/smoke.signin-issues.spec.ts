@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Smoke: sign-in → issue list → palette → sign-out (NEWFRONT-17). Runs
@@ -20,7 +20,7 @@ test.describe("sign-in to issue list", () => {
   test.skip(!enabled, "needs PIDASH_E2E_BASE_URL/EMAIL/PASSWORD/WORKSPACE/PROJECT_ID");
   test("signs in, lists issues, opens the palette, signs out", async ({ page }) => {
     await page.goto("/sign-in");
-    await expect(page.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Open Dash" })).toBeVisible();
 
     await page.getByLabel("Work email").fill(EMAIL);
     await page.getByRole("button", { name: "Continue" }).click();
@@ -41,6 +41,6 @@ test.describe("sign-in to issue list", () => {
     await page.getByLabel("Filter commands").fill("sign out");
     await page.getByRole("option", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/sign-in/);
-    await expect(page.getByRole("heading", { name: "Sign in to Pi Dash" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Open Dash" })).toBeVisible();
   });
 });

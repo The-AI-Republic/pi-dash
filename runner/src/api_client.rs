@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -22,6 +22,11 @@ pub const EXIT_AUTH: i32 = 3;
 pub const EXIT_NOT_FOUND: i32 = 4;
 pub const EXIT_SERVER: i32 = 5;
 pub const EXIT_THROTTLED: i32 = 6;
+/// The write was committed (the server confirmed it with a success response)
+/// but the CLI could not produce the output asked for — today, `issue create
+/// --output id` when the new item's identifier cannot be determined. Distinct
+/// from `EXIT_SERVER` so retry logic can stop without risking a duplicate.
+pub const EXIT_COMMITTED_INCOMPLETE: i32 = 7;
 pub const EXIT_UNKNOWN: i32 = 1;
 
 /// Error type that remembers a suggested process exit code.
@@ -35,6 +40,10 @@ pub struct CliError {
     /// Optional upstream body (already trimmed) — surfaced in the stderr JSON
     /// so agents can inspect the server's error detail without a second call.
     pub detail: Option<String>,
+    /// HTTP status that produced this error, when it came from a response
+    /// (NEWPIDASH-320 §6.1: the workpad caller matches on 412 to print
+    /// the re-read-and-retry instruction).
+    pub status: Option<u16>,
 }
 
 impl CliError {
@@ -43,11 +52,17 @@ impl CliError {
             exit_code,
             message: message.into(),
             detail: None,
+            status: None,
         }
     }
 
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = Some(status);
         self
     }
 }
@@ -63,7 +78,7 @@ impl std::error::Error for CliError {}
 /// Runtime configuration the CRUD subcommands need to talk to the cloud.
 ///
 /// **Resolution order** (see `CliEnv::resolve`):
-///   1. The runner config file at `~/.config/pidash/config.toml`.
+///   1. The runner config file at `~/.config/opendash/config.toml`.
 ///      `api_url` ← `[daemon].cloud_url`,
 ///      `workspace_slug` ← `[cli].workspace_slug` (falling back to the
 ///      primary `[[runner]].workspace_slug` for old configs),
@@ -100,8 +115,23 @@ pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 /// current `AgentRun` id. See `util::shell::RunEnv`.
 pub const RUN_ID_ENV: &str = "PIDASH_RUN_ID";
 
+/// Environment variable the daemon sets on the agent process with the
+/// agent's display name plus model (NEWPIDASH-320 §6.3), e.g.
+/// `Claude Code (claude-opus-4-8)`. `comment add` and `run finish`
+/// default `--as-agent` from it.
+pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
+
 fn run_id_from_env() -> Option<String> {
     std::env::var(RUN_ID_ENV)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// The daemon-exported agent name, if this process runs inside an agent
+/// run. Explicit flags always win over this default.
+pub fn agent_name_from_env() -> Option<String> {
+    std::env::var(AGENT_NAME_ENV)
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -181,7 +211,7 @@ impl CliEnv {
                 // rather than the generic "set this field" wording.
                 CliError::new(
                     EXIT_INVALID,
-                    "not logged in: run `pidash auth login` to authenticate this host, \
+                    "not logged in: run `opendash auth login` to authenticate this host, \
                      or export PIDASH_TOKEN for one-off scripted use",
                 )
             })?;
@@ -257,7 +287,7 @@ impl ApiClient {
     }
 
     /// POST a multipart/form-data upload to an **absolute** URL (not under
-    /// `/api/v1/`), sending no Pi Dash credentials.
+    /// `/api/v1/`), sending no Open Dash credentials.
     ///
     /// This is the S3/MinIO presigned-POST step of an asset upload: the
     /// `fields` returned by the asset endpoint are appended first, then the
@@ -366,7 +396,7 @@ impl ApiClient {
 
 fn map_error_status(status: StatusCode, body: String) -> CliError {
     let exit_code = match status.as_u16() {
-        400 | 409 | 422 => EXIT_INVALID,
+        400 | 409 | 412 | 422 => EXIT_INVALID,
         401 | 403 => EXIT_AUTH,
         404 => EXIT_NOT_FOUND,
         429 => EXIT_THROTTLED,
@@ -378,6 +408,7 @@ fn map_error_status(status: StatusCode, body: String) -> CliError {
     // fixes, and agent process reports quote this string as evidence.
     let msg = match status.as_u16() {
         400 | 409 | 422 => "invalid request",
+        412 => "precondition failed",
         401 => "authentication failed",
         403 => "permission denied",
         404 => "not found",
@@ -389,10 +420,12 @@ fn map_error_status(status: StatusCode, body: String) -> CliError {
         Some(reason) => format!("HTTP {status}: {msg}: {reason}"),
         None => format!("HTTP {status}: {msg}"),
     };
-    CliError::new(exit_code, message).with_detail(body)
+    CliError::new(exit_code, message)
+        .with_detail(body)
+        .with_status(status.as_u16())
 }
 
-/// Pull the human-readable reason out of a Pi Dash error body so it lands in
+/// Pull the human-readable reason out of an Open Dash error body so it lands in
 /// the message an operator actually reads, not just the stderr `detail` blob.
 ///
 /// The cloud answers with two shapes: DRF's `{"detail": "..."}` (e.g. the
@@ -477,8 +510,10 @@ mod resolve_tests {
                 cursor_agent: CursorAgentSection::default(),
                 openclaw: Default::default(),
                 grok: Default::default(),
+                antigravity: Default::default(),
                 muse_code: Default::default(),
                 approval_policy: ApprovalPolicySection::default(),
+                pull_requests: Default::default(),
             }],
             cli: Some(CliSection {
                 token: Some(token.into()),

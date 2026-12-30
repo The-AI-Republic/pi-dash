@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Inline approval request above the composer (NEWFRONT-553, RUN-034;
@@ -10,7 +10,7 @@
 
 import * as React from "react";
 
-import { Button } from "@pidash/kit";
+import { Button } from "@open-dash/kit";
 
 import { APPROVAL_KIND_TEXT, approvalTarget, type PendingApproval } from "./approvalCopy.js";
 

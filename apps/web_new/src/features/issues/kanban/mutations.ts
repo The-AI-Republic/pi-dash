@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Board card writes (parity/specs/issues.md §5, ISS-037–039). One drop
@@ -9,7 +9,7 @@
 // write rolls the paint back, notifies, and re-reads the entity's lists.
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { addIssueToCycle, removeIssueFromCycle, setIssueModules, updateIssue } from "@pidash/api-client";
+import { addIssueToCycle, removeIssueFromCycle, setIssueModules, updateIssue } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { rollbackSnapshots, snapshotQueries } from "../../../core/query/optimistic.js";

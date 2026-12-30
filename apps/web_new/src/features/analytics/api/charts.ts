@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Analytics chart reads (parity/specs/analytics.md §16.2, ANL-006,
@@ -17,7 +17,7 @@ import {
   type AnalyticsXAxis,
   type AnalyticsYAxis,
   type ApiClient,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { normalizeAnalyticsScope } from "../lib/scope.js";

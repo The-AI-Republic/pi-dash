@@ -148,6 +148,22 @@
                                 Source='$(var.CargoTargetBinDir)\pidash.exe'
                                 KeyPath='yes'/>
                         </Component>
+                        <!--
+                          The `opendash` command (design §5 "P2, rev 5"): the
+                          runner package's second binary, built beside
+                          pidash.exe, so the pidash MSI installs the same two
+                          commands as the pidash archive. The component and
+                          file Ids are those of the rev-4 alias copy it
+                          replaces, so an upgrade swaps the file in place.
+                        -->
+                        <Component Id='aliasExe' Guid='*'>
+                            <File
+                                Id='aliasExeFile'
+                                Name='opendash.exe'
+                                DiskId='1'
+                                Source='$(var.CargoTargetBinDir)\opendash.exe'
+                                KeyPath='yes'/>
+                        </Component>
 
                         <!--
                           Sign-in helper invoked by the ExitDialog checkbox.
@@ -284,6 +300,7 @@
             <!--<ComponentRef Id='License'/>-->
 
             <ComponentRef Id='binary0'/>
+            <ComponentRef Id='aliasExe'/>
             <ComponentRef Id='engineBinary'/>
             <ComponentRef Id='engineCommandRunner'/>
             <ComponentRef Id='engineSandboxSetup'/>

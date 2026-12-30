@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Bulk-invite form rules (parity/specs/workspace-settings.md §10,
@@ -8,7 +8,7 @@
 // An empty list gets one fresh row back, never a dialog with nothing to
 // fill in.
 
-import type { WorkspaceInvitee } from "@pidash/api-client";
+import type { WorkspaceInvitee } from "@open-dash/api-client";
 
 import { DEFAULT_INVITE_ROLE } from "./roles.js";
 

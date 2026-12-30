@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The two built-in idle-automation rows
@@ -8,7 +8,7 @@
 // on only when its stored delay is positive, and the project row is
 // always present by then (the page waits for it).
 
-import type { ProjectDetails, State } from "@pidash/api-client";
+import type { ProjectDetails, State } from "@open-dash/api-client";
 import { PackageCheck, PackageMinus } from "lucide-react";
 import * as React from "react";
 

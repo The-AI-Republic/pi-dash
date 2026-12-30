@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Page block nodes (parity/specs/pages.md §6.1–§6.4, PAGE-037–044).
@@ -7,7 +7,7 @@
 // in their own dynamic loader so Tiptap and ProseMirror stay out of the
 // eager closure; each node changes only parse/render, never app data.
 
-import { UpgradePill } from "@pidash/kit";
+import { UpgradePill } from "@open-dash/kit";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 

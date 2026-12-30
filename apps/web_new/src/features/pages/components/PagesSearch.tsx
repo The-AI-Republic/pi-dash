@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Pages title search (parity/specs/pages.md §3.2, PAGE-003). Collapsed
@@ -6,7 +6,7 @@
 // clears non-empty text and only collapses on the next press. Clicking
 // outside collapses an empty control and leaves a filled one open.
 
-import { IconButton } from "@pidash/kit";
+import { IconButton } from "@open-dash/kit";
 import { Search, X } from "lucide-react";
 import * as React from "react";
 

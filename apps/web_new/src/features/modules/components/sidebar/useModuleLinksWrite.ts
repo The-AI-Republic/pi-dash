@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Module link writes for the sidebar's links section
@@ -21,7 +21,7 @@ import {
   type ModuleDetail,
   type ModuleLink,
   type ModuleLinkInput,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { notifyError, notifySuccess } from "../../../../shared/shell/index.js";
 import { moduleKeys } from "../../api/keys.js";

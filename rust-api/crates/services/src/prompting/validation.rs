@@ -38,7 +38,7 @@
 //! deliberately cannot see the locked Cloud tables — observed Python
 //! behavior, ported as-is.
 
-use super::{composer, recipes, registry, renderer, work_types};
+use super::{cli, composer, recipes, registry, renderer, work_types};
 
 /// Mirrors `registry::MAX_SECTION_BODY_LENGTH` — restated for the
 /// validator's own error message (`validation.py:33-35`).
@@ -69,6 +69,9 @@ impl OverrideValidationError {
 /// (`validation.py:42-220`). `kind` lands in `run.kind`, as in Python.
 fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
     if populated {
+        // The populated sample carries an agent's finishing comment too,
+        // so the size-budget test sees a realistic thread.
+        let comments_section = "### Comment 1 — Human: Sample at 2026-01-01\n\nHello.\n\n### Comment 2 — AI Agent: Sample at 2026-01-01\nAgent run: 00000000-0000-0000-0000-000000000003\n\nOpened https://example.com/pr/1 with the sample change.";
         serde_json::json!({
             "issue": {
                 "id": "00000000-0000-0000-0000-000000000001",
@@ -101,6 +104,13 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
             "repo": {
                 "url": "https://example.com/repo.git",
                 "base_branch": "main",
+                "repos": [
+                    {
+                        "url": "https://example.com/repo.git",
+                        "provider": "other",
+                        "base_branch": "main",
+                    },
+                ],
                 "work_branch": "pi-dash/sample-1",
                 "provider": "github",
                 "provider_display_name": "GitHub",
@@ -162,6 +172,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "turn_number": 1,
                 "trigger": "tick",
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -185,9 +196,9 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "interval_seconds": 10800,
                 "interval_human": "3 hours",
             },
-            "comments_section": "### Comment 1 — Human: Sample at 2026-01-01\n\nHello.",
+            "comments_section": comments_section,
             "parent_done_payload": "{\n  \"pr_url\": \"https://example.com/pr/1\"\n}",
-            "workpad_body": "### Path to done\n- **Goal**: sample",
+            "workpad_body": "### Keep in mind\n- PR https://example.com/pr/1, branch `sample-1`; check with `make test`.\n- Open: the empty-input path is untested.\n- The sample service needs `SAMPLE_ENV=dev` locally.\n\n### Log\n- 2026-01-01 in progress: opened the sample PR.",
             "stages": {
                 "agent_decides": true,
                 "review": true,
@@ -197,7 +208,8 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "current_stage_switched_off": false,
                 "final_state": "AI Completed",
             },
-            "handoff": "### Hand-off\n**Produced:** https://example.com/pr/1\n**Acceptance criteria:**\n- The sample works.\n**How to verify:** run the sample.\n**Review focus:** the sample.\n**Next stage:** In Review — a code change.",
+            // Removed by the unified workpad (U2); always empty until cleanup.
+            "handoff": "",
             "stage_history": "- 2026-01-01 In Progress: done — opened the sample PR",
         })
     } else {
@@ -224,6 +236,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
             "repo": {
                 "url": null,
                 "base_branch": null,
+                "repos": [],
                 "work_branch": null,
                 "provider": null,
                 "provider_display_name": "Git provider",
@@ -248,6 +261,7 @@ fn issue_sample(kind: &str, populated: bool) -> serde_json::Value {
                 "turn_number": 1,
                 "trigger": "state_transition",
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -296,6 +310,7 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
                 "attempt": 1,
                 "turn_number": 1,
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -319,6 +334,7 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
                 "attempt": 1,
                 "turn_number": 1,
                 "executor_kind": "local_runner",
+                "rendered_at": "2026-01-01T00:00:00Z",
             },
             "available_tools": [],
             "unavailable_capabilities": [],
@@ -332,13 +348,18 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
 
 /// The (populated, minimal) sample contexts for `kind`
 /// (`validation.py:278-282`). Scheduler kinds get scheduler samples;
-/// every other kind gets issue samples.
+/// every other kind gets issue samples. Each carries the default `cli`
+/// ([`cli::LEGACY_CLI`]), as every composed prompt does.
 pub fn sample_contexts(kind: &str) -> Vec<serde_json::Value> {
-    if kind == recipes::KIND_SCHEDULER {
+    let samples = if kind == recipes::KIND_SCHEDULER {
         vec![scheduler_sample(true), scheduler_sample(false)]
     } else {
         vec![issue_sample(kind, true), issue_sample(kind, false)]
-    }
+    };
+    samples
+        .iter()
+        .map(|sample| cli::with_cli(sample, cli::LEGACY_CLI))
+        .collect()
 }
 
 /// All `(kind, work_type)` compositions containing `section_key`

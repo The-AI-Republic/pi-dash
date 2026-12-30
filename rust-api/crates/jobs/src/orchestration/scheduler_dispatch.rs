@@ -47,7 +47,9 @@ use pidash_services::domain::clock::apply_clock_write;
 use pidash_services::domain::identity::{get_agent_system_user, GetAgentUserError};
 use pidash_services::extensions::AssistantModelSeam;
 use pidash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
-use pidash_services::orchestration::creation::{CreationError, PodView, RenderedTurn, RunView};
+use pidash_services::orchestration::creation::{
+    stamp_run_context, CreationError, PodView, RenderedTurn, RunView,
+};
 use pidash_services::orchestration::dispatch::DispatchError;
 use pidash_services::orchestration::entries::{
     dispatch_scheduler_run as services_dispatch_scheduler_run, BindingView, EntriesError,
@@ -75,6 +77,17 @@ fn db(error: sqlx::Error) -> CreationError {
 
 fn db_err(error: sea_orm::DbErr) -> CreationError {
     CreationError::Db(error.to_string())
+}
+
+/// `SELECT pg_advisory_xact_lock($1)` keyed on `issue_id` for serializing
+/// state-transition follow-ups on one issue (`OPENDASH-513`).
+pub(crate) fn transition_lock_stmt(issue_id: Uuid) -> sea_orm::sea_query::SelectStatement {
+    use pidash_services::orchestration::entries::transition_advisory_lock_key;
+    use sea_orm::sea_query::{Alias, Func, Query};
+    let key = transition_advisory_lock_key(issue_id);
+    Query::select()
+        .expr(Func::cust(Alias::new("pg_advisory_xact_lock")).arg(key))
+        .to_owned()
 }
 
 /// One [`RunView`] over the services `RUN_VIEW_COLUMNS` projection:
@@ -185,6 +198,15 @@ where
                 .map_err(db_err)?
         };
         Ok(row.and_then(|(_, state_id)| state_id))
+    }
+
+    async fn lock_issue_transition(&mut self, issue_id: Uuid) -> Result<(), CreationError> {
+        use sea_orm::ConnectionTrait;
+        let stmt = transition_lock_stmt(issue_id);
+        let statement = sea_orm::DbBackend::Postgres.build(&stmt);
+        let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+        conn.execute(statement).await.map_err(db_err)?;
+        Ok(())
     }
 
     async fn queued_follow_up(&mut self, issue_id: Uuid) -> Result<Option<RunView>, CreationError> {
@@ -557,7 +579,14 @@ where
                 phase_kind: Set(String::new()),
                 // No stamp on scheduler runs (the model default).
                 work_type: Set(String::new()),
-                run_config: Set(serde_json::json!({})),
+                // Runner context (NEWPIDASH-320 §6.3): the scheduler's
+                // project identifier, so the runner defaults PIDASH_PROJECT.
+                run_config: Set(stamp_run_context(
+                    serde_json::json!({}),
+                    None,
+                    Some(&row.project_identifier),
+                    None,
+                )),
                 required_capabilities: Set(serde_json::json!([])),
                 thread_id: Set(String::new()),
                 agent_metadata: Set(serde_json::json!({})),
@@ -609,6 +638,7 @@ where
                     .manifest
                     .map(|manifest| manifest.to_json())
                     .unwrap_or(Value::Null),
+                opendash_text: turn.opendash_text,
             }),
             Err(error) => Err(error.message().to_owned()),
         }
@@ -1133,6 +1163,7 @@ mod tests {
             executor_kind: AgentExecutorKind::RetiredCloudRun,
             error_details: serde_json::json!({}),
             tool_plan: serde_json::json!([]),
+            project_identifier: "FX7".to_owned(),
             now,
         };
         let new_run_id = new_run.id;
@@ -1150,7 +1181,10 @@ mod tests {
         assert_eq!(view.pinned_runner_id, None);
         assert_eq!(view.parent_run_id, None);
         assert_eq!(view.work_item_id, None);
-        assert_eq!(view.run_config, serde_json::json!({}));
+        assert_eq!(
+            view.run_config,
+            serde_json::json!({"project_identifier": "FX7"})
+        );
         assert_eq!(view.tool_plan, serde_json::json!([]));
         assert_eq!(view.error_details, serde_json::json!({}));
         assert_eq!(view.prompt, "");
@@ -1209,6 +1243,21 @@ mod tests {
                 .await
                 .expect("wrong project"),
             None
+        );
+    }
+
+    #[test]
+    fn transition_lock_stmt_renders_advisory_xact_lock() {
+        use pidash_services::orchestration::entries::{
+            transition_advisory_lock_key, TRANSITION_ADVISORY_LOCK_SQL,
+        };
+        use sea_orm::sea_query::PostgresQueryBuilder;
+        let issue_id = Uuid::from_u128(0x513);
+        let (sql, values) = transition_lock_stmt(issue_id).build(PostgresQueryBuilder);
+        assert_eq!(sql, TRANSITION_ADVISORY_LOCK_SQL);
+        assert_eq!(
+            values.0,
+            vec![sea_orm::Value::from(transition_advisory_lock_key(issue_id))]
         );
     }
 }

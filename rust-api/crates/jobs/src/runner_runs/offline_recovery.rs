@@ -685,6 +685,12 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<(), SeamError>> + Send + '_>> {
             panic!("disabled sweep must not publish")
         }
+        fn issue_transition_hook(
+            &self,
+        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        {
+            None
+        }
     }
 
     /// `grace <= 0` disables the sweep (`override_settings` cases in

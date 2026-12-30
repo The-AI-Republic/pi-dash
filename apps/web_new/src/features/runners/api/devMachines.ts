@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Dev-machine reads and writes (NEWFRONT-555, RUN-037–040). The machines
@@ -19,7 +19,7 @@ import {
   updateDevMachine,
   type ApiClient,
   type DevMachinePatch,
-} from "@pidash/api-client";
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys } from "./keys.js";

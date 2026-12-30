@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared label picker (parity/specs/issues.md §§11/13, ISS-132/159):
@@ -8,12 +8,12 @@
 // plus Enter to create inline (random color) while non-admins see an
 // empty-result note. Selection is controlled: callers PATCH label_ids.
 
-import type { Label } from "@pidash/api-client";
-import { Button, Input, Popover, cn } from "@pidash/kit";
+import type { Label } from "@open-dash/api-client";
+import { Button, Input, Popover, cn } from "@open-dash/kit";
 import { Check, ChevronDown, Tags } from "lucide-react";
 import * as React from "react";
 
-import { PropertyChip } from "../../../shared/pickers/PropertyChip.js";
+import { describeChip, PropertyChip } from "../../../shared/pickers/PropertyChip.js";
 import { ROLE_ADMIN } from "../../../core/session/permissions.js";
 import { useProjectRoles, useWorkspaceMembership } from "../../auth/index.js";
 import { isProjectAdmin } from "../../projects/index.js";
@@ -162,7 +162,7 @@ export function LabelPicker({
       icon={<Tags size={16} strokeWidth={1.5} className="text-(--text-muted)" aria-hidden="true" />}
       text={chipText}
       placeholder={!filled}
-      {...(filled ? { title: chipText } : {})}
+      tooltip={describeChip(label, filled ? chipText : null, "Tags that group and filter this work item.")}
       disabled={disabled}
       tabIndex={-1}
       data-testid="label-picker-trigger"

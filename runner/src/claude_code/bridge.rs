@@ -58,6 +58,7 @@ impl Bridge {
             effort: effort_default.as_deref(),
             resume_session_id,
             bypass_permissions: true,
+            sample_policy: None,
         })
         .await?;
         Ok(Self {
@@ -65,6 +66,35 @@ impl Bridge {
             session_id: resume_session_id
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned),
+            model: model_default.filter(|s| !s.is_empty()),
+            init_seen: false,
+            pending: VecDeque::new(),
+        })
+    }
+
+    /// Launch a fresh process and session for a sample run under `policy`:
+    /// no `bypassPermissions`, no resume, local settings files ignored
+    /// (`crate::sample::policy::ClaudeSamplePolicy`).
+    pub async fn spawn_sample(
+        binary: &str,
+        cwd: &Path,
+        model_default: Option<String>,
+        effort_default: Option<String>,
+        policy: &crate::sample::policy::ClaudeSamplePolicy,
+    ) -> Result<Self> {
+        let proc = ClaudeProcess::spawn(SpawnArgs {
+            binary,
+            cwd,
+            model: model_default.as_deref(),
+            effort: effort_default.as_deref(),
+            resume_session_id: None,
+            bypass_permissions: false,
+            sample_policy: Some(policy),
+        })
+        .await?;
+        Ok(Self {
+            proc,
+            session_id: None,
             model: model_default.filter(|s| !s.is_empty()),
             init_seen: false,
             pending: VecDeque::new(),
@@ -280,9 +310,13 @@ impl BridgeCursor {
                 self.terminal = true;
                 let is_err = r.is_error.unwrap_or(false) || r.subtype.starts_with("error");
                 if is_err {
+                    // An empty `result` (seen on provider quota errors) would
+                    // leave the cloud a blank `Core error:`; fall back to
+                    // the subtype like a missing one (PDASHOSS01-435).
                     let detail = r
                         .result
                         .clone()
+                        .filter(|text| !text.trim().is_empty())
                         .or_else(|| Some(format!("claude result subtype: {}", r.subtype)));
                     vec![BridgeEvent::Failed {
                         run_id: self.run_id,
@@ -321,5 +355,60 @@ fn classify_failure(subtype: &str) -> FailureReason {
     match subtype {
         "error_max_turns" => FailureReason::MaxTurns,
         _ => FailureReason::AgentCrash,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::claude_code::schema::ResultEvent;
+
+    fn cursor() -> BridgeCursor {
+        BridgeCursor {
+            run_id: Uuid::nil(),
+            thread_id: "sess".into(),
+            model: None,
+            suppress_init: false,
+            terminal: false,
+            seq: 0,
+        }
+    }
+
+    fn error_result(result: Option<&str>) -> StreamEvent {
+        StreamEvent::Result(ResultEvent {
+            subtype: "error_during_execution".into(),
+            session_id: None,
+            result: result.map(str::to_string),
+            is_error: Some(true),
+            total_cost_usd: None,
+            usage: None,
+            rest: serde_json::Map::new(),
+        })
+    }
+
+    #[test]
+    fn blank_error_result_falls_back_to_the_subtype() {
+        let events = cursor().translate(error_result(Some("  ")));
+        match events.as_slice() {
+            [BridgeEvent::Failed { detail, .. }] => assert_eq!(
+                detail.as_deref(),
+                Some("claude result subtype: error_during_execution")
+            ),
+            other => panic!("expected one Failed event, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn error_result_text_is_kept() {
+        let events = cursor().translate(error_result(Some(
+            "Claude AI usage limit reached|1764543600",
+        )));
+        match events.as_slice() {
+            [BridgeEvent::Failed { detail, .. }] => assert_eq!(
+                detail.as_deref(),
+                Some("Claude AI usage limit reached|1764543600")
+            ),
+            other => panic!("expected one Failed event, got {other:?}"),
+        }
     }
 }

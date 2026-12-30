@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // One board card (parity/specs/modules.md §3.6, MOD-020): truncated name
@@ -243,6 +243,30 @@ describe("ModuleBoardCard", () => {
     expect(within(screen.getByTestId("modules-card-favorite")).getByTestId("card-favorite")).toBeInTheDocument();
     expect(within(screen.getByTestId("modules-card-menu")).getByTestId("card-menu")).toBeInTheDocument();
     expect(screen.getByTestId("modules-board-card-link")).not.toContainElement(actions);
+  });
+
+  it("groups the card so the quick menu reveals on hover (MOD-020)", () => {
+    render(
+      <ModuleBoardCard
+        workspaceSlug="acme"
+        projectId={MODULES_PROJECT_ID}
+        module={makeModuleRow()}
+        menu={
+          <button
+            type="button"
+            data-testid="card-menu"
+            className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          />
+        }
+      />
+    );
+    const card = screen.getByTestId("modules-board-card");
+    const trigger = within(card).getByTestId("card-menu");
+    expect(trigger.className).toContain("group-hover:opacity-100");
+    // Without a `group` ancestor the hover reveal never fires for mouse
+    // users, so the trigger stays at computed opacity 0.
+    expect(trigger.closest(".group")).toBe(card);
+    expect(card).toHaveClass("group");
   });
 
   it("is not draggable and offers no export, import or print action (MOD-041)", () => {

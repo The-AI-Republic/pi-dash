@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Calendar issue block (parity/specs/issues.md §4, ISS-025). Each block
@@ -7,8 +7,8 @@
 // and a quick-actions trigger opens Edit/Delete. The block is the
 // pointer-drag source on desktop; mobile tiles never mount it.
 
-import { Menu } from "@pidash/kit";
-import type { IssueListItem } from "@pidash/api-client";
+import { Menu } from "@open-dash/kit";
+import type { IssueListItem } from "@open-dash/api-client";
 import { Ellipsis } from "lucide-react";
 import * as React from "react";
 

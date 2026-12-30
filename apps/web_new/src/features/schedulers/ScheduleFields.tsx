@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Schedule editor shared by the install, edit and bulk dialogs
@@ -7,7 +7,7 @@
 // rule's plain-language sentence beneath the builder and kept live as the
 // rule changes.
 
-import { Input, Switch, Textarea } from "@pidash/kit";
+import { Input, Switch, Textarea } from "@open-dash/kit";
 import * as React from "react";
 
 import { RecurrenceBuilder } from "./RecurrenceBuilder.js";

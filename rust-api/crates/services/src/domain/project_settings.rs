@@ -37,7 +37,8 @@
 //!   `{}` means "all defaults".
 
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::extension::postgres::PgBinOper;
+use sea_orm::sea_query::{Alias, Expr};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, UpdateMany};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -46,6 +47,8 @@ use uuid::Uuid;
 use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
 use pidash_db::entity::{issue_assignees, issues, project_members, projects};
 use pidash_db::orm_tx::into_sqlx;
+
+use super::project_repos::{check_repos_value, REPOS_KEY};
 
 /// The role that may change a settings key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +92,10 @@ pub const KNOWN_KEYS: &[SettingsKey] = &[
     },
     SettingsKey {
         name: "agent_stages",
+        role: SettingsRole::ProjectAdmin,
+    },
+    SettingsKey {
+        name: REPOS_KEY,
         role: SettingsRole::ProjectAdmin,
     },
 ];
@@ -178,6 +185,49 @@ pub fn stage_switches_of(settings: &Value) -> pidash_types::orchestration::Stage
     }
 }
 
+/// The one read of `projects.settings` for stage switches (NEWPIDASH-338
+/// item 8): every caller that only needs the switches comes here instead
+/// of selecting the blob itself. A missing row reads as the default
+/// (both stages on), exactly like a missing key or a malformed value;
+/// a database failure is the caller's error to map.
+pub async fn stage_switches_for_project(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+) -> Result<pidash_types::orchestration::StageSwitches, sea_orm::DbErr> {
+    Ok(stage_switches_of(
+        &project_settings_blob(db, project_id).await?,
+    ))
+}
+
+/// The full `agent_stages` value for the same single select: the
+/// render-bundle loader needs `mode` too (`agent_decides`), which the
+/// bare switches do not carry.
+pub async fn agent_stages_for_project(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+) -> Result<AgentStages, sea_orm::DbErr> {
+    Ok(agent_stages_of(
+        &project_settings_blob(db, project_id).await?,
+    ))
+}
+
+/// The single `projects.settings` select both readers above share: the
+/// stored blob, or `Null` for a missing row (which reads as all
+/// defaults, like a missing key or a malformed value).
+async fn project_settings_blob(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+) -> Result<Value, sea_orm::DbErr> {
+    use sea_orm::QuerySelect;
+    let settings: Option<Value> = projects::Entity::find_by_id(project_id)
+        .select_only()
+        .column(projects::Column::Settings)
+        .into_tuple()
+        .one(db)
+        .await?;
+    Ok(settings.unwrap_or(Value::Null))
+}
+
 /// The typed settings: the single definition of each key, its type
 /// and its default. Stored as one JSON object; missing keys read as
 /// their `#[serde(default)]` value.
@@ -191,6 +241,10 @@ pub struct ProjectSettings {
     /// Which optional stages run an agent (lean agent workflow).
     /// Missing reads as Auto with both stages on.
     pub agent_stages: AgentStages,
+    /// The project's repository list (NEWPIDASH-409). Missing reads
+    /// as `[]`; see [`super::project_repos`] for validation, the
+    /// merged read with the legacy columns, and write sync.
+    pub repos: Vec<super::project_repos::ProjectRepo>,
 }
 
 /// The validated read of one stored blob: the typed settings plus
@@ -323,6 +377,7 @@ fn check_key_value(key: &str, value: &Value) -> Result<(), SettingsError> {
             }),
         },
         "agent_stages" => check_agent_stages(value),
+        REPOS_KEY => check_repos_value(value),
         _ => Err(SettingsError::UnknownKey {
             key: key.to_owned(),
         }),
@@ -430,7 +485,7 @@ pub fn render(settings: &ProjectSettings) -> Value {
 // ---------------------------------------------------------------------------
 
 /// The atomic partial-merge statement for [`apply_settings_merge`]:
-/// `UPDATE "projects" SET "settings" = "settings" || $1::jsonb,
+/// `UPDATE "projects" SET "settings" = "settings" || CAST($1 AS jsonb),
 /// "updated_at" = $2, "updated_by" = $3 WHERE "id" = $4 AND
 /// "deleted_at" IS NULL`. The `||` keeps any unknown keys (and any
 /// known keys the fragment does not touch) in place, so two writers
@@ -441,9 +496,12 @@ pub(crate) fn settings_merge_stmt(
     actor: Uuid,
     id: Uuid,
 ) -> UpdateMany<projects::Entity> {
-    // raw-sql: SeaORM cannot express the jsonb `||` merge itself;
-    // `cust_with_values` binds the validated fragment as one `$N`.
-    let settings = Expr::cust_with_values("\"settings\" || $1::jsonb", [merge.clone()]);
+    // `"settings" || CAST($N AS jsonb)`: the validated fragment binds
+    // as one parameter.
+    let settings = Expr::col(projects::Column::Settings).binary(
+        PgBinOper::Concatenate,
+        Expr::val(merge.clone()).cast_as(Alias::new("jsonb")),
+    );
     projects::Entity::update_many()
         .col_expr(projects::Column::Settings, settings)
         .col_expr(projects::Column::UpdatedAt, Expr::value(now))
@@ -639,7 +697,8 @@ mod tests {
             render(&parsed.settings),
             json!({
                 "issue_run_policy": "creator_and_assignees",
-                "agent_stages": {"mode": "auto", "review": true, "test": true}
+                "agent_stages": {"mode": "auto", "review": true, "test": true},
+                "repos": []
             })
         );
     }
@@ -732,7 +791,8 @@ mod tests {
             render(&parsed.settings),
             json!({
                 "issue_run_policy": "project_members",
-                "agent_stages": {"mode": "auto", "review": true, "test": true}
+                "agent_stages": {"mode": "auto", "review": true, "test": true},
+                "repos": []
             })
         );
     }

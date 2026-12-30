@@ -25,7 +25,7 @@ const REVOKE_TRANSPORT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
-    /// Pi Dash cloud base URL (e.g. ``https://pidash.example.com``).
+    /// Open Dash cloud base URL (e.g. ``https://pidash.example.com``).
     #[arg(long)]
     pub url: String,
 
@@ -74,8 +74,8 @@ pub struct Args {
 
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     eprintln!(
-        "Warning: `pidash connect` is deprecated and hidden from normal help. \
-         For new runners, run `pidash auth login --url <URL>` and then \
+        "Warning: `opendash connect` is deprecated and hidden from normal help. \
+         For new runners, run `opendash auth login --url <URL>` and then \
          `pidash runner add --project <PROJECT>`. This command remains only \
          for existing one-time enrollment or revive tokens."
     );
@@ -106,7 +106,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     {
         anyhow::bail!(
             "this machine is already enrolled with cloud {} — refusing to add a runner pointing at {}. \
-             Run `pidash remove` first if you want to re-enroll against a different cloud.",
+             Run `opendash remove` first if you want to re-enroll against a different cloud.",
             cfg.daemon.cloud_url,
             args.url
         );
@@ -176,7 +176,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
             if let Some(detail) = outcome.detail {
                 println!("\n{detail}");
             }
-            println!("\nThe new credentials were written. Try `pidash restart` manually.");
+            println!("\nThe new credentials were written. Try `opendash restart` manually.");
         }
         return Ok(());
     }
@@ -192,7 +192,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         .unwrap_or_else(|| paths.runner_dir(resp.runner_id).join("workspace"));
 
     let agent_kind = args.agent.unwrap_or_default();
-    let (codex, claude_code, cursor_agent, openclaw, grok, muse_code) =
+    let (codex, claude_code, cursor_agent, openclaw, grok, antigravity, muse_code) =
         crate::cli::runner_ops::agent_sections_for(
             agent_kind,
             args.model.as_deref(),
@@ -211,8 +211,10 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         cursor_agent,
         openclaw,
         grok,
+        antigravity,
         muse_code,
         approval_policy: Default::default(),
+        pull_requests: Default::default(),
     };
 
     // Either append to existing or build fresh. ``write_config`` is
@@ -289,7 +291,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
                 println!("\n{detail}");
             }
             println!(
-                "\nThe runner config was written successfully. Try `pidash restart` manually."
+                "\nThe runner config was written successfully. Try `opendash restart` manually."
             );
             // Don't return Err — the cloud-side enrollment + local
             // config write succeeded; the restart hiccup is recoverable
@@ -533,8 +535,10 @@ pub async fn enroll_additional_runner(
         cursor_agent: Default::default(),
         openclaw: Default::default(),
         grok: Default::default(),
+        antigravity: Default::default(),
         muse_code: Default::default(),
         approval_policy: Default::default(),
+        pull_requests: Default::default(),
     };
     cfg.runners.push(new_runner.clone());
     file::write_config(paths, &cfg)
@@ -624,7 +628,7 @@ pub async fn revoke_additional_runner(
     Ok(())
 }
 
-/// Hook left for symmetry with future ``pidash connect --read-stdin`` flows.
+/// Hook left for symmetry with future ``opendash connect --read-stdin`` flows.
 #[allow(dead_code)]
 fn read_line() -> Option<String> {
     if !std::io::stdin().is_terminal() {
@@ -676,8 +680,10 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: crate::config::schema::OpenClawSection::default(),
             grok: crate::config::schema::GrokSection::default(),
+            antigravity: crate::config::schema::AntigravitySection::default(),
             muse_code: crate::config::schema::MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         }
     }
 

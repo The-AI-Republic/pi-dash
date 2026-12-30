@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Nested page model (parity/specs/pages.md §11.7, §12.2, PAGE-084–090):
@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { PageRow } from "@pidash/api-client";
+import type { PageRow } from "@open-dash/api-client";
 import { makePageRow } from "../testing.js";
 import {
   childrenOf,

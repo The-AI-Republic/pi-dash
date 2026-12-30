@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project issues (parity/specs/issues.md §1 and §9, ISS-001–006 and
@@ -12,8 +12,8 @@
 // the no-results card with clear-all from then on.
 
 import { keepPreviousData, useQuery, useSuspenseQuery, type QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "@pidash/api-client";
-import { Button } from "@pidash/kit";
+import type { ApiClient } from "@open-dash/api-client";
+import { Button } from "@open-dash/kit";
 import * as React from "react";
 
 import { invalidateWorkspace } from "../../../../../../core/query/optimistic.js";

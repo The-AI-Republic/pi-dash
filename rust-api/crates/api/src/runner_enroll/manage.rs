@@ -456,7 +456,7 @@ fn pod_dispatch_value(value: Option<&JVal>) -> Option<String> {
     }
 }
 
-/// Whether a runner is a Pi Dash Agent runner (`provisioning` check,
+/// Whether a runner is an Open Dash Agent runner (`provisioning` check,
 /// `Runner.is_pidash_agent`, `models.py` #2903).
 fn is_pidash_agent_runner(executor: &RunnerOwned) -> bool {
     executor.provisioning == "desktop_bundled"
@@ -562,6 +562,7 @@ struct DevMachineOwned {
     online_runner_count: i64,
     last_heartbeat_at: Option<DateTime<Utc>>,
     control_online: bool,
+    has_connected: bool,
 }
 
 impl From<manage_reads::MachineListRow> for DevMachineOwned {
@@ -588,6 +589,7 @@ impl From<manage_reads::MachineListRow> for DevMachineOwned {
             online_runner_count: row.online_runner_count,
             last_heartbeat_at: row.last_heartbeat_at,
             control_online: row.control_online,
+            has_connected: row.has_connected,
         }
     }
 }
@@ -915,7 +917,8 @@ struct DevMachineRender {
     provisioning: String,
     runner_count: Option<i64>,
     online_runner_count: Option<i64>,
-    control_online: Option<bool>,
+    control_online: bool,
+    has_connected: bool,
     engine_paused_by_owner: bool,
     engine_auto_pause_reason: String,
     engine_team_runs: bool,
@@ -942,6 +945,7 @@ impl DevMachineRender {
             runner_count: self.runner_count,
             online_runner_count: self.online_runner_count,
             control_online: self.control_online,
+            has_connected: self.has_connected,
             engine_paused_by_owner: self.engine_paused_by_owner,
             engine_auto_pause_reason: &self.engine_auto_pause_reason,
             engine_team_runs: self.engine_team_runs,
@@ -977,7 +981,8 @@ fn render_machine(machine: &DevMachineOwned) -> Result<String, Response> {
         provisioning: machine.provisioning.clone(),
         runner_count: Some(machine.runner_count),
         online_runner_count: Some(machine.online_runner_count),
-        control_online: Some(machine.control_online),
+        control_online: machine.control_online,
+        has_connected: machine.has_connected,
         engine_paused_by_owner: machine.engine_paused_by_owner,
         engine_auto_pause_reason: machine.engine_auto_pause_reason.clone(),
         engine_team_runs: machine.engine_team_runs,
@@ -1647,8 +1652,20 @@ pub async fn dev_machine_patch(
             Err(response) => response,
         },
         None => {
-            // Unannotated fallback: omit the annotation keys, engine
-            // fields from the updated model.
+            // Unannotated fallback: omit the runner count keys, compute
+            // connection state directly from `machine_session` so a live
+            // machine is never reported offline, and read engine fields
+            // from the updated model.
+            let conn_state = match manage_reads::machine_connection_state(
+                &pidash_db::pool::sea_orm_connection(&pool),
+                machine_id,
+                cutoff,
+            )
+            .await
+            {
+                Ok(state) => state,
+                Err(_) => return server_error(),
+            };
             let now = Utc::now();
             let sign_in_state =
                 pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
@@ -1667,7 +1684,8 @@ pub async fn dev_machine_patch(
                 provisioning: updated.model.provisioning.clone(),
                 runner_count: None,
                 online_runner_count: None,
-                control_online: None,
+                control_online: conn_state.control_online,
+                has_connected: conn_state.has_connected,
                 engine_paused_by_owner: updated.model.engine_paused_by_owner,
                 engine_auto_pause_reason: updated.model.engine_auto_pause_reason.clone(),
                 engine_team_runs: updated.model.engine_team_runs,
@@ -3239,10 +3257,11 @@ mod tests {
             online_runner_count: 0,
             last_heartbeat_at: None,
             control_online: false,
+            has_connected: false,
         };
         assert_eq!(
             render_machine(&machine).unwrap(),
-            r#"{"id":"55555555-5555-5555-5555-555555555555","host_label":"mac-mini","label":"","visibility":0,"provisioning":"manual","runner_count":1,"online_runner_count":0,"control_online":false,"engine_paused_by_owner":false,"engine_auto_pause_reason":"","engine_paused":false,"engine_team_runs":false,"engine_sign_in_state":"never","engine_credential_expires_at":null,"engine_state":{},"engine_state_reported_at":null,"merged_into":null,"last_seen_at":null,"last_heartbeat_at":null,"revoked_at":null,"created_at":"2026-10-01T12:34:56.789012Z","updated_at":"2026-10-02T01:02:03Z"}"#
+            r#"{"id":"55555555-5555-5555-5555-555555555555","host_label":"mac-mini","label":"","visibility":0,"provisioning":"manual","runner_count":1,"online_runner_count":0,"control_online":false,"status":"registered","engine_paused_by_owner":false,"engine_auto_pause_reason":"","engine_paused":false,"engine_team_runs":false,"engine_sign_in_state":"never","engine_credential_expires_at":null,"engine_state":{},"engine_state_reported_at":null,"merged_into":null,"last_seen_at":null,"last_heartbeat_at":null,"revoked_at":null,"created_at":"2026-10-01T12:34:56.789012Z","updated_at":"2026-10-02T01:02:03Z"}"#
         );
     }
 

@@ -1,4 +1,4 @@
-//! The server contract of the Pi Dash Agent (design §4.3, §5, §8), in one
+//! The server contract of the Open Dash Agent (design §4.3, §5, §8), in one
 //! place so the client and the server PR stay aligned.
 //!
 //! | Call | Auth | Request | Response |
@@ -124,6 +124,11 @@ pub struct PidashAgentProfile {
     /// `codex_config::render_engine_config`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+    /// The OpenHub apps MCP endpoint the engine may attach, reached with the
+    /// same user credential as its model calls. Empty (or absent, from an
+    /// older server) means no app tools.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub apps_mcp_url: String,
 }
 
 /// `POST /api/v1/runner/engine/model-token/`.
@@ -183,7 +188,7 @@ pub struct MachineRunnerRow {
     pub workspace_slug: String,
     #[serde(default)]
     pub project_identifier: String,
-    /// `"engine"` for a Pi Dash Agent runner.
+    /// `"engine"` for an Open Dash Agent runner.
     #[serde(default)]
     pub agent_kind: String,
     /// `desktop_bundled` marks an engine runner too (the stored value kept

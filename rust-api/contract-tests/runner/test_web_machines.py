@@ -21,7 +21,7 @@ pytestmark = pytest.mark.contract
 
 MACHINE_KEYS = {
     "id", "host_label", "label", "visibility", "provisioning",
-    "runner_count", "online_runner_count", "control_online",
+    "runner_count", "online_runner_count", "control_online", "status",
     "engine_paused_by_owner", "engine_auto_pause_reason", "engine_paused",
     "engine_team_runs", "engine_sign_in_state", "engine_credential_expires_at",
     "engine_state", "engine_state_reported_at", "merged_into",
@@ -54,7 +54,89 @@ def test_web_dev_machine_list_shape(user_client, daemon_world, machine_flow):
     assert machine["runner_count"] == 1
     assert machine["online_runner_count"] == 0
     assert machine["control_online"] is False
+    assert machine["status"] == "registered"
     assert machine["revoked_at"] is None
+
+
+def test_web_dev_machine_status_rules(user_client, daemon_world, seeder):
+    """Backend status reflects only revocation and control sessions, never runners."""
+    owner_id = daemon_world["owner"]["id"]
+    ws_id = daemon_world["workspace"]["id"]
+    pod_id = daemon_world["pod"]["id"]
+
+    def make_machine(suffix: str, *, revoked: bool = False, session: str | None = None):
+        m = seeder.create_dev_machine(owner_id, host_label=f"st-{suffix}-{seeder.tag}")
+        seeder.create_machine_token(
+            owner_id, ws_id, f"mt_st_{suffix}_{m['id'].replace('-', '')[:16]}",
+            host_label=m["host_label"], dev_machine_id=m["id"],
+        )
+        if revoked:
+            seeder.db.execute("UPDATE dev_machine SET revoked_at = now() WHERE id = %s", (m["id"],))
+        if session == "live":
+            seeder.db.execute(
+                "INSERT INTO machine_session (id, dev_machine_id, protocol_version, created_at, last_seen_at, revoked_at, revoked_reason) "
+                "VALUES (%s, %s, 4, now(), now(), NULL, '')",
+                (uuid.uuid4(), m["id"]),
+            )
+        elif session == "revoked":
+            seeder.db.execute(
+                "INSERT INTO machine_session (id, dev_machine_id, protocol_version, created_at, last_seen_at, revoked_at, revoked_reason) "
+                "VALUES (%s, %s, 4, now(), now(), now(), 'clean_shutdown')",
+                (uuid.uuid4(), m["id"]),
+            )
+        elif session == "stale":
+            seeder.db.execute(
+                "INSERT INTO machine_session (id, dev_machine_id, protocol_version, created_at, last_seen_at, revoked_at, revoked_reason) "
+                "VALUES (%s, %s, 4, now() - interval '10 minutes', now() - interval '10 minutes', NULL, '')",
+                (uuid.uuid4(), m["id"]),
+            )
+        return m
+
+    def add_runner(machine_id: str, suffix: str, status: str):
+        r = seeder.enroll_runner(owner_id, ws_id, pod_id, f"r-{suffix}-{seeder.tag}", name=f"r-{suffix}-{seeder.tag}")
+        seeder.db.execute(
+            "UPDATE runner SET dev_machine_id = %s, status = %s WHERE id = %s",
+            (machine_id, status, r["id"]),
+        )
+        return r
+
+    # 1. Connected machine with no runners -> online
+    m_online_none = make_machine("online-none", session="live")
+    # 2. Connected machine with only offline runners -> online
+    m_online_offline_r = make_machine("online-offr", session="live")
+    add_runner(m_online_offline_r["id"], "off1", "offline")
+    # 3. Connected machine with online runners -> online
+    m_online_online_r = make_machine("online-onr", session="live")
+    add_runner(m_online_online_r["id"], "on1", "online")
+    # 4. Stopped daemon (revoked session) with online runner -> offline
+    m_offline_stopped = make_machine("off-stopped", session="revoked")
+    add_runner(m_offline_stopped["id"], "on2", "online")
+    # 5. Stale session (> 90s) -> offline
+    m_offline_stale = make_machine("off-stale", session="stale")
+    # 6. Never connected (even with last_seen_at stamped by sign-in/enrol) -> registered
+    m_registered = make_machine("reg", session=None)
+    seeder.db.execute("UPDATE dev_machine SET last_seen_at = now() WHERE id = %s", (m_registered["id"],))
+    add_runner(m_registered["id"], "off2", "offline")
+    # 7. Revoked machine with live session -> revoked wins
+    m_revoked = make_machine("rev", revoked=True, session="live")
+
+    response = user_client.get(f"{WEB}/dev-machines/", params={"workspace": ws_id})
+    assert response.status_code == 200, response.text
+    by_id = {row["id"]: row for row in response.json()}
+
+    assert by_id[m_online_none["id"]]["status"] == "online"
+    assert by_id[m_online_none["id"]]["control_online"] is True
+    assert by_id[m_online_offline_r["id"]]["status"] == "online"
+    assert by_id[m_online_offline_r["id"]]["online_runner_count"] == 0
+    assert by_id[m_online_offline_r["id"]]["runner_count"] == 1
+    assert by_id[m_online_online_r["id"]]["status"] == "online"
+    assert by_id[m_online_online_r["id"]]["online_runner_count"] == 1
+    assert by_id[m_offline_stopped["id"]]["status"] == "offline"
+    assert by_id[m_offline_stopped["id"]]["control_online"] is False
+    assert by_id[m_offline_stopped["id"]]["online_runner_count"] == 1
+    assert by_id[m_offline_stale["id"]]["status"] == "offline"
+    assert by_id[m_registered["id"]]["status"] == "registered"
+    assert by_id[m_revoked["id"]]["status"] == "revoked"
 
 
 def test_web_dev_machine_list_requires_workspace(user_client):
@@ -91,6 +173,7 @@ def test_web_dev_machine_revoke_shape(user_client, daemon_world, machine_flow, s
     body = response.json()
     assert MACHINE_KEYS <= set(body)
     assert body["revoked_at"] is not None
+    assert body["status"] == "revoked"
     assert (
         seeder.db.fetchval("SELECT revoked_at FROM dev_machine WHERE id = %s", (machine_id,))
         is not None

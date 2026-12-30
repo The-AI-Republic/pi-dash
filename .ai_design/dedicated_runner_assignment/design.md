@@ -621,7 +621,7 @@ This also makes waiting on a locality pin visible, which it is not today. `apps/
 
 ### 14.6 MCP connector and in-run tools
 
-- `pidash_create_issue` / `pidash_update_issue` (private repo, `pi_dash_cloud/mcp/tools.py`): new optional inputs `assigned_runner` (UUID or name; `null` clears) and `assigned_pod` (UUID or name) — the pod input is added scope for the same reason as the CLI flag. `pidash_get_issue` returns both plus `assigned_runner_detail` and `dispatch_wait`.
+- `pidash_create_issue` / `pidash_update_issue` (cloud edition): new optional inputs `assigned_runner` (UUID or name; `null` clears) and `assigned_pod` (UUID or name) — the pod input is added scope for the same reason as the CLI flag. `pidash_get_issue` returns both plus `assigned_runner_detail` and `dispatch_wait`.
 - `pidash_list_project_runners` (PDASHOSS01-246) gains `assignable_for`.
 - The run tools accept `pin: "pod_once"` and return the refusal body of §11.2 unchanged. No tool releases a dedicated run (H-13).
 - In-run cloud-agent tools (`apps/api/pi_dash/cloud_agent/tools.py`): `pidash_create_project_issue`, the only tool there that creates an issue today, accepts `assigned_runner` and `assigned_pod` through the same service. The acting user is the run's creator, so E1 and E7 apply to that user. An in-run update tool, if one is added later, uses the same service.
@@ -667,7 +667,7 @@ None is changed here. Follow-up issues are filed in their projects and linked fr
   - **Scope:** the new columns (including `Project.dedicated_runner_lost_action`, §6.6) and their constraint, the matcher's engine eligibility and alternation (§9.3, §10.2), the shared validation rules and codes (§7.1), the pin resolver and the phase table (§9), the refusal of a person's run and its codes (§11.2), the 12-hour bound and its clock stop (§11.3), the sweep split (§12.1), the release refusal (§12.2), the lifecycle hooks (§13), the `dispatch_wait` contract (§14.3), and §23. The port must not fall behind on the matcher guarantees in §18.
   - It builds on the Rust port of #2903's dispatch rules (`pod_dispatch`, the engine usage rule, the machine pause fields), which at `0e5b395dc` is not yet in `rust-api/` and is tracked separately.
 - **New frontend** (`apps/web_new`, project NEWFRONT): the two-level picker, the tagged value, the waiting banner and its two actions for a dedicated run (§14.4, M7), the refusal UI and `pod_once` (§14.4, §23.3, M3), the new fields in its issue types, and the AI Workers project settings page with the lost-runner rule (§6.6, §14.4).
-- **Private repo** (project PRIVATEPI1): the MCP tool inputs and outputs (§14.6), and a check that the cloud overlay's copies of the picker and settings code do not drift from the OSS dropdown.
+- **Cloud edition** (tracked separately): the MCP tool inputs and outputs (§14.6), and a check that the cloud overlay's copies of the picker and settings code do not drift from the OSS dropdown.
 
 ## 18. Tests
 
@@ -712,7 +712,7 @@ This order is recorded as relations, not only in this text: HA-2b is `blocked_by
 - PDASHOSS01-349 is the UI in `apps/web` and `apps/web_new`: HA-4.
 - PDASHOSS01-350 is the CLI, MCP and prompting: HA-5, plus the docs part of HA-6.
 
-The hosted MCP tools are PRIVATEPI1-117. The table is kept as the map of sections to scope.
+The hosted MCP tools are tracked with the cloud edition. The table is kept as the map of sections to scope.
 
 | Epic                        | Implements                                                                                                                                                  |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

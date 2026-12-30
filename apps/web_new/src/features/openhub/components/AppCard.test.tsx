@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { OpenhubApp } from "@pidash/api-client";
+import type { OpenhubApp } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -308,5 +308,67 @@ describe("AppCard", () => {
       </ul>
     );
     expect(screen.getByTestId("app-card-icon").getAttribute("src")?.startsWith("data:image/svg+xml,")).toBe(true);
+  });
+
+  it("renders a null-icon row from the Hub without a broken image (PDASHOSS01-505)", () => {
+    renderCard(card({ appId: "app-notion", name: "Notion", iconUrl: null, iconSvgFallback: TINY_SVG }));
+    expect(screen.getByTestId("app-card-icon").getAttribute("src")?.startsWith("data:image/svg+xml,")).toBe(true);
+    // The failed graphic has no external address to fall to: the tile, not a broken <img>.
+    fireEvent.error(screen.getByTestId("app-card-icon"));
+    expect(screen.queryByTestId("app-card-icon")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-card-tile")).toHaveTextContent("N");
+  });
+
+  it("falls to the proxied address when the graphic is null", () => {
+    renderCard(card({ iconSvgFallback: null, iconUrl: "https://cdn.example.com/icon.png" }));
+    expect(screen.getByTestId("app-card-icon")).toHaveAttribute(
+      "src",
+      "https://api.test/api/openhub/apps/icon/?url=https%3A%2F%2Fcdn.example.com%2Ficon.png"
+    );
+  });
+
+  it("renders no image when both icon fields are null", () => {
+    renderCard(card({ name: "Beeminder", iconSvgFallback: null, iconUrl: null, description: null }));
+    expect(screen.queryByTestId("app-card-icon")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-card-tile")).toHaveTextContent("B");
+    expect(screen.getByTestId("app-card").querySelector("p")).toBeNull();
+  });
+
+  describe("dark-icon plate", () => {
+    const BLACK = [0, 0, 0, 255];
+    const withPixels = (pixel: number[]) =>
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        drawImage: () => {},
+        getImageData: () => ({ data: Array.from({ length: 24 * 24 }, () => pixel).flat() }),
+      } as unknown as CanvasRenderingContext2D);
+    const graphic = () => card({ iconSvgFallback: "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+
+    afterEach(() => {
+      document.documentElement.removeAttribute("data-theme");
+      vi.restoreAllMocks();
+    });
+
+    it("plates a dark icon on a dark theme", () => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      withPixels(BLACK);
+      renderCard(graphic());
+      fireEvent.load(screen.getByTestId("app-card-icon"));
+      expect(screen.getByTestId("app-card-icon")).toHaveAttribute("data-plated", "true");
+    });
+
+    it("leaves a dark icon alone on a light theme", () => {
+      withPixels(BLACK);
+      renderCard(graphic());
+      fireEvent.load(screen.getByTestId("app-card-icon"));
+      expect(screen.getByTestId("app-card-icon")).not.toHaveAttribute("data-plated");
+    });
+
+    it("leaves a light icon alone on a dark theme", () => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      withPixels([250, 250, 250, 255]);
+      renderCard(graphic());
+      fireEvent.load(screen.getByTestId("app-card-icon"));
+      expect(screen.getByTestId("app-card-icon")).not.toHaveAttribute("data-plated");
+    });
   });
 });

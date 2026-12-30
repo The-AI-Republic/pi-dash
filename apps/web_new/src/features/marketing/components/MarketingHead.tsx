@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Document head for a public marketing page (CLOUD-005): index/follow,
@@ -13,7 +13,7 @@ import { metaFor, type MarketingPageMeta } from "../content.js";
 
 /** Social preview image served from the app's public directory. */
 export const SOCIAL_PREVIEW_PATH = "/social-card.svg";
-export const SOCIAL_PREVIEW_ALT = "Pi Dash — projects, issues and agents in one place";
+export const SOCIAL_PREVIEW_ALT = "Open Dash — projects, issues and agents in one place";
 export const SOCIAL_SITE_HANDLE = "@airepublic";
 
 export interface MarketingHeadProps {

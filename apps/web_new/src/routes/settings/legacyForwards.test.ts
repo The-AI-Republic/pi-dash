@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Legacy settings addresses (parity/specs/profile.md §5, PROF-026;
@@ -8,7 +8,7 @@
 // their own workspace directly.
 import type { QueryClient } from "@tanstack/react-query";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
-import { createClient } from "@pidash/api-client";
+import { createClient } from "@open-dash/api-client";
 import { describe, expect, it } from "vitest";
 
 import { Route as AccountCatchAll } from "../$ws/_gated/settings/account/$.js";

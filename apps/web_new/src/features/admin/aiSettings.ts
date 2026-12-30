@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // AI settings logic (ADM-046, ADM-047, from
@@ -8,7 +8,7 @@
 // mutation — always enabled, success notice on save, log-only on
 // failure (accepted OSS quirk).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { updateInstanceConfigurations, type InstanceConfigurationList } from "@pidash/api-client";
+import { updateInstanceConfigurations, type InstanceConfigurationList } from "@open-dash/api-client";
 
 import { getAppClient } from "../../core/api/client.js";
 import { notifySuccess } from "../../shared/shell/index.js";

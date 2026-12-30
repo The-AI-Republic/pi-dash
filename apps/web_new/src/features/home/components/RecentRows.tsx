@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Recent-row renderers (SHELL-016/017; written from parity/specs/shell.md
@@ -12,7 +12,7 @@
 import * as React from "react";
 import { FileText, Folder, SquareKanban, User } from "lucide-react";
 
-import { Avatar, Badge } from "@pidash/kit";
+import { Avatar, Badge } from "@open-dash/kit";
 import { formatRelativeVisitTime } from "../lib/relativeTime.js";
 import { priorityDisplayLabel, priorityTone } from "../lib/priority.js";
 import {

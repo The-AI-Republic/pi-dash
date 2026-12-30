@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Issue queries. Route loaders prefetch with ensureQueryData; screens
@@ -6,7 +6,7 @@
 // revalidates on window focus: detail does not live-update (ISS-221).
 
 import { queryOptions } from "@tanstack/react-query";
-import { getIssue, listIssues, type ApiClient } from "@pidash/api-client";
+import { getIssue, listIssues, type ApiClient } from "@open-dash/api-client";
 
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
 import type { RichExpression } from "../filters/rich/expression.js";

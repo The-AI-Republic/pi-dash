@@ -2,12 +2,14 @@
 //!
 //! Port of the `requests.post(url, headers=headers, json=payload,
 //! timeout=30)` call in `webhook_send_task`
-//! (`apps/api/pi_dash/bgtasks/webhook_task.py:340-342`). `reqwest`
-//! cannot emit this request: header names carry spaces
-//! (`X-Pi Dash-Event`) and `http::HeaderName` rejects them — so the
-//! client writes exact bytes over TCP (TLS via `tokio-rustls` for
-//! `https`), mirroring `requests` 2.33 + `urllib3` 2.8 + CPython
-//! `http.client`.
+//! (`apps/api/pi_dash/bgtasks/webhook_task.py:340-342`). The client
+//! writes exact bytes over TCP (TLS via `tokio-rustls` for `https`),
+//! mirroring `requests` 2.33 + `urllib3` 2.8 + CPython `http.client`.
+//! It was built that way because the Django header names carried spaces
+//! (`X-Pi Dash-Event`), which `http::HeaderName` rejects; strict
+//! receivers answered 400 and lenient ones dropped the headers and the
+//! body. The headers are now the valid `X-Open-Dash-*` names, so
+//! receivers get them and the JSON body.
 //!
 //! Mirrored wire behavior (each pinned by a unit test or a probe noted
 //! in the workpad):
@@ -15,8 +17,7 @@
 //! * Request layout: `POST {path} HTTP/1.1`, `Host` (port iff
 //!   non-default), caller headers in `requests` order, `Content-Length`
 //!   last, `Authorization` (URL userinfo only) after it, then the body.
-//! * Space-named headers transmit verbatim — the sink's parser (not the
-//!   client) truncates the block there.
+//! * Caller headers transmit verbatim, in the order given.
 //! * Redirects: 303/302 (non-HEAD) and 301 (POST) become GET with the
 //!   body and content headers dropped; 307/308 replay; at most 30 hops
 //!   (`Session.max_redirects`); relative `Location` resolved like
@@ -220,8 +221,7 @@ impl ParsedUrl {
 // ---------------------------------------------------------------------------
 
 /// Exact request bytes: `{METHOD} {path} HTTP/1.1`, `Host`, the caller
-/// headers verbatim (requests order — including space-named ones, which
-/// no typed header map can hold), `Content-Length` last when a body is
+/// headers verbatim (requests order), `Content-Length` last when a body is
 /// present, the userinfo `Authorization` after it, then the body.
 pub fn request_bytes(
     method: &str,
@@ -1294,8 +1294,8 @@ mod tests {
             ("Accept", "*/*"),
             ("Connection", "keep-alive"),
             ("Content-Type", "application/json"),
-            ("X-Pi Dash-Delivery", "d-123"),
-            ("X-Pi Dash-Event", "issue"),
+            ("X-Open-Dash-Delivery", "d-123"),
+            ("X-Open-Dash-Event", "issue"),
         ]);
         let body = br#"{"event": "issue", "action": "create"}"#;
         let wire = request_bytes("POST", &parsed, &merged, Some(body));
@@ -1309,8 +1309,8 @@ mod tests {
              Accept: */*\r\n\
              Connection: keep-alive\r\n\
              Content-Type: application/json\r\n\
-             X-Pi Dash-Delivery: d-123\r\n\
-             X-Pi Dash-Event: issue\r\n\
+             X-Open-Dash-Delivery: d-123\r\n\
+             X-Open-Dash-Event: issue\r\n\
              Content-Length: 38\r\n\
              \r\n\
              {\"event\": \"issue\", \"action\": \"create\"}"
@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     /// Live loopback round-trip: the stub asserts the exact request bytes
-    /// (space headers verbatim, header order, body) and the client parses
+    /// (headers verbatim, header order, body) and the client parses
     /// the response.
     #[tokio::test]
     async fn loopback_round_trip_matches_requests_bytes() {
@@ -1556,7 +1556,7 @@ mod tests {
             buf.truncate(read);
             let text = String::from_utf8(buf).unwrap();
             assert!(text.starts_with("POST /hook HTTP/1.1\r\n"), "{text}");
-            assert!(text.contains("X-Pi Dash-Event: issue\r\n"), "{text}");
+            assert!(text.contains("X-Open-Dash-Event: issue\r\n"), "{text}");
             let body = br#"{"ok":true}"#;
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1571,7 +1571,7 @@ mod tests {
             ("Accept", "*/*"),
             ("Connection", "keep-alive"),
             ("Content-Type", "application/json"),
-            ("X-Pi Dash-Event", "issue"),
+            ("X-Open-Dash-Event", "issue"),
         ]);
         let response = post(
             &format!("http://127.0.0.1:{port}/hook"),

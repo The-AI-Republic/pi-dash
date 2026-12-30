@@ -1,4 +1,4 @@
-// Copyright (c) 2023-present Pi Dash Software, Inc. and contributors
+// Copyright (c) 2023-present AI Republic, Inc. and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 
-use crate::api_client::{ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_UNKNOWN, report_error};
+use crate::api_client::{
+    ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_UNKNOWN, agent_name_from_env, report_error,
+};
 
 #[derive(Debug, Args)]
 pub struct RunCmdArgs {
@@ -26,7 +28,7 @@ pub struct RunCmdArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum RunCmdCommand {
-    /// Report this run's outcome to Pi Dash's ticking clock. Call it once,
+    /// Report this run's outcome to Open Dash's ticking clock. Call it once,
     /// as the last `pidash` command of the run, after any state move.
     ///
     /// A scheduled run yields the same way: it has no issue and no clock,
@@ -37,6 +39,11 @@ pub enum RunCmdCommand {
     /// hand-off (In Progress runs), move the issue and report the result.
     /// Use it as the last action of the run. Pass the current state's name
     /// to `--to` to stay where the issue is.
+    ///
+    /// With `--result done` into a review, test or completed state, the
+    /// run's open draft pull requests are marked ready for review; any
+    /// other finish keeps them drafts and says why in the comment (runner
+    /// setting `[runner.pull_requests] mark_ready_on_finish`).
     Finish(FinishArgs),
 }
 
@@ -82,15 +89,18 @@ pub struct FinishArgs {
     /// the test results, or the question to a person.
     #[arg(long)]
     pub comment_file: Option<PathBuf>,
-    /// In Progress runs only: markdown file with the hand-off review and
-    /// test read. Required for a move to In Review or In Test.
-    #[arg(long)]
+    /// Deprecated and hidden (`.ai_design/unified_workpad/design.md` §7.1):
+    /// the hand-off was replaced by the workpad. Still read and sent during
+    /// the compatibility window, so a prompt rendered before the change
+    /// keeps working against either server; prints a deprecation note.
+    #[arg(long, hide = true)]
     pub handoff_file: Option<PathBuf>,
     /// One line for the run history.
     #[arg(long)]
     pub note: Option<String>,
     /// Name shown as the comment's speaker (`Codex`, `Claude Code`, …).
-    /// Defaults to `AI Agent` on the server.
+    /// Defaults to `PIDASH_AGENT_NAME` inside an agent run, else to
+    /// `AI Agent` on the server.
     #[arg(long)]
     pub as_agent: Option<String>,
     /// Override the run id. Defaults to `PIDASH_RUN_ID`.
@@ -276,7 +286,12 @@ pub fn check_comment_for_result(args: &FinishArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-pub async fn cmd_finish(client: &ApiClient, args: FinishArgs) -> Result<(), CliError> {
+pub async fn cmd_finish(client: &ApiClient, mut args: FinishArgs) -> Result<(), CliError> {
+    // The closing comment carries the agent's name, not "AI Agent"
+    // (NEWPIDASH-320 §6.3). Explicit `--as-agent` wins.
+    if args.as_agent.is_none() {
+        args.as_agent = agent_name_from_env();
+    }
     check_comment_for_result(&args)?;
     let run_id = resolve_run_id(args.run_id.as_deref(), client.env.run_id.as_deref())?;
     let comment = args
@@ -284,16 +299,128 @@ pub async fn cmd_finish(client: &ApiClient, args: FinishArgs) -> Result<(), CliE
         .as_deref()
         .map(|p| read_markdown("--comment-file", p))
         .transpose()?;
+    if args.handoff_file.is_some() {
+        eprintln!(
+            "note: --handoff-file is deprecated: write what the next run needs in the workpad"
+        );
+    }
     let handoff = args
         .handoff_file
         .as_deref()
         .map(|p| read_markdown("--handoff-file", p))
         .transpose()?;
+    // Settle the run's draft pull requests (PDASHOSS01-436): decide before
+    // the request, so a kept draft's reason rides on the finish comment;
+    // mark ready only after the server accepted the move.
+    let gh = super::pr_ready::GhCli;
+    let prs = settle_drafts_plan(client, &args, &gh, comment).await;
+    for note in &prs.notes {
+        eprintln!("note: {note}");
+    }
     let path = finish_path(&client.env.workspace_slug, run_id);
-    let body = finish_body(&args, comment, handoff);
+    let body = finish_body(&args, prs.comment, handoff);
     let resp = client.post(&path, &body).await?;
     println!("{}", finish_summary(&resp));
+    for line in super::pr_ready::mark_ready(&gh, &prs.to_ready) {
+        eprintln!("note: {line}");
+    }
     Ok(())
+}
+
+/// The draft pull request plan for this finish. Reads the setting, the
+/// target state's group and the issue's attached reviews; a read that
+/// fails only narrows what the plan can see (an unknown group never marks
+/// anything ready), it never fails the finish.
+async fn settle_drafts_plan(
+    client: &ApiClient,
+    args: &FinishArgs,
+    gh: &dyn super::pr_ready::GhPrs,
+    comment: Option<String>,
+) -> super::pr_ready::Plan {
+    use super::pr_ready::{PR_READY_ENV, enabled_from_env, plan, state_group};
+    let enabled = enabled_from_env(std::env::var(PR_READY_ENV).ok().as_deref());
+    if !enabled {
+        return plan(
+            gh,
+            false,
+            args.result.as_wire(),
+            &args.to,
+            None,
+            None,
+            comment,
+        );
+    }
+    let issue_ident = std::env::var(crate::util::shell::ISSUE_IDENTIFIER_ENV).ok();
+    let project = std::env::var(crate::util::shell::PROJECT_ENV).ok();
+    let mut notes = Vec::new();
+    let issue = match issue_ident.as_deref() {
+        Some(ident) => match attached_code_reviews(client, ident).await {
+            Ok(v) => Some(v),
+            Err(e) => {
+                notes.push(format!(
+                    "could not read the issue's code reviews: {}",
+                    e.message
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+    let group = match super::state::list_states(
+        client,
+        None,
+        None,
+        issue_ident.as_deref(),
+        project.as_deref(),
+    )
+    .await
+    {
+        Ok(states) => state_group(&states, &args.to).map(str::to_owned),
+        Err(e) => {
+            notes.push(format!(
+                "could not read the project's states: {}",
+                e.message
+            ));
+            None
+        }
+    };
+    let mut p = plan(
+        gh,
+        true,
+        args.result.as_wire(),
+        &args.to,
+        group.as_deref(),
+        issue.as_ref(),
+        comment,
+    );
+    notes.append(&mut p.notes);
+    p.notes = notes;
+    p
+}
+
+/// The issue's attached code reviews as `{"code_reviews": [...]}`, the
+/// shape [`super::pr_ready::attached_pr_urls`] reads. The work-item payload
+/// does not carry them, so they come from the issue's paginated
+/// `code-reviews/` list (Django `GitCodeReviewLinkListCreateAPIEndpoint`,
+/// Rust `v1_work_items::handlers_pr_links`).
+async fn attached_code_reviews(client: &ApiClient, ident: &str) -> Result<Value, CliError> {
+    let issue = super::resolve::resolve_issue(client, ident).await?;
+    let path = format!(
+        "workspaces/{}/projects/{}/work-items/{}/code-reviews/",
+        client.env.workspace_slug, issue.project_id, issue.id
+    );
+    let page = client.get(&path).await?;
+    Ok(code_reviews_doc(&page))
+}
+
+/// Wrap a `code-reviews/` response (paginated envelope or bare list).
+fn code_reviews_doc(page: &Value) -> Value {
+    let list = page
+        .get("results")
+        .cloned()
+        .or_else(|| page.as_array().map(|a| Value::Array(a.clone())))
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    json!({ "code_reviews": list })
 }
 
 pub fn finish_path(workspace_slug: &str, run_id: &str) -> String {
@@ -327,6 +454,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn code_reviews_doc_feeds_attached_pr_urls() {
+        // PDASHOSS01-436: the work-item payload has no `code_reviews`; the
+        // `code-reviews/` list (paginated or bare) is wrapped so the draft
+        // plan sees the attached pull requests.
+        let url = "https://github.com/o/r/pull/7";
+        let page = json!({"count": 1, "results": [{"url": url, "state": "open", "merged": false, "draft": true}]});
+        assert_eq!(
+            super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&page)),
+            vec![url.to_owned()]
+        );
+        let bare = json!([{"url": url}]);
+        assert_eq!(
+            super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&bare)),
+            vec![url.to_owned()]
+        );
+        assert!(super::super::pr_ready::attached_pr_urls(&code_reviews_doc(&json!({}))).is_empty());
+    }
+
+    #[test]
     fn explicit_run_id_wins_over_env() {
         assert_eq!(resolve_run_id(Some("a"), Some("b")).unwrap(), "a");
         assert_eq!(resolve_run_id(None, Some("b")).unwrap(), "b");
@@ -344,6 +490,32 @@ mod tests {
     fn outcomes_serialize_to_the_cloud_vocabulary() {
         assert_eq!(Outcome::WaitingOnHuman.as_wire(), "waiting_on_human");
         assert_eq!(Outcome::Done.as_wire(), "done");
+    }
+
+    #[test]
+    fn finish_results_match_the_server_vocabulary() {
+        // NEWPIDASH-338 item 10: the runner cannot import the types crate
+        // (no pidash-types dep), so the five wire names are pinned here as
+        // literals against `rust-api/crates/types/src/orchestration/outcomes.rs`
+        // (`OUTCOME_*`, source order below). A rename on either side fails
+        // this test.
+        let wires = [
+            FinishResult::Done.as_wire(),
+            FinishResult::Progressed.as_wire(),
+            FinishResult::WaitingOnExternal.as_wire(),
+            FinishResult::WaitingOnHuman.as_wire(),
+            FinishResult::Blocked.as_wire(),
+        ];
+        assert_eq!(
+            wires,
+            [
+                "done",
+                "progressed",
+                "waiting_on_external",
+                "waiting_on_human",
+                "blocked",
+            ]
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Project-settings AI Workers tab (hybrid assignment, design §6.6).
@@ -9,8 +9,8 @@
 // inert form. The run policy is not the states-tab workflow switch
 // (`members_can_edit_states`): that controls editing the workflow
 // definition, this controls moving and running a particular issue.
-import { Button, Combobox, Skeleton } from "@pidash/kit";
-import type { ProjectSettingsDetail } from "@pidash/api-client";
+import { Button, Combobox, Skeleton } from "@open-dash/kit";
+import type { ProjectSettingsDetail } from "@open-dash/api-client";
 import { ChevronDown } from "lucide-react";
 import * as React from "react";
 

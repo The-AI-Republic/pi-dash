@@ -1,4 +1,4 @@
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake create-dialog form rules (parity/specs/intake.md INT-013–015).
@@ -9,7 +9,7 @@
 // over-long title never leaves the dialog, while an empty title and an
 // out-of-range priority travel to the server, which refuses them.
 
-import type { IntakeIssueCreateInput } from "@pidash/api-client";
+import type { IntakeIssueCreateInput } from "@open-dash/api-client";
 
 import { hasStoredDescriptionContent } from "../../../shared/editor/index.js";
 import type { PriorityLevel } from "../../../shared/pickers/index.js";

@@ -13,9 +13,10 @@ use std::path::{Path, PathBuf};
 use crate::cloud::http::{EnrollResponse, RunnerCredentials, write_runner_credentials};
 use crate::config::file;
 use crate::config::schema::{
-    AgentKind, AgentSection, ApprovalPolicySection, AuthEvent, AuthEventAccount, AuthEventKind,
-    AuthEventReason, ClaudeCodeSection, CodexSection, Config, CursorAgentSection, DaemonConfig,
-    GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig, WorkspaceSection,
+    AgentKind, AgentSection, AntigravitySection, ApprovalPolicySection, AuthEvent,
+    AuthEventAccount, AuthEventKind, AuthEventReason, ClaudeCodeSection, CodexSection, Config,
+    CursorAgentSection, DaemonConfig, GrokSection, MuseCodeSection, OpenClawSection, RunnerConfig,
+    WorkspaceSection,
 };
 use crate::util::paths::Paths;
 use std::io::IsTerminal;
@@ -91,12 +92,16 @@ pub(crate) fn model_applies_to_agent(kind: AgentKind, model: &str) -> bool {
         AgentKind::Codex => {
             has("gpt-") || m == "o3" || m == "o4" || has("o3-") || has("o4-") || has("codex")
         }
-        // Cursor, OpenClaw, Grok, and Muse Code pull their model slug from
-        // their own provider's catalog; accept any non-empty value and let the
-        // agent reject unknown slugs.
-        AgentKind::CursorAgent | AgentKind::OpenClaw | AgentKind::Grok | AgentKind::MuseCode => {
-            !m.is_empty()
-        }
+        // Cursor, OpenClaw, Grok, Antigravity, and Muse Code pull their model
+        // slug from their own provider's catalog; accept any non-empty value
+        // and let the agent reject unknown slugs. Antigravity additionally
+        // matches the slug against its advertised session options at run
+        // time and falls back to the server default on a miss.
+        AgentKind::CursorAgent
+        | AgentKind::OpenClaw
+        | AgentKind::Grok
+        | AgentKind::Antigravity
+        | AgentKind::MuseCode => !m.is_empty(),
         // The engine's model comes from the server's profile (design §4.3).
         AgentKind::PidashAgent => false,
     }
@@ -118,6 +123,7 @@ pub fn agent_sections_for(
     CursorAgentSection,
     OpenClawSection,
     GrokSection,
+    AntigravitySection,
     MuseCodeSection,
 ) {
     let model = model.map(str::trim).filter(|s| !s.is_empty());
@@ -178,6 +184,7 @@ pub fn agent_sections_for(
     let mut cursor_agent = CursorAgentSection::default();
     let mut openclaw = OpenClawSection::default();
     let mut grok = GrokSection::default();
+    let mut antigravity = AntigravitySection::default();
     let mut muse_code = MuseCodeSection::default();
     match agent_kind {
         AgentKind::Codex => {
@@ -191,13 +198,22 @@ pub fn agent_sections_for(
         AgentKind::CursorAgent => cursor_agent.model_default = model,
         AgentKind::OpenClaw => openclaw.model_default = model,
         AgentKind::Grok => grok.model_default = model,
+        AgentKind::Antigravity => antigravity.model_default = model,
         AgentKind::MuseCode => {
             muse_code.model_default = model;
             muse_code.effort_default = effort;
         }
         AgentKind::PidashAgent => {}
     }
-    (codex, claude_code, cursor_agent, openclaw, grok, muse_code)
+    (
+        codex,
+        claude_code,
+        cursor_agent,
+        openclaw,
+        grok,
+        antigravity,
+        muse_code,
+    )
 }
 
 /// Read the user's CLI token from `[cli].token` in `config.toml`.
@@ -213,7 +229,7 @@ pub fn load_cli_token(paths: &Paths) -> Result<Option<String>> {
 }
 
 /// Write `[cli].token` into `config.toml`, creating the file if it
-/// doesn't exist yet. Used by `pidash auth login` after the device-code
+/// doesn't exist yet. Used by `opendash auth login` after the device-code
 /// exchange returns an `APIToken`.
 ///
 /// First-run bootstrap: when no config exists, we seed a minimal
@@ -226,7 +242,7 @@ pub fn load_cli_token(paths: &Paths) -> Result<Option<String>> {
 ///
 /// `force` controls the cloud-URL mismatch guard: normally we refuse to
 /// overwrite `[cli]` when this host is already enrolled with a different
-/// cloud, but `pidash auth login --force` sets this to rebind the host's
+/// cloud, but `opendash auth login --force` sets this to rebind the host's
 /// `[daemon].cloud_url` to the new cloud instead of bailing.
 pub fn write_cli_token(paths: &Paths, cloud_url: &str, token: &str, force: bool) -> Result<()> {
     let mut cfg = if paths.config_path().exists() {
@@ -300,7 +316,7 @@ pub fn store_workspace_token(
     )
 }
 
-/// Everything one `pidash auth login` stores, in one locked config write
+/// Everything one `opendash auth login` stores, in one locked config write
 /// (desktop_unified_signin §6.1): the workspace token, the engine credential
 /// when the server issued one, the account, and the `signed_in` event.
 pub struct SignIn<'a> {
@@ -415,7 +431,7 @@ fn apply_cloud_binding(cfg: &mut Config, cloud_url: &str, force: bool) -> Result
     Ok(())
 }
 
-/// Record the signed-in account (`pidash auth login`), for `Hello`.
+/// Record the signed-in account (`opendash auth login`), for `Hello`.
 pub fn store_account(paths: &Paths, email: Option<&str>, user_id: Option<&str>) -> Result<()> {
     if email.is_none() && user_id.is_none() {
         return Ok(());
@@ -545,6 +561,19 @@ pub fn ensure_dev_machine_id(paths: &Paths) -> Result<Uuid> {
         .ok_or_else(|| anyhow::anyhow!("dev_machine_id was not persisted to config.toml"))
 }
 
+/// Persist the surviving `dev_machine_id` returned by the server (e.g.
+/// when hardware-fingerprint resolution reused an existing record or when
+/// the server answered `409 dev_machine_merged`). No-op if already equal.
+pub fn set_dev_machine_id(paths: &Paths, dev_machine_id: Uuid) -> Result<()> {
+    file::mutate_config(paths, |cfg| {
+        if cfg.daemon.dev_machine_id != Some(dev_machine_id) {
+            cfg.daemon.dev_machine_id = Some(dev_machine_id);
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Read `[cli].workspace_slug` from `config.toml`.
 ///
 /// Returns `Ok(None)` if no config exists, the `[cli]` section is
@@ -559,7 +588,7 @@ pub fn load_cli_workspace(paths: &Paths) -> Result<Option<String>> {
 }
 
 /// Write `[cli].workspace_slug` into `config.toml`. Called by
-/// `pidash auth login` after the workspace picker resolves which
+/// `opendash auth login` after the workspace picker resolves which
 /// workspace this host is bound to. Requires a pre-existing config
 /// (the token write always happens first).
 ///
@@ -570,7 +599,7 @@ pub fn load_cli_workspace(paths: &Paths) -> Result<Option<String>> {
 pub fn write_cli_workspace(paths: &Paths, workspace_slug: &str) -> Result<()> {
     if !paths.config_path().exists() {
         anyhow::bail!(
-            "no config.toml — `pidash auth login` must write the CLI token before the workspace binding"
+            "no config.toml — `opendash auth login` must write the CLI token before the workspace binding"
         );
     }
     let mut cfg = file::load_config(paths)?;
@@ -591,7 +620,9 @@ pub fn load_cli_default_project(paths: &Paths) -> Result<Option<String>> {
 
 pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
     if !paths.config_path().exists() {
-        anyhow::bail!("no config.toml — run `pidash auth login` before setting a default project");
+        anyhow::bail!(
+            "no config.toml — run `opendash auth login` before setting a default project"
+        );
     }
     let mut cfg = file::load_config(paths)?;
     let mut cli = cfg.cli.unwrap_or_default();
@@ -602,7 +633,7 @@ pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
 }
 
 /// Clear every workspace token (`[cli].token` and `[[cli.workspaces]]`) from
-/// `config.toml`. Used by `pidash auth logout`.
+/// `config.toml`. Used by `opendash auth logout`.
 /// Leaves `[[runner]]` blocks untouched so the daemon keeps running
 /// under its own identity. No-op if no config exists. When `event` is
 /// given, the sign-in event is recorded in the same write (design §6.1).
@@ -641,7 +672,7 @@ pub fn store_engine_credential(
     })
 }
 
-/// Forget one workspace's token (`pidash auth logout --workspace <slug>`).
+/// Forget one workspace's token (`opendash auth logout --workspace <slug>`).
 /// Returns whether the workspace had a token. When `event` is given, the
 /// sign-in event is recorded in the same write (the last workspace's
 /// logout, design §6.1).
@@ -818,7 +849,7 @@ pub async fn apply_enroll_response(
         )
     });
 
-    let (codex, claude_code, cursor_agent, openclaw, grok, muse_code) =
+    let (codex, claude_code, cursor_agent, openclaw, grok, antigravity, muse_code) =
         agent_sections_for(options.agent_kind, options.model, options.reasoning_effort);
     let new_runner = RunnerConfig {
         name: resp.runner_name.clone(),
@@ -835,8 +866,10 @@ pub async fn apply_enroll_response(
         cursor_agent,
         openclaw,
         grok,
+        antigravity,
         muse_code,
         approval_policy: ApprovalPolicySection::default(),
+        pull_requests: Default::default(),
     };
 
     // Bootstrap closure for the no-config-yet case (first runner on a
@@ -914,7 +947,7 @@ pub async fn apply_enroll_response(
             })
         {
             anyhow::bail!(
-                "the Pi Dash Agent is already on for {} in {} (runner {})",
+                "the Open Dash Agent is already on for {} in {} (runner {})",
                 existing.project_slug.as_deref().unwrap_or_default(),
                 existing.workspace_slug.as_deref().unwrap_or_default(),
                 existing.name
@@ -1033,7 +1066,7 @@ mod tests {
 
     #[test]
     fn model_routes_to_selected_agent_section() {
-        let (codex, claude, cursor, openclaw, _, _) =
+        let (codex, claude, cursor, openclaw, _, _, _) =
             agent_sections_for(AgentKind::ClaudeCode, Some("claude-opus-4-8"), None);
         assert_eq!(claude.model_default.as_deref(), Some("claude-opus-4-8"));
         assert_eq!(codex.model_default, None);
@@ -1043,7 +1076,7 @@ mod tests {
 
     #[test]
     fn codex_model_and_effort_are_applied_together() {
-        let (codex, _, _, _, _, _) =
+        let (codex, _, _, _, _, _, _) =
             agent_sections_for(AgentKind::Codex, Some("gpt-5.5"), Some("High"));
         assert_eq!(codex.model_default.as_deref(), Some("gpt-5.5"));
         // Effort is normalized to lowercase.
@@ -1055,22 +1088,27 @@ mod tests {
         // The user's example: a Codex model handed to the Claude agent.
         // Non-fatal — the model is dropped (warning printed) and the
         // section is left at its default (None).
-        let (_, claude, _, _, _, _) =
+        let (_, claude, _, _, _, _, _) =
             agent_sections_for(AgentKind::ClaudeCode, Some("gpt-5.5"), None);
         assert_eq!(claude.model_default, None);
     }
 
     #[test]
     fn effort_ignored_for_agents_without_one() {
-        let (_, _, _, _, grok, _) =
+        let (_, _, _, _, grok, _, _) =
             agent_sections_for(AgentKind::Grok, Some("grok-4.3"), Some("high"));
         // Model still applies; effort has no home on the grok section.
         assert_eq!(grok.model_default.as_deref(), Some("grok-4.3"));
+
+        let (_, _, _, _, _, antigravity, _) =
+            agent_sections_for(AgentKind::Antigravity, Some("gemini-4-neon"), Some("high"));
+        // Model still applies; effort has no home on the antigravity section.
+        assert_eq!(antigravity.model_default.as_deref(), Some("gemini-4-neon"));
     }
 
     #[test]
     fn claude_code_effort_is_applied_with_a_model() {
-        let (_, claude, _, _, _, _) = agent_sections_for(
+        let (_, claude, _, _, _, _, _) = agent_sections_for(
             AgentKind::ClaudeCode,
             Some("claude-opus-4-8"),
             Some("XHigh"),
@@ -1078,10 +1116,11 @@ mod tests {
         assert_eq!(claude.model_default.as_deref(), Some("claude-opus-4-8"));
         assert_eq!(claude.effort_default.as_deref(), Some("xhigh"));
         // No model: dropped, like Codex and Muse.
-        let (_, claude, _, _, _, _) = agent_sections_for(AgentKind::ClaudeCode, None, Some("max"));
+        let (_, claude, _, _, _, _, _) =
+            agent_sections_for(AgentKind::ClaudeCode, None, Some("max"));
         assert_eq!(claude.effort_default, None);
         // Not a Claude Code level.
-        let (_, claude, _, _, _, _) = agent_sections_for(
+        let (_, claude, _, _, _, _, _) = agent_sections_for(
             AgentKind::ClaudeCode,
             Some("claude-opus-4-8"),
             Some("ultra"),
@@ -1091,7 +1130,7 @@ mod tests {
 
     #[test]
     fn unknown_codex_effort_is_dropped() {
-        let (codex, _, _, _, _, _) =
+        let (codex, _, _, _, _, _, _) =
             agent_sections_for(AgentKind::Codex, Some("gpt-5.5"), Some("turbo"));
         assert_eq!(codex.model_default.as_deref(), Some("gpt-5.5"));
         assert_eq!(codex.effort_default, None);
@@ -1099,7 +1138,7 @@ mod tests {
 
     #[test]
     fn cursor_accepts_any_nonempty_slug() {
-        let (_, _, cursor, _, _, _) = agent_sections_for(
+        let (_, _, cursor, _, _, _, _) = agent_sections_for(
             AgentKind::CursorAgent,
             Some("claude-opus-4-8-thinking-high"),
             None,
@@ -1114,7 +1153,7 @@ mod tests {
     fn openclaw_accepts_any_nonempty_slug() {
         // OpenClaw's model space is provider-agnostic (resolved by the
         // Gateway), so any non-empty slug routes to its section.
-        let (codex, claude, cursor, openclaw, _, _) =
+        let (codex, claude, cursor, openclaw, _, _, _) =
             agent_sections_for(AgentKind::OpenClaw, Some("anthropic/claude-opus-4-8"), None);
         assert_eq!(
             openclaw.model_default.as_deref(),
@@ -1127,7 +1166,7 @@ mod tests {
 
     #[test]
     fn blank_model_is_treated_as_unset() {
-        let (codex, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, Some("   "), None);
+        let (codex, _, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, Some("   "), None);
         assert_eq!(codex.model_default, None);
     }
 
@@ -1135,7 +1174,7 @@ mod tests {
     fn codex_effort_dropped_when_model_inapplicable() {
         // A Claude model handed to codex: the model is dropped, and the
         // effort meant for it must not survive onto codex's default model.
-        let (codex, _, _, _, _, _) =
+        let (codex, _, _, _, _, _, _) =
             agent_sections_for(AgentKind::Codex, Some("claude-opus-4-8"), Some("high"));
         assert_eq!(codex.model_default, None);
         assert_eq!(codex.effort_default, None);
@@ -1143,7 +1182,7 @@ mod tests {
 
     #[test]
     fn muse_code_effort_is_applied() {
-        let (_, _, _, _, _, muse) =
+        let (_, _, _, _, _, _, muse) =
             agent_sections_for(AgentKind::MuseCode, Some("muse-spark"), Some("MAX"));
         assert_eq!(muse.model_default.as_deref(), Some("muse-spark"));
         assert_eq!(muse.effort_default.as_deref(), Some("max"));
@@ -1151,21 +1190,21 @@ mod tests {
 
     #[test]
     fn muse_code_effort_dropped_without_a_model() {
-        let (_, _, _, _, _, muse) = agent_sections_for(AgentKind::MuseCode, None, Some("ultra"));
+        let (_, _, _, _, _, _, muse) = agent_sections_for(AgentKind::MuseCode, None, Some("ultra"));
         assert_eq!(muse.model_default, None);
         assert_eq!(muse.effort_default, None);
     }
 
     #[test]
     fn muse_code_rejects_a_tier_it_does_not_have() {
-        let (_, _, _, _, _, muse) =
+        let (_, _, _, _, _, _, muse) =
             agent_sections_for(AgentKind::MuseCode, Some("muse-spark"), Some("turbo"));
         assert_eq!(muse.effort_default, None);
     }
 
     #[test]
     fn codex_rejects_a_muse_only_tier() {
-        let (codex, _, _, _, _, _) =
+        let (codex, _, _, _, _, _, _) =
             agent_sections_for(AgentKind::Codex, Some("gpt-5.5"), Some("max"));
         assert_eq!(codex.effort_default, None);
     }
@@ -1174,7 +1213,7 @@ mod tests {
     fn codex_effort_dropped_without_a_model() {
         // Effort is meaningless without an explicit model (see the
         // CodexSection::effort_default contract).
-        let (codex, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, None, Some("high"));
+        let (codex, _, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, None, Some("high"));
         assert_eq!(codex.model_default, None);
         assert_eq!(codex.effort_default, None);
     }
@@ -1183,10 +1222,10 @@ mod tests {
     fn bare_prefix_models_are_rejected() {
         // A dash-terminated prefix with nothing after it is an incomplete
         // slug, not a model — it must not become a bogus model_default.
-        let (_, claude, _, _, _, _) =
+        let (_, claude, _, _, _, _, _) =
             agent_sections_for(AgentKind::ClaudeCode, Some("claude-"), None);
         assert_eq!(claude.model_default, None);
-        let (codex, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, Some("gpt-"), None);
+        let (codex, _, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, Some("gpt-"), None);
         assert_eq!(codex.model_default, None);
     }
 
@@ -1194,7 +1233,7 @@ mod tests {
     fn bare_openai_reasoning_models_are_accepted() {
         // `o3` / `o4` are valid bare model names; the bare-prefix guard
         // must not reject them.
-        let (codex, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, Some("o3"), None);
+        let (codex, _, _, _, _, _, _) = agent_sections_for(AgentKind::Codex, Some("o3"), None);
         assert_eq!(codex.model_default.as_deref(), Some("o3"));
     }
 
@@ -1252,6 +1291,7 @@ mod tests {
             machine_token: None,
             machine_token_minted: false,
             created: None,
+            dev_machine_id: None,
         }
     }
 
@@ -1548,6 +1588,19 @@ mod tests {
     }
 
     #[test]
+    fn set_dev_machine_id_persists_surviving_id() {
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        write_cli_token(&paths, "https://example.com", "pi_dash_api_xxx", false).unwrap();
+        let initial = ensure_dev_machine_id(&paths).unwrap();
+        let survivor = Uuid::new_v4();
+        assert_ne!(initial, survivor);
+        set_dev_machine_id(&paths, survivor).unwrap();
+        let cfg = file::load_config(&paths).unwrap();
+        assert_eq!(cfg.daemon.dev_machine_id, Some(survivor));
+    }
+
+    #[test]
     fn write_then_load_cli_workspace_roundtrips() {
         let tmp = tempdir().unwrap();
         let paths = paths_for(tmp.path());
@@ -1647,8 +1700,10 @@ mod tests {
             cursor_agent: CursorAgentSection::default(),
             openclaw: OpenClawSection::default(),
             grok: GrokSection::default(),
+            antigravity: AntigravitySection::default(),
             muse_code: MuseCodeSection::default(),
             approval_policy: ApprovalPolicySection::default(),
+            pull_requests: Default::default(),
         });
         file::write_config(&paths, &cfg).unwrap();
 

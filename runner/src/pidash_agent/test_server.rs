@@ -1,4 +1,4 @@
-//! A tiny HTTP/1.1 mock of the Pi Dash server for the engine tests.
+//! A tiny HTTP/1.1 mock of the Open Dash server for the engine tests.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

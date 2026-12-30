@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Intake route (NEWFRONT-689, INT-001/INT-028). The route validates the
@@ -8,7 +8,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createClient, type TransportResponse } from "@pidash/api-client";
+import { createClient, type TransportResponse } from "@open-dash/api-client";
 import * as React from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 

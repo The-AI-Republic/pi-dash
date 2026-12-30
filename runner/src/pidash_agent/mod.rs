@@ -1,4 +1,4 @@
-//! The Pi Dash Agent engine that ships with the CLI (design
+//! The Open Dash Agent engine that ships with the CLI (design
 //! `.ai_design/built_engine_as_runner/design.md` §4.5).
 //!
 //! The engine is the open-source OpenAI Codex binary, unmodified, renamed to
@@ -43,6 +43,7 @@
 pub mod agent;
 pub mod api;
 pub mod auto_install;
+pub mod chat_server;
 pub mod cleanup;
 pub mod codex_config;
 pub mod free_quota;

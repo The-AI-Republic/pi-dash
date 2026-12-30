@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Copyright (c) Pi Dash contributors
+// Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // The legacy forwards as the real router completes them (parity/specs/
@@ -10,7 +10,7 @@
 // is pinned: a slashed address stays slashed, `?x=1` survives, and a
 // bookmarked `#voice-dictation` anchors the AI Assistant tab.
 import { QueryClient } from "@tanstack/react-query";
-import { createClient, type Transport } from "@pidash/api-client";
+import { createClient, type Transport } from "@open-dash/api-client";
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
