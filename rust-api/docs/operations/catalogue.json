@@ -1102,6 +1102,1128 @@
       ]
     },
     {
+      "id": "app_integrations.handlers_external.get_unsplash",
+      "aggregate": "app_integrations",
+      "action": "handlers_external.get_unsplash",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_external.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/unsplash/",
+          "route_file": "crates/api/src/app_integrations/handlers_external.rs",
+          "route_line": 97,
+          "handler": "get_unsplash",
+          "handler_ref": "get_unsplash",
+          "handler_file": "crates/api/src/app_integrations/handlers_external.rs",
+          "handler_line_range": [
+            850,
+            917
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_external.post_project_assistant",
+      "aggregate": "app_integrations",
+      "action": "handlers_external.post_project_assistant",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_external.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/ai-assistant/",
+          "route_file": "crates/api/src/app_integrations/handlers_external.rs",
+          "route_line": 89,
+          "handler": "post_project_assistant",
+          "handler_ref": "post_project_assistant",
+          "handler_file": "crates/api/src/app_integrations/handlers_external.rs",
+          "handler_line_range": [
+            699,
+            777
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_external.post_workspace_assistant",
+      "aggregate": "app_integrations",
+      "action": "handlers_external.post_workspace_assistant",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_external.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/ai-assistant/",
+          "route_file": "crates/api/src/app_integrations/handlers_external.rs",
+          "route_line": 93,
+          "handler": "post_workspace_assistant",
+          "handler_ref": "post_workspace_assistant",
+          "handler_file": "crates/api/src/app_integrations/handlers_external.rs",
+          "handler_line_range": [
+            782,
+            842
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_accounts.create_account",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_accounts.create_account",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_accounts.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/integrations/git/accounts/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "route_line": 110,
+          "handler": "create_account",
+          "handler_ref": "create_account",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "handler_line_range": [
+            1029,
+            1187
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_accounts.get_account",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_accounts.get_account",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_accounts.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/integrations/git/accounts/{account_id}/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "route_line": 120,
+          "handler": "get_account",
+          "handler_ref": "get_account",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "handler_line_range": [
+            1219,
+            1246
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_accounts.get_providers",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_accounts.get_providers",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_accounts.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/integrations/git/providers/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "route_line": 106,
+          "handler": "get_providers",
+          "handler_ref": "get_providers",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "handler_line_range": [
+            972,
+            993
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_accounts.list_accounts",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_accounts.list_accounts",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_accounts.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/integrations/git/accounts/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "route_line": 110,
+          "handler": "list_accounts",
+          "handler_ref": "list_accounts",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "handler_line_range": [
+            996,
+            1026
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_accounts.list_repos",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_accounts.list_repos",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_accounts.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/integrations/git/accounts/{account_id}/repos/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "route_line": 130,
+          "handler": "list_repos",
+          "handler_ref": "list_repos",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "handler_line_range": [
+            1324,
+            1391
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_accounts.revoke_account",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_accounts.revoke_account",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_accounts.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/integrations/git/accounts/{account_id}/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "route_line": 120,
+          "handler": "revoke_account",
+          "handler_ref": "revoke_account",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
+          "handler_line_range": [
+            1252,
+            1321
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_repo.delete_repository",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_repo.delete_repository",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_repo.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "route_line": 111,
+          "handler": "delete_repository",
+          "handler_ref": "delete_repository",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "handler_line_range": [
+            732,
+            750
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_repo.get_repository",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_repo.get_repository",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_repo.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "route_line": 111,
+          "handler": "get_repository",
+          "handler_ref": "get_repository",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "handler_line_range": [
+            588,
+            626
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_repo.patch_repository",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_repo.patch_repository",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_repo.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "route_line": 111,
+          "handler": "patch_repository",
+          "handler_ref": "patch_repository",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "handler_line_range": [
+            629,
+            698
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_git_repo.post_bind",
+      "aggregate": "app_integrations",
+      "action": "handlers_git_repo.post_bind",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_git_repo.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/bind/",
+          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "route_line": 115,
+          "handler": "post_bind",
+          "handler_ref": "post_bind",
+          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
+          "handler_line_range": [
+            1564,
+            1727
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_app.app_callback",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_app.app_callback",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_app.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/integrations/github/app/callback/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "route_line": 111,
+          "handler": "app_callback",
+          "handler_ref": "app_callback",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "handler_line_range": [
+            1891,
+            2140
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_app.app_refresh",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_app.app_refresh",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_app.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/users/me/integrations/github/app/refresh/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "route_line": 107,
+          "handler": "app_refresh",
+          "handler_ref": "app_refresh",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "handler_line_range": [
+            1162,
+            1261
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_app.app_status",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_app.app_status",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_app.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/users/me/integrations/github/app/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "route_line": 99,
+          "handler": "app_status",
+          "handler_ref": "app_status",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "handler_line_range": [
+            716,
+            773
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_app.app_webhook",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_app.app_webhook",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_app.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/integrations/github/app/webhook/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "route_line": 115,
+          "handler": "app_webhook",
+          "handler_ref": "app_webhook",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "handler_line_range": [
+            2366,
+            2610
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_app.install_start",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_app.install_start",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_app.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/users/me/integrations/github/app/install/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "route_line": 103,
+          "handler": "install_start",
+          "handler_ref": "install_start",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
+          "handler_line_range": [
+            796,
+            909
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_proj.delete_status",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_proj.delete_status",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_proj.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/github/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "route_line": 156,
+          "handler": "delete_status",
+          "handler_ref": "delete_status",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "handler_line_range": [
+            991,
+            1043
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_proj.get_status",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_proj.get_status",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_proj.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/github/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "route_line": 156,
+          "handler": "get_status",
+          "handler_ref": "get_status",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "handler_line_range": [
+            696,
+            736
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_proj.patch_status",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_proj.patch_status",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_proj.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/github/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "route_line": 156,
+          "handler": "patch_status",
+          "handler_ref": "patch_status",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "handler_line_range": [
+            754,
+            852
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_proj.post_bind",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_proj.post_bind",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_proj.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/github/bind/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "route_line": 166,
+          "handler": "post_bind",
+          "handler_ref": "post_bind",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
+          "handler_line_range": [
+            1466,
+            1623
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_ws.connect",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_ws.connect",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_ws.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/integrations/github/connect/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "route_line": 107,
+          "handler": "connect",
+          "handler_ref": "connect",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "handler_line_range": [
+            1021,
+            1117
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_ws.disconnect",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_ws.disconnect",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_ws.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/integrations/github/disconnect/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "route_line": 111,
+          "handler": "disconnect",
+          "handler_ref": "disconnect",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "handler_line_range": [
+            490,
+            532
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_ws.repos",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_ws.repos",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_ws.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/integrations/github/repos/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "route_line": 115,
+          "handler": "repos",
+          "handler_ref": "repos",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "handler_line_range": [
+            669,
+            750
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_github_ws.status",
+      "aggregate": "app_integrations",
+      "action": "handlers_github_ws.status",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_github_ws.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/integrations/github/",
+          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "route_line": 103,
+          "handler": "status",
+          "handler_ref": "status",
+          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
+          "handler_line_range": [
+            433,
+            476
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.create_webhook",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.create_webhook",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/webhooks/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 104,
+          "handler": "create_webhook",
+          "handler_ref": "create_webhook",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            218,
+            294
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.destroy_webhook",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.destroy_webhook",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/webhooks/{pk}/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 111,
+          "handler": "destroy_webhook",
+          "handler_ref": "destroy_webhook",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            429,
+            471
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.list_webhook_logs",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.list_webhook_logs",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/webhook-logs/{webhook_id}/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 127,
+          "handler": "list_webhook_logs",
+          "handler_ref": "list_webhook_logs",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            525,
+            558
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.list_webhooks",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.list_webhooks",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/webhooks/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 104,
+          "handler": "list_webhooks",
+          "handler_ref": "list_webhooks",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            182,
+            210
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.partial_update_webhook",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.partial_update_webhook",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/webhooks/{pk}/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 111,
+          "handler": "partial_update_webhook",
+          "handler_ref": "partial_update_webhook",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            339,
+            424
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.regenerate_secret",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.regenerate_secret",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/webhooks/{pk}/regenerate/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 120,
+          "handler": "regenerate_secret",
+          "handler_ref": "regenerate_secret",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            477,
+            520
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_integrations.handlers_webhook.retrieve_webhook",
+      "aggregate": "app_integrations",
+      "action": "handlers_webhook.retrieve_webhook",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_integrations/handlers_webhook.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/webhooks/{pk}/",
+          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "route_line": 111,
+          "handler": "retrieve_webhook",
+          "handler_ref": "retrieve_webhook",
+          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
+          "handler_line_range": [
+            298,
+            333
+          ],
+          "contract_suite": "app_integrations",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "app_issues.handlers_archive.archive_issue",
       "aggregate": "app_issues",
       "action": "handlers_archive.archive_issue",
@@ -12175,1128 +13297,6 @@
             1240
           ],
           "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_external.get_unsplash",
-      "aggregate": "app_integrations",
-      "action": "get_unsplash",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_external.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/unsplash/",
-          "route_file": "crates/api/src/app_integrations/handlers_external.rs",
-          "route_line": 97,
-          "handler": "get_unsplash",
-          "handler_ref": "get_unsplash",
-          "handler_file": "crates/api/src/app_integrations/handlers_external.rs",
-          "handler_line_range": [
-            850,
-            917
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_external.post_project_assistant",
-      "aggregate": "app_integrations",
-      "action": "post_project_assistant",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_external.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/ai-assistant/",
-          "route_file": "crates/api/src/app_integrations/handlers_external.rs",
-          "route_line": 89,
-          "handler": "post_project_assistant",
-          "handler_ref": "post_project_assistant",
-          "handler_file": "crates/api/src/app_integrations/handlers_external.rs",
-          "handler_line_range": [
-            699,
-            777
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_external.post_workspace_assistant",
-      "aggregate": "app_integrations",
-      "action": "post_workspace_assistant",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_external.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/ai-assistant/",
-          "route_file": "crates/api/src/app_integrations/handlers_external.rs",
-          "route_line": 93,
-          "handler": "post_workspace_assistant",
-          "handler_ref": "post_workspace_assistant",
-          "handler_file": "crates/api/src/app_integrations/handlers_external.rs",
-          "handler_line_range": [
-            782,
-            842
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_accounts.create_account",
-      "aggregate": "app_integrations",
-      "action": "create_account",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_accounts.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/integrations/git/accounts/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "route_line": 110,
-          "handler": "create_account",
-          "handler_ref": "create_account",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "handler_line_range": [
-            1029,
-            1187
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_accounts.get_account",
-      "aggregate": "app_integrations",
-      "action": "get_account",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_accounts.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/integrations/git/accounts/{account_id}/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "route_line": 120,
-          "handler": "get_account",
-          "handler_ref": "get_account",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "handler_line_range": [
-            1219,
-            1246
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_accounts.get_providers",
-      "aggregate": "app_integrations",
-      "action": "get_providers",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_accounts.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/integrations/git/providers/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "route_line": 106,
-          "handler": "get_providers",
-          "handler_ref": "get_providers",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "handler_line_range": [
-            972,
-            993
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_accounts.list_accounts",
-      "aggregate": "app_integrations",
-      "action": "list_accounts",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_accounts.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/integrations/git/accounts/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "route_line": 110,
-          "handler": "list_accounts",
-          "handler_ref": "list_accounts",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "handler_line_range": [
-            996,
-            1026
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_accounts.list_repos",
-      "aggregate": "app_integrations",
-      "action": "list_repos",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_accounts.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/integrations/git/accounts/{account_id}/repos/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "route_line": 130,
-          "handler": "list_repos",
-          "handler_ref": "list_repos",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "handler_line_range": [
-            1324,
-            1391
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_accounts.revoke_account",
-      "aggregate": "app_integrations",
-      "action": "revoke_account",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_accounts.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/integrations/git/accounts/{account_id}/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "route_line": 120,
-          "handler": "revoke_account",
-          "handler_ref": "revoke_account",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_accounts.rs",
-          "handler_line_range": [
-            1252,
-            1321
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_repo.delete_repository",
-      "aggregate": "app_integrations",
-      "action": "delete_repository",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_repo.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "route_line": 111,
-          "handler": "delete_repository",
-          "handler_ref": "delete_repository",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "handler_line_range": [
-            732,
-            750
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_repo.get_repository",
-      "aggregate": "app_integrations",
-      "action": "get_repository",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_repo.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "route_line": 111,
-          "handler": "get_repository",
-          "handler_ref": "get_repository",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "handler_line_range": [
-            588,
-            626
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_repo.patch_repository",
-      "aggregate": "app_integrations",
-      "action": "patch_repository",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_repo.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "route_line": 111,
-          "handler": "patch_repository",
-          "handler_ref": "patch_repository",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "handler_line_range": [
-            629,
-            698
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_git_repo.post_bind",
-      "aggregate": "app_integrations",
-      "action": "post_bind",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_git_repo.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/repository/bind/",
-          "route_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "route_line": 115,
-          "handler": "post_bind",
-          "handler_ref": "post_bind",
-          "handler_file": "crates/api/src/app_integrations/handlers_git_repo.rs",
-          "handler_line_range": [
-            1564,
-            1727
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_app.app_callback",
-      "aggregate": "app_integrations",
-      "action": "app_callback",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_app.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/integrations/github/app/callback/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "route_line": 111,
-          "handler": "app_callback",
-          "handler_ref": "app_callback",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "handler_line_range": [
-            1891,
-            2140
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_app.app_refresh",
-      "aggregate": "app_integrations",
-      "action": "app_refresh",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_app.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/users/me/integrations/github/app/refresh/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "route_line": 107,
-          "handler": "app_refresh",
-          "handler_ref": "app_refresh",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "handler_line_range": [
-            1162,
-            1261
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_app.app_status",
-      "aggregate": "app_integrations",
-      "action": "app_status",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_app.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/users/me/integrations/github/app/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "route_line": 99,
-          "handler": "app_status",
-          "handler_ref": "app_status",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "handler_line_range": [
-            716,
-            773
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_app.app_webhook",
-      "aggregate": "app_integrations",
-      "action": "app_webhook",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_app.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/integrations/github/app/webhook/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "route_line": 115,
-          "handler": "app_webhook",
-          "handler_ref": "app_webhook",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "handler_line_range": [
-            2366,
-            2610
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_app.install_start",
-      "aggregate": "app_integrations",
-      "action": "install_start",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_app.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/users/me/integrations/github/app/install/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "route_line": 103,
-          "handler": "install_start",
-          "handler_ref": "install_start",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_app.rs",
-          "handler_line_range": [
-            796,
-            909
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_proj.delete_status",
-      "aggregate": "app_integrations",
-      "action": "delete_status",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_proj.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/github/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "route_line": 156,
-          "handler": "delete_status",
-          "handler_ref": "delete_status",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "handler_line_range": [
-            991,
-            1043
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_proj.get_status",
-      "aggregate": "app_integrations",
-      "action": "get_status",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_proj.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/github/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "route_line": 156,
-          "handler": "get_status",
-          "handler_ref": "get_status",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "handler_line_range": [
-            696,
-            736
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_proj.patch_status",
-      "aggregate": "app_integrations",
-      "action": "patch_status",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_proj.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/github/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "route_line": 156,
-          "handler": "patch_status",
-          "handler_ref": "patch_status",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "handler_line_range": [
-            754,
-            852
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_proj.post_bind",
-      "aggregate": "app_integrations",
-      "action": "post_bind",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_proj.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/github/bind/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "route_line": 166,
-          "handler": "post_bind",
-          "handler_ref": "post_bind",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_proj.rs",
-          "handler_line_range": [
-            1466,
-            1623
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_ws.connect",
-      "aggregate": "app_integrations",
-      "action": "connect",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_ws.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/integrations/github/connect/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "route_line": 107,
-          "handler": "connect",
-          "handler_ref": "connect",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "handler_line_range": [
-            1021,
-            1117
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_ws.disconnect",
-      "aggregate": "app_integrations",
-      "action": "disconnect",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_ws.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/integrations/github/disconnect/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "route_line": 111,
-          "handler": "disconnect",
-          "handler_ref": "disconnect",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "handler_line_range": [
-            490,
-            532
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_ws.repos",
-      "aggregate": "app_integrations",
-      "action": "repos",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_ws.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/integrations/github/repos/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "route_line": 115,
-          "handler": "repos",
-          "handler_ref": "repos",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "handler_line_range": [
-            669,
-            750
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_github_ws.status",
-      "aggregate": "app_integrations",
-      "action": "status",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_github_ws.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/integrations/github/",
-          "route_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "route_line": 103,
-          "handler": "status",
-          "handler_ref": "status",
-          "handler_file": "crates/api/src/app_integrations/handlers_github_ws.rs",
-          "handler_line_range": [
-            433,
-            476
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.create_webhook",
-      "aggregate": "app_integrations",
-      "action": "create_webhook",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/webhooks/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 104,
-          "handler": "create_webhook",
-          "handler_ref": "create_webhook",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            218,
-            294
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.destroy_webhook",
-      "aggregate": "app_integrations",
-      "action": "destroy_webhook",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/webhooks/{pk}/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 111,
-          "handler": "destroy_webhook",
-          "handler_ref": "destroy_webhook",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            429,
-            471
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.list_webhook_logs",
-      "aggregate": "app_integrations",
-      "action": "list_webhook_logs",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/webhook-logs/{webhook_id}/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 127,
-          "handler": "list_webhook_logs",
-          "handler_ref": "list_webhook_logs",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            525,
-            558
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.list_webhooks",
-      "aggregate": "app_integrations",
-      "action": "list_webhooks",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/webhooks/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 104,
-          "handler": "list_webhooks",
-          "handler_ref": "list_webhooks",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            182,
-            210
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.partial_update_webhook",
-      "aggregate": "app_integrations",
-      "action": "partial_update_webhook",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/webhooks/{pk}/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 111,
-          "handler": "partial_update_webhook",
-          "handler_ref": "partial_update_webhook",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            339,
-            424
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.regenerate_secret",
-      "aggregate": "app_integrations",
-      "action": "regenerate_secret",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/webhooks/{pk}/regenerate/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 120,
-          "handler": "regenerate_secret",
-          "handler_ref": "regenerate_secret",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            477,
-            520
-          ],
-          "contract_suite": "app_integrations",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_integrations.handlers_webhook.retrieve_webhook",
-      "aggregate": "app_integrations",
-      "action": "retrieve_webhook",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_integrations/handlers_webhook.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/webhooks/{pk}/",
-          "route_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "route_line": 111,
-          "handler": "retrieve_webhook",
-          "handler_ref": "retrieve_webhook",
-          "handler_file": "crates/api/src/app_integrations/handlers_webhook.rs",
-          "handler_line_range": [
-            298,
-            333
-          ],
-          "contract_suite": "app_integrations",
           "test_files": []
         }
       ]

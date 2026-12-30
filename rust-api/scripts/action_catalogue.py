@@ -1683,6 +1683,7 @@ CURATED_MODULES = {
     "app_assets",
     "app_cycles",
     "app_intake",
+    "app_integrations",
     "app_issues",
     "app_modules",
     "app_pages",
