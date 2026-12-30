@@ -1687,6 +1687,7 @@ CURATED_MODULES = {
     "app_modules",
     "app_pages",
     "app_project",
+    "app_scheduler",
 }
 
 CURATED_READS = [
@@ -1858,6 +1859,22 @@ CURATED_READS = [
         "web GET /api/workspaces/{}/projects/{}/intake-issues/{}/",
         "web GET /api/workspaces/{}/projects/{}/inbox-issues/{}/",
         "v1 GET /api/v1/workspaces/{}/projects/{}/intake-issues/{}/",
+    ]),
+    ('scheduler.list', 'scheduler', 'list', 'scheduler', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/schedulers/",
+        "v1 GET /api/v1/workspaces/{}/schedulers/",
+    ]),
+    ('scheduler_binding.list', 'scheduler_binding', 'list', 'scheduler', ['web', 'v1'], [
+        "web GET /api/workspaces/{}/projects/{}/scheduler-bindings/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/schedulers/",
+    ]),
+    ('scheduler.get', 'scheduler', 'get', 'scheduler', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/schedulers/{}/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/schedulers/{}/",
+    ]),
+    ('scheduler.runs', 'scheduler', 'runs', 'scheduler', ['web', 'v1', 'mcp'], [
+        "web GET /api/workspaces/{}/projects/{}/scheduler-bindings/{}/runs/",
+        "v1 GET /api/v1/workspaces/{}/projects/{}/schedulers/{}/runs/",
     ]),
 ]
 

@@ -7,12 +7,12 @@ this file.
 
 ## Totals
 
-- Actions: 696
-- In scope: 113 (write: 77, read: 36)
-- Out of scope: 583
+- Actions: 692
+- In scope: 117 (write: 77, read: 40)
+- Out of scope: 575
 - Endpoints: 894
-- Actions per frontend: mcp: 26, v1: 188, web: 618
-- States: inventoried: 696
+- Actions per frontend: mcp: 29, v1: 188, web: 618
+- States: inventoried: 692
 
 ## Actions
 
@@ -156,6 +156,8 @@ this file.
 | `app_project.handlers_workflow.point_partial_update` | write | - | web | out | inventoried | `web PATCH /api/workspaces/{slug}/projects/{project_id}/estimates/{estimate_id}/estimate-points/{estimate_point_id}/` -> `point_partial_update` (crates/api/src/app_project/handlers_workflow.rs:3091-3215) |
 | `app_project.handlers_workflow.project_estimates_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/project-estimates/` -> `project_estimates_get` (crates/api/src/app_project/handlers_workflow.rs:2075-2137) |
 | `app_project.handlers_workflow.state_mark_default` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/states/{pk}/mark-default/` -> `state_mark_default` (crates/api/src/app_project/handlers_workflow.rs:1562-1602) |
+| `app_scheduler.handlers_bind.binding_detail` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/` -> `binding_detail` (crates/api/src/app_scheduler/handlers_bind.rs:375-419) |
+| `app_scheduler.handlers_occ.occurrences_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/occurrences/` -> `occurrences_list` (crates/api/src/app_scheduler/handlers_occ.rs:484-581) |
 | `attachment.create` | write | attachment | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/issue-attachments/` -> `post_attachment` (crates/api/src/v1_work_items/handlers_activity.rs:4723-4742)<br>`v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/attachments/` -> `post_attachment` (crates/api/src/v1_work_items/handlers_activity.rs:4723-4742)<br>`web POST /api/assets/v2/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/attachments/` -> `v2_create` (crates/api/src/app_issues/handlers_labels_attachments.rs:3137-3289)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/issue-attachments/` -> `v1_create` (crates/api/src/app_issues/handlers_labels_attachments.rs:2865-2937) |
 | `attachment.delete` | write | attachment | web, v1 | in | inventoried | `v1 DELETE /api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/issue-attachments/{pk}/` -> `delete_attachment` (crates/api/src/v1_work_items/handlers_activity.rs:5235-5256)<br>`v1 DELETE /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/attachments/{pk}/` -> `delete_attachment` (crates/api/src/v1_work_items/handlers_activity.rs:5235-5256)<br>`web DELETE /api/assets/v2/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/attachments/{pk}/` -> `v2_delete` (crates/api/src/app_issues/handlers_labels_attachments.rs:3441-3495)<br>`web DELETE /api/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/issue-attachments/{pk}/` -> `v1_delete` (crates/api/src/app_issues/handlers_labels_attachments.rs:2943-2971) |
 | `attachment.get` | read | attachment | web, v1 | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/issue-attachments/{pk}/` -> `get_attachment` (crates/api/src/v1_work_items/handlers_activity.rs:5030-5047)<br>`v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{issue_id}/attachments/{pk}/` -> `get_attachment` (crates/api/src/v1_work_items/handlers_activity.rs:5030-5047)<br>`web GET /api/assets/v2/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/attachments/{pk}/` -> `v2_detail` (crates/api/src/app_issues/handlers_labels_attachments.rs:3296-3352) |
@@ -225,10 +227,6 @@ this file.
 | `auto.v1.v1_projects.handlers_members.users_me` | read | - | v1 | out | inventoried | `v1 GET /api/v1/users/me/` -> `users_me` (crates/api/src/v1_projects/handlers_members.rs:3082-3084) |
 | `auto.v1.v1_projects.handlers_members.ws_members` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/members/` -> `ws_members` (crates/api/src/v1_projects/handlers_members.rs:1904-1911) |
 | `auto.v1.v1_projects.handlers_project.summary` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/summary/` -> `summary` (crates/api/src/v1_projects/handlers_project.rs:2587-2597) |
-| `auto.v1.v1_schedulers.handlers.project_scheduler_detail` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/` -> `project_scheduler_detail` (crates/api/src/v1_schedulers/handlers.rs:1120-1143) |
-| `auto.v1.v1_schedulers.handlers.project_scheduler_list` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/` -> `project_scheduler_list` (crates/api/src/v1_schedulers/handlers.rs:1032-1041) |
-| `auto.v1.v1_schedulers.handlers.project_scheduler_runs` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/runs/` -> `project_scheduler_runs` (crates/api/src/v1_schedulers/handlers.rs:1199-1219) |
-| `auto.v1.v1_schedulers.handlers.ws_scheduler_list` | read | - | v1 | out | inventoried | `v1 GET /api/v1/workspaces/{slug}/schedulers/` -> `ws_scheduler_list` (crates/api/src/v1_schedulers/handlers.rs:953-960) |
 | `auto.v1.v1_work_items.handlers_actions.post_run_ai` | write | - | v1 | out | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{pk}/run-ai/` -> `post_run_ai` (crates/api/src/v1_work_items/handlers_actions.rs:1707-1737) |
 | `auto.v1.v1_work_items.handlers_actions.post_wait` | write | - | v1 | out | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/work-items/{pk}/wait/` -> `post_wait` (crates/api/src/v1_work_items/handlers_actions.rs:1598-1616) |
 | `auto.v1.v1_work_items.handlers_actions.post_yield` | write | - | v1 | out | inventoried | `v1 POST /api/v1/workspaces/{slug}/agent-runs/{run_id}/yield/` -> `post_yield` (crates/api/src/v1_work_items/handlers_actions.rs:1919-1938) |
@@ -299,12 +297,6 @@ this file.
 | `auto.web.app_notifications.retrieve` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/users/notifications/{pk}/` -> `retrieve` (crates/api/src/app_notifications/mod.rs:1488-1512) |
 | `auto.web.app_notifications.unarchive` | write | - | web | out | inventoried | `web DELETE /api/workspaces/{slug}/users/notifications/{pk}/archive/` -> `unarchive` (crates/api/src/app_notifications/mod.rs:1833-1853) |
 | `auto.web.app_notifications.unread_get` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/users/notifications/unread/` -> `unread_get` (crates/api/src/app_notifications/mod.rs:1986-2056) |
-| `auto.web.app_scheduler.handlers_bind.binding_detail` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/` -> `binding_detail` (crates/api/src/app_scheduler/handlers_bind.rs:375-419) |
-| `auto.web.app_scheduler.handlers_bind.binding_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/` -> `binding_list` (crates/api/src/app_scheduler/handlers_bind.rs:219-257) |
-| `auto.web.app_scheduler.handlers_bind.binding_runs` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/runs/` -> `binding_runs` (crates/api/src/app_scheduler/handlers_bind.rs:645-782) |
-| `auto.web.app_scheduler.handlers_occ.occurrences_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/occurrences/` -> `occurrences_list` (crates/api/src/app_scheduler/handlers_occ.rs:484-581) |
-| `auto.web.app_scheduler.handlers_sched.scheduler_detail` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/schedulers/{scheduler_id}/` -> `scheduler_detail` (crates/api/src/app_scheduler/handlers_sched.rs:988-1033) |
-| `auto.web.app_scheduler.handlers_sched.scheduler_list` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/schedulers/` -> `scheduler_list` (crates/api/src/app_scheduler/handlers_sched.rs:837-874) |
 | `auto.web.app_views_search.handlers_search.entity_search` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/entity-search/` -> `entity_search` (crates/api/src/app_views_search/handlers_search.rs:243-398) |
 | `auto.web.app_views_search.handlers_search.global_search` | read | - | web | out | inventoried | `web GET /api/workspaces/{slug}/search/` -> `global_search` (crates/api/src/app_views_search/handlers_search.rs:82-210) |
 | `auto.web.app_views_search.handlers_views.favorite_create` | write | - | web | out | inventoried | `web POST /api/workspaces/{slug}/projects/{project_id}/user-favorite-views/` -> `favorite_create` (crates/api/src/app_views_search/handlers_views.rs:3140-3255) |
@@ -690,9 +682,13 @@ this file.
 | `runner.delete` | write | runner | web, v1 | in | inventoried | `v1 DELETE /api/v1/runners/{runner_id}/` -> `delete_runner` (crates/api/src/v1_cli_auth/runner.rs:920-1137)<br>`web DELETE /api/runners/{runner_id}/` -> `runner_delete` (crates/api/src/runner_enroll/delete_cmds.rs:1007-1075) |
 | `scheduler.create` | write | scheduler | web, v1, mcp | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/schedulers/` -> `definition_create` (crates/api/src/v1_schedulers/writes.rs:1382-1397)<br>`web POST /api/workspaces/{slug}/schedulers/` -> `scheduler_create` (crates/api/src/app_scheduler/handlers_sched.rs:879-911) |
 | `scheduler.delete` | write | scheduler | web, v1, mcp | in | inventoried | `v1 DELETE /api/v1/workspaces/{slug}/schedulers/{scheduler_id}/` -> `definition_delete` (crates/api/src/v1_schedulers/writes.rs:1447-1472)<br>`web DELETE /api/workspaces/{slug}/schedulers/{scheduler_id}/` -> `scheduler_delete` (crates/api/src/app_scheduler/handlers_sched.rs:1193-1250) |
+| `scheduler.get` | read | scheduler | web, v1, mcp | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/` -> `project_scheduler_detail` (crates/api/src/v1_schedulers/handlers.rs:1120-1143)<br>`web GET /api/workspaces/{slug}/schedulers/{scheduler_id}/` -> `scheduler_detail` (crates/api/src/app_scheduler/handlers_sched.rs:988-1033) |
+| `scheduler.list` | read | scheduler | web, v1, mcp | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/schedulers/` -> `ws_scheduler_list` (crates/api/src/v1_schedulers/handlers.rs:953-960)<br>`web GET /api/workspaces/{slug}/schedulers/` -> `scheduler_list` (crates/api/src/app_scheduler/handlers_sched.rs:837-874) |
 | `scheduler.patch` | write | scheduler | web, v1, mcp | in | inventoried | `v1 PATCH /api/v1/workspaces/{slug}/schedulers/{scheduler_id}/` -> `definition_patch` (crates/api/src/v1_schedulers/writes.rs:1153-1172)<br>`web PATCH /api/workspaces/{slug}/schedulers/{scheduler_id}/` -> `scheduler_patch` (crates/api/src/app_scheduler/handlers_sched.rs:1038-1125) |
 | `scheduler.run_now` | write | scheduler | v1, mcp | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/run-now/` -> `run_now` (crates/api/src/v1_schedulers/writes.rs:981-1012) |
+| `scheduler.runs` | read | scheduler | web, v1, mcp | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/runs/` -> `project_scheduler_runs` (crates/api/src/v1_schedulers/handlers.rs:1199-1219)<br>`web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/runs/` -> `binding_runs` (crates/api/src/app_scheduler/handlers_bind.rs:645-782) |
 | `scheduler_binding.install` | write | scheduler | web, v1, mcp | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/` -> `binding_install` (crates/api/src/v1_schedulers/writes.rs:1510-1526)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/` -> `binding_install` (crates/api/src/app_scheduler/handlers_bind.rs:262-326) |
+| `scheduler_binding.list` | read | scheduler | web, v1 | in | inventoried | `v1 GET /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/` -> `project_scheduler_list` (crates/api/src/v1_schedulers/handlers.rs:1032-1041)<br>`web GET /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/` -> `binding_list` (crates/api/src/app_scheduler/handlers_bind.rs:219-257) |
 | `scheduler_binding.patch` | write | scheduler | web, v1, mcp | in | inventoried | `v1 PATCH /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/binding/` -> `binding_patch` (crates/api/src/v1_schedulers/writes.rs:872-892)<br>`web PATCH /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/` -> `binding_patch` (crates/api/src/app_scheduler/handlers_bind.rs:423-495) |
 | `scheduler_binding.uninstall` | write | scheduler | web, v1, mcp | in | inventoried | `v1 DELETE /api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/binding/` -> `binding_uninstall` (crates/api/src/v1_schedulers/writes.rs:1692-1718)<br>`web DELETE /api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/` -> `binding_uninstall` (crates/api/src/app_scheduler/handlers_bind.rs:578-636) |
 | `state.create` | write | state | web, v1 | in | inventoried | `v1 POST /api/v1/workspaces/{slug}/projects/{project_id}/states/` -> `create_state` (crates/api/src/v1_projects/handlers_state_estimate.rs:1940-1950)<br>`web POST /api/workspaces/{slug}/projects/{project_id}/states/` -> `state_create` (crates/api/src/app_project/handlers_workflow.rs:1343-1461) |
@@ -819,6 +815,7 @@ this file.
 
 - `crates/api/src/app_scheduler/handlers_bind.rs`
 - `crates/api/src/app_scheduler/handlers_sched.rs`
+- `crates/api/src/v1_schedulers/handlers.rs`
 - `crates/api/src/v1_schedulers/writes.rs`
 
 ### state
