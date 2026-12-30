@@ -62,6 +62,8 @@ cd rust-api
 python3 scripts/write_guard.py --check
 python3 scripts/raw_sql_guard.py --check
 python3 scripts/test_raw_sql_guard.py
+python3 scripts/layering_guard.py --check
+python3 scripts/test_layering_guard.py
 ```
 
 The write guard (ORM-09, design D7) fails when raw SQL or sea-query writes
@@ -81,6 +83,32 @@ above it. The
 guard also fails on a new hand-written `SELECT` with two output columns of
 one name; sqlx resolves a duplicated name to the last column.
 `--report` prints the totals.
+
+The layering guard keeps handler files thin and operations free of HTTP
+types. It counts, per production file in the handler modules of
+`crates/api/src` (every module except `surface/`, `middleware/`, `startup/`
+and `ops/`), the constructs that break the layering: direct entity, query
+and transaction access (`Entity::`, `ActiveModel`, `sea_orm_connection(`,
+`TxConn::new(`, `.begin()`, `sqlx::query`); direct `pidash_services::domain`
+access; direct calls to `pidash_services::read` loaders (naming a type from
+`read::` is allowed); and `pidash_storage::`, `pidash_db::redis::` or task
+enqueue calls. It also tracks as one total the per-file plumbing helpers
+(`struct Denial` / `enum Denial`, `fn pool_of`, `fn actor`, `fn preamble`)
+and role-constant definitions. The counts are compared with
+`scripts/layering_allowlist.txt` and may only fall: lowering an entry or
+adding a file off the allowlist fails, and a handler file not on the
+allowlist must have zero of every rule. The two rules for
+`crates/services/src/operations/` (no HTTP types, no `crate::app_*` or
+`crate::v1_*` imports, outside `legacy/`) are present but switched off
+until the existing operation modules move under `legacy/`.
+
+A new endpoint belongs in `crates/services`: put its queries and data access
+in `crates/services` (and its writes in `crates/services/src/domain/`), and
+have its handler only authenticate, parse the request, call the service
+operation and render the response. Do not add queries, role checks or
+business rules to an `app_*` or `v1_*` handler file. Run
+`python3 scripts/layering_guard.py --check` locally; `--seed` prints today's
+counts and must never be committed as an increase.
 
 ## Run the contract suite
 
