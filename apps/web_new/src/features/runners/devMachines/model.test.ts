@@ -11,6 +11,7 @@ import {
   MACHINE_ACTION_COPY,
   devMachineName,
   devMachineSubline,
+  isMergedMachine,
   pidashAgentState,
   machineActions,
   machineIsLive,
@@ -21,6 +22,7 @@ import {
   runnersByMachine,
   runnerCountLabel,
   shortMachineId,
+  visibleDevMachines,
 } from "./model.js";
 
 function machine(overrides: Partial<DevMachine> = {}): DevMachine {
@@ -240,6 +242,18 @@ describe("mergedIntoText", () => {
     expect(mergedIntoText(machine({ merged_into: "new-machine-id" }), rows)).toBe("Merged into new box");
     expect(mergedIntoText(machine({ merged_into: "abcdef0123" }), rows)).toBe("Merged into abcdef01");
     expect(mergedIntoText(machine(), rows)).toBeNull();
+  });
+});
+
+describe("visibleDevMachines", () => {
+  it("hides records that were merged into another machine", () => {
+    const active = machine({ id: "active" });
+    const revoked = machine({ id: "revoked", revoked_at: "2026-01-01T00:00:00Z" });
+    const merged = machine({ id: "merged", revoked_at: "2026-01-01T00:00:00Z", merged_into: "active" });
+    expect(isMergedMachine(active)).toBe(false);
+    expect(isMergedMachine(revoked)).toBe(false);
+    expect(isMergedMachine(merged)).toBe(true);
+    expect(visibleDevMachines([active, revoked, merged]).map((row) => row.id)).toEqual(["active", "revoked"]);
   });
 });
 

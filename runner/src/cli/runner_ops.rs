@@ -561,6 +561,19 @@ pub fn ensure_dev_machine_id(paths: &Paths) -> Result<Uuid> {
         .ok_or_else(|| anyhow::anyhow!("dev_machine_id was not persisted to config.toml"))
 }
 
+/// Persist the surviving `dev_machine_id` returned by the server (e.g.
+/// when hardware-fingerprint resolution reused an existing record or when
+/// the server answered `409 dev_machine_merged`). No-op if already equal.
+pub fn set_dev_machine_id(paths: &Paths, dev_machine_id: Uuid) -> Result<()> {
+    file::mutate_config(paths, |cfg| {
+        if cfg.daemon.dev_machine_id != Some(dev_machine_id) {
+            cfg.daemon.dev_machine_id = Some(dev_machine_id);
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Read `[cli].workspace_slug` from `config.toml`.
 ///
 /// Returns `Ok(None)` if no config exists, the `[cli]` section is
@@ -607,7 +620,9 @@ pub fn load_cli_default_project(paths: &Paths) -> Result<Option<String>> {
 
 pub fn write_cli_default_project(paths: &Paths, project: &str) -> Result<()> {
     if !paths.config_path().exists() {
-        anyhow::bail!("no config.toml — run `opendash auth login` before setting a default project");
+        anyhow::bail!(
+            "no config.toml — run `opendash auth login` before setting a default project"
+        );
     }
     let mut cfg = file::load_config(paths)?;
     let mut cli = cfg.cli.unwrap_or_default();
@@ -1276,6 +1291,7 @@ mod tests {
             machine_token: None,
             machine_token_minted: false,
             created: None,
+            dev_machine_id: None,
         }
     }
 
@@ -1569,6 +1585,19 @@ mod tests {
         let cfg = file::load_config(&paths).unwrap();
         assert_eq!(first, second);
         assert_eq!(cfg.daemon.dev_machine_id, Some(first));
+    }
+
+    #[test]
+    fn set_dev_machine_id_persists_surviving_id() {
+        let tmp = tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        write_cli_token(&paths, "https://example.com", "pi_dash_api_xxx", false).unwrap();
+        let initial = ensure_dev_machine_id(&paths).unwrap();
+        let survivor = Uuid::new_v4();
+        assert_ne!(initial, survivor);
+        set_dev_machine_id(&paths, survivor).unwrap();
+        let cfg = file::load_config(&paths).unwrap();
+        assert_eq!(cfg.daemon.dev_machine_id, Some(survivor));
     }
 
     #[test]

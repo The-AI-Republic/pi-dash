@@ -30,6 +30,7 @@ import {
   replacementCandidate,
   runnerCountLabel,
   runnersByMachine,
+  visibleDevMachines,
   type DevMachineStatus,
   type MachineAction,
   type MachineRunners,
@@ -289,7 +290,7 @@ export function DevMachinesTable({
   formatTime,
   formatDate,
 }: DevMachinesTableProps): React.ReactElement {
-  const rows = machines ?? [];
+  const rows = React.useMemo(() => visibleDevMachines(machines ?? []), [machines]);
   const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(() => new Set());
   const grouped = React.useMemo(() => runnersByMachine(runners ?? []), [runners]);
 
