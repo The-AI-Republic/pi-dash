@@ -327,7 +327,7 @@ pub fn agent_help() -> String {
 
 #[doc(hidden)]
 pub async fn run_for_tests(args: RunArgs, paths: &crate::util::paths::Paths) -> anyhow::Result<()> {
-    run::run(args, paths).await
+    run::run(args, paths, false).await
 }
 
 #[derive(Debug, Parser)]
@@ -511,6 +511,8 @@ pub async fn run(cli: Cli) -> Result<()> {
     if !may_ask_again_from_a_terminal(cli.command.as_ref()) {
         crate::config::secrets::never_ask_again_for_refused_items();
     }
+    let is_standard_install =
+        crate::util::paths::is_standard_install(cli.config_dir.as_deref(), cli.data_dir.as_deref());
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");
 
@@ -570,7 +572,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Workpad(args) => run_crud(workpad::run(args, &paths).await),
         Command::Workspace(args) => run_crud(workspace::run(args, &paths).await),
         Command::RunCmd(args) => run_crud(run_cmd::run(args, &paths).await),
-        Command::Run(args) => run::run(args, &paths).await,
+        Command::Run(args) => run::run(args, &paths, is_standard_install).await,
         Command::Managed(args) => managed::run(args, &paths).await,
         Command::EngineHelper(args) => pidash_agent_cmd::run_helper(args, &paths).await,
     }

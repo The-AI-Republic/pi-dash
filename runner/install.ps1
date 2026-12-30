@@ -1,4 +1,4 @@
-# Open Dash runner installer (Windows / PowerShell).
+﻿# Open Dash runner installer (Windows / PowerShell).
 #
 # PowerShell mirror of install.sh. Installs this release's pidash, verified,
 # then launches `pidash auth login` so the user lands in the device-code
@@ -326,6 +326,21 @@
             Write-Warning "opendash now runs the service, but $aside could not be removed; delete it by hand once nothing runs it."
         }
         Remove-Item -Force -LiteralPath (Join-Path $env:LOCALAPPDATA 'pidash\pidash-receipt.json') -ErrorAction SilentlyContinue
+    } else {
+        # If an earlier release installed the legacy Pi Dash scheduled task,
+        # stop and remove it and write/start the Open Dash task in one step.
+        # No-op on a fresh machine or when only the Open Dash task exists.
+        $savedPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            try { & $runnerBin install --migrate-legacy } catch { }
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Could not migrate the legacy runner scheduled task; run ``$line install`` to finish."
+                $global:LASTEXITCODE = 0
+            }
+        } finally {
+            $ErrorActionPreference = $savedPreference
+        }
     }
 
     # An older copy on PATH — typically the MSI's Program Files\pidash\bin,

@@ -356,7 +356,7 @@ class FrozenParseTest(unittest.TestCase):
             doc.read_text(encoding="utf-8"))
         self.assertGreater(len(exact), 100)
         self.assertIn("pidash_schema_migrations", exact)
-        self.assertIn("so.pidash.daemon", exact)
+        self.assertIn('pub(crate) const LEGACY_LABEL: &str = "so.pidash.daemon";', exact)
 
     def test_frozen_forms_survive_code_phase(self):
         # Guard code-phase e2e (NEWPIDASH-451): these entries must be precise
