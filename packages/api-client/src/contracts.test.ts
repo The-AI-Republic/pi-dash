@@ -6345,6 +6345,12 @@ describe("cloud sign-in handoff contracts", () => {
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: true })).toBe(
       "https://api.test/api/auth/sign-in/?return_to=%2F&desktop=1&desktop_scheme=opendash"
     );
+    expect(
+      cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: true, desktopScheme: "opendash-test" })
+    ).toBe("https://api.test/api/auth/sign-in/?return_to=%2F&desktop=1&desktop_scheme=opendash-test");
+    expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktopScheme: "opendash-test" })).not.toContain(
+      "desktop"
+    );
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/" })).not.toContain("desktop=");
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: false })).not.toContain("desktop=");
   });
