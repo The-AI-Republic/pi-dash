@@ -1688,6 +1688,7 @@ CURATED_MODULES = {
     "app_pages",
     "app_project",
     "app_scheduler",
+    "app_views_search",
     "app_workspace",
 }
 

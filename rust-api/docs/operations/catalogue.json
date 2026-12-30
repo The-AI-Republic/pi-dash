@@ -4842,6 +4842,584 @@
       ]
     },
     {
+      "id": "app_views_search.handlers_search.entity_search",
+      "aggregate": "app_views_search",
+      "action": "handlers_search.entity_search",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_search.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/entity-search/",
+          "route_file": "crates/api/src/app_views_search/handlers_search.rs",
+          "route_line": 68,
+          "handler": "entity_search",
+          "handler_ref": "entity_search",
+          "handler_file": "crates/api/src/app_views_search/handlers_search.rs",
+          "handler_line_range": [
+            243,
+            398
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_search.global_search",
+      "aggregate": "app_views_search",
+      "action": "handlers_search.global_search",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_search.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/search/",
+          "route_file": "crates/api/src/app_views_search/handlers_search.rs",
+          "route_line": 60,
+          "handler": "global_search",
+          "handler_ref": "global_search",
+          "handler_file": "crates/api/src/app_views_search/handlers_search.rs",
+          "handler_line_range": [
+            82,
+            210
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.favorite_create",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.favorite_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/user-favorite-views/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 110,
+          "handler": "favorite_create",
+          "handler_ref": "favorite_create",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            3140,
+            3255
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.favorite_destroy",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.favorite_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/user-favorite-views/{view_id}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 117,
+          "handler": "favorite_destroy",
+          "handler_ref": "favorite_destroy",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            3261,
+            3316
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.favorite_list",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.favorite_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/user-favorite-views/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 110,
+          "handler": "favorite_list",
+          "handler_ref": "favorite_list",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            3123,
+            3133
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.project_create",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.project_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/views/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 72,
+          "handler": "project_create",
+          "handler_ref": "project_create",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2762,
+            2815
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.project_destroy",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.project_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 79,
+          "handler": "project_destroy",
+          "handler_ref": "project_destroy",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            3025,
+            3113
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.project_list",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.project_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/views/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 72,
+          "handler": "project_list",
+          "handler_ref": "project_list",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2720,
+            2756
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.project_patch",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.project_patch",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 79,
+          "handler": "project_patch",
+          "handler_ref": "project_patch",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2924,
+            2965
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.project_put",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.project_put",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PUT",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 79,
+          "handler": "project_put",
+          "handler_ref": "project_put",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2971,
+            3019
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.project_retrieve",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.project_retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 79,
+          "handler": "project_retrieve",
+          "handler_ref": "project_retrieve",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2835,
+            2896
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.workspace_create",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.workspace_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/views/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 89,
+          "handler": "workspace_create",
+          "handler_ref": "workspace_create",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2372,
+            2411
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.workspace_destroy",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.workspace_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 96,
+          "handler": "workspace_destroy",
+          "handler_ref": "workspace_destroy",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2596,
+            2678
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.workspace_list",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.workspace_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/views/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 89,
+          "handler": "workspace_list",
+          "handler_ref": "workspace_list",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2306,
+            2337
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.workspace_patch",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.workspace_patch",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 96,
+          "handler": "workspace_patch",
+          "handler_ref": "workspace_patch",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2503,
+            2543
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.workspace_put",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.workspace_put",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PUT",
+          "path": "/api/workspaces/{slug}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 96,
+          "handler": "workspace_put",
+          "handler_ref": "workspace_put",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2549,
+            2589
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_views_search.handlers_views.workspace_retrieve",
+      "aggregate": "app_views_search",
+      "action": "handlers_views.workspace_retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_views_search/handlers_views.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/views/{pk}/",
+          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "route_line": 96,
+          "handler": "workspace_retrieve",
+          "handler_ref": "workspace_retrieve",
+          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
+          "handler_line_range": [
+            2434,
+            2476
+          ],
+          "contract_suite": "app_views_search",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "app_workspace.handlers_favorites_drafts.draft_create",
       "aggregate": "app_workspace",
       "action": "handlers_favorites_drafts.draft_create",
@@ -13127,584 +13705,6 @@
             2056
           ],
           "contract_suite": "app_notifications",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_search.entity_search",
-      "aggregate": "app_views_search",
-      "action": "entity_search",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_search.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/entity-search/",
-          "route_file": "crates/api/src/app_views_search/handlers_search.rs",
-          "route_line": 68,
-          "handler": "entity_search",
-          "handler_ref": "entity_search",
-          "handler_file": "crates/api/src/app_views_search/handlers_search.rs",
-          "handler_line_range": [
-            243,
-            398
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_search.global_search",
-      "aggregate": "app_views_search",
-      "action": "global_search",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_search.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/search/",
-          "route_file": "crates/api/src/app_views_search/handlers_search.rs",
-          "route_line": 60,
-          "handler": "global_search",
-          "handler_ref": "global_search",
-          "handler_file": "crates/api/src/app_views_search/handlers_search.rs",
-          "handler_line_range": [
-            82,
-            210
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.favorite_create",
-      "aggregate": "app_views_search",
-      "action": "favorite_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/user-favorite-views/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 110,
-          "handler": "favorite_create",
-          "handler_ref": "favorite_create",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            3140,
-            3255
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.favorite_destroy",
-      "aggregate": "app_views_search",
-      "action": "favorite_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/user-favorite-views/{view_id}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 117,
-          "handler": "favorite_destroy",
-          "handler_ref": "favorite_destroy",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            3261,
-            3316
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.favorite_list",
-      "aggregate": "app_views_search",
-      "action": "favorite_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/user-favorite-views/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 110,
-          "handler": "favorite_list",
-          "handler_ref": "favorite_list",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            3123,
-            3133
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.project_create",
-      "aggregate": "app_views_search",
-      "action": "project_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/views/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 72,
-          "handler": "project_create",
-          "handler_ref": "project_create",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2762,
-            2815
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.project_destroy",
-      "aggregate": "app_views_search",
-      "action": "project_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 79,
-          "handler": "project_destroy",
-          "handler_ref": "project_destroy",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            3025,
-            3113
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.project_list",
-      "aggregate": "app_views_search",
-      "action": "project_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/views/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 72,
-          "handler": "project_list",
-          "handler_ref": "project_list",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2720,
-            2756
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.project_patch",
-      "aggregate": "app_views_search",
-      "action": "project_patch",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 79,
-          "handler": "project_patch",
-          "handler_ref": "project_patch",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2924,
-            2965
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.project_put",
-      "aggregate": "app_views_search",
-      "action": "project_put",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PUT",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 79,
-          "handler": "project_put",
-          "handler_ref": "project_put",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2971,
-            3019
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.project_retrieve",
-      "aggregate": "app_views_search",
-      "action": "project_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 79,
-          "handler": "project_retrieve",
-          "handler_ref": "project_retrieve",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2835,
-            2896
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.workspace_create",
-      "aggregate": "app_views_search",
-      "action": "workspace_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/views/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 89,
-          "handler": "workspace_create",
-          "handler_ref": "workspace_create",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2372,
-            2411
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.workspace_destroy",
-      "aggregate": "app_views_search",
-      "action": "workspace_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 96,
-          "handler": "workspace_destroy",
-          "handler_ref": "workspace_destroy",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2596,
-            2678
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.workspace_list",
-      "aggregate": "app_views_search",
-      "action": "workspace_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/views/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 89,
-          "handler": "workspace_list",
-          "handler_ref": "workspace_list",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2306,
-            2337
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.workspace_patch",
-      "aggregate": "app_views_search",
-      "action": "workspace_patch",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 96,
-          "handler": "workspace_patch",
-          "handler_ref": "workspace_patch",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2503,
-            2543
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.workspace_put",
-      "aggregate": "app_views_search",
-      "action": "workspace_put",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PUT",
-          "path": "/api/workspaces/{slug}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 96,
-          "handler": "workspace_put",
-          "handler_ref": "workspace_put",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2549,
-            2589
-          ],
-          "contract_suite": "app_views_search",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_views_search.handlers_views.workspace_retrieve",
-      "aggregate": "app_views_search",
-      "action": "workspace_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_views_search/handlers_views.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/views/{pk}/",
-          "route_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "route_line": 96,
-          "handler": "workspace_retrieve",
-          "handler_ref": "workspace_retrieve",
-          "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
-          "handler_line_range": [
-            2434,
-            2476
-          ],
-          "contract_suite": "app_views_search",
           "test_files": []
         }
       ]
