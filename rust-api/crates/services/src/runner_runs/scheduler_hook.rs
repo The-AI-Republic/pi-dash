@@ -14,8 +14,8 @@
 //!
 //! Fixture: FX-RUN-05 (`scheduler_hook` section).
 
-use pidash_db::tasks_ticker::models::LAST_ERROR_MAX_LEN;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_db::tasks_ticker::models::LAST_ERROR_MAX_LEN;
+use opendash_types::runner_runs::AgentRunStatus;
 use uuid::Uuid;
 
 use super::truncate_chars;
@@ -110,8 +110,8 @@ pub fn scheduler_binding_update_statement(
     binding_id: Uuid,
     message: &str,
     now: chrono::DateTime<chrono::Utc>,
-) -> sea_orm::UpdateMany<pidash_db::entity::scheduler_bindings::Entity> {
-    use pidash_db::entity::scheduler_bindings::{Column, Entity};
+) -> sea_orm::UpdateMany<opendash_db::entity::scheduler_bindings::Entity> {
+    use opendash_db::entity::scheduler_bindings::{Column, Entity};
     use sea_orm::sea_query::Expr;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
     Entity::update_many()

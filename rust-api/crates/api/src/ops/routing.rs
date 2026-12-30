@@ -7,18 +7,18 @@
 //!
 //! | Python | Rust |
 //! |---|
-//! | `READ_ONLY_METHODS` (:38), non-read → primary in `__call__` (:56-59) | [`pidash_db::pool::is_write_method`] (kernel, reused) + the write branch of [`ReplicaRoutingService::call`] |
+//! | `READ_ONLY_METHODS` (:38), non-read → primary in `__call__` (:56-59) | [`opendash_db::pool::is_write_method`] (kernel, reused) + the write branch of [`ReplicaRoutingService::call`] |
 //! | `process_view` resolve + set (:88-93), `None` → primary (:110-111), `bool(attr)` (:113) | [`resolve_use_replica_attr`] + [`should_use_replica`] + the read branch of `call` |
 //! | attr lookup order func → `view_class` → `cls` (:115-144) | [`resolve_use_replica_attr`] |
-//! | `try/finally` clear (:61-68), `process_exception` clear (:146-164) | [`pidash_db::pool::replica_scope`] exit (kernel, reused): the scope ends on `Ok` and on `Err` alike |
+//! | `try/finally` clear (:61-68), `process_exception` clear (:146-164) | [`opendash_db::pool::replica_scope`] exit (kernel, reused): the scope ends on `Ok` and on `Err` alike |
 //! | `ReadReplicaControlMixin.use_read_replica = True` (`utils/core/mixins/view.py:24`) | [`CONTROL_MIXIN_USE_READ_REPLICA`] + [`ReplicaRoutingLayer::control_mixin`] |
 //!
 //! Deliberately not re-ported: `set` / `should` / `clear`
 //! (`request_scope.py:28-76`), `db_for_read` / `db_for_write` /
 //! `allow_migrate` (`dbrouters.py:30-75`), and the primary default are
-//! already exact in `pidash_db::pool` (`replica_scope`,
+//! already exact in `opendash_db::pool` (`replica_scope`,
 //! `should_use_read_replica`, `route_for`) and
-//! `pidash_db::context::RequestContext`; the tests below verify that
+//! `opendash_db::context::RequestContext`; the tests below verify that
 //! mirror row by row instead of forking it. Wiring this layer into the
 //! live middleware stack is cutover work (D-37 gate), not this issue.
 
@@ -28,7 +28,7 @@ use std::task::{Context, Poll};
 
 use axum::body::Body;
 use axum::http::{Request, Response};
-use pidash_db::pool::{is_write_method, replica_scope};
+use opendash_db::pool::{is_write_method, replica_scope};
 use tower::{Layer, Service};
 
 /// Logger name for routing lines, matching the Python middleware logger
@@ -194,9 +194,9 @@ mod tests {
     use super::*;
     use std::convert::Infallible;
 
-    use pidash_db::context::RequestContext;
-    use pidash_db::pool::{route_for, should_use_read_replica, Route};
-    use pidash_types::{UserId, WorkspaceId};
+    use opendash_db::context::RequestContext;
+    use opendash_db::pool::{route_for, should_use_read_replica, Route};
+    use opendash_types::{UserId, WorkspaceId};
     use tower::ServiceExt;
 
     /// Fixture F37-11, pinned at the source: the pins below fail if the

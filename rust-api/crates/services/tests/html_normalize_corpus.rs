@@ -8,7 +8,7 @@
 //! `corpus/generate_lxml_outputs.py` (lxml 6.1.0, recorded in the file).
 //! Zero diffs is required: any mismatch is a Tier-1/2 regression.
 
-use pidash_services::html_normalize::lxml_roundtrip;
+use opendash_services::html_normalize::lxml_roundtrip;
 
 const INPUTS: &str = include_str!("corpus/inputs.json");
 const EXPECTED: &str = include_str!("corpus/expected.json");

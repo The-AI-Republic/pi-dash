@@ -14,7 +14,7 @@
 //!
 //! Reads reuse the D-11 [`dispatch`](crate::agent_runs) `AgentRun`
 //! shape + `AgentRunStatus` and the L1
-//! [`pidash_types::orchestration`] parser — never re-ported. All
+//! [`opendash_types::orchestration`] parser — never re-ported. All
 //! queries are SeaORM statements over a [`ConnectionTrait`]
 //! (the pool connection or a transaction-held
 //! [`TxConn`](crate::orm_tx::TxConn)); multi-statement flows share

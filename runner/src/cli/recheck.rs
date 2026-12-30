@@ -12,7 +12,7 @@ use clap::Args as ClapArgs;
 use crate::ipc::client::Client;
 use crate::ipc::protocol::{Request, Response};
 use crate::util::paths::Paths;
-use pidash_ipc::dto::RunnerReadiness;
+use opendash_ipc::dto::RunnerReadiness;
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
@@ -71,7 +71,7 @@ fn render(entries: &[RunnerReadiness]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_ipc::dto::{Check, ReadinessReport, ReadinessState};
+    use opendash_ipc::dto::{Check, ReadinessReport, ReadinessState};
 
     #[test]
     fn render_lists_each_problem_with_its_fix() {

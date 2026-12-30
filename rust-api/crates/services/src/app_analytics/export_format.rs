@@ -1270,7 +1270,7 @@ pub fn xlsx_decode(
 /// Valid porter `format_type` values, in `FORMATTERS` dict order
 /// (`exporter.py:24-28`). Shared with the task layer via
 /// `pidash-types` (`EXPORT_FORMATS`); re-exported here for callers.
-pub use pidash_types::tasks_cleanup::exports_dto::EXPORT_FORMATS as PORTER_FORMATS;
+pub use opendash_types::tasks_cleanup::exports_dto::EXPORT_FORMATS as PORTER_FORMATS;
 
 /// `DataExporter`'s xlsx formatter option (`exporter.py:56`).
 pub const PORTER_XLSX_LIST_JOINER: &str = ", ";

@@ -18,7 +18,7 @@
 //! Fixture id: FX-APROJ-07 (`rust-api/fixtures/app_project/`).
 //!
 //! Shape of the port: the module is pure, like the
-//! [`pidash_auth::permissions`] kernel it sits on. Membership facts are
+//! [`opendash_auth::permissions`] kernel it sits on. Membership facts are
 //! caller inputs; row fetching (the `WorkspaceMember`/`ProjectMember`
 //! `...exists()` queries with their `workspace__slug=` / `project_id=` /
 //! `is_active=True` filters) stays with the handlers, which fetch through
@@ -110,17 +110,17 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::project::{
+use opendash_auth::permissions::project::{
     can_mutate_states as kernel_can_mutate_states, decide_project_entity, decide_project_member,
     ProjectFacts, StateMutationFacts,
 };
-use pidash_auth::permissions::workspace::{decide_workspace_user, WorkspaceFacts};
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::workspace::{decide_workspace_user, WorkspaceFacts};
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_types::WorkspaceId;
 
 /// Exact bytes of the `@allow_permission` 403
 /// (`app/permissions/base.py`). Alias of
@@ -830,7 +830,7 @@ pub fn invalidation_for(action: WriteAction) -> Option<CacheInvalidation> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::ProjectId;
+    use opendash_types::ProjectId;
 
     const PROJECTS: &str = "workspaces/<slug>/projects/";
     const DETAILS: &str = "workspaces/<slug>/projects/details/";

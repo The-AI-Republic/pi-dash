@@ -33,7 +33,7 @@
 //! 404 detail body on miss), then the gate.
 //!
 //! Layering: the binding read and the bind-resolution queryset come from the
-//! queries layer (`pidash_db::app_integrations::queries_git`, PIDASHCONV-433,
+//! queries layer (`opendash_db::app_integrations::queries_git`, PIDASHCONV-433,
 //! Done); the gate table from [`crate::app_integrations::gates`]
 //! (PIDASHCONV-436, Done). This module owns the HTTP shell (routes, session
 //! auth, the project gate), the `serialize_binding` /
@@ -93,11 +93,11 @@ use axum::Router;
 
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::app_integrations::queries_git::{self, BoundRepository, ProjectBinding};
-use pidash_db::integrations::git_models::git_provider_account;
-use pidash_db::integrations::git_models::git_repository_binding;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_db::app_integrations::queries_git::{self, BoundRepository, ProjectBinding};
+use opendash_db::integrations::git_models::git_provider_account;
+use opendash_db::integrations::git_models::git_repository_binding;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -288,7 +288,7 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = crate::app_issues::access::project_id_by_identifier(&db, slug, &upper)
         .await
         .map_err(|_| RepoDenial::ServerError)?;
@@ -308,7 +308,7 @@ async fn allow_project(
     user_id: &uuid::Uuid,
     roles: &[i16],
 ) -> Result<(), RepoDenial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = crate::app_issues::access::project_role(&db, slug, *project_id, *user_id)
         .await
         .map_err(|_| RepoDenial::ServerError)?;
@@ -494,7 +494,7 @@ async fn fetch_resolution_account(
     host_url: &str,
     account_id: uuid::Uuid,
 ) -> Result<Option<ResolvableAccount>, sea_orm::DbErr> {
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     git_provider_accounts::Entity::find()
         .select_only()
@@ -527,7 +527,7 @@ async fn fetch_resolution_candidates(
     provider: &str,
     host_url: &str,
 ) -> Result<Vec<ResolvableAccount>, sea_orm::DbErr> {
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
     git_provider_accounts::Entity::find()
         .select_only()
@@ -607,7 +607,7 @@ async fn get_repository(
         Err(denial) => return denial.into_response(),
     };
     let binding = match queries_git::fetch_binding_for_project(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         project_id,
         &slug,
     )
@@ -659,7 +659,7 @@ async fn patch_repository(
         }
     };
     let binding = match queries_git::fetch_binding_for_project(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         project_id,
         &slug,
     )
@@ -679,7 +679,7 @@ async fn patch_repository(
         return denial.into_response();
     }
     let refreshed = match queries_git::fetch_binding_for_project(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         project_id,
         &slug,
     )
@@ -706,9 +706,9 @@ async fn set_binding_sync_enabled(
     binding: &ProjectBinding,
     enabled: bool,
 ) -> Result<(), RepoDenial> {
-    use pidash_db::entity::git_repository_bindings;
+    use opendash_db::entity::git_repository_bindings;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let bumped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
     git_repository_bindings::Entity::update_many()
         .col_expr(
@@ -762,7 +762,7 @@ pub(crate) async fn delete_git_binding_children(
     db: &impl sea_orm::ConnectionTrait,
     binding_ids: &[uuid::Uuid],
 ) -> Result<(), sea_orm::DbErr> {
-    use pidash_db::entity::{git_comment_syncs, git_issue_syncs};
+    use opendash_db::entity::{git_comment_syncs, git_issue_syncs};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     if binding_ids.is_empty() {
         return Ok(());
@@ -797,10 +797,10 @@ async fn unbind_repository(
     project_id: &uuid::Uuid,
 ) -> Result<(), RepoDenial> {
     let mut tx = pool.begin().await.map_err(|_| RepoDenial::ServerError)?;
-    use pidash_db::entity::{git_repository_bindings, workspaces};
+    use opendash_db::entity::{git_repository_bindings, workspaces};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     let binding_ids: Vec<uuid::Uuid> = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         git_repository_bindings::Entity::find()
             .select_only()
             .column(git_repository_bindings::Column::Id)
@@ -817,7 +817,7 @@ async fn unbind_repository(
             .map_err(|_| RepoDenial::ServerError)?
     };
     {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         delete_git_binding_children(&conn, &binding_ids)
             .await
             .map_err(|_| RepoDenial::ServerError)?;
@@ -1170,7 +1170,7 @@ fn json_is_falsy(value: &serde_json::Value) -> bool {
 /// so the `except` fallback is dead); only a missing raw token raises.
 fn github_token(
     credential: &serde_json::Map<String, serde_json::Value>,
-    keyring: &pidash_db::config::encryption::Keyring,
+    keyring: &opendash_db::config::encryption::Keyring,
 ) -> Result<String, ProviderError> {
     let raw = credential_token(credential);
     if raw.is_empty() {
@@ -1188,7 +1188,7 @@ fn github_token(
 /// the raw token (`decrypt_data(token) or token`).
 fn gitlab_token(
     credential: &serde_json::Map<String, serde_json::Value>,
-    keyring: &pidash_db::config::encryption::Keyring,
+    keyring: &opendash_db::config::encryption::Keyring,
 ) -> Result<String, ProviderError> {
     let raw = credential_token(credential);
     if raw.is_empty() {
@@ -1513,7 +1513,7 @@ async fn fetch_remote_repository(
     http: &reqwest::Client,
     parsed: &ParsedRepository,
     account: &ResolvableAccount,
-    keyring: &pidash_db::config::encryption::Keyring,
+    keyring: &opendash_db::config::encryption::Keyring,
     allowed_gitlab_hosts: &[String],
 ) -> Result<RemoteRepository, ProviderError> {
     let credential = account_credential(account);
@@ -1635,14 +1635,14 @@ async fn post_bind(
     // `get_object_or_404(Workspace, slug=...)` then
     // `get_object_or_404(Project, pk=..., workspace=...)`: both are
     // `Http404` → the DRF detail body.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let workspace_id =
-        match pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, &slug).await {
+        match opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, &slug).await {
             Ok(Some(id)) => id,
             Ok(None) => return RepoDenial::NotFoundDetail.into_response(),
             Err(_) => return RepoDenial::ServerError.into_response(),
         };
-    use pidash_db::entity::projects;
+    use opendash_db::entity::projects;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let project_row: Option<(uuid::Uuid, String, String)> = match projects::Entity::find()
         .select_only()
@@ -1667,7 +1667,8 @@ async fn post_bind(
     };
     // Resolve the provider account (`resolve_provider_account_repository`,
     // `services.py:153-200`), then fetch the remote.
-    let keyring = pidash_db::config::encryption::Keyring::from_secret(&state.settings().secret_key);
+    let keyring =
+        opendash_db::config::encryption::Keyring::from_secret(&state.settings().secret_key);
     // The provider fetch client is per provider (PIDASHCONV-1513): GitHub
     // follows rename redirects like `GithubClient`, while GitLab never
     // follows (`GitLabClient` `allow_redirects=False`). One shared
@@ -1734,11 +1735,11 @@ async fn resolve_account_remote(
     workspace_id: &uuid::Uuid,
     parsed: &ParsedRepository,
     provider_account_id: Option<uuid::Uuid>,
-    keyring: &pidash_db::config::encryption::Keyring,
+    keyring: &opendash_db::config::encryption::Keyring,
     gitlab_hosts: &[String],
 ) -> Result<(ResolvableAccount, RemoteRepository), RepoDenial> {
     if let Some(account_id) = provider_account_id {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let account = fetch_resolution_account(
             &db,
             *workspace_id,
@@ -1762,7 +1763,7 @@ async fn resolve_account_remote(
             .map_err(ProviderError::denial)?;
         return Ok((account, remote));
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let accounts =
         fetch_resolution_candidates(&db, *workspace_id, &parsed.provider, &parsed.host_url)
             .await
@@ -1851,7 +1852,7 @@ async fn bind_transaction(
 ) -> Result<ProjectBinding, RepoDenial> {
     let mut tx = pool.begin().await.map_err(|_| RepoDenial::ServerError)?;
     let repository_id = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         upsert_repository(&conn, parsed, remote, user_id)
             .await
             .map_err(|_| RepoDenial::ServerError)?
@@ -1864,10 +1865,10 @@ async fn bind_transaction(
     // Rebind (`services.py:324-328`): Collector-cascade the children of the
     // live rows first — the FKs have no `ON DELETE CASCADE`, so the bare
     // parent DELETE below would 23503 at COMMIT once anything synced.
-    use pidash_db::entity::git_repository_bindings;
+    use opendash_db::entity::git_repository_bindings;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let rebind_binding_ids: Vec<uuid::Uuid> = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         git_repository_bindings::Entity::find()
             .select_only()
             .column(git_repository_bindings::Column::Id)
@@ -1879,7 +1880,7 @@ async fn bind_transaction(
             .map_err(|_| RepoDenial::ServerError)?
     };
     {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         delete_git_binding_children(&conn, &rebind_binding_ids)
             .await
             .map_err(|_| RepoDenial::ServerError)?;
@@ -1897,9 +1898,9 @@ async fn bind_transaction(
     // overrides the passed `updated_by_id` back to NULL on create
     // (`db/models/base.py:36-39`).
     {
-        use pidash_db::entity::git_repository_bindings;
+        use opendash_db::entity::git_repository_bindings;
         use sea_orm::{ActiveModelTrait, Set};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let stamped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
         git_repository_bindings::ActiveModel {
             id: Set(binding_id),
@@ -1924,7 +1925,7 @@ async fn bind_transaction(
         .map_err(|_| RepoDenial::ServerError)?;
     }
     let clone_url = canonical_clone_url(remote, &parsed.clone_url);
-    use pidash_services::domain::projects::ProjectTextField;
+    use opendash_services::domain::projects::ProjectTextField;
     let mut updates: Vec<(ProjectTextField, String)> = Vec::new();
     if project_repo_url != clone_url {
         updates.push((ProjectTextField::RepoUrl, clone_url));
@@ -1933,8 +1934,8 @@ async fn bind_transaction(
         updates.push((ProjectTextField::BaseBranch, remote.default_branch.clone()));
     }
     for (field, value) in updates {
-        pidash_services::domain::projects::stamp_text_field(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::projects::stamp_text_field(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             field,
             &value,
             *project_id,
@@ -1944,7 +1945,7 @@ async fn bind_transaction(
     }
     tx.commit().await.map_err(|_| RepoDenial::ServerError)?;
     queries_git::fetch_binding_for_project(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *project_id,
         slug,
     )
@@ -1962,7 +1963,7 @@ async fn upsert_repository(
     remote: &RemoteRepository,
     actor_id: &uuid::Uuid,
 ) -> Result<uuid::Uuid, sea_orm::DbErr> {
-    use pidash_db::entity::git_repositories;
+    use opendash_db::entity::git_repositories;
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
     let host_url = parsed.host_url.trim_end_matches('/');
     let lookup = git_repositories::Entity::find()
@@ -2063,7 +2064,7 @@ async fn upsert_repository(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::app_integrations::queries_git::BoundAccount;
+    use opendash_db::app_integrations::queries_git::BoundAccount;
 
     fn gitlab_hosts() -> Vec<String> {
         gitlab_allowed_hosts(&[])

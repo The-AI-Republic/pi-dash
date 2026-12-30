@@ -15,8 +15,8 @@
 //! Any router or registry drift fails `cargo test` here first.
 
 #[cfg(test)]
-use pidash_api::{build_router_with_overlay, AppState, EdgeFlags, EdgeHandle, Overlay, Prefix};
-use pidash_jobs::{default_schedule, BeatEntry, Cadence};
+use opendash_api::{build_router_with_overlay, AppState, EdgeFlags, EdgeHandle, Overlay, Prefix};
+use opendash_jobs::{default_schedule, BeatEntry, Cadence};
 
 /// Tracked HTTP methods, the same set the parity checker diffs.
 #[cfg(test)]
@@ -1498,7 +1498,7 @@ fn schedule_json(entry: &BeatEntry) -> serde_json::Value {
             serde_json::json!({"type": "interval_secs", "secs": secs})
         }
         Cadence::Crontab(cron) => {
-            let field = |f: &pidash_jobs::schedule::CronField, min: u32, max: u32| {
+            let field = |f: &opendash_jobs::schedule::CronField, min: u32, max: u32| {
                 (min..=max).filter(|v| f.matches(*v)).collect::<Vec<_>>()
             };
             serde_json::json!({
@@ -1638,13 +1638,13 @@ mod tests {
     #[derive(Debug)]
     struct DefaultSeam;
 
-    impl pidash_services::extensions::AssistantModelSeam for DefaultSeam {
+    impl opendash_services::extensions::AssistantModelSeam for DefaultSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
@@ -1767,8 +1767,8 @@ mod tests {
     /// catches it, and the parity diff flags the behavior change.
     #[tokio::test]
     async fn mirror_registry_matches_tasks_table() {
-        use pidash_jobs::tasks_cleanup;
-        use pidash_jobs::worker::{Handler, Registry, Verdict};
+        use opendash_jobs::tasks_cleanup;
+        use opendash_jobs::worker::{Handler, Registry, Verdict};
 
         let pool =
             sqlx::PgPool::connect_lazy("postgres://localhost:1/unused").expect("lazy pool builds");
@@ -1788,42 +1788,45 @@ mod tests {
         ] {
             registry.register(name, stub());
         }
-        registry.register(pidash_jobs::tasks_webhooks::PROCESS_LOGS_TASK, stub());
+        registry.register(opendash_jobs::tasks_webhooks::PROCESS_LOGS_TASK, stub());
         // `register_sink_tasks`, `register_visit_page_handlers` and
         // `register_link_crawl_handler` take `Pools` too (PIDASHCONV-1107):
         // stubs over the same name consts the real calls register.
-        registry.register(pidash_jobs::tasks_webhooks::TRACK_EVENT_TASK, stub());
+        registry.register(opendash_jobs::tasks_webhooks::TRACK_EVENT_TASK, stub());
         registry.register(
-            pidash_jobs::tasks_webhooks::RECENT_VISITED_TASK_NAME,
+            opendash_jobs::tasks_webhooks::RECENT_VISITED_TASK_NAME,
             stub(),
         );
         registry.register(
-            pidash_jobs::tasks_webhooks::PAGE_TRANSACTION_TASK_NAME,
+            opendash_jobs::tasks_webhooks::PAGE_TRANSACTION_TASK_NAME,
             stub(),
         );
-        for name in pidash_jobs::tasks_webhooks::link_crawl::TASK_NAMES {
+        for name in opendash_jobs::tasks_webhooks::link_crawl::TASK_NAMES {
             registry.register(name, stub());
         }
-        registry.register(pidash_jobs::tasks_webhooks::ARCHIVE_AND_CLOSE_TASK, stub());
+        registry.register(
+            opendash_jobs::tasks_webhooks::ARCHIVE_AND_CLOSE_TASK,
+            stub(),
+        );
         // `register_activity_task` takes `Pools` too (PIDASHCONV-836): a
         // stub over the same name const the real call registers.
-        registry.register(pidash_jobs::tasks_webhooks::ISSUE_ACTIVITY_TASK, stub());
+        registry.register(opendash_jobs::tasks_webhooks::ISSUE_ACTIVITY_TASK, stub());
         // The webhook send + fan-out registers take `Pools` as well
         // (PIDASHCONV-1105): stubs over the same name consts.
         registry.register(
-            pidash_jobs::tasks_webhooks::webhook_send::WEBHOOK_SEND_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_send::WEBHOOK_SEND_TASK_NAME,
             stub(),
         );
         registry.register(
-            pidash_jobs::tasks_webhooks::webhook_send::DEACTIVATION_EMAIL_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_send::DEACTIVATION_EMAIL_TASK_NAME,
             stub(),
         );
         registry.register(
-            pidash_jobs::tasks_webhooks::webhook_fanout::WEBHOOK_ACTIVITY_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_fanout::WEBHOOK_ACTIVITY_TASK_NAME,
             stub(),
         );
         registry.register(
-            pidash_jobs::tasks_webhooks::webhook_fanout::MODEL_ACTIVITY_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_fanout::MODEL_ACTIVITY_TASK_NAME,
             stub(),
         );
         // Real registrations (the same calls the worker builder makes).
@@ -1832,11 +1835,11 @@ mod tests {
             &mut registry,
             pool.clone(),
             std::sync::Arc::new(tasks_cleanup::assets::LiveS3ObjectStore::from_settings(
-                &pidash_db::config::Settings::test_defaults(),
+                &opendash_db::config::Settings::test_defaults(),
             )),
             std::sync::Arc::new(tasks_cleanup::assets::NoopLiveConvert),
         );
-        let seed_settings = pidash_db::config::Settings::test_defaults();
+        let seed_settings = opendash_db::config::Settings::test_defaults();
         tasks_cleanup::register_workspace_seed(
             &mut registry,
             pool.clone(),
@@ -1852,43 +1855,43 @@ mod tests {
             &mut registry,
             pool.clone(),
             std::sync::Arc::new(tasks_cleanup::expiry::LiveS3Deleter::from_settings(
-                &pidash_db::config::Settings::test_defaults(),
+                &opendash_db::config::Settings::test_defaults(),
             )),
         );
-        pidash_jobs::integrations::git_sync::register_git_sync_tasks(
+        opendash_jobs::integrations::git_sync::register_git_sync_tasks(
             &mut registry,
             pool.clone(),
-            pidash_jobs::integrations::git_sync::LiveProviders::from_env(),
+            opendash_jobs::integrations::git_sync::LiveProviders::from_env(),
             None,
         );
-        pidash_jobs::license::tasks::register(&mut registry, pool.clone());
-        pidash_jobs::assistant::register_sweep_handler(
+        opendash_jobs::license::tasks::register(&mut registry, pool.clone());
+        opendash_jobs::assistant::register_sweep_handler(
             &mut registry,
             pool.clone(),
             None,
             // The same configured limit the worker builder passes (test defaults:
             // 330, like Django's unset default).
-            pidash_db::config::Settings::test_defaults()
+            opendash_db::config::Settings::test_defaults()
                 .assistant
                 .turn_hard_limit,
         );
-        pidash_jobs::loop_scan::register_scanner(&mut registry, pool.clone());
-        pidash_jobs::loop_fire::register_fire(&mut registry, pool.clone());
-        pidash_jobs::tasks_ticker::scan::register_scanners(&mut registry, pool.clone());
+        opendash_jobs::loop_scan::register_scanner(&mut registry, pool.clone());
+        opendash_jobs::loop_fire::register_fire(&mut registry, pool.clone());
+        opendash_jobs::tasks_ticker::scan::register_scanners(&mut registry, pool.clone());
         // Real registrations (the same calls the worker builder makes): the
         // live tick seam over test-default settings, and the live
         // scheduler dispatch. Construction does no I/O, so the lazy
         // pool suffices.
-        let dispatch_settings = pidash_db::config::Settings::test_defaults();
+        let dispatch_settings = opendash_db::config::Settings::test_defaults();
         // The same CE assistant seam the worker builder installs (PIDASHCONV-1054).
         let dispatch_assistant_seam =
-            std::sync::Arc::new(pidash_api::assistant::model_seam::CeAssistantSeam::new(
+            std::sync::Arc::new(opendash_api::assistant::model_seam::CeAssistantSeam::new(
                 std::sync::Arc::new(dispatch_settings.clone()),
             ));
-        pidash_jobs::tasks_ticker::fire_tick::register_fire_tick(
+        opendash_jobs::tasks_ticker::fire_tick::register_fire_tick(
             &mut registry,
             pool.clone(),
-            std::sync::Arc::new(pidash_jobs::orchestration::LiveFireTickSeam::new(
+            std::sync::Arc::new(opendash_jobs::orchestration::LiveFireTickSeam::new(
                 pool.clone(),
                 dispatch_settings.pidash_agent.clone(),
                 None,
@@ -1896,10 +1899,10 @@ mod tests {
                 dispatch_assistant_seam.clone(),
             )),
         );
-        pidash_jobs::tasks_ticker::fire_binding::register_fire_binding(
+        opendash_jobs::tasks_ticker::fire_binding::register_fire_binding(
             &mut registry,
             pool.clone(),
-            pidash_jobs::orchestration::live_scheduler_dispatch(
+            opendash_jobs::orchestration::live_scheduler_dispatch(
                 pool.clone(),
                 dispatch_settings.pidash_agent,
                 None,
@@ -1907,100 +1910,104 @@ mod tests {
                 dispatch_assistant_seam,
             ),
         );
-        pidash_jobs::tasks_mail::register_notifications_task(&mut registry, pool.clone());
+        opendash_jobs::tasks_mail::register_notifications_task(&mut registry, pool.clone());
         // D-07 membership mail (PIDASHCONV-1104): the same calls
         // `the worker builder makes — the T6 four plus project_invitation.
-        pidash_jobs::tasks_mail::register_membership_mail_tasks(&mut registry, pool.clone());
-        pidash_jobs::tasks_mail::register_project_invitation_task(&mut registry, pool.clone());
+        opendash_jobs::tasks_mail::register_membership_mail_tasks(&mut registry, pool.clone());
+        opendash_jobs::tasks_mail::register_project_invitation_task(&mut registry, pool.clone());
         // The same call the worker builder makes (PIDASHCONV-1103): pool-only
         // handlers over the lazy pool, no I/O.
-        pidash_jobs::tasks_mail::register_auth_mail_tasks(&mut registry, pool.clone());
+        opendash_jobs::tasks_mail::register_auth_mail_tasks(&mut registry, pool.clone());
         // Runner tasks (PIDASHCONV-859): the real worker-builder calls —
         // the providers construct with no I/O (lazy pool, no Redis
         // client, test-default settings).
-        let runner_settings = pidash_db::config::Settings::test_defaults();
+        let runner_settings = opendash_db::config::Settings::test_defaults();
         let runner_seams = std::sync::Arc::new(crate::runner_seams::RunnerSeams::new(
             pool.clone(),
             None,
             &runner_settings,
-            std::sync::Arc::new(pidash_api::assistant::model_seam::CeAssistantSeam::new(
+            std::sync::Arc::new(opendash_api::assistant::model_seam::CeAssistantSeam::new(
                 std::sync::Arc::new(runner_settings.clone()),
             )),
         ));
-        pidash_jobs::runner_runs::register_runner_runs_tasks(
+        opendash_jobs::runner_runs::register_runner_runs_tasks(
             &mut registry,
             pool.clone(),
             runner_seams.clone(),
         );
-        pidash_jobs::runner_runs::register_sweeps_runs_tasks(
+        opendash_jobs::runner_runs::register_sweeps_runs_tasks(
             &mut registry,
             pool.clone(),
             runner_seams.clone(),
             runner_seams.clone(),
         );
-        pidash_jobs::runner_runs::register_offline_recovery_tasks(
+        opendash_jobs::runner_runs::register_offline_recovery_tasks(
             &mut registry,
             pool.clone(),
             runner_seams.clone(),
         );
-        pidash_jobs::runner_runs::register_unsatisfiable_pins_tasks(
+        opendash_jobs::runner_runs::register_unsatisfiable_pins_tasks(
             &mut registry,
             pool.clone(),
             runner_seams,
         );
-        pidash_jobs::runner_runs::register_pidash_agent_pause_tasks(&mut registry, pool.clone());
+        opendash_jobs::runner_runs::register_pidash_agent_pause_tasks(&mut registry, pool.clone());
         // Managed wait expiry (P3 step A): the only execute-plane
         // handler that survives; same call the worker builder makes —
         // real register over the lazy pool, no forward override
         // (handlers never run here).
         let execute_settings =
-            pidash_db::config::Settings::from_env().expect("settings parse in test env");
-        pidash_jobs::runner_runs::waiting_expiry::register_waiting_expiry_tasks(
+            opendash_db::config::Settings::from_env().expect("settings parse in test env");
+        opendash_jobs::runner_runs::waiting_expiry::register_waiting_expiry_tasks(
             &mut registry,
             pool.clone(),
             execute_settings.pidash_agent.clone(),
             std::sync::Arc::new(
-                pidash_jobs::runner_runs::waiting_expiry::LiveExecuteSeams::new(pool.clone()),
+                opendash_jobs::runner_runs::waiting_expiry::LiveExecuteSeams::new(pool.clone()),
             ),
         );
         // The same call the worker builder makes (PIDASHCONV-865): every seam
         // constructor is lazy (no I/O), so the mirror builds them over
         // the lazy pool and a never-dialed Redis URL.
-        pidash_jobs::tasks_mail::register_email_notification_tasks(
+        opendash_jobs::tasks_mail::register_email_notification_tasks(
             &mut registry,
-            pidash_jobs::tasks_mail::email_notification::stack_handler(
+            opendash_jobs::tasks_mail::email_notification::stack_handler(
                 std::sync::Arc::new(
-                    pidash_jobs::tasks_mail::email_notification::SqlStackStore::new(pool.clone()),
+                    opendash_jobs::tasks_mail::email_notification::SqlStackStore::new(pool.clone()),
                 ),
-                std::sync::Arc::new(pidash_jobs::tasks_mail::live::QueueStackOutbox::new(
+                std::sync::Arc::new(opendash_jobs::tasks_mail::live::QueueStackOutbox::new(
                     pool.clone(),
                 )),
             ),
-            pidash_jobs::tasks_mail::email_notification::send_handler(
+            opendash_jobs::tasks_mail::email_notification::send_handler(
                 std::sync::Arc::new(
-                    pidash_jobs::tasks_mail::live::LiveRedisMail::from_url("redis://localhost:1/")
-                        .expect("redis url parses"),
+                    opendash_jobs::tasks_mail::live::LiveRedisMail::from_url(
+                        "redis://localhost:1/",
+                    )
+                    .expect("redis url parses"),
                 ),
-                std::sync::Arc::new(pidash_jobs::tasks_mail::live::SqlMailDb::new(pool.clone())),
+                std::sync::Arc::new(opendash_jobs::tasks_mail::live::SqlMailDb::new(
+                    pool.clone(),
+                )),
                 std::sync::Arc::new(
-                    pidash_jobs::tasks_mail::live::IssueUpdatesRenderer::new()
+                    opendash_jobs::tasks_mail::live::IssueUpdatesRenderer::new()
                         .expect("renderer builds"),
                 ),
-                std::sync::Arc::new(pidash_jobs::tasks_mail::live::SmtpMailer::new()),
+                std::sync::Arc::new(opendash_jobs::tasks_mail::live::SmtpMailer::new()),
             ),
         );
         // Export tasks (PIDASHCONV-1106): the same calls the worker builder makes
         // (pool-only handlers, no I/O at registration).
-        pidash_jobs::tasks_export::register_issue_export_task(&mut registry, pool.clone());
-        pidash_jobs::tasks_export::register_analytic_task(&mut registry, pool.clone());
+        opendash_jobs::tasks_export::register_issue_export_task(&mut registry, pool.clone());
+        opendash_jobs::tasks_export::register_analytic_task(&mut registry, pool.clone());
         // Assistant turn (PIDASHCONV-863): the same call the worker builder makes
         // (live seam over the lazy pool, no Redis client, test-default
         // settings; construction does no I/O).
-        pidash_jobs::assistant::register_turn_handler(
+        opendash_jobs::assistant::register_turn_handler(
             &mut registry,
             pool.clone(),
             std::sync::Arc::new(
-                pidash_api::turn::live::LiveTurnSeam::new(
+                opendash_api::turn::live::LiveTurnSeam::new(
                     pool.clone(),
                     std::sync::Arc::new(execute_settings.clone()),
                     None,
@@ -2025,42 +2032,42 @@ mod tests {
             tasks_cleanup::WORKSPACE_SEED_TASK_NAME,
             tasks_cleanup::dummy_data::TASK_NAME,
             tasks_cleanup::TASK_DELETE_OLD_S3_LINK,
-            pidash_jobs::tasks_webhooks::PROCESS_LOGS_TASK,
-            pidash_jobs::tasks_webhooks::TRACK_EVENT_TASK,
-            pidash_jobs::tasks_webhooks::RECENT_VISITED_TASK_NAME,
-            pidash_jobs::tasks_webhooks::PAGE_TRANSACTION_TASK_NAME,
-            pidash_jobs::tasks_webhooks::ISSUE_ACTIVITY_TASK,
-            pidash_jobs::tasks_webhooks::webhook_send::WEBHOOK_SEND_TASK_NAME,
-            pidash_jobs::tasks_webhooks::webhook_send::DEACTIVATION_EMAIL_TASK_NAME,
-            pidash_jobs::tasks_webhooks::webhook_fanout::WEBHOOK_ACTIVITY_TASK_NAME,
-            pidash_jobs::tasks_webhooks::webhook_fanout::MODEL_ACTIVITY_TASK_NAME,
+            opendash_jobs::tasks_webhooks::PROCESS_LOGS_TASK,
+            opendash_jobs::tasks_webhooks::TRACK_EVENT_TASK,
+            opendash_jobs::tasks_webhooks::RECENT_VISITED_TASK_NAME,
+            opendash_jobs::tasks_webhooks::PAGE_TRANSACTION_TASK_NAME,
+            opendash_jobs::tasks_webhooks::ISSUE_ACTIVITY_TASK,
+            opendash_jobs::tasks_webhooks::webhook_send::WEBHOOK_SEND_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_send::DEACTIVATION_EMAIL_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_fanout::WEBHOOK_ACTIVITY_TASK_NAME,
+            opendash_jobs::tasks_webhooks::webhook_fanout::MODEL_ACTIVITY_TASK_NAME,
         ]);
-        expected_rust.extend(pidash_jobs::tasks_webhooks::link_crawl::TASK_NAMES);
-        expected_rust.extend(pidash_jobs::integrations::git_sync::TASK_NAMES);
-        expected_rust.insert(pidash_jobs::license::tasks::TASK_NAME);
-        expected_rust.extend(pidash_jobs::assistant::TASK_NAMES);
-        expected_rust.extend(pidash_jobs::loop_scan::TASK_NAMES);
-        expected_rust.insert(pidash_jobs::tasks_webhooks::ARCHIVE_AND_CLOSE_TASK);
+        expected_rust.extend(opendash_jobs::tasks_webhooks::link_crawl::TASK_NAMES);
+        expected_rust.extend(opendash_jobs::integrations::git_sync::TASK_NAMES);
+        expected_rust.insert(opendash_jobs::license::tasks::TASK_NAME);
+        expected_rust.extend(opendash_jobs::assistant::TASK_NAMES);
+        expected_rust.extend(opendash_jobs::loop_scan::TASK_NAMES);
+        expected_rust.insert(opendash_jobs::tasks_webhooks::ARCHIVE_AND_CLOSE_TASK);
         expected_rust.extend([
-            pidash_jobs::tasks_ticker::scan::SCAN_DUE_TICKERS_TASK,
-            pidash_jobs::tasks_ticker::scan::SCAN_DUE_BINDINGS_TASK,
-            pidash_jobs::tasks_ticker::scan::FIRE_TICK_TASK,
-            pidash_jobs::tasks_ticker::scan::FIRE_SCHEDULER_BINDING_TASK,
-            pidash_jobs::runner_runs::waiting_expiry::EXPIRE_WAITING_RUNS_TASK,
+            opendash_jobs::tasks_ticker::scan::SCAN_DUE_TICKERS_TASK,
+            opendash_jobs::tasks_ticker::scan::SCAN_DUE_BINDINGS_TASK,
+            opendash_jobs::tasks_ticker::scan::FIRE_TICK_TASK,
+            opendash_jobs::tasks_ticker::scan::FIRE_SCHEDULER_BINDING_TASK,
+            opendash_jobs::runner_runs::waiting_expiry::EXPIRE_WAITING_RUNS_TASK,
         ]);
-        expected_rust.insert(pidash_jobs::tasks_mail::NOTIFICATIONS_TASK);
-        expected_rust.extend(pidash_jobs::runner_runs::TASK_NAMES);
-        expected_rust.insert(pidash_jobs::tasks_mail::SEND_EMAIL_NOTIFICATION_TASK);
-        expected_rust.insert(pidash_jobs::tasks_mail::STACK_EMAIL_NOTIFICATION_TASK);
+        expected_rust.insert(opendash_jobs::tasks_mail::NOTIFICATIONS_TASK);
+        expected_rust.extend(opendash_jobs::runner_runs::TASK_NAMES);
+        expected_rust.insert(opendash_jobs::tasks_mail::SEND_EMAIL_NOTIFICATION_TASK);
+        expected_rust.insert(opendash_jobs::tasks_mail::STACK_EMAIL_NOTIFICATION_TASK);
         // D-07 membership mail (PIDASHCONV-1104): the T6 four plus the
         // project invitation task.
-        expected_rust.extend(pidash_jobs::tasks_mail::membership_mail::MEMBERSHIP_MAIL_TASKS);
-        expected_rust.insert(pidash_jobs::tasks_mail::membership_mail::PROJECT_INVITATION_TASK);
+        expected_rust.extend(opendash_jobs::tasks_mail::membership_mail::MEMBERSHIP_MAIL_TASKS);
+        expected_rust.insert(opendash_jobs::tasks_mail::membership_mail::PROJECT_INVITATION_TASK);
         // Auth mail (PIDASHCONV-1103): the T5 four.
-        expected_rust.extend(pidash_jobs::tasks_mail::AUTH_MAIL_TASKS);
+        expected_rust.extend(opendash_jobs::tasks_mail::AUTH_MAIL_TASKS);
         expected_rust.extend([
-            pidash_jobs::tasks_export::ISSUE_EXPORT_TASK,
-            pidash_jobs::tasks_export::ANALYTIC_EXPORT_TASK,
+            opendash_jobs::tasks_export::ISSUE_EXPORT_TASK,
+            opendash_jobs::tasks_export::ANALYTIC_EXPORT_TASK,
         ]);
         // Count pins: a const that grows must update the table too.
         assert_eq!(
@@ -2074,27 +2081,27 @@ mod tests {
             "versions group drifted"
         );
         assert_eq!(
-            pidash_jobs::integrations::git_sync::TASK_NAMES.len(),
+            opendash_jobs::integrations::git_sync::TASK_NAMES.len(),
             3,
             "git_sync group drifted"
         );
         assert_eq!(
-            pidash_jobs::loop_scan::TASK_NAMES.len(),
+            opendash_jobs::loop_scan::TASK_NAMES.len(),
             2,
             "loop_scan group drifted"
         );
         assert_eq!(
-            pidash_jobs::runner_runs::TASK_NAMES.len(),
+            opendash_jobs::runner_runs::TASK_NAMES.len(),
             17,
             "runner_runs group drifted"
         );
         assert_eq!(
-            pidash_jobs::tasks_mail::membership_mail::MEMBERSHIP_MAIL_TASKS.len(),
+            opendash_jobs::tasks_mail::membership_mail::MEMBERSHIP_MAIL_TASKS.len(),
             4,
             "membership group drifted"
         );
         assert_eq!(
-            pidash_jobs::tasks_mail::AUTH_MAIL_TASKS.len(),
+            opendash_jobs::tasks_mail::AUTH_MAIL_TASKS.len(),
             4,
             "auth mail group drifted"
         );

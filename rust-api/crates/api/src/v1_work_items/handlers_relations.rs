@@ -31,14 +31,14 @@
 //! (`work_item.py:39-98`) ends at attachments.
 //!
 //! Layering (all foundation use is read-only): validation and read shapes
-//! in `pidash_services::v1_work_items::shape_relations` / `shape_labels`,
+//! in `opendash_services::v1_work_items::shape_relations` / `shape_labels`,
 //! representative SQL in `queries_sub`, POST/activity kwargs in `tasks`,
 //! gates in [`super::perms`] over the F-06 kernel
-//! (`pidash_auth::permissions`), request bodies through
+//! (`opendash_auth::permissions`), request bodies through
 //! `crate::v1_cycles_modules::{body, json}`, the request shell
 //! (preamble, project rewrite, membership facts) through
 //! `crate::v1_projects::handlers_project` (the `handlers_pr_links`
-//! precedent), task fan-out through `pidash_jobs::queue`. This module owns
+//! precedent), task fan-out through `opendash_jobs::queue`. This module owns
 //! the HTTP shell, the agent-vocabulary port
 //! (`orchestration/relations.py`, which no other layer ports), the write
 //! statements, and the read-shape rendering.
@@ -124,24 +124,24 @@ use sea_orm::{
     QuerySelect, RelationTrait,
 };
 
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity::{issue_relations, issue_types, issues, projects, states, workspaces};
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::relations as relation_domain;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
-use pidash_services::operations;
-use pidash_services::read;
-use pidash_services::v1_work_items::queries_sub::{
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity::{issue_relations, issue_types, issues, projects, states, workspaces};
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::relations as relation_domain;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{WriteActor, WriteCtx, WriteScope};
+use opendash_services::operations;
+use opendash_services::read;
+use opendash_services::v1_work_items::queries_sub::{
     actual_relation, is_reverse_relation, union_ids,
 };
-use pidash_services::v1_work_items::shape_labels::{render_workpad, WorkpadRow};
-use pidash_services::v1_work_items::shape_relations::{
+use opendash_services::v1_work_items::shape_labels::{render_workpad, WorkpadRow};
+use opendash_services::v1_work_items::shape_relations::{
     render_issue_relation, render_related_issue, render_relation_response,
     validate_relation_create, IssueRelationRow, IssueRelationShowInput, RelatedIssueRow,
     RelatedIssueShowInput, RelatedIssueType, RelationResponseGroups,
 };
-use pidash_services::v1_work_items::tasks as work_tasks;
+use opendash_services::v1_work_items::tasks as work_tasks;
 
 use crate::domain_hooks::AppTaskEnqueueHook;
 use crate::issue_transition::AppTransitionHook;
@@ -151,7 +151,7 @@ use crate::v1_projects::handlers_project::{
 };
 
 use super::perms::{decide, gate_for, V1WorkItemsRoute};
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Responses
@@ -302,7 +302,7 @@ fn json_string(value: &str) -> String {
 /// post-pass escapes U+2028/U+2029 (`rest_framework/renderers.py`); the
 /// `app_project` `escape_u2028` precedent, applied to every JSON body here.
 fn json_response(status: StatusCode, body: String) -> Response {
-    pidash_compat::response::json_response(status, pidash_compat::response::escape_u2028(&body))
+    opendash_compat::response::json_response(status, opendash_compat::response::escape_u2028(&body))
 }
 
 /// Render a 201 JSON response with exact bytes.
@@ -378,13 +378,13 @@ async fn enqueue_best_effort(
     args: Vec<Value>,
     kwargs: Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, args, kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }
@@ -497,7 +497,7 @@ async fn require_entity_gate(
     method: &str,
 ) -> Result<(), Denial> {
     let facts = project_base_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     let gate = gate_for(route, method);
     if !decide(gate, method, &scope, &facts) {
         return Err(Denial::Forbidden);
@@ -614,16 +614,16 @@ fn requested_data_text(parsed: &WriteBody) -> String {
         if let Value::Object(map) = &mut projected {
             crate::v1_cycles_modules::body::project_list_scalars(map, WRITE_BODY_SPEC.list_fields);
         }
-        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&projected)
+        opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&projected)
     } else {
-        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&parsed.value)
+        opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&parsed.value)
     }
 }
 
 /// `base_host(request, is_app=True)` (`utils/host.py:17-60`): the app base
 /// URL when set, else the web origin; a missing pair raises
 /// `ImproperlyConfigured` into the 500.
-fn app_origin(urls: &pidash_db::config::UrlSettings) -> Result<String, Denial> {
+fn app_origin(urls: &opendash_db::config::UrlSettings) -> Result<String, Denial> {
     if let Some(url) = urls.app_base_url.as_deref().filter(|s| !s.is_empty()) {
         return Ok(url.to_owned());
     }
@@ -773,7 +773,7 @@ async fn fetch_relation_aggregate(
     slug: &str,
     issue_id: &Uuid,
 ) -> Result<RelationAggregate, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<RelationAggregateRow> =
         query_built(&db, &relation_aggregate_select(slug, *issue_id))
             .await
@@ -811,7 +811,7 @@ async fn fetch_project_workspace(
         .filter(projects::Column::DeletedAt.is_null())
         .filter(workspaces::Column::Slug.eq(slug))
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "relation-post-project"))?;
     workspace_id.ok_or_else(|| Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned()))
@@ -835,7 +835,7 @@ fn is_fk_violation(error: &sqlx::Error) -> bool {
 // ---------------------------------------------------------------------------
 
 async fn read_body(body: axum::body::Body) -> Result<Vec<u8>, Denial> {
-    pidash_compat::http::read_body(body)
+    opendash_compat::http::read_body(body)
         .await
         .map_err(|error| db_error(error, "read-body"))
 }
@@ -1022,7 +1022,7 @@ async fn relation_post_inner(
             });
         }
         relation_domain::relate_rows_or_nothing(
-            &pidash_db::pool::sea_orm_connection(&pre.pool),
+            &opendash_db::pool::sea_orm_connection(&pre.pool),
             &rows,
         )
         .await
@@ -1197,7 +1197,7 @@ async fn fetch_refetch_rows(
     reverse: bool,
     tz: &Tz,
 ) -> Result<Value, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<RefetchRow> = query_built(
         &db,
         &refetch_select(slug, *issue_id, issues, stored, reverse),
@@ -1391,14 +1391,14 @@ pub async fn get_issue_tree(
     State(state): State<AppState>,
     OriginalUri(original): OriginalUri,
     Path((slug, project_id, issue_id)): Path<(String, String, String)>,
-    axum::extract::Query(query): axum::extract::Query<pidash_compat::http::QueryMap>,
+    axum::extract::Query(query): axum::extract::Query<opendash_compat::http::QueryMap>,
     headers: HeaderMap,
 ) -> Response {
     if !crate::runner_runs::is_uuid_path_segment(&issue_id) {
         return proxy_request(&state, "GET", original.to_string()).await;
     }
     let issue_id = issue_id.parse::<Uuid>().expect("checked segment");
-    let recursive = pidash_compat::http::query_last(&query, "recursive");
+    let recursive = opendash_compat::http::query_last(&query, "recursive");
     match issue_tree_inner(
         &state,
         &headers,
@@ -1677,7 +1677,7 @@ async fn workpad_get_inner(
     // updated_at}` only, so the hash joins here, not in `render_workpad`.
     body.insert(
         "body_sha256".to_owned(),
-        Value::String(pidash_services::orchestration::creation::workpad_sha256(
+        Value::String(opendash_services::orchestration::creation::workpad_sha256(
             &workpad,
         )),
     );
@@ -1768,7 +1768,9 @@ async fn workpad_patch_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::v1_work_items::shape_labels::{validate_workpad_write, WorkpadWriteInput};
+    use opendash_services::v1_work_items::shape_labels::{
+        validate_workpad_write, WorkpadWriteInput,
+    };
 
     const F18_11: &str =
         include_str!("../../../../fixtures/v1_work_items/handlers/F18-11.work_items.json");

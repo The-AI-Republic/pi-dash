@@ -13,9 +13,9 @@
 //! as multipart to `{base_url}/audio/transcriptions`, answering `{text}`.
 //!
 //! Layering: STT presence/resolution via
-//! `pidash_services::assistant::seams`, decryption via
-//! `pidash_services::assistant::crypto`, the SSRF re-check via
-//! `pidash_services::assistant::ssrf`, framing via
+//! `opendash_services::assistant::seams`, decryption via
+//! `opendash_services::assistant::crypto`, the SSRF re-check via
+//! `opendash_services::assistant::ssrf`, framing via
 //! [`super::multipart`], auth/throttle/deny plumbing via the
 //! [`super`] shell. This module owns the HTTP shell (route, session
 //! auth, throttle, multipart handling, provider POST), the SQL text, and
@@ -253,7 +253,7 @@ async fn post_transcribe(
         Ok(row) => row,
         Err(denial) => return denial.into_response(),
     };
-    if !pidash_services::assistant::seams::has_usable_stt_config(stt.has_api_key) {
+    if !opendash_services::assistant::seams::has_usable_stt_config(stt.has_api_key) {
         return error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             serde_json::json!({
@@ -397,15 +397,15 @@ struct SttRow {
 
 async fn fetch_stt_row(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<SttRow, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::assistant_user_stt_config::Entity::find()
-        .filter(pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(*user_id))
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::assistant_user_stt_config::Entity::find()
+        .filter(opendash_db::entity::assistant_user_stt_config::Column::UserId.eq(*user_id))
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(match row {
         Some(row) => {
-            let has_api_key = pidash_db::assistant::models::has_secret(&row.api_key_encrypted);
+            let has_api_key = opendash_db::assistant::models::has_secret(&row.api_key_encrypted);
             SttRow {
                 base_url: row.base_url,
                 model_name: row.model_name,
@@ -431,15 +431,15 @@ async fn fetch_stt_row(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<SttR
 async fn resolve_provider(
     state: &AppState,
     stt: &SttRow,
-) -> Result<pidash_services::assistant::seams::ResolvedSttProvider, Response> {
+) -> Result<opendash_services::assistant::seams::ResolvedSttProvider, Response> {
     let blocked = !stt.base_url.is_empty()
-        && pidash_services::assistant::ssrf::is_blocked(
+        && opendash_services::assistant::ssrf::is_blocked(
             &stt.base_url,
             state.settings().assistant.block_private_urls,
-            &pidash_services::assistant::ssrf::SystemResolver,
+            &opendash_services::assistant::ssrf::SystemResolver,
         );
     let encrypted = stt.api_key_encrypted.clone().unwrap_or_default();
-    let mut provider = match pidash_services::assistant::seams::resolve_stt_provider(
+    let mut provider = match opendash_services::assistant::seams::resolve_stt_provider(
         stt.has_api_key,
         &stt.base_url,
         &stt.model_name,
@@ -456,10 +456,10 @@ async fn resolve_provider(
     let config = super::common::crypto_config(state);
     provider.api_key = match super::common::decrypt_api_key(&config, &encrypted).await {
         Ok(api_key) => api_key,
-        Err(pidash_services::assistant::crypto::CryptoError::NotConfigured(error)) => {
+        Err(opendash_services::assistant::crypto::CryptoError::NotConfigured(error)) => {
             return Err(super::assistant_error_response(&error));
         }
-        Err(pidash_services::assistant::crypto::CryptoError::Transport(_)) => {
+        Err(opendash_services::assistant::crypto::CryptoError::Transport(_)) => {
             return Err(Denial::ServerError.into_response());
         }
     };
@@ -768,7 +768,7 @@ mod tests {
         std::env::set_var("AWS_REGION", "us-east-1");
         let endpoint = spawn_kms_stub().await;
 
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.assistant.crypto_backend = "aws-kms".to_string();
         settings.assistant.kms_key_id = "test-key".to_string();
         settings.assistant.kms_endpoint_url = endpoint;

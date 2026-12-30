@@ -1,13 +1,13 @@
 #![forbid(unsafe_code)]
 
-//! Run-creation jobs: the live [`CreationSeam`][pidash_services::orchestration::creation::CreationSeam]
+//! Run-creation jobs: the live [`CreationSeam`][opendash_services::orchestration::creation::CreationSeam]
 //! store + transaction drivers (D-12 L6, stage 5).
 //!
 //! [`LiveCreationStore`] implements the services-side seam traits over
-//! one insertion [`Transaction`][pidash_db::tx::Transaction]:
+//! one insertion [`Transaction`][opendash_db::tx::Transaction]:
 //!
 //! * every store query is built with SeaORM on the insertion
-//!   transaction through [`TxConn`][pidash_db::orm_tx::TxConn]
+//!   transaction through [`TxConn`][opendash_db::orm_tx::TxConn]
 //!   (no `query!` macros — there is no build-time database);
 //! * the three `cloud_agent.creation` calls delegate to the merged
 //!   [`crate::run_dispatch`] functions (`execution_fields` on its own
@@ -46,35 +46,35 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::agent_runs::status::AgentRunStatus;
-use pidash_db::config::PidashAgentSettings;
-use pidash_db::entity::{
+use opendash_db::agent_runs::status::AgentRunStatus;
+use opendash_db::config::PidashAgentSettings;
+use opendash_db::entity::{
     agent_run, dev_machine, git_code_review_links, git_repositories, git_repository_bindings,
     issue_agent_ticker, issue_assignees, issue_comments, issue_labels, issue_relations, issues,
     labels, pod, projects, prompt_section_override, runner, states, users, workspaces,
 };
-use pidash_db::orchestration::runs::ACTIVE_STATUSES;
-use pidash_db::orm_tx::{self, TxConn};
-use pidash_db::runner_runs::agent_run as run_bag;
-use pidash_db::tx::Transaction;
-use pidash_services::orchestration::creation::{
+use opendash_db::orchestration::runs::ACTIVE_STATUSES;
+use opendash_db::orm_tx::{self, TxConn};
+use opendash_db::runner_runs::agent_run as run_bag;
+use opendash_db::tx::Transaction;
+use opendash_services::orchestration::creation::{
     finalize_failure_reason, load_stage_inputs, state_name_group, user_id_for_run,
     AdmissionError as ServiceAdmissionError, CreationError, CreationSeam, DedicatedPinArgs,
     ExecutionError, ExecutionFields as ServiceExecutionFields, ExecutionRequest,
     FinalizeAgentRunSeam, IssueView, LockedIssue, NewAgentRun, NewSystemComment, PinOutcome,
     PodView, ProjectView, RenderBundle, RunView, RunnerView, StateView, TickerBudget,
 };
-use pidash_services::prompting::{composer, context};
-use pidash_services::run_creation::{
+use opendash_services::prompting::{composer, context};
+use opendash_services::run_creation::{
     ExecutionFieldsError, ExecutionInputs, LlmProfile, ProjectScope, UserFlags,
 };
-use pidash_types::agent_runs::AgentExecutorKind;
+use opendash_types::agent_runs::AgentExecutorKind;
 
 use crate::run_dispatch::{
     dispatch_after_commit as collect_dispatch, dispatch_agent_run, ActorScope, DispatchDecision,
 };
 use crate::run_dispatch::{execution_fields as resolve_execution_fields, DeferredAdmissionError};
-use pidash_compat::datetime::render_isoformat;
+use opendash_compat::datetime::render_isoformat;
 
 // ---------------------------------------------------------------------------
 // Store
@@ -160,7 +160,7 @@ impl<'c, H, P> LiveCreationStore<'c, H, P> {
 
     /// The operator kill switch (`pidash_agent_is_enabled`, L3).
     pub(crate) fn dispatch_managed_runner_enabled(&self) -> bool {
-        pidash_services::run_creation::pidash_agent_is_enabled(&self.managed)
+        opendash_services::run_creation::pidash_agent_is_enabled(&self.managed)
     }
 
     /// Record an entries driver's rollback request
@@ -277,7 +277,7 @@ impl From<ProjectRow> for ProjectView {
         // copy (inside the creation transaction), so it resolves the
         // same list in memory; the project serializers still perform
         // the copy (TEMPORARY, NEWPIDASH-416).
-        let repos = pidash_services::domain::project_repos::rendered_merged_repos(
+        let repos = opendash_services::domain::project_repos::rendered_merged_repos(
             &row.settings,
             &row.repo_url,
             &row.base_branch,
@@ -945,8 +945,8 @@ where
         args: &DedicatedPinArgs<'_>,
     ) -> Result<PinOutcome, CreationError> {
         // The dedicated-pin decision (§9.1 + §11.2/§23.3).
-        let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
-        pidash_services::domain::issue_assignment::flight_pin(&conn, args, args.actor_id)
+        let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+        opendash_services::domain::issue_assignment::flight_pin(&conn, args, args.actor_id)
             .await
             .map_err(|error| CreationError::Db(error.to_string()))
     }
@@ -958,8 +958,8 @@ where
         actor_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<NewSystemComment, CreationError> {
-        let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
-        pidash_services::domain::issue_assignment::pod_once_started_comment(
+        let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+        opendash_services::domain::issue_assignment::pod_once_started_comment(
             &conn, issue_id, pod_id, actor_id, now,
         )
         .await
@@ -971,8 +971,8 @@ where
         comment: &NewSystemComment,
     ) -> Result<(), CreationError> {
         // `// raw-sql:`-free: the two SELECT-free entity wrappers.
-        let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
-        pidash_services::domain::issue_assignment::system_comment_row(&conn, comment)
+        let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+        opendash_services::domain::issue_assignment::system_comment_row(&conn, comment)
             .await
             .map_err(|error| CreationError::Db(error.to_string()))
     }
@@ -2088,13 +2088,13 @@ async fn drain(
 }
 
 /// Open the insertion transaction, run
-/// [`create_and_dispatch_run`][pidash_services::orchestration::creation::create_and_dispatch_run],
+/// [`create_and_dispatch_run`][opendash_services::orchestration::creation::create_and_dispatch_run],
 /// commit, then drain post-commit dispatch.
 pub async fn create_and_dispatch_run<H, P>(
     pool: &PgPool,
     deps: StoreDeps<H, P>,
-    req: &pidash_services::orchestration::creation::CreateDispatchRequest,
-) -> Result<CreationOutcome<pidash_types::orchestration::TransitionOutcome>, CreationJobsError>
+    req: &opendash_services::orchestration::creation::CreateDispatchRequest,
+) -> Result<CreationOutcome<opendash_types::orchestration::TransitionOutcome>, CreationJobsError>
 where
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
@@ -2102,61 +2102,7 @@ where
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
     let outcome =
-        pidash_services::orchestration::creation::create_and_dispatch_run(&mut store, req).await?;
-    let (tx, pool, dispatches, terminal_effects) = store.into_parts();
-    tx.commit().await?;
-    let dispatch_decisions = drain(pool, dispatches, req.now).await?;
-    Ok(CreationOutcome {
-        outcome,
-        dispatched: dispatch_decisions.iter().map(|(id, _)| *id).collect(),
-        dispatch_decisions,
-        terminal_effects,
-    })
-}
-
-/// Open the insertion transaction, run
-/// [`create_continuation_run`][pidash_services::orchestration::creation::create_continuation_run],
-/// commit, then drain post-commit dispatch.
-pub async fn create_continuation_run<H, P>(
-    pool: &PgPool,
-    deps: StoreDeps<H, P>,
-    req: &pidash_services::orchestration::creation::ContinuationRequest,
-) -> Result<CreationOutcome<pidash_types::orchestration::ContinuationOutcome>, CreationJobsError>
-where
-    H: Fn(Uuid) -> bool + Clone + Send + Sync,
-    P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
-{
-    let tx = Transaction::begin(pool).await?;
-    let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome =
-        pidash_services::orchestration::creation::create_continuation_run(&mut store, req).await?;
-    let (tx, pool, dispatches, terminal_effects) = store.into_parts();
-    tx.commit().await?;
-    let dispatch_decisions = drain(pool, dispatches, req.now).await?;
-    Ok(CreationOutcome {
-        outcome,
-        dispatched: dispatch_decisions.iter().map(|(id, _)| *id).collect(),
-        dispatch_decisions,
-        terminal_effects,
-    })
-}
-
-/// Open the insertion transaction, run
-/// [`create_project_move_handoff_run`][pidash_services::orchestration::creation::create_project_move_handoff_run],
-/// commit, then drain post-commit dispatch.
-pub async fn create_project_move_handoff_run<H, P>(
-    pool: &PgPool,
-    deps: StoreDeps<H, P>,
-    req: &pidash_services::orchestration::creation::HandoffCreateRequest,
-) -> Result<CreationOutcome<RunView>, CreationJobsError>
-where
-    H: Fn(Uuid) -> bool + Clone + Send + Sync,
-    P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
-{
-    let tx = Transaction::begin(pool).await?;
-    let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome =
-        pidash_services::orchestration::creation::create_project_move_handoff_run(&mut store, req)
+        opendash_services::orchestration::creation::create_and_dispatch_run(&mut store, req)
             .await?;
     let (tx, pool, dispatches, terminal_effects) = store.into_parts();
     tx.commit().await?;
@@ -2169,8 +2115,65 @@ where
     })
 }
 
+/// Open the insertion transaction, run
+/// [`create_continuation_run`][opendash_services::orchestration::creation::create_continuation_run],
+/// commit, then drain post-commit dispatch.
+pub async fn create_continuation_run<H, P>(
+    pool: &PgPool,
+    deps: StoreDeps<H, P>,
+    req: &opendash_services::orchestration::creation::ContinuationRequest,
+) -> Result<CreationOutcome<opendash_types::orchestration::ContinuationOutcome>, CreationJobsError>
+where
+    H: Fn(Uuid) -> bool + Clone + Send + Sync,
+    P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
+{
+    let tx = Transaction::begin(pool).await?;
+    let mut store = LiveCreationStore::new(tx, pool, deps);
+    let outcome =
+        opendash_services::orchestration::creation::create_continuation_run(&mut store, req)
+            .await?;
+    let (tx, pool, dispatches, terminal_effects) = store.into_parts();
+    tx.commit().await?;
+    let dispatch_decisions = drain(pool, dispatches, req.now).await?;
+    Ok(CreationOutcome {
+        outcome,
+        dispatched: dispatch_decisions.iter().map(|(id, _)| *id).collect(),
+        dispatch_decisions,
+        terminal_effects,
+    })
+}
+
+/// Open the insertion transaction, run
+/// [`create_project_move_handoff_run`][opendash_services::orchestration::creation::create_project_move_handoff_run],
+/// commit, then drain post-commit dispatch.
+pub async fn create_project_move_handoff_run<H, P>(
+    pool: &PgPool,
+    deps: StoreDeps<H, P>,
+    req: &opendash_services::orchestration::creation::HandoffCreateRequest,
+) -> Result<CreationOutcome<RunView>, CreationJobsError>
+where
+    H: Fn(Uuid) -> bool + Clone + Send + Sync,
+    P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
+{
+    let tx = Transaction::begin(pool).await?;
+    let mut store = LiveCreationStore::new(tx, pool, deps);
+    let outcome = opendash_services::orchestration::creation::create_project_move_handoff_run(
+        &mut store, req,
+    )
+    .await?;
+    let (tx, pool, dispatches, terminal_effects) = store.into_parts();
+    tx.commit().await?;
+    let dispatch_decisions = drain(pool, dispatches, req.now).await?;
+    Ok(CreationOutcome {
+        outcome,
+        dispatched: dispatch_decisions.iter().map(|(id, _)| *id).collect(),
+        dispatch_decisions,
+        terminal_effects,
+    })
+}
+
 /// Open the transaction, run
-/// [`complete_project_move_handoff`][pidash_services::orchestration::creation::complete_project_move_handoff],
+/// [`complete_project_move_handoff`][opendash_services::orchestration::creation::complete_project_move_handoff],
 /// commit, then drain post-commit dispatch.
 pub async fn complete_project_move_handoff<H, P>(
     pool: &PgPool,
@@ -2184,7 +2187,7 @@ where
 {
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome = pidash_services::orchestration::creation::complete_project_move_handoff(
+    let outcome = opendash_services::orchestration::creation::complete_project_move_handoff(
         &mut store, run_id, now,
     )
     .await?;
@@ -2202,11 +2205,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::agent_runs::status::AgentRunTrigger;
-    use pidash_services::orchestration::creation::{
+    use opendash_db::agent_runs::status::AgentRunTrigger;
+    use opendash_services::orchestration::creation::{
         ContinuationRequest, CreateDispatchRequest, HandoffCreateRequest,
     };
-    use pidash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
+    use opendash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
     use serde_json::json;
     use sqlx::postgres::PgPoolOptions;
 
@@ -2300,7 +2303,7 @@ mod tests {
             db, "postgres",
             "never test against the shared postgres database"
         );
-        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
+        crate::queue::ensure_schema(&opendash_db::sea_orm_connection(&pool))
             .await
             .expect("queue schema");
         pool
@@ -3616,7 +3619,7 @@ mod tests {
         let tx = Transaction::begin(pool).await.expect("tx");
         let mut store = LiveCreationStore::new(tx, pool, deps());
         let out =
-            pidash_services::orchestration::creation::resolve_fallback_creator(&mut store, issue)
+            opendash_services::orchestration::creation::resolve_fallback_creator(&mut store, issue)
                 .await
                 .expect("resolver");
         let (tx, _, _, _) = store.into_parts();
@@ -3628,7 +3631,7 @@ mod tests {
         let tx = Transaction::begin(pool).await.expect("tx");
         let mut store = LiveCreationStore::new(tx, pool, deps());
         let out =
-            pidash_services::orchestration::creation::resolve_pod_for_issue(&mut store, issue)
+            opendash_services::orchestration::creation::resolve_pod_for_issue(&mut store, issue)
                 .await
                 .expect("resolver");
         let (tx, _, _, _) = store.into_parts();
@@ -3742,7 +3745,7 @@ mod tests {
         let ticker = seed_ticker(&pool, &graph, Some(resume)).await;
         let tx = Transaction::begin(&pool).await.expect("tx");
         let mut store = LiveCreationStore::new(tx, &pool, deps());
-        let (parent, fresh) = pidash_services::orchestration::creation::parent_for_next_run(
+        let (parent, fresh) = opendash_services::orchestration::creation::parent_for_next_run(
             &mut store,
             graph.issue,
             None,

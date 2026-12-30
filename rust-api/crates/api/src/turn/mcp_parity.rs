@@ -110,7 +110,7 @@ async fn run_fixture(name: &str) {
     };
     let url = format!("{base}{url_path}");
     let auth = toolset["auth"].as_bool().unwrap_or(false);
-    let spec = pidash_services::assistant::mcp::build_toolset_spec(
+    let spec = opendash_services::assistant::mcp::build_toolset_spec(
         &url,
         auth.then_some(AUTH_HEADER),
         toolset["prefix"].as_str(),
@@ -189,8 +189,8 @@ async fn run_fixture(name: &str) {
 
 /// The SSRF plan case: a blocked URL never builds, let alone connects.
 fn run_plan_case(fixture: &Value) {
-    use pidash_services::assistant::mcp::{plan_servers, ServerRow};
-    use pidash_services::assistant::ssrf::{is_blocked, HostResolver, ResolveError};
+    use opendash_services::assistant::mcp::{plan_servers, ServerRow};
+    use opendash_services::assistant::ssrf::{is_blocked, HostResolver, ResolveError};
 
     struct Loopback;
     impl HostResolver for Loopback {
@@ -666,7 +666,7 @@ async fn refusal_session(
         ..dsl
     };
     let stub = StubServer::start(dsl).await;
-    let spec = pidash_services::assistant::mcp::build_toolset_spec(
+    let spec = opendash_services::assistant::mcp::build_toolset_spec(
         &format!("{}{url_path}", stub.base),
         None,
         Some("mcp_probe"),
@@ -834,7 +834,7 @@ async fn rpc_error_on_unlisted_refresh_is_still_an_outage() {
             ..StubDsl::default()
         })
         .await;
-        let spec = pidash_services::assistant::mcp::build_toolset_spec(
+        let spec = opendash_services::assistant::mcp::build_toolset_spec(
             &format!("{}/mcp", stub.base),
             None,
             Some("mcp_probe"),

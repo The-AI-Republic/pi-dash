@@ -5,8 +5,8 @@
 //! Ports `AgentChatApprovalRequest`
 //! (`apps/api/pi_dash/runner/models.py:1391-1430`): row struct +
 //! column list. `kind` / `status` reuse the L1
-//! [`pidash_types::runner_runs::ApprovalKind`] /
-//! [`pidash_types::runner_runs::ApprovalStatus`].
+//! [`opendash_types::runner_runs::ApprovalKind`] /
+//! [`opendash_types::runner_runs::ApprovalStatus`].
 //!
 //! Fixture: `rust-api/fixtures/runner_runs/fx-run-03-models-chat.golden.json`
 //! (FX-RUN-03 `AgentChatApprovalRequest`).
@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::OnDelete;
-use pidash_types::runner_runs::{ApprovalKind, ApprovalStatus};
+use opendash_types::runner_runs::{ApprovalKind, ApprovalStatus};
 
 /// Physical table (`Meta.db_table`, `models.py:1417`).
 pub const TABLE: &str = "agent_chat_approval";

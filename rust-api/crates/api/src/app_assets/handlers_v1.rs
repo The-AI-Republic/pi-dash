@@ -3,8 +3,8 @@
 //! Ports `apps/api/pi_dash/app/views/asset/base.py:1-86` — one closure,
 //! 3 classes / 7 methods — with routes from `app/urls/asset.py:27-47`
 //! (the 5 legacy patterns). The data plane (SQL text + status/body
-//! contract) lives in [`pidash_services::app_assets::queries_v1`]; row
-//! rendering in [`pidash_services::app_assets::shape`]; the v1 gate
+//! contract) lives in [`opendash_services::app_assets::queries_v1`]; row
+//! rendering in [`opendash_services::app_assets::shape`]; the v1 gate
 //! statement (default auth only) in [`super::guards`]. This module owns
 //! the HTTP shell: routes, session auth, parser quirks, and row fetching.
 //!
@@ -47,7 +47,7 @@
 //!   (`save(update_fields=["is_deleted"])`); `deleted_at` stays NULL so
 //!   the row remains visible to reads (GET-after-DELETE still 200s
 //!   `status: true`). The statement names only `is_deleted`
-//!   ([`pidash_services::app_assets::queries_v1::set_deleted_sql`]).
+//!   ([`opendash_services::app_assets::queries_v1::set_deleted_sql`]).
 //!
 //! Auth: all five routes inherit the `BaseAPIView` / `BaseViewSet`
 //! default (`permission_classes=[IsAuthenticated]`,
@@ -73,11 +73,11 @@ use uuid::Uuid;
 
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_compat::response::{
+use opendash_compat::response::{
     json_response as raw, json_value as json_status, no_content, server_error,
 };
-use pidash_db::entity::{file_assets, workspaces};
-use pidash_services::app_assets::{queries_v1, shape};
+use opendash_db::entity::{file_assets, workspaces};
+use opendash_services::app_assets::{queries_v1, shape};
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
@@ -110,11 +110,11 @@ fn pool(state: &AppState) -> Option<&sqlx::PgPool> {
     state.pools().map(|pools| pools.primary())
 }
 
-fn orm_connection(state: &AppState) -> Option<pidash_db::DatabaseConnection> {
+fn orm_connection(state: &AppState) -> Option<opendash_db::DatabaseConnection> {
     state
         .orm()
         .cloned()
-        .or_else(|| pool(state).map(pidash_db::pool::sea_orm_connection))
+        .or_else(|| pool(state).map(opendash_db::pool::sea_orm_connection))
 }
 
 /// `IsAuthenticated` (the v1 default): anonymous answers DRF
@@ -328,7 +328,7 @@ fn absolute_asset_url(base: &str, stored: &str) -> String {
     let mut joined = String::with_capacity(base.len() + stored.len());
     joined.push_str(base);
     joined.push_str(stored);
-    pidash_compat::http::iri_to_uri(&joined)
+    opendash_compat::http::iri_to_uri(&joined)
 }
 
 /// Map one `SELECT *` row onto the 24-key serializer shape. Datetimes

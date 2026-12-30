@@ -12,7 +12,7 @@
 //! what anonymous callers resolve to). Fetching stays with the handlers; this
 //! module only compares (`role is None or role < ROLE_MEMBER -> 403`,
 //! `_base.py:25-29`) and renders the exact denial bytes. Role constants come
-//! from [`pidash_auth::permissions`](pidash_auth::permissions), the same
+//! from [`opendash_auth::permissions`](opendash_auth::permissions), the same
 //! single source of truth the Python side shares.
 //!
 //! Gate order (preserved, not redesigned): DRF `initial()` runs authentication
@@ -36,8 +36,8 @@
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pidash_auth::permissions::ROLE_MEMBER;
-use pidash_db::assistant::models::assistant_thread;
+use opendash_auth::permissions::ROLE_MEMBER;
+use opendash_db::assistant::models::assistant_thread;
 
 /// Exact bytes of `role_error_response` (`_base.py:14-19`): compact DRF JSON,
 /// key order `error`, `detail`. Rendered from the live module in the

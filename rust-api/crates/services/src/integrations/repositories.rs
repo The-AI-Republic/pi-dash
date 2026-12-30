@@ -42,13 +42,13 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use pidash_db::integrations::git_models::{
+use opendash_db::integrations::git_models::{
     git_provider_account::GitProviderAccount, git_repository::GitRepository,
     git_repository_binding, git_repository_binding::GitRepositoryBinding,
 };
-use pidash_db::RequestContext;
-use pidash_types::integrations::registry::resolve_adapter_key;
-use pidash_types::integrations::{
+use opendash_db::RequestContext;
+use opendash_types::integrations::registry::resolve_adapter_key;
+use opendash_types::integrations::{
     GitProviderError, ParsedRepository, RemoteRepository, UnknownProvider,
 };
 
@@ -517,10 +517,10 @@ pub fn list_account_repositories(
 /// column sets and write shapes.
 pub mod orm {
     use chrono::{DateTime, Utc};
-    use pidash_db::entity::{
+    use opendash_db::entity::{
         git_provider_accounts, git_repositories, git_repository_bindings, projects, workspaces,
     };
-    use pidash_db::integrations::git_models::{
+    use opendash_db::integrations::git_models::{
         git_repository::GitRepository, git_repository_binding::GitRepositoryBinding,
     };
     use sea_orm::sea_query::Expr;
@@ -940,7 +940,7 @@ pub mod orm {
                 .await
                 .expect("temp table");
             }
-            let db = pidash_db::pool::sea_orm_connection(&pool);
+            let db = opendash_db::pool::sea_orm_connection(&pool);
             let (ws, project, account) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
             for sql in [
                 format!("INSERT INTO workspaces (id, slug, deleted_at) VALUES ('{ws}', 'acme', NULL)"),
@@ -1107,11 +1107,11 @@ mod tests {
     use super::super::accounts::{GitIntegrationError, GitStore, ServiceError, StoreError};
     use super::*;
     use chrono::TimeZone;
-    use pidash_db::integrations::git_models::{
+    use opendash_db::integrations::git_models::{
         git_provider_account::{self, GitProviderAccount},
         git_repository::GitRepository,
     };
-    use pidash_types::integrations::{
+    use opendash_types::integrations::{
         GitProviderCapabilities, ParsedRepository, RemoteRepository, RepositoryPage,
     };
     use serde_json::Value;
@@ -1544,7 +1544,7 @@ mod tests {
     }
 
     fn ctx() -> RequestContext {
-        use pidash_types::{UserId, WorkspaceId};
+        use opendash_types::{UserId, WorkspaceId};
         RequestContext::new(
             WorkspaceId::from("ws"),
             Some(UserId::from("cccccccc-cccc-cccc-cccc-cccccccccccc")),

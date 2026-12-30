@@ -26,7 +26,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc, 
 use chrono_tz::Tz;
 use regex::Regex;
 
-use pidash_types::runner_runs::{quota_context, RunFailureReason, FAILURE_STREAK_WINDOW};
+use opendash_types::runner_runs::{quota_context, RunFailureReason, FAILURE_STREAK_WINDOW};
 
 /// Backoff when the reset time is unknown, by attempt (the failure streak,
 /// the failed run included): 1 h, 4 h, then 12 h for every later attempt.

@@ -7,10 +7,10 @@
 //! `apps/api/pi_dash/api/urls/project.py:15-33` paths.
 //!
 //! Layering (all foundation use is read-only): row SQL + pure transforms in
-//! `pidash_db::v1_projects` (`models`, `queries_projmem`), shapes and check
-//! order in `pidash_services::v1_projects::ser_project`, gate decisions in
-//! `super::perms` over the F-06 kernel (`pidash_auth::permissions`), task
-//! kwargs in `pidash_services::v1_projects::tasks`. This module owns the
+//! `opendash_db::v1_projects` (`models`, `queries_projmem`), shapes and check
+//! order in `opendash_services::v1_projects::ser_project`, gate decisions in
+//! `super::perms` over the F-06 kernel (`opendash_auth::permissions`), task
+//! kwargs in `opendash_services::v1_projects::tasks`. This module owns the
 //! HTTP shell: API-key auth, the slug→UUID rewrite, permission wiring,
 //! DRF field coercion, the write transactions, the read-shape rendering and
 //! the paginated envelope.
@@ -74,10 +74,10 @@ use sea_orm::{
 use serde_json::Value;
 use sqlx::PgPool;
 
-use pidash_auth::permissions::{project, workspace};
-use pidash_auth::scope::TenantScope;
+use opendash_auth::permissions::{project, workspace};
+use opendash_auth::scope::TenantScope;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     api_tokens, dev_machine, estimates, file_assets, intakes, machine_token, project_identifiers,
     project_members, project_user_properties, projects, states, user_favorites, users,
     workspace_members, workspaces,
@@ -85,10 +85,10 @@ use pidash_db::entity::{
 
 use crate::license::AssetUrl;
 use crate::state::AppState;
-use pidash_compat::datetime::{render_datetime_opt, render_uuid, render_uuid_opt};
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_compat::response::{json_created, json_ok, no_content};
-pub use pidash_compat::validate::{
+use opendash_compat::datetime::{render_datetime_opt, render_uuid, render_uuid_opt};
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::{json_created, json_ok, no_content};
+pub use opendash_compat::validate::{
     BLANK_MSG, INVALID_BOOL_MSG, INVALID_STR_MSG, NULL_MSG, REQUIRED_MSG,
 };
 
@@ -118,7 +118,7 @@ pub const PROJECT_NOT_FOUND_BODY: &str = r#"{"detail":"Project not found"}"#;
 /// the serializer field-errors body, 403s the `{"error": ...}` view
 /// body, a corrupt stored blob the generic 500.
 pub fn settings_patch_denial(
-    error: pidash_services::domain::project_settings::SettingsError,
+    error: opendash_services::domain::project_settings::SettingsError,
 ) -> Denial {
     match error.status() {
         403 => Denial::ForbiddenError("You don't have the required permissions.".to_owned()),
@@ -139,8 +139,8 @@ fn plan_repo_sync_v1(
     fragment_repos: Option<&Value>,
     new_repo_url: Option<&str>,
     new_base_branch: Option<&str>,
-) -> Result<pidash_services::domain::project_repos::RepoSyncPlan, Denial> {
-    use pidash_services::domain::project_repos as repos;
+) -> Result<opendash_services::domain::project_repos::RepoSyncPlan, Denial> {
+    use opendash_services::domain::project_repos as repos;
     match repos::plan_repo_sync(
         instance_settings,
         instance_repo_url,
@@ -326,7 +326,7 @@ pub fn owned_summary(
 // Query params
 // ---------------------------------------------------------------------------
 
-pub use pidash_compat::http::{fields_param, query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{fields_param, query_last, OneOrMany, QueryMap};
 
 // ---------------------------------------------------------------------------
 // Authentication
@@ -380,7 +380,7 @@ struct ExpandUserLookup {
 
 /// SeaORM over the request pool (a wrapper, no I/O).
 fn orm(pool: &PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// A row decoded by column name (SeaORM's `QueryResult`).
@@ -389,7 +389,7 @@ type Row = sea_orm::QueryResult;
 /// The live `api_tokens` row with exactly this token (`deleted_at IS
 /// NULL`, the `SoftDeletionManager` scope, `db/mixins.py:56-66`: a
 /// soft-deleted token 403s instead of authenticating). `is_active` /
-/// `expired_at` are judged by `pidash_auth::token::validate_api_token`.
+/// `expired_at` are judged by `opendash_auth::token::validate_api_token`.
 async fn live_api_token<C: ConnectionTrait>(
     db: &C,
     presented: &str,
@@ -518,16 +518,16 @@ pub struct Actor {
 /// returns `None`); the permission layer then 401s before any view code.
 pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Result<Actor, Denial> {
     let raw = headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if raw.is_empty() {
         return Err(Denial::Unauthorized);
     }
-    let user_id = match pidash_auth::token::classify_token(raw) {
+    let user_id = match opendash_auth::token::classify_token(raw) {
         None => return Err(Denial::Unauthorized),
-        Some(pidash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
-        Some(pidash_auth::token::TokenKind::Machine) => {
+        Some(opendash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
+        Some(opendash_auth::token::TokenKind::Machine) => {
             resolve_machine_token(pool, raw, secret_key).await?
         }
     };
@@ -535,9 +535,9 @@ pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Res
     // `api_tokens.last_used` is stamped on every validated call
     // (`api_authentication.py:41-44`); machine tokens stamp `last_used_at`.
     // Best-effort: a failed stamp must not fail the request.
-    if !raw.starts_with(pidash_auth::token::MACHINE_TOKEN_PREFIX) {
-        let _ = pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-            &pidash_db::pool::sea_orm_connection(pool),
+    if !raw.starts_with(opendash_auth::token::MACHINE_TOKEN_PREFIX) {
+        let _ = opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+            &opendash_db::pool::sea_orm_connection(pool),
             raw,
         )
         .await;
@@ -569,14 +569,14 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
         return Err(Denial::InvalidToken);
     };
     let now_unix = chrono::Utc::now().timestamp();
-    let row = pidash_auth::token::ApiTokenRow {
+    let row = opendash_auth::token::ApiTokenRow {
         token,
         is_active,
         expired_at_unix: expired_at.map(|dt| dt.timestamp()),
     };
-    pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
+    opendash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -593,7 +593,7 @@ async fn resolve_machine_token(
     presented: &str,
     secret_key: &[u8],
 ) -> Result<uuid::Uuid, Denial> {
-    let presented_hash = pidash_auth::token::hash_token(presented, secret_key);
+    let presented_hash = opendash_auth::token::hash_token(presented, secret_key);
     let db = orm(pool);
     let row = machine_token_with_device(&db, &presented_hash)
         .await
@@ -610,7 +610,7 @@ async fn resolve_machine_token(
     else {
         return Err(Denial::InvalidToken);
     };
-    let static_row = pidash_auth::token::MachineTokenRow {
+    let static_row = opendash_auth::token::MachineTokenRow {
         token_hash,
         revoked_at_unix: revoked_at.map(|dt| dt.timestamp()),
         dev_machine_revoked: dev_revoked.unwrap_or(false),
@@ -618,13 +618,13 @@ async fn resolve_machine_token(
     };
     // Hash match is implied by the lookup; the kernel still checks the
     // revocation arms.
-    pidash_auth::token::validate_machine_token_static(
+    opendash_auth::token::validate_machine_token_static(
         Some(&static_row),
         &presented_hash,
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -638,15 +638,15 @@ async fn resolve_machine_token(
     if !member {
         // `revoke()` stamps `revoked_at` only (`runner/models.py:865-869`);
         // `last_used_at` is stamped on success only.
-        let _ = pidash_services::domain::tokens::revoke_machine_token_by_hash(
-            &pidash_db::pool::sea_orm_connection(pool),
+        let _ = opendash_services::domain::tokens::revoke_machine_token_by_hash(
+            &opendash_db::pool::sea_orm_connection(pool),
             &presented_hash,
         )
         .await;
         return Err(Denial::InvalidToken);
     }
-    let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_hash(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let _ = opendash_services::domain::tokens::touch_machine_token_last_used_by_hash(
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await;
@@ -694,8 +694,8 @@ pub async fn rewrite_project_id(
     workspace_slug: &str,
     raw: &str,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
+    use opendash_db::v1_projects::queries_projmem as q;
     let scope = q::TenantScope {
         workspace_slug,
         actor_id: uuid::Uuid::nil(),
@@ -727,8 +727,8 @@ pub async fn project_base_facts(
     let (proj_member, proj_admin, proj_admin_or_member) =
         project_roles(pool, workspace_id, user_id, project_id).await?;
     Ok(project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
-        project_id: pidash_types::ProjectId::from(project_id.to_string()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        project_id: opendash_types::ProjectId::from(project_id.to_string()),
         authenticated: true,
         is_workspace_member: ws_member,
         has_workspace_admin_or_member: ws_admin_or_member,
@@ -807,7 +807,7 @@ pub async fn workspace_admin_facts(
     let admin = ws_has_role(pool, workspace_id, user_id, &[20]).await?;
     let member = ws_has_role(pool, workspace_id, user_id, &[20, 15, 5]).await?;
     Ok(workspace::WorkspaceFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
         authenticated: true,
         has_admin_or_member_role: admin_or_member,
         has_admin_role: admin,
@@ -1199,8 +1199,8 @@ pub async fn render_project(
         .try_get("", "settings")
         .map_err(|_| Denial::ServerError)?;
     let repo_url_value: String = row_string_opt(row, "repo_url")?.unwrap_or_default();
-    let stored_repos = pidash_services::domain::project_repos::repos_from_stored(&settings_raw);
-    let merged_repos = pidash_services::domain::project_repos::merged_project_repos(
+    let stored_repos = opendash_services::domain::project_repos::repos_from_stored(&settings_raw);
+    let merged_repos = opendash_services::domain::project_repos::merged_project_repos(
         pool,
         id,
         &stored_repos,
@@ -1213,7 +1213,7 @@ pub async fn render_project(
     put(
         &mut map,
         "repos",
-        serde_json::to_value(pidash_services::domain::project_repos::render_repos(
+        serde_json::to_value(opendash_services::domain::project_repos::render_repos(
             &merged_repos,
         ))
         .map_err(|_| Denial::ServerError)?,
@@ -1251,8 +1251,8 @@ pub async fn render_project(
         Value::String(row_string(row, "default_work_type")?),
     );
     // NEWPIDASH-278: validated settings with defaults filled in.
-    let settings = pidash_services::domain::project_settings::parse_row_settings(&settings_raw)
-        .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
+    let settings = opendash_services::domain::project_settings::parse_row_settings(&settings_raw)
+        .map(|parsed| opendash_services::domain::project_settings::render(&parsed.settings))
         .map_err(|_| Denial::ServerError)?;
     put(&mut map, "settings", settings);
     put(
@@ -1410,13 +1410,13 @@ async fn expand_user(pool: &PgPool, user_id: &uuid::Uuid) -> Result<Value, Denia
         },
         None => None,
     };
-    let avatar_url = pidash_services::v1_projects::ser_collab::resolve_avatar_url(
+    let avatar_url = opendash_services::v1_projects::ser_collab::resolve_avatar_url(
         avatar_asset.is_some(),
         avatar_url.as_deref(),
         &avatar,
     );
     let id = user_id.to_string();
-    let lite_row = pidash_services::v1_projects::ser_collab::UserLiteRow {
+    let lite_row = opendash_services::v1_projects::ser_collab::UserLiteRow {
         id: &id,
         first_name: &first_name,
         last_name: &last_name,
@@ -1425,7 +1425,7 @@ async fn expand_user(pool: &PgPool, user_id: &uuid::Uuid) -> Result<Value, Denia
         avatar_url,
         display_name: &display_name,
     };
-    let view = pidash_services::v1_projects::ser_collab::user_lite_to_representation(&lite_row);
+    let view = opendash_services::v1_projects::ser_collab::user_lite_to_representation(&lite_row);
     serde_json::to_value(&view).map_err(|_| Denial::ServerError)
 }
 
@@ -1445,7 +1445,7 @@ pub async fn require_project_base(
     let nil = uuid::Uuid::nil();
     let pid = project_id.unwrap_or(&nil);
     let facts = project_base_facts(pool, workspace_id, workspace_slug, user_id, pid).await?;
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     // Route identity only selects the gate family here; all four project
     // routes carry `ProjectBasePermission`.
     let gate = gate_for(V1Route::ProjectList, method);
@@ -1461,7 +1461,7 @@ pub async fn require_project_base(
         &scope,
         &facts,
         &workspace::WorkspaceFacts {
-            workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
+            workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
             authenticated: true,
             has_admin_or_member_role: false,
             has_admin_role: false,
@@ -1882,7 +1882,7 @@ fn coerce_json(value: &Value) -> Result<Value, CoerceFail> {
 fn python_str(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
-        _ => pidash_jobs::py_repr(value),
+        _ => opendash_jobs::py_repr(value),
     }
 }
 
@@ -2095,7 +2095,7 @@ pub async fn preamble(
     // Anonymous callers 401 before any pool or database access
     // (`APIKeyAuthentication.authenticate` returns `None` without a key).
     if headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .is_empty()
@@ -2134,13 +2134,13 @@ pub async fn enqueue_best_effort(
     task: &str,
     kwargs: serde_json::Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, vec![], kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, vec![], kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }
@@ -2175,8 +2175,8 @@ pub async fn archive_project_inner(
     activate_timezone(pre.actor.timezone.as_deref())?;
     let now = chrono::Utc::now();
     let mut tx = pre.pool.begin().await.map_err(|_| Denial::ServerError)?;
-    let updated: u64 = pidash_services::domain::projects::archive_v1_project(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    let updated: u64 = opendash_services::domain::projects::archive_v1_project(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         project_id,
         workspace_id,
         pre.actor.id,
@@ -2187,8 +2187,8 @@ pub async fn archive_project_inner(
     if updated == 0 {
         return Err(Denial::NotFound);
     }
-    pidash_services::domain::projects::disable_project_bindings(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    opendash_services::domain::projects::disable_project_bindings(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         project_id,
         now,
         pre.actor.id,
@@ -2201,7 +2201,7 @@ pub async fn archive_project_inner(
     // `user_favorites` is not a write-guard covered table, so the write
     // goes directly through SeaORM.
     {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         user_favorites::Entity::update_many()
             .col_expr(user_favorites::Column::DeletedAt, Expr::value(now))
             .filter(user_favorites::Column::WorkspaceId.eq(workspace_id))
@@ -2239,8 +2239,8 @@ pub async fn unarchive_project_inner(
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
     let now = chrono::Utc::now();
-    let updated: u64 = pidash_services::domain::projects::unarchive_v1_project(
-        &pidash_db::pool::sea_orm_connection(&pre.pool),
+    let updated: u64 = opendash_services::domain::projects::unarchive_v1_project(
+        &opendash_db::pool::sea_orm_connection(&pre.pool),
         project_id,
         workspace_id,
         pre.actor.id,
@@ -2280,9 +2280,9 @@ pub async fn summary_inner(
     // `WorkSpaceAdminPermission`: workspace ADMIN or MEMBER, active.
     {
         use super::perms::{decide, gate_for, V1Route};
-        use pidash_auth::permissions::project as kernel;
+        use opendash_auth::permissions::project as kernel;
         let facts = workspace_admin_facts(&pre.pool, slug, &workspace_id, &pre.actor.id).await?;
-        let scope = TenantScope::new(pidash_types::WorkspaceId::from(slug));
+        let scope = TenantScope::new(opendash_types::WorkspaceId::from(slug));
         let mutation = kernel::StateMutationFacts {
             authenticated: true,
             project_role: None,
@@ -2292,8 +2292,8 @@ pub async fn summary_inner(
         // The summary route has no project kwarg for the gate; the facts
         // decide it alone.
         let ws_project_facts = kernel::ProjectFacts {
-            workspace: pidash_types::WorkspaceId::from(slug),
-            project_id: pidash_types::ProjectId::from(""),
+            workspace: opendash_types::WorkspaceId::from(slug),
+            project_id: opendash_types::ProjectId::from(""),
             authenticated: true,
             is_workspace_member: facts.is_member,
             has_workspace_admin_or_member: facts.has_admin_or_member_role,
@@ -2601,11 +2601,11 @@ pub async fn summary(
 /// `soft_delete_related_objects("db", <model>, <pk>, using=None)` — three
 /// positional args, `using` as a null kwarg, exactly as Python's
 /// `.delay(label, name, pk, using=using)` call sends it.
-fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -2617,12 +2617,12 @@ fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage
 
 pub async fn enqueue_soft_delete(pool: &PgPool, model: &str, pk: &uuid::Uuid) {
     let message = soft_delete_message(model, pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -2678,7 +2678,7 @@ pub fn envelope(
 /// eight queryset arms render through the queries kernel; any other
 /// concrete project column orders directly.
 pub fn resolve_list_order(key: &str) -> Result<String, Denial> {
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::queries_projmem as q;
     const ANNOTATIONS: &[&str] = &[
         "total_members",
         "total_cycles",
@@ -2706,7 +2706,7 @@ pub fn resolve_list_order(key: &str) -> Result<String, Denial> {
         None => (false, key),
     };
     if ANNOTATIONS.contains(&name)
-        || pidash_db::v1_projects::models::project::COLUMNS.contains(&name)
+        || opendash_db::v1_projects::models::project::COLUMNS.contains(&name)
     {
         let direction = if desc { "DESC" } else { "ASC" };
         return Ok(format!("ORDER BY \"{name}\" {direction}"));
@@ -2722,7 +2722,7 @@ pub async fn fetch_detail_row(
     actor_id: &uuid::Uuid,
     project_id: &uuid::Uuid,
 ) -> Result<Option<Row>, Denial> {
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::queries_projmem as q;
     let scope = q::TenantScope::new(slug, *actor_id);
     let mut stmt = q::project_detail(&scope);
     stmt.cond_where(
@@ -2736,7 +2736,7 @@ pub async fn fetch_detail_row(
 }
 
 pub fn detail_annotations(row: &Row) -> Result<ReadAnnotations, Denial> {
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::queries_projmem as q;
     let mapped =
         q::map_project_annotations(row).map_err(|error| db_error(error, "map-annotations"))?;
     Ok(ReadAnnotations {
@@ -2787,7 +2787,7 @@ pub async fn list_projects_inner(
         None,
     )
     .map_err(page_denial)?;
-    let scope = pidash_db::v1_projects::queries_projmem::TenantScope::new(slug, pre.actor.id);
+    let scope = opendash_db::v1_projects::queries_projmem::TenantScope::new(slug, pre.actor.id);
     const KNOWN_ORDER: &[&str] = &[
         "sort_order",
         "-sort_order",
@@ -2804,7 +2804,7 @@ pub async fn list_projects_inner(
     // ordering with exactly the one requested key (Django
     // `order_by(request.GET order_by)`, PIDASHCONV-1720).
     let stmt = if KNOWN_ORDER.contains(&order_key.as_str()) {
-        pidash_db::v1_projects::queries_projmem::project_list_get(&scope, &order_key)
+        opendash_db::v1_projects::queries_projmem::project_list_get(&scope, &order_key)
     } else {
         let (desc, name) = match order_key.strip_prefix('-') {
             Some(rest) => (true, rest),
@@ -2815,7 +2815,7 @@ pub async fn list_projects_inner(
         } else {
             sea_query::Order::Asc
         };
-        pidash_db::v1_projects::queries_projmem::project_list_get_custom(&scope, name, direction)
+        opendash_db::v1_projects::queries_projmem::project_list_get_custom(&scope, name, direction)
     };
     let rows: Vec<Row> = orm(&pre.pool)
         .query_all(DbBackend::Postgres.build(&stmt))
@@ -2842,7 +2842,7 @@ pub async fn list_projects_inner(
     let expand = fields_param(query, "expand");
     let mut rendered: Vec<Value> = Vec::with_capacity(page_rows.len());
     for row in page_rows {
-        use pidash_db::v1_projects::queries_projmem as q;
+        use opendash_db::v1_projects::queries_projmem as q;
         let mapped =
             q::map_project_annotations(row).map_err(|error| db_error(error, "map-annotations"))?;
         let ann = ReadAnnotations {
@@ -2877,7 +2877,7 @@ pub async fn list_projects_inner(
 /// failures raised inside `create()`/`update()` are swallowed by the
 /// view's `except ValidationError` into the identifier-taken 409
 /// (`views/project.py:280-284,463-467` — the ported BUG-2 surface).
-pub fn ser_denial(error: pidash_services::v1_projects::ser_project::ProjectSerError) -> Denial {
+pub fn ser_denial(error: opendash_services::v1_projects::ser_project::ProjectSerError) -> Denial {
     match error.status() {
         409 => Denial::Conflict(error.body().to_owned()),
         _ => Denial::FieldErrors(error.body().to_owned()),
@@ -3001,7 +3001,7 @@ pub fn user_property_defaults() -> (Value, Value, Value) {
 /// uses `random.choice`; values are unobservable beyond shape, so a
 /// time-seeded pick keeps the bytes valid without a `rand` dependency).
 pub fn random_logo_props() -> Value {
-    use pidash_services::v1_projects::ser_project as ser;
+    use opendash_services::v1_projects::ser_project as ser;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos() as usize)
@@ -3020,7 +3020,7 @@ pub async fn create_project_inner(
     slug: &str,
     raw_body: &[u8],
 ) -> Result<Response, Denial> {
-    use pidash_services::v1_projects::ser_project as ser;
+    use opendash_services::v1_projects::ser_project as ser;
     let pre = preamble(state, headers, slug).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
     require_project_base(&pre.pool, &workspace_id, slug, &pre.actor.id, None, "POST").await?;
@@ -3108,11 +3108,11 @@ pub async fn create_project_inner(
         // (deprecated choices become local_runner). An absent key falls
         // back to the instance default (always local_runner since #2903).
         match field_str(&data, "default_agent_executor") {
-            Some(written) => match pidash_types::agent_runs::normalize_executor_write(&written) {
+            Some(written) => match opendash_types::agent_runs::normalize_executor_write(&written) {
                 Some(kind) => kind.value().to_owned(),
                 None => "local_runner".to_owned(),
             },
-            None => pidash_types::agent_runs::get_default_agent_executor()
+            None => opendash_types::agent_runs::get_default_agent_executor()
                 .value()
                 .to_owned(),
         }
@@ -3123,7 +3123,7 @@ pub async fn create_project_inner(
     let create_settings = match input.get("settings") {
         None => None,
         Some(fragment) => {
-            match pidash_services::domain::project_settings::validate_update(fragment) {
+            match opendash_services::domain::project_settings::validate_update(fragment) {
                 Ok(merge) => Some(merge),
                 Err(error) => return Err(settings_patch_denial(error)),
             }
@@ -3135,8 +3135,8 @@ pub async fn create_project_inner(
     let repo_url = field_str(&data, "repo_url").unwrap_or_default();
     let default_work_type = match work_type.as_deref() {
         Some(wt) if !wt.is_empty() => wt.to_owned(),
-        _ => pidash_services::prompting::work_types::default_for_new_project(
-            pidash_services::domain::project_repos::create_request_has_repo(
+        _ => opendash_services::prompting::work_types::default_for_new_project(
+            opendash_services::domain::project_repos::create_request_has_repo(
                 Some(repo_url.as_str()),
                 create_settings.as_ref(),
             ),
@@ -3172,11 +3172,11 @@ pub async fn create_project_inner(
     let v1_ext_id = field_opt_str(&data, "external_id").unwrap_or(None);
     let v1_branch = field_str(&data, "base_branch").unwrap_or_else(|| "main".to_owned());
     let v1_lost_action = field_str(&data, "dedicated_runner_lost_action").unwrap_or_else(|| {
-        pidash_services::domain::projects::DEDICATED_RUNNER_LOST_ACTION_DEFAULT.to_owned()
+        opendash_services::domain::projects::DEDICATED_RUNNER_LOST_ACTION_DEFAULT.to_owned()
     });
-    let project_id = pidash_services::domain::projects::create(
+    let project_id = opendash_services::domain::projects::create(
         &pre.pool,
-        &pidash_services::domain::projects::NewProject {
+        &opendash_services::domain::projects::NewProject {
             name: &v1_name,
             description: &description,
             description_text: None,
@@ -3239,9 +3239,9 @@ pub async fn create_project_inner(
     // `create_default_pod_for_new_project` (`runner/signals.py:31-66`): the
     // `post_save` handler fires on `Project.objects.create`, before the
     // admins/states below. Best-effort + idempotent — never fails creation.
-    pidash_services::runner_runs::signals::create_default_pod_for_new_project(
+    opendash_services::runner_runs::signals::create_default_pod_for_new_project(
         &pre.pool,
-        &pidash_services::runner_runs::signals::NewProject {
+        &opendash_services::runner_runs::signals::NewProject {
             id: project_id,
             workspace_id,
             identifier: identifier.clone(),
@@ -3281,7 +3281,7 @@ pub async fn create_project_inner(
     // The 10 `DEFAULT_STATES` (`views/project.py:240-256`): `bulk_create`
     // calls no `save()`, so every row keeps `slug ""`.
     for (name, color, sequence, group, default, is_hidden) in
-        pidash_db::v1_projects::models::state::DEFAULT_STATES.iter()
+        opendash_db::v1_projects::models::state::DEFAULT_STATES.iter()
     {
         insert_default_state(
             &pre.pool,
@@ -3301,7 +3301,7 @@ pub async fn create_project_inner(
     // NEWPIDASH-409: store a validated create-time settings bag right
     // after the row (the creator owns the initial settings).
     if let Some(settings) = &create_settings {
-        pidash_services::domain::project_settings::apply_settings_merge(
+        opendash_services::domain::project_settings::apply_settings_merge(
             &orm(&pre.pool),
             settings,
             chrono::Utc::now(),
@@ -3318,7 +3318,7 @@ pub async fn create_project_inner(
     // `model_activity.delay(...)` (`views/project.py:258-267`):
     // `requested_data` is the raw body, `current_instance` is null.
     let requested = activity_requested(input, from_form);
-    let kwargs = pidash_services::v1_projects::tasks::create_kwargs(
+    let kwargs = opendash_services::v1_projects::tasks::create_kwargs(
         &project_id.to_string(),
         requested,
         &pre.actor.id.to_string(),
@@ -3327,7 +3327,7 @@ pub async fn create_project_inner(
     );
     enqueue_best_effort(
         &pre.pool,
-        pidash_services::v1_projects::tasks::MODEL_ACTIVITY_TASK,
+        opendash_services::v1_projects::tasks::MODEL_ACTIVITY_TASK,
         kwargs,
     )
     .await;
@@ -3357,9 +3357,9 @@ pub async fn add_project_admin(
     let now = chrono::Utc::now();
     let props = default_props_json();
     let prefs = default_preferences_json();
-    pidash_services::domain::projects::members::add(
-        &pidash_db::pool::sea_orm_connection(pool),
-        &pidash_services::domain::projects::members::NewProjectMember {
+    opendash_services::domain::projects::members::add(
+        &opendash_db::pool::sea_orm_connection(pool),
+        &opendash_services::domain::projects::members::NewProjectMember {
             workspace_id: *workspace_id,
             project_id: Some(*project_id),
             user_id: Some(*member_id),
@@ -3391,9 +3391,9 @@ pub async fn add_project_admin(
     let sort_order = min_sort.map(|m| m - 10000.0).unwrap_or(65535.0);
     let (filters, display_filters, display_properties) = user_property_defaults();
     let rich = serde_json::json!({});
-    pidash_services::domain::projects::members::add_property(
-        &pidash_db::pool::sea_orm_connection(pool),
-        &pidash_services::domain::projects::members::NewMemberProperty {
+    opendash_services::domain::projects::members::add_property(
+        &opendash_db::pool::sea_orm_connection(pool),
+        &opendash_services::domain::projects::members::NewMemberProperty {
             workspace_id: *workspace_id,
             project_id: *project_id,
             user_id: *member_id,
@@ -3515,7 +3515,7 @@ pub async fn patch_project_inner(
     pk: &str,
     raw_body: &[u8],
 ) -> Result<Response, Denial> {
-    use pidash_services::v1_projects::ser_project as ser;
+    use opendash_services::v1_projects::ser_project as ser;
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, pk).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
@@ -3631,16 +3631,16 @@ pub async fn patch_project_inner(
                 project_base_facts(&pre.pool, &workspace_id, slug, &pre.actor.id, &project_id)
                     .await?;
             let project_role = if facts.is_project_admin {
-                pidash_auth::permissions::ROLE_ADMIN
+                opendash_auth::permissions::ROLE_ADMIN
             } else {
-                pidash_auth::permissions::ROLE_GUEST
+                opendash_auth::permissions::ROLE_GUEST
             };
             let workspace_role = if facts.is_workspace_admin {
-                pidash_auth::permissions::ROLE_ADMIN
+                opendash_auth::permissions::ROLE_ADMIN
             } else {
-                pidash_auth::permissions::ROLE_GUEST
+                opendash_auth::permissions::ROLE_GUEST
             };
-            match pidash_services::domain::project_settings::authorize_and_validate(
+            match opendash_services::domain::project_settings::authorize_and_validate(
                 fragment,
                 project_role,
                 workspace_role,
@@ -3698,14 +3698,14 @@ pub async fn patch_project_inner(
     if let Some(id) = estimate {
         if !estimate_in_project(&pre.pool, &project_id, &id).await? {
             return Err(Denial::Conflict(
-                pidash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned(),
+                opendash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned(),
             ));
         }
     }
     let wants_default = field_bool(&data, "is_default");
     if was_default && wants_default == Some(false) {
         return Err(Denial::Conflict(
-            pidash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned(),
+            opendash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned(),
         ));
     }
     // NEWPIDASH-409: the `repos` fragment is authoritative for list
@@ -3767,7 +3767,7 @@ pub async fn patch_project_inner(
     )
     .await?;
     if let Some(merge) = &settings_merge {
-        pidash_services::domain::project_settings::apply_settings_merge(
+        opendash_services::domain::project_settings::apply_settings_merge(
             &orm(&pre.pool),
             merge,
             chrono::Utc::now(),
@@ -3835,7 +3835,7 @@ pub async fn patch_project_inner(
         .ok_or(Denial::ServerError)?;
     let ann = detail_annotations(&row)?;
     let requested = activity_requested(input, from_form);
-    let kwargs = pidash_services::v1_projects::tasks::update_kwargs(
+    let kwargs = opendash_services::v1_projects::tasks::update_kwargs(
         &project_id.to_string(),
         requested,
         &snapshot,
@@ -3845,7 +3845,7 @@ pub async fn patch_project_inner(
     );
     enqueue_best_effort(
         &pre.pool,
-        pidash_services::v1_projects::tasks::MODEL_ACTIVITY_TASK,
+        opendash_services::v1_projects::tasks::MODEL_ACTIVITY_TASK,
         kwargs,
     )
     .await;
@@ -3895,11 +3895,11 @@ pub async fn apply_project_update(
     data: &WriteData,
     was_default: bool,
 ) -> Result<(), Denial> {
-    use pidash_services::v1_projects::ser_project as ser;
+    use opendash_services::v1_projects::ser_project as ser;
     let now = chrono::Utc::now();
     // One assignment per provided field, in order; the domain stamps the
     // audit pair (`updated_at`, `updated_by_id`) ahead of them.
-    use pidash_services::domain::projects::{ProjectPatchBind, ProjectPatchSet};
+    use opendash_services::domain::projects::{ProjectPatchBind, ProjectPatchSet};
     let mut sets: Vec<ProjectPatchSet> = Vec::new();
     let push = |sets: &mut Vec<ProjectPatchSet>, col: &str, value: ProjectPatchBind| {
         sets.push(ProjectPatchSet {
@@ -3976,7 +3976,7 @@ pub async fn apply_project_update(
     }
     if let Some(v) = field_str(data, "default_agent_executor") {
         // #2903: deprecated choices translate to local_runner on write.
-        let stored = match pidash_types::agent_runs::normalize_executor_write(&v) {
+        let stored = match opendash_types::agent_runs::normalize_executor_write(&v) {
             Some(kind) => kind.value().to_owned(),
             None => v,
         };
@@ -4022,16 +4022,16 @@ pub async fn apply_project_update(
     }
     let mut tx = pool.begin().await.map_err(|_| Denial::ServerError)?;
     if ser::unsets_other_defaults(field_bool(data, "is_default")) {
-        pidash_services::domain::projects::unset_other_project_defaults(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::projects::unset_other_project_defaults(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             *workspace_id,
             *project_id,
         )
         .await
         .map_err(|_| Denial::ServerError)?;
     }
-    match pidash_services::domain::projects::apply_project_patch(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    match opendash_services::domain::projects::apply_project_patch(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         &sets,
         now,
         *actor_id,
@@ -4108,8 +4108,8 @@ pub async fn delete_project_inner(
         .await
         .map_err(|_| Denial::ServerError)?;
     // Instance `delete()` → `save()`: `deleted_at` + `updated_*`.
-    pidash_services::domain::projects::soft_delete_v1_project(
-        &pidash_db::pool::sea_orm_connection(&pre.pool),
+    opendash_services::domain::projects::soft_delete_v1_project(
+        &opendash_db::pool::sea_orm_connection(&pre.pool),
         project_id,
         pre.actor.id,
         now,
@@ -4118,7 +4118,7 @@ pub async fn delete_project_inner(
     .map_err(|_| Denial::ServerError)?;
     enqueue_soft_delete(&pre.pool, "project", &project_id).await;
     // `webhook_activity.delay(...)` (`views/project.py:495-507`).
-    let kwargs = pidash_services::v1_projects::tasks::delete_kwargs(
+    let kwargs = opendash_services::v1_projects::tasks::delete_kwargs(
         &pre.actor.id.to_string(),
         slug,
         &app_origin(state),
@@ -4126,7 +4126,7 @@ pub async fn delete_project_inner(
     );
     enqueue_best_effort(
         &pre.pool,
-        pidash_services::v1_projects::tasks::WEBHOOK_ACTIVITY_TASK,
+        opendash_services::v1_projects::tasks::WEBHOOK_ACTIVITY_TASK,
         kwargs,
     )
     .await;
@@ -4151,9 +4151,9 @@ pub async fn insert_default_state(
     is_hidden: bool,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Result<(), Denial> {
-    pidash_services::domain::projects::states::add_default(
-        &pidash_db::pool::sea_orm_connection(pool),
-        &pidash_services::domain::projects::states::NewDefaultState {
+    opendash_services::domain::projects::states::add_default(
+        &opendash_db::pool::sea_orm_connection(pool),
+        &opendash_services::domain::projects::states::NewDefaultState {
             project_id: *project_id,
             workspace_id: *workspace_id,
             name,
@@ -4236,7 +4236,7 @@ mod tests {
         let message = soft_delete_message("project", &id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,
@@ -4636,7 +4636,7 @@ mod tests {
 
     #[test]
     fn ser_error_mapping_keeps_phases() {
-        use pidash_services::v1_projects::ser_project::ProjectSerError as E;
+        use opendash_services::v1_projects::ser_project::ProjectSerError as E;
         // `validate()`-phase failures keep their own bodies.
         assert!(matches!(
             ser_denial(E::NameForbidden),
@@ -4653,7 +4653,7 @@ mod tests {
         // because the scope filter passes the State instance as the UUID.
         assert_eq!(
             denial_body(Denial::Conflict(
-                pidash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned()
+                opendash_services::v1_projects::ser_project::IDENTIFIER_TAKEN_BODY.to_owned()
             )),
             (
                 409,
@@ -4699,7 +4699,7 @@ mod live_tests {
         // OVL-10 (PIDASHCONV-1656): the MCP `list_project`/`get_project`
         // combination — an annotated row renders all 8 annotation keys in
         // order, `sort_order` only for the list queryset; the v1 handlers
-        // and `pidash_sdk::read::render_project` share this one renderer.
+        // and `opendash_sdk::read::render_project` share this one renderer.
         let Some(pool) = live_pool().await else {
             return;
         };

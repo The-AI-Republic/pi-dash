@@ -2,7 +2,7 @@
 //!
 //! The live implementation is foundation code, reused read-only:
 //! `SessionMiddleware.process_request`'s cookie selection lives in
-//! [`pidash_auth::session::cookie_name_for_path`], and the full
+//! [`opendash_auth::session::cookie_name_for_path`], and the full
 //! `process_response` tower layer is
 //! [`SessionLayer`](crate::middleware::session::SessionLayer) (F-08).
 //! This module is the D-16 composition point over them:
@@ -31,12 +31,12 @@ pub use crate::middleware::session::{
     MemorySessionStore, PgSessionStore, RequestSession, SessionConfig, SessionExpiry,
     SessionHandle, SessionLayer, SessionRow, SessionStore, StoreError, StoredSession,
 };
-pub use pidash_auth::session::{ADMIN_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME};
+pub use opendash_auth::session::{ADMIN_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME};
 
 /// Which session cookie `path` uses, through the configured names:
 /// paths containing `"instances"` read the admin cookie, the rest the
 /// ordinary one. The substring test is verbatim Python (`in request.path`),
-/// shared with [`pidash_auth::session::cookie_name_for_path`]. The borrow
+/// shared with [`opendash_auth::session::cookie_name_for_path`]. The borrow
 /// comes from `config` (the configured cookie names).
 pub fn auth_cookie_name_for_path<'a, S>(config: &'a SessionConfig<S>, path: &str) -> &'a str {
     config.cookie_name_for(path)
@@ -55,8 +55,8 @@ mod tests {
     use axum::body::Body;
     use axum::http::{header, Request, Response, StatusCode};
     use axum::routing::any;
-    use pidash_auth::session::http_date;
-    use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+    use opendash_auth::session::http_date;
+    use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
     use tower::{Layer, ServiceExt};
 
     const SECRET: &[u8] = b"d16-guards-test-secret";
@@ -132,7 +132,7 @@ mod tests {
                 &serde_json::json!({
                     "_auth_user_id": user,
                     "_auth_user_backend": crate::license::MODEL_BACKEND,
-                    "_auth_user_hash": pidash_compat::http::session_auth_hash("", SECRET),
+                    "_auth_user_hash": opendash_compat::http::session_auth_hash("", SECRET),
                 }),
                 now as u64,
             )
@@ -173,7 +173,7 @@ mod tests {
         touch(
             &req,
             "_auth_user_hash",
-            &pidash_compat::http::session_auth_hash("", SECRET),
+            &opendash_compat::http::session_auth_hash("", SECRET),
         );
         Response::builder()
             .status(StatusCode::OK)

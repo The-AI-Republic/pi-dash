@@ -89,17 +89,17 @@ async fn list_threads(
             ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
         };
         use sea_query::JoinType;
-        let db = pidash_db::pool::sea_orm_connection(pool);
-        pidash_db::entity::assistant_thread::Entity::find()
+        let db = opendash_db::pool::sea_orm_connection(pool);
+        opendash_db::entity::assistant_thread::Entity::find()
             .join(
                 JoinType::InnerJoin,
-                pidash_db::entity::assistant_thread::Relation::Workspaces.def(),
+                opendash_db::entity::assistant_thread::Relation::Workspaces.def(),
             )
-            .filter(pidash_db::entity::assistant_thread::Column::UserId.eq(actor.id))
-            .filter(pidash_db::entity::workspaces::Column::Slug.eq(slug.clone()))
-            .filter(pidash_db::entity::assistant_thread::Column::IsArchived.eq(false))
-            .filter(pidash_db::entity::assistant_thread::Column::Kind.eq("chat"))
-            .order_by_desc(pidash_db::entity::assistant_thread::Column::UpdatedAt)
+            .filter(opendash_db::entity::assistant_thread::Column::UserId.eq(actor.id))
+            .filter(opendash_db::entity::workspaces::Column::Slug.eq(slug.clone()))
+            .filter(opendash_db::entity::assistant_thread::Column::IsArchived.eq(false))
+            .filter(opendash_db::entity::assistant_thread::Column::Kind.eq("chat"))
+            .order_by_desc(opendash_db::entity::assistant_thread::Column::UpdatedAt)
             .limit(50)
             .all(&db)
             .await
@@ -145,14 +145,14 @@ async fn delete_thread_rows(conn: &mut sqlx::PgConnection, thread_id: &Uuid) -> 
     {
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let tx = pidash_db::orm_tx::TxConn::new(&mut *conn);
+        let tx = opendash_db::orm_tx::TxConn::new(&mut *conn);
         // SET_NULL sides first (loop targets), then leaf CASCADE rows.
-        pidash_db::entity::loop_targets::Entity::update_many()
+        opendash_db::entity::loop_targets::Entity::update_many()
             .col_expr(
-                pidash_db::entity::loop_targets::Column::ThreadId,
+                opendash_db::entity::loop_targets::Column::ThreadId,
                 Expr::value(None::<Uuid>),
             )
-            .filter(pidash_db::entity::loop_targets::Column::ThreadId.eq(*thread_id))
+            .filter(opendash_db::entity::loop_targets::Column::ThreadId.eq(*thread_id))
             .exec(&tx)
             .await
             .map_err(|_| server_error())?;
@@ -180,30 +180,30 @@ async fn delete_thread_rows(conn: &mut sqlx::PgConnection, thread_id: &Uuid) -> 
             tx.execute(built).await.map_err(|_| server_error())?;
             let _ = &mut stmt;
         }
-        pidash_db::entity::assistant_event::Entity::delete_many()
-            .filter(pidash_db::entity::assistant_event::Column::ThreadId.eq(*thread_id))
+        opendash_db::entity::assistant_event::Entity::delete_many()
+            .filter(opendash_db::entity::assistant_event::Column::ThreadId.eq(*thread_id))
             .exec(&tx)
             .await
             .map_err(|_| server_error())?;
     }
     // Message leg (leaf-first order preserved — messages after events,
     // before turns).
-    pidash_services::domain::assistant::delete_thread_messages(
-        &pidash_db::orm_tx::TxConn::new(&mut *conn),
+    opendash_services::domain::assistant::delete_thread_messages(
+        &opendash_db::orm_tx::TxConn::new(&mut *conn),
         *thread_id,
     )
     .await
     .map_err(|_| server_error())?;
     {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let tx = pidash_db::orm_tx::TxConn::new(&mut *conn);
-        pidash_db::entity::assistant_turn::Entity::delete_many()
-            .filter(pidash_db::entity::assistant_turn::Column::ThreadId.eq(*thread_id))
+        let tx = opendash_db::orm_tx::TxConn::new(&mut *conn);
+        opendash_db::entity::assistant_turn::Entity::delete_many()
+            .filter(opendash_db::entity::assistant_turn::Column::ThreadId.eq(*thread_id))
             .exec(&tx)
             .await
             .map_err(|_| server_error())?;
-        pidash_db::entity::assistant_thread::Entity::delete_many()
-            .filter(pidash_db::entity::assistant_thread::Column::Id.eq(*thread_id))
+        opendash_db::entity::assistant_thread::Entity::delete_many()
+            .filter(opendash_db::entity::assistant_thread::Column::Id.eq(*thread_id))
             .exec(&tx)
             .await
             .map_err(|_| server_error())?;
@@ -227,7 +227,7 @@ async fn reap_empty_threads(pool: &sqlx::PgPool, user_id: &Uuid, slug: &str) -> 
             ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect, RelationTrait,
         };
         use sea_query::{Alias, Expr, JoinType, Query};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let cutoff = chrono::Utc::now() - chrono::Duration::hours(1);
         let has_turn = Query::select()
             .column(Alias::new("id"))
@@ -237,20 +237,20 @@ async fn reap_empty_threads(pool: &sqlx::PgPool, user_id: &Uuid, slug: &str) -> 
                     .equals((Alias::new("assistant_thread"), Alias::new("id"))),
             )
             .to_owned();
-        pidash_db::entity::assistant_thread::Entity::find()
+        opendash_db::entity::assistant_thread::Entity::find()
             .join(
                 JoinType::InnerJoin,
-                pidash_db::entity::assistant_thread::Relation::Workspaces.def(),
+                opendash_db::entity::assistant_thread::Relation::Workspaces.def(),
             )
-            .filter(pidash_db::entity::assistant_thread::Column::UserId.eq(*user_id))
-            .filter(pidash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
-            .filter(pidash_db::entity::assistant_thread::Column::Kind.eq("chat"))
-            .filter(pidash_db::entity::assistant_thread::Column::Title.eq(""))
-            .filter(pidash_db::entity::assistant_thread::Column::ActiveTurnId.is_null())
-            .filter(pidash_db::entity::assistant_thread::Column::CreatedAt.lt(cutoff))
+            .filter(opendash_db::entity::assistant_thread::Column::UserId.eq(*user_id))
+            .filter(opendash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
+            .filter(opendash_db::entity::assistant_thread::Column::Kind.eq("chat"))
+            .filter(opendash_db::entity::assistant_thread::Column::Title.eq(""))
+            .filter(opendash_db::entity::assistant_thread::Column::ActiveTurnId.is_null())
+            .filter(opendash_db::entity::assistant_thread::Column::CreatedAt.lt(cutoff))
             .filter(Condition::all().add(Expr::exists(has_turn).not()))
             .select_only()
-            .column(pidash_db::entity::assistant_thread::Column::Id)
+            .column(opendash_db::entity::assistant_thread::Column::Id)
             .into_tuple::<Uuid>()
             .all(&db)
             .await
@@ -298,9 +298,9 @@ async fn create_thread(
     };
     let row = {
         use sea_orm::{ActiveModelTrait, Set};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now = chrono::Utc::now();
-        let model = pidash_db::entity::assistant_thread::ActiveModel {
+        let model = opendash_db::entity::assistant_thread::ActiveModel {
             id: Set(uuid::Uuid::new_v4()),
             workspace_id: Set(workspace_id),
             user_id: Set(actor.id),
@@ -378,9 +378,9 @@ async fn patch_thread(
     };
     let row = {
         use sea_orm::{ActiveModelTrait, NotSet, Set};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now = chrono::Utc::now();
-        let model = pidash_db::entity::assistant_thread::ActiveModel {
+        let model = opendash_db::entity::assistant_thread::ActiveModel {
             id: Set(thread_id),
             title: Set(title.clone()),
             is_archived: Set(is_archived),
@@ -456,15 +456,15 @@ mod tests_assistant_orm {
             ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait, RelationTrait,
         };
         use sea_query::JoinType;
-        let sql = pidash_db::entity::assistant_thread::Entity::find()
+        let sql = opendash_db::entity::assistant_thread::Entity::find()
             .join(
                 JoinType::InnerJoin,
-                pidash_db::entity::assistant_thread::Relation::Workspaces.def(),
+                opendash_db::entity::assistant_thread::Relation::Workspaces.def(),
             )
-            .filter(pidash_db::entity::assistant_thread::Column::UserId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::workspaces::Column::Slug.eq("ws".to_owned()))
-            .filter(pidash_db::entity::assistant_thread::Column::IsArchived.eq(false))
-            .filter(pidash_db::entity::assistant_thread::Column::Kind.eq("chat"))
+            .filter(opendash_db::entity::assistant_thread::Column::UserId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::workspaces::Column::Slug.eq("ws".to_owned()))
+            .filter(opendash_db::entity::assistant_thread::Column::IsArchived.eq(false))
+            .filter(opendash_db::entity::assistant_thread::Column::Kind.eq("chat"))
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(sql.contains("INNER JOIN"), "join: {sql}");

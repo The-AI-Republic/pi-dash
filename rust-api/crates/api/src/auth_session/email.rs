@@ -11,7 +11,7 @@
 //! (email-provider part) + `FX-AUTH-07.handlers_email.json`.
 //!
 //! The branch decisions live in the pure kernel
-//! (`pidash_services::auth_session::email`); this module owns the HTTP
+//! (`opendash_services::auth_session::email`); this module owns the HTTP
 //! shell: form/JSON extraction, the `CsrfViewMiddleware` gate (plus
 //! the DRF `SessionAuthentication` 403 for email-check), row
 //! reads/writes, `login()`/`user_login` session issuance (same-user
@@ -63,16 +63,16 @@ use axum::{
     Router,
 };
 
-use pidash_auth::csrf as csrf_kernel;
-use pidash_auth::session as session_kernel;
-use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
-use pidash_services::auth_session::email as kernel;
-use pidash_services::auth_session::guards as guards_kernel;
-use pidash_services::auth_session::queries as queries_kernel;
-use pidash_services::auth_session::shapes as shapes_kernel;
-use pidash_services::auth_session::tasks as tasks_kernel;
-use pidash_services::domain::identity;
-use pidash_services::domain::workspaces::members;
+use opendash_auth::csrf as csrf_kernel;
+use opendash_auth::session as session_kernel;
+use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+use opendash_services::auth_session::email as kernel;
+use opendash_services::auth_session::guards as guards_kernel;
+use opendash_services::auth_session::queries as queries_kernel;
+use opendash_services::auth_session::shapes as shapes_kernel;
+use opendash_services::auth_session::tasks as tasks_kernel;
+use opendash_services::domain::identity;
+use opendash_services::domain::workspaces::members;
 
 use crate::assistant::governor::throttle_check;
 use crate::assistant::throttles::ThrottleSpec;
@@ -82,7 +82,7 @@ use crate::edge;
 use crate::license::handlers_auth_forms::client_ip;
 use crate::middleware::body_limit::read_request_bytes;
 use crate::state::AppState;
-use pidash_compat::response::{redirect_found_cookies, server_error};
+use opendash_compat::response::{redirect_found_cookies, server_error};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 /// `AuthenticationThrottle`: 30/minute, scope `authentication`
@@ -97,7 +97,7 @@ const AUTHENTICATION_THROTTLE: ThrottleSpec = ThrottleSpec {
 /// resolves this backend string (`settings/common.py:125`).
 const MODEL_BACKEND: &str = "django.contrib.auth.backends.ModelBackend";
 
-use pidash_compat::http::{
+use opendash_compat::http::{
     csrf_failure_json, csrf_failure_response, csrf_token_source, form_field, session_auth_hash,
     TokenSource,
 };
@@ -217,7 +217,7 @@ fn provenance(
     headers: &HeaderMap,
     peer_ip: Option<String>,
     cookie_name: &str,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
 ) -> Provenance {
     let cookie_header = headers
         .get(header::COOKIE)
@@ -331,7 +331,7 @@ fn csrf_gate(prov: &Provenance, pairs: &[(String, String)]) -> Result<(), CsrfDe
 /// 400 (`DisallowedRedirect`).
 fn redirect_response(location: String, set_cookies: Vec<String>) -> Response {
     let too_long = location.chars().count() > shapes_kernel::MAX_URL_REDIRECT_LENGTH;
-    let encoded = pidash_compat::http::iri_to_uri(&location);
+    let encoded = opendash_compat::http::iri_to_uri(&location);
     let Some(location) = crate::response_headers::header_value(&encoded) else {
         return server_error();
     };
@@ -460,8 +460,8 @@ async fn config_value(
     key: &str,
     literal_default: Option<String>,
 ) -> Result<Option<String>, sea_orm::DbErr> {
-    use pidash_db::entity::instance_configurations as cfg;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::instance_configurations as cfg;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = cfg::Entity::find()
         .filter(cfg::Column::Key.eq(key))
         .filter(cfg::Column::DeletedAt.is_null())
@@ -489,8 +489,8 @@ async fn config_value(
 
 /// `Instance.objects.first()` + the `is_setup_done` gate.
 async fn instance_is_setup(pool: &sqlx::PgPool) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::instances;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::instances;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = instances::Entity::find()
         .order_by_asc(instances::Column::Id)
         .select_only()
@@ -514,8 +514,8 @@ async fn user_by_email(
     pool: &sqlx::PgPool,
     email: &str,
 ) -> Result<Option<UserRow>, sea_orm::DbErr> {
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .select_only()
@@ -542,8 +542,8 @@ async fn user_by_pk(
     pool: &sqlx::PgPool,
     id: uuid::Uuid,
 ) -> Result<Option<UserRow>, sea_orm::DbErr> {
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find_by_id(id)
         .select_only()
         .columns([
@@ -573,7 +573,7 @@ async fn user_by_pk(
 /// mismatch *and* on unparsable hashes. The setter side effect
 /// (re-hash outdated hashes) lives in `provider_outcome`, not here.
 fn check_password(candidate: &str, encoded: &str) -> bool {
-    pidash_auth::password::verify_password(candidate, encoded).unwrap_or(false)
+    opendash_auth::password::verify_password(candidate, encoded).unwrap_or(false)
 }
 
 /// `make_password(password)`: PBKDF2, fresh 22-alphanumeric salt, the
@@ -589,7 +589,7 @@ fn encode_password(password: &str) -> String {
             salt.push(ALPHABET[*byte as usize % ALPHABET.len()] as char);
         }
     }
-    pidash_auth::password::hash_password(password, &salt, PBKDF2_ITERATIONS)
+    opendash_auth::password::hash_password(password, &salt, PBKDF2_ITERATIONS)
 }
 
 /// `zxcvbn(password)["score"]` (same estimator, 0-4 scale; an
@@ -632,7 +632,7 @@ async fn save_user_data(
 ) -> Result<(), sqlx::Error> {
     let token = fresh_user_token();
     identity::save_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user_id,
         &identity::LoginStamps {
             medium: Some("email"),
@@ -694,7 +694,7 @@ async fn redirection_path(
     user_email: &str,
 ) -> Result<String, sea_orm::DbErr> {
     let path = identity::get_or_create_profile(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user_id,
         chrono::Utc::now(),
         &profile_background_color(),
@@ -705,8 +705,8 @@ async fn redirection_path(
     if !is_onboarded {
         return Ok("onboarding".to_owned());
     }
-    use pidash_db::entity::{workspace_member_invites, workspace_members, workspaces};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{workspace_member_invites, workspace_members, workspaces};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     if let Some(last_id) = last_workspace_id {
         // `get_redirection_path`: last workspace with an active
         // membership (inner join — two reads, same rows).
@@ -780,8 +780,8 @@ async fn accepted_workspace_invites(
 ) -> Result<Vec<(uuid::Uuid, i16, String)>, sea_orm::DbErr> {
     // `role` is `smallint`. The old inner join drops invites whose
     // workspace row is missing; the slug lookup below does the same.
-    use pidash_db::entity::{workspace_member_invites as inv, workspaces};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{workspace_member_invites as inv, workspaces};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let invites = inv::Entity::find()
         .filter(inv::Column::Email.eq(email))
         .filter(inv::Column::Accepted.eq(true))
@@ -822,8 +822,8 @@ async fn accepted_project_invites(
     pool: &sqlx::PgPool,
     email: &str,
 ) -> Result<Vec<(uuid::Uuid, uuid::Uuid, i16, Option<uuid::Uuid>)>, sea_orm::DbErr> {
-    use pidash_db::entity::project_member_invites as inv;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::project_member_invites as inv;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     inv::Entity::find()
         .filter(inv::Column::Email.eq(email))
         .filter(inv::Column::Accepted.eq(true))
@@ -881,7 +881,7 @@ fn track_event_message(
     slug: &str,
     role: i16,
     joined_at: &str,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     let call = queries_kernel::workspace_join_track_event_call(
         user_id,
         workspace_id,
@@ -889,8 +889,8 @@ fn track_event_message(
         i32::from(role),
         joined_at,
     );
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_webhooks::sinks::TRACK_EVENT_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_webhooks::sinks::TRACK_EVENT_TASK,
         vec![],
         call.as_object().cloned().unwrap_or_default(),
     )
@@ -901,14 +901,14 @@ fn track_event_message(
 /// `auth_session::magic` precedent).
 async fn publish_message(
     pool: &sqlx::PgPool,
-    message: &pidash_jobs::TaskMessage,
+    message: &opendash_jobs::TaskMessage,
 ) -> Result<(), sqlx::Error> {
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    pidash_jobs::queue::enqueue(pool, &job).await.map(|_| ())
+    opendash_jobs::queue::enqueue(pool, &job).await.map(|_| ())
 }
 
 /// `WorkspaceMember.objects.bulk_create(..., ignore_conflicts=True)`
@@ -943,7 +943,7 @@ async fn insert_project_arm_workspace_members(
         )
         .collect();
     members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk_rows,
         &default_props,
         &issue_props,
@@ -972,14 +972,14 @@ async fn insert_project_arm_project_members(
     }
     let default_props = default_props_json();
     let preferences = default_preferences_json();
-    let bulk: Vec<pidash_services::domain::projects::members::BulkRow> = rows
+    let bulk: Vec<opendash_services::domain::projects::members::BulkRow> = rows
         .iter()
         .map(|(workspace_id, project_id, role, created_by)| {
-            pidash_services::domain::projects::members::BulkRow {
+            opendash_services::domain::projects::members::BulkRow {
                 workspace_id: *workspace_id,
                 project_id: Some(*project_id),
                 user_id,
-                role: pidash_services::domain::projects::members::RoleBind::Int(i64::from(
+                role: opendash_services::domain::projects::members::RoleBind::Int(i64::from(
                     invite_member_role(*role),
                 )),
                 created_by: *created_by,
@@ -988,8 +988,8 @@ async fn insert_project_arm_project_members(
             }
         })
         .collect();
-    pidash_services::domain::projects::members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::bulk_add(
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk,
         &default_props,
         &preferences,
@@ -1027,7 +1027,7 @@ async fn post_user_auth_workflow(
         .map_err(|_| server_error())?;
     for (workspace_id, role, _slug) in &workspace_invites {
         members::add(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &members::NewMember {
                 workspace_id: *workspace_id,
                 user_id: Some(user_id),
@@ -1069,9 +1069,9 @@ async fn post_user_auth_workflow(
     // Soft-delete (`SoftDeletionQuerySet.delete()`, `db/mixins.py:48-53`):
     // stamp `deleted_at` instead of removing rows (magic.rs twin).
     {
-        use pidash_db::entity::workspace_member_invites as inv;
+        use opendash_db::entity::workspace_member_invites as inv;
         use sea_orm::EntityTrait as _;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         inv::Entity::update_many()
             .col_expr(inv::Column::DeletedAt, sea_orm::sea_query::Expr::value(now))
             .filter(inv::Column::Email.eq(user_email))
@@ -1082,8 +1082,8 @@ async fn post_user_auth_workflow(
             .map_err(|_| server_error())?;
     }
     {
-        use pidash_db::entity::project_member_invites as inv;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::project_member_invites as inv;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         inv::Entity::update_many()
             .col_expr(inv::Column::DeletedAt, sea_orm::sea_query::Expr::value(now))
             .filter(inv::Column::Email.eq(user_email))
@@ -1204,8 +1204,8 @@ async fn load_session(
     pool: &sqlx::PgPool,
     key: &str,
 ) -> Result<Option<(String, i64)>, sea_orm::DbErr> {
-    use pidash_db::entity::sessions;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::sessions;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = sessions::Entity::find_by_id(key)
         .select_only()
         .columns([sessions::Column::SessionData, sessions::Column::ExpireDate])
@@ -1261,8 +1261,8 @@ async fn issue_session(
                         let session_data = signer
                             .sign_object(&payload, now_unix as u64)
                             .map_err(|_| sea_orm::DbErr::Custom("sign session".to_owned()))?;
-                        use pidash_db::entity::sessions;
-                        let db = pidash_db::pool::sea_orm_connection(pool);
+                        use opendash_db::entity::sessions;
+                        let db = opendash_db::pool::sea_orm_connection(pool);
                         // `update_many` keeps the raw `UPDATE … WHERE
                         // session_key` silent success when the row
                         // vanished between the read above and here;
@@ -1296,8 +1296,8 @@ async fn issue_session(
                 }
             }
             {
-                use pidash_db::entity::sessions;
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                use opendash_db::entity::sessions;
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 sessions::Entity::delete_by_id(old).exec(&db).await?;
             }
         }
@@ -1311,9 +1311,9 @@ async fn issue_session(
         .map_err(|_| sea_orm::DbErr::Custom("sign session".to_owned()))?;
     let key = loop {
         let key = session_kernel::generate_session_key();
-        use pidash_db::entity::sessions;
+        use opendash_db::entity::sessions;
         use sea_orm::TryInsertResult;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let model = sessions::ActiveModel {
             session_key: sea_orm::Set(key.clone()),
             session_data: sea_orm::Set(session_data.clone()),
@@ -1351,7 +1351,7 @@ async fn publish_activation(
     current_site: &str,
     user_id: uuid::Uuid,
 ) -> Result<(), Response> {
-    let message = pidash_jobs::TaskMessage::new(
+    let message = opendash_jobs::TaskMessage::new(
         tasks_kernel::USER_ACTIVATION_EMAIL_TASK,
         vec![
             serde_json::Value::String(current_site.to_owned()),
@@ -1448,10 +1448,10 @@ async fn provider_outcome(
             // same row the session tail reads, so the session hash covers
             // the new field exactly as `login()` does after the setter.
             if let Some(new_hash) =
-                pidash_auth::password::rehash_if_outdated(raw_password, &user.password)
+                opendash_auth::password::rehash_if_outdated(raw_password, &user.password)
             {
                 identity::rehash_password(
-                    &pidash_db::pool::sea_orm_connection(pool),
+                    &opendash_db::pool::sea_orm_connection(pool),
                     user.id,
                     &new_hash,
                 )
@@ -1468,8 +1468,8 @@ async fn provider_outcome(
             if enable_signup.as_deref() == Some("0") {
                 // `adapter/base.py:111` reads through the soft-delete
                 // manager: a revoked invite does not satisfy the gate.
-                use pidash_db::entity::workspace_member_invites as inv;
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                use opendash_db::entity::workspace_member_invites as inv;
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 let invited = inv::Entity::find()
                     .filter(inv::Column::Email.eq(normalized))
                     .filter(inv::Column::DeletedAt.is_null())
@@ -1621,7 +1621,7 @@ async fn run_authenticated(
     // `user_login` AFTER `provider.authenticate()` returns
     // (`app/email.py:109-111`) — so the stamp lands after the invitation
     // workflow, never on its 500 path.
-    identity::stamp_last_login(&pidash_db::pool::sea_orm_connection(pool), user_id, now)
+    identity::stamp_last_login(&opendash_db::pool::sea_orm_connection(pool), user_id, now)
         .await
         .map_err(|_| server_error())?;
     let device_info = serde_json::json!({
@@ -2280,7 +2280,7 @@ async fn serve_signout(state: &AppState, req: axum::extract::Request, space: boo
     };
     let now = chrono::Utc::now();
     let stamped = identity::stamp_logout(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user_id,
         prov.ip.as_deref(),
         now,
@@ -2292,8 +2292,8 @@ async fn serve_signout(state: &AppState, req: axum::extract::Request, space: boo
     // `Session.flush()`: drop the old row; the middleware then
     // answers the deletion because the post-view session reads empty.
     if let Some(key) = prov.session_cookie.as_deref() {
-        use pidash_db::entity::sessions;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::sessions;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let _ = sessions::Entity::delete_by_id(key).exec(&db).await;
     }
     with_delete()
@@ -2316,7 +2316,7 @@ mod tests {
         // Pin the SeaORM statement shapes for the migrated reads (no DB):
         // columns, filters and ordering must stay byte-identical to the
         // Django lookups they replaced.
-        use pidash_db::entity::{instance_configurations as cfg, instances, users};
+        use opendash_db::entity::{instance_configurations as cfg, instances, users};
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
         };
@@ -2366,7 +2366,9 @@ mod tests {
 
     #[test]
     fn migrated_invite_shapes() {
-        use pidash_db::entity::{project_member_invites as pinv, workspace_member_invites as winv};
+        use opendash_db::entity::{
+            project_member_invites as pinv, workspace_member_invites as winv,
+        };
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
         };
@@ -2408,7 +2410,7 @@ mod tests {
 
     #[test]
     fn migrated_session_shapes() {
-        use pidash_db::entity::sessions;
+        use opendash_db::entity::sessions;
         use sea_orm::{DbBackend, EntityTrait as _, QuerySelect as _, QueryTrait as _};
         let load = sessions::Entity::find_by_id("k")
             .select_only()
@@ -2467,7 +2469,7 @@ mod tests {
 
     #[test]
     fn provenance_runs_the_origin_gate() {
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         let mut headers = HeaderMap::new();
         headers.insert("host", "app.test".parse().unwrap());
         headers.insert("origin", "http://app.test".parse().unwrap());

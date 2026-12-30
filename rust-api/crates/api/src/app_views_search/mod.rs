@@ -18,7 +18,7 @@
 //! read-your-writes for the pickers backed by these endpoints).
 //!
 //! Layering: sea-query statement builders plus param parsing live in
-//! `pidash_services::app_views_search::{queries_search, fts}` (PIDASHCONV-272);
+//! `opendash_services::app_views_search::{queries_search, fts}` (PIDASHCONV-272);
 //! the guard semantics in `permissions` (PIDASHCONV-273). This module owns
 //! the HTTP shell (routes, session auth, the project-kwarg rewrite), the
 //! small lookups the issue pipeline needs (parent row, relations, guest
@@ -35,7 +35,7 @@
 //! (user-favorite-views routes, `:401-433`). Only the owned methods are
 //! registered; every sibling path and non-owned method keeps proxying.
 //! Views queryset SQL lives in
-//! `pidash_services::app_views_search::queries_views`, row shapes in
+//! `opendash_services::app_views_search::queries_views`, row shapes in
 //! `...::serializers`, gates in `...::permissions`, the retrieve
 //! publishers in `...::tasks`.
 //!
@@ -70,8 +70,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 
 use crate::state::AppState;
-pub use pidash_compat::response::{json_ok as json_response, SERVER_ERROR_BODY};
-use pidash_db::entity::{projects, workspaces};
+pub use opendash_compat::response::{json_ok as json_response, SERVER_ERROR_BODY};
+use opendash_db::entity::{projects, workspaces};
 use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
 
 /// Merge the app-search route groups with the views route groups
@@ -93,7 +93,7 @@ pub const INVALID_DETAIL_BODY: &str = r#"{"error":"Please provide valid detail"}
 /// (`rest_framework/views.py:81-82`), not the bare default.
 pub const PROJECT_NOT_FOUND_BODY: &str = r#"{"detail":"Project not found"}"#;
 
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
 /// All values for `key`, in order; `None` when absent.
 pub fn query_values(query: &QueryMap, key: &str) -> Option<Vec<String>> {
@@ -200,7 +200,7 @@ pub async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = resolve_query(slug, &upper)
         .into_tuple()
         .one(&db)
@@ -298,7 +298,7 @@ pub async fn fetch_shaped(
     spec: Spec<'_>,
 ) -> Result<Vec<String>, Denial> {
     use sea_orm::{ConnectionTrait, DbBackend};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(stmt))
         .await

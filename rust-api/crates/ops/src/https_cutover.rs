@@ -28,13 +28,13 @@ use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_chat_approval, agent_run_approval, desktop_handoff_code, engine_credential,
     machine_session, runner, runner_force_refresh, runner_session, sessions,
 };
-use pidash_db::orm_tx::TxConn;
-use pidash_services::runner_runs::{finalization, SetValue};
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_db::orm_tx::TxConn;
+use opendash_services::runner_runs::{finalization, SetValue};
+use opendash_types::runner_runs::AgentRunStatus;
 
 use crate::InstanceFailure;
 
@@ -160,11 +160,11 @@ fn at(now: DateTime<Utc>) -> sea_orm::prelude::DateTimeWithTimeZone {
 
 /// `https_cutover [--yes]`: guard, revoke, print the summary.
 pub async fn run(args: HttpsCutoverArgs) -> Result<(), InstanceFailure> {
-    let settings = pidash_db::config::Settings::from_env().map_err(fatal)?;
+    let settings = opendash_db::config::Settings::from_env().map_err(fatal)?;
     let origin = check_preconditions(settings.urls.web_url.as_deref(), args.yes)
         .map_err(InstanceFailure::Command)?;
     let pool = crate::connect_primary().await?;
-    let redis = pidash_db::redis::client_from_settings(&settings);
+    let redis = opendash_db::redis::client_from_settings(&settings);
     let result = run_https_cutover(&pool, redis.as_ref(), &settings.runner, Utc::now())
         .await
         .map_err(fatal)?;
@@ -178,7 +178,7 @@ pub async fn run(args: HttpsCutoverArgs) -> Result<(), InstanceFailure> {
 pub async fn run_https_cutover(
     pool: &sqlx::PgPool,
     redis: Option<&redis::Client>,
-    runner_settings: &pidash_db::config::RunnerSettings,
+    runner_settings: &opendash_db::config::RunnerSettings,
     now: DateTime<Utc>,
 ) -> Result<CutoverResult, BoxError> {
     let mut result = CutoverResult::default();
@@ -191,7 +191,7 @@ pub async fn run_https_cutover(
             .await?
             .rows_affected;
         result.machine_tokens_revoked =
-            pidash_services::domain::tokens::revoke_all_live_machine_tokens(&conn, now).await?;
+            opendash_services::domain::tokens::revoke_all_live_machine_tokens(&conn, now).await?;
         result.handoff_codes_expired = desktop_handoff_code::Entity::update_many()
             .col_expr(
                 desktop_handoff_code::Column::ExpiresAt,
@@ -213,7 +213,7 @@ pub async fn run_https_cutover(
             .all(&conn)
             .await?;
         let session_ids: Vec<Uuid> = runner_sessions.iter().map(|(id, _)| *id).collect();
-        pidash_services::domain::tokens::revoke_runner_sessions_by_ids(
+        opendash_services::domain::tokens::revoke_runner_sessions_by_ids(
             &conn,
             &session_ids,
             now,
@@ -260,12 +260,12 @@ pub async fn run_https_cutover(
         .column(engine_credential::Column::DevMachineId)
         .distinct()
         .into_tuple()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await?;
     for machine_id in machine_ids {
         let mut tx = pool.begin().await?;
         let (revoked, effects) =
-            pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+            opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
                 &TxConn::new(&mut tx),
                 machine_id,
                 ENGINE_REVOKE_REASON,
@@ -279,7 +279,7 @@ pub async fn run_https_cutover(
         }
         // The pause flip's on-commit drains, like Django's.
         for pod_id in &effects.drain_pod_ids {
-            let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+            let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                 pool,
                 redis,
                 runner_settings,
@@ -288,7 +288,7 @@ pub async fn run_https_cutover(
             .await;
         }
         for runner_id in &effects.drain_runner_ids {
-            let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+            let _ = opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
                 pool,
                 redis,
                 runner_settings,
@@ -367,7 +367,7 @@ async fn expire_pending_approvals(
     pool: &sqlx::PgPool,
     now: DateTime<Utc>,
 ) -> Result<(u64, u64), BoxError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut expired = agent_chat_approval::Entity::update_many()
         .col_expr(agent_chat_approval::Column::Status, Expr::value("expired"))
         .col_expr(agent_chat_approval::Column::DecidedAt, Expr::value(at(now)))
@@ -448,8 +448,8 @@ async fn cancel_waiting_run(pool: &sqlx::PgPool, run_id: Uuid) -> Result<bool, B
     if !won {
         return Ok(false);
     }
-    let job = pidash_jobs::runner_runs::sweeps_runs::terminal_effects_job(&run_id);
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    let job = opendash_jobs::runner_runs::sweeps_runs::terminal_effects_job(&run_id);
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         eprintln!("https_cutover: failed to publish terminal effects for run {run_id}: {error}");
     }
     Ok(true)
@@ -462,7 +462,7 @@ async fn wake_closed_sessions(
     runner_sessions: &[(Uuid, Uuid)],
     machine_sessions: &[(Uuid, Uuid)],
 ) {
-    use pidash_db::runner_sessions::{machine_outbox, outbox};
+    use opendash_db::runner_sessions::{machine_outbox, outbox};
     for (sid, runner_id) in runner_sessions {
         let sid = sid.to_string();
         let woke = async {

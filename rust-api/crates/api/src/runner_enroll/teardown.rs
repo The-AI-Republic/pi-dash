@@ -42,8 +42,8 @@
 //!   refresh re-read, lazy pod/machine loads) are handler-owned SQL,
 //!   Django-probed (see the `SQL` section).
 //! * This module is the first pool-backed consumer of the
-//!   [`RevokeStore`](pidash_services::runner_enroll::revoke::RevokeStore)
-//!   and [`PubsubStore`](pidash_services::runner_sessions::pubsub::PubsubStore)
+//!   [`RevokeStore`](opendash_services::runner_enroll::revoke::RevokeStore)
+//!   and [`PubsubStore`](opendash_services::runner_sessions::pubsub::PubsubStore)
 //!   seams: the jobs revoke service runs the drivers on a sqlx
 //!   transaction, commits, then fires the collected post-commit effects
 //!   in Python's registration order (per-run publish pairs → handoffs →
@@ -102,8 +102,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Utc};
 use http_body_util::BodyExt as _;
-use pidash_db::entity::{agent_run, dev_machine, pod, runner, workspace_members};
-use pidash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::entity::{agent_run, dev_machine, pod, runner, workspace_members};
+use opendash_db::orm_tx::{into_sqlx, TxConn};
 use sea_orm::sea_query::{Alias, Expr, Keyword, LockType, SimpleExpr};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect,
@@ -113,16 +113,16 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::membership;
-use pidash_auth::permissions::runner as runner_perm;
-use pidash_auth::scope::TenantScope;
-use pidash_db::redis::client_from_settings;
-use pidash_services::runner_enroll::queries::{catalog_reads, enroll_reads, manage_reads};
-use pidash_services::runner_enroll::revoke as revoke_kernel;
-use pidash_services::runner_enroll::serializers::shapes;
-use pidash_services::runner_enroll::tokens as enroll_tokens;
-use pidash_services::runner_sessions::pubsub as pubsub_kernel;
-use pidash_types::{UserId, WorkspaceId};
+use opendash_auth::permissions::membership;
+use opendash_auth::permissions::runner as runner_perm;
+use opendash_auth::scope::TenantScope;
+use opendash_db::redis::client_from_settings;
+use opendash_services::runner_enroll::queries::{catalog_reads, enroll_reads, manage_reads};
+use opendash_services::runner_enroll::revoke as revoke_kernel;
+use opendash_services::runner_enroll::serializers::shapes;
+use opendash_services::runner_enroll::tokens as enroll_tokens;
+use opendash_services::runner_sessions::pubsub as pubsub_kernel;
+use opendash_types::{UserId, WorkspaceId};
 
 use super::auth as enroll_auth;
 use crate::middleware::SessionHandle;
@@ -262,7 +262,7 @@ async fn workspace_role(
     user_id: Uuid,
 ) -> Result<Option<i32>, Response> {
     workspace_role_in(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         workspace_id,
         user_id,
     )
@@ -468,7 +468,7 @@ pub async fn runner_refresh(
     let Some(raw) = raw else {
         return unauthorized(MISSING_REFRESH_TOKEN_BODY);
     };
-    let presented_hash = pidash_auth::token::hash_token(&raw, secret.as_bytes());
+    let presented_hash = opendash_auth::token::hash_token(&raw, secret.as_bytes());
 
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
@@ -869,8 +869,8 @@ pub async fn dev_machine_revoke(
         stamped = Some((now, auto_now));
     }
     // Token revoke-all (`:198`).
-    if pidash_services::domain::tokens::revoke_tokens_for_dev_machine(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    if opendash_services::domain::tokens::revoke_tokens_for_dev_machine(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         machine_id,
         now,
     )
@@ -882,8 +882,8 @@ pub async fn dev_machine_revoke(
     // The engine credential goes with the machine (`:207`, #2910):
     // revoking the machine signs the engine out with it.
     let revoke_effects =
-        match pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        match opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             machine_id,
             "machine_removed",
             now,
@@ -950,9 +950,9 @@ pub async fn dev_machine_revoke(
     }
     // Post-commit: the revoke's pause flip drains pods (Django on_commit).
     if !revoke_effects.drain_pod_ids.is_empty() || !revoke_effects.drain_runner_ids.is_empty() {
-        let redis = pidash_db::redis::client_from_settings(state.settings());
+        let redis = opendash_db::redis::client_from_settings(state.settings());
         for pod_id in &revoke_effects.drain_pod_ids {
-            let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+            let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                 &pool,
                 redis.as_ref(),
                 &state.settings().runner,
@@ -961,7 +961,7 @@ pub async fn dev_machine_revoke(
             .await;
         }
         for runner_id in &revoke_effects.drain_runner_ids {
-            let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+            let _ = opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
                 &pool,
                 redis.as_ref(),
                 &state.settings().runner,
@@ -1040,8 +1040,8 @@ pub async fn dev_machine_rotate(
 
     // Token revoke-all (`:238`).
     let now = now_micros();
-    if pidash_services::domain::tokens::revoke_tokens_for_dev_machine(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    if opendash_services::domain::tokens::revoke_tokens_for_dev_machine(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         machine_id,
         now,
     )
@@ -1296,7 +1296,7 @@ async fn serialize_machine(
     let cutoff =
         now_micros() - chrono::Duration::seconds(manage_reads::CONTROL_PRESENCE_WINDOW_SECS);
     let row = manage_reads::machine_serialize(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         machine.id,
         user_id,
         workspace_id,
@@ -1310,7 +1310,7 @@ async fn serialize_machine(
         // computed directly from `machine_session`, model fields from
         // the in-memory instance (stamped when the revoke write ran).
         let conn_state = manage_reads::machine_connection_state(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             machine.id,
             cutoff,
         )
@@ -1321,7 +1321,7 @@ async fn serialize_machine(
             None => (machine.revoked_at, machine.updated_at),
         };
         let fallback_state =
-            pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+            opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at,
                 Utc::now(),
@@ -1362,7 +1362,7 @@ async fn serialize_machine(
         .to_json();
     };
     let sign_in_state =
-        pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
             &row.engine_sign_in_state,
             row.engine_credential_expires_at,
             Utc::now(),
@@ -1535,7 +1535,7 @@ async fn fetch_live_state(
     runner_id: Uuid,
 ) -> Result<Option<LiveStateOwned>, Response> {
     let row =
-        manage_reads::runner_live_state(&pidash_db::pool::sea_orm_connection(pool), runner_id)
+        manage_reads::runner_live_state(&opendash_db::pool::sea_orm_connection(pool), runner_id)
             .await
             .map_err(|_| server_error())?;
     let Some(row) = row else {
@@ -1613,7 +1613,7 @@ impl RunnerRender {
         let dev_machine = match self.dev_machine_detail.as_ref() {
             Some(detail) => {
                 dev_mini_state =
-                    pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                         &detail.engine_sign_in_state,
                         detail.engine_credential_expires_at,
                         now,
@@ -1699,7 +1699,7 @@ impl RunnerRender {
 /// the query shape, never the bytes. A vanished row is the source's
 /// `DoesNotExist` → 500.
 async fn render_toggled_runner(pool: &PgPool, runner_id: Uuid) -> Result<String, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // `runner.refresh_from_db()`: the plain-manager row by pk.
     let runner = runner::Entity::find_by_id(runner_id)
         .one(&db)
@@ -1827,8 +1827,8 @@ async fn render_toggled_runner(pool: &PgPool, runner_id: Uuid) -> Result<String,
 // `POST /api/runners/<rid>/pause|resume/` (`runners.py:495-601`, `09738d222`)
 // ---------------------------------------------------------------------------
 
-use pidash_db::runner_enroll::columns::enums as runner_enums;
-use pidash_services::runner_sessions::guards::BUSY_STATUSES;
+use opendash_db::runner_enroll::columns::enums as runner_enums;
+use opendash_services::runner_sessions::guards::BUSY_STATUSES;
 
 /// `{"error": ..., "code": "runner_revoked"}` 409
 /// (`_lock_manageable_runner`, `runners.py:507-522`): the operator
@@ -2153,7 +2153,7 @@ pub async fn runner_resume(
 /// (`runners.py:552-554`), newest first, as a JSON array string.
 async fn fetch_in_flight_runs(pool: &PgPool, runner_id: Uuid) -> Result<String, Response> {
     let rows: Vec<(Uuid, String)> = in_flight_runs_select(runner_id)
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| server_error())?;
     let items: Vec<Value> = rows
@@ -2185,7 +2185,7 @@ async fn release_pins_for_paused_runner(
     runner_id: Uuid,
 ) -> Result<(), ()> {
     let pinned: Vec<Uuid> = paused_runner_pin_ids_select(runner_id)
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| ())?;
     let mut released = 0usize;
@@ -2245,7 +2245,7 @@ async fn release_pins_for_paused_runner(
 /// executor (OVL-06); the local copy is deleted.
 async fn drain_runner_by_id(pool: &PgPool, state: &AppState, runner_id: Uuid) -> Result<bool, ()> {
     let redis = client_from_settings(state.settings());
-    pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+    opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -2260,17 +2260,17 @@ async fn drain_runner_by_id(pool: &PgPool, state: &AppState, runner_id: Uuid) ->
 // Executors (F6/F8: called, never inlined)
 // ---------------------------------------------------------------------------
 
-use pidash_db::runner_sessions::outbox as session_outbox;
-use pidash_db::runner_sessions::outbox::OutboxError as SessionOutboxError;
-use pidash_db::runner_sessions::RunnerSession as DbRunnerSession;
-use pidash_jobs::runner_enroll::{
+use opendash_db::runner_sessions::outbox as session_outbox;
+use opendash_db::runner_sessions::outbox::OutboxError as SessionOutboxError;
+use opendash_db::runner_sessions::RunnerSession as DbRunnerSession;
+use opendash_jobs::runner_enroll::{
     fire_revoke_bundle, revoke, RevokeBundle, RevokeCtx, RevokeScope,
 };
-use pidash_services::runner_enroll::delete as delete_kernel;
-use pidash_services::runner_runs::LifecycleEffect;
-use pidash_services::runner_sessions::pubsub::PubsubStore;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_services::runner_enroll::delete as delete_kernel;
+use opendash_services::runner_runs::LifecycleEffect;
+use opendash_services::runner_sessions::pubsub::PubsubStore;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::AgentRunStatus;
 
 // Executors: the first pool-backed `PubsubStore`s (F8: called, never inlined)
 // ---------------------------------------------------------------------------
@@ -2310,10 +2310,10 @@ impl PubsubStore for PoolPubsubStore<'_, '_> {
         &self,
         dev_machine_id: Uuid,
         message: &Map<String, Value>,
-    ) -> Result<Option<String>, pidash_db::runner_sessions::machine_outbox::MachineOutboxError>
+    ) -> Result<Option<String>, opendash_db::runner_sessions::machine_outbox::MachineOutboxError>
     {
         let redis = client_from_settings(self.state.settings());
-        pidash_db::runner_sessions::machine_outbox::enqueue_for_machine(
+        opendash_db::runner_sessions::machine_outbox::enqueue_for_machine(
             redis.as_ref(),
             self.pool,
             &self.state.settings().runner,
@@ -2328,7 +2328,7 @@ impl PubsubStore for PoolPubsubStore<'_, '_> {
         runner_id: Uuid,
     ) -> Result<Vec<DbRunnerSession>, SessionOutboxError> {
         pubsub_kernel::active_runner_sessions(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+            &opendash_db::pool::sea_orm_connection(self.pool),
             runner_id,
         )
         .await
@@ -2340,8 +2340,8 @@ impl PubsubStore for PoolPubsubStore<'_, '_> {
         session_id: Uuid,
         reason: &str,
     ) -> Result<(), SessionOutboxError> {
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::pool::sea_orm_connection(self.pool),
             session_id,
             now_micros(),
             reason,
@@ -2418,12 +2418,12 @@ impl PubsubStore for TxPubsub<'_, '_, '_> {
         &self,
         dev_machine_id: Uuid,
         message: &Map<String, Value>,
-    ) -> Result<Option<String>, pidash_db::runner_sessions::machine_outbox::MachineOutboxError>
+    ) -> Result<Option<String>, opendash_db::runner_sessions::machine_outbox::MachineOutboxError>
     {
         let mut guard = self.tx.lock().await;
         let tx: &mut sqlx::Transaction<'_, sqlx::Postgres> = &mut guard;
         let redis = client_from_settings(self.state.settings());
-        pidash_db::runner_sessions::machine_outbox::enqueue_for_machine(
+        opendash_db::runner_sessions::machine_outbox::enqueue_for_machine(
             redis.as_ref(),
             &mut **tx,
             &self.state.settings().runner,
@@ -2451,8 +2451,8 @@ impl PubsubStore for TxPubsub<'_, '_, '_> {
     ) -> Result<(), SessionOutboxError> {
         let mut guard = self.tx.lock().await;
         let tx: &mut sqlx::Transaction<'_, sqlx::Postgres> = &mut guard;
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::orm_tx::TxConn::new(tx),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::orm_tx::TxConn::new(tx),
             session_id,
             now_micros(),
             reason,
@@ -2548,7 +2548,7 @@ async fn fire_bundle(
         &revoke_ctx(pool, state),
         bundle,
         |run_id| {
-            pidash_jobs::orchestration::drain_publish_effects(
+            opendash_jobs::orchestration::drain_publish_effects(
                 vec![LifecycleEffect::PublishTerminalEffects { run_id }],
                 |one| {
                     crate::runner_runs::run_endpoints::drain_lifecycle_effects(
@@ -2561,7 +2561,7 @@ async fn fire_bundle(
             )
         },
         |run_id| {
-            pidash_jobs::orchestration::drain_publish_effects(
+            opendash_jobs::orchestration::drain_publish_effects(
                 vec![LifecycleEffect::ApplyTerminalEffectsInline { run_id }],
                 |one| {
                     crate::runner_runs::run_endpoints::drain_lifecycle_effects(
@@ -2607,18 +2607,19 @@ async fn fire_bundle(
             .await
             {
                 Ok((deps, _)) => {
-                    if let Err(error) = pidash_jobs::orchestration::bounce_issue_no_eligible_runner(
-                        pool,
-                        deps,
-                        now,
-                        0.0,
-                        issue_id,
-                        &triggered_by,
-                        &reason,
-                        &name,
-                        false,
-                    )
-                    .await
+                    if let Err(error) =
+                        opendash_jobs::orchestration::bounce_issue_no_eligible_runner(
+                            pool,
+                            deps,
+                            now,
+                            0.0,
+                            issue_id,
+                            &triggered_by,
+                            &reason,
+                            &name,
+                            false,
+                        )
+                        .await
                     {
                         tracing::error!(%error, %issue_id, "dedicated-runner bounce failed");
                     }
@@ -2642,7 +2643,7 @@ async fn fire_bundle(
             .await
             {
                 Ok((deps, matcher)) => {
-                    if let Err(error) = pidash_jobs::orchestration::dispatch_continuation_run(
+                    if let Err(error) = opendash_jobs::orchestration::dispatch_continuation_run(
                         pool, deps, &matcher, now, 0.0, issue_id, &trigger, creator, false, false,
                     )
                     .await
@@ -2698,8 +2699,8 @@ async fn delete_collected_runner(pool: &PgPool, runner_id: Uuid) -> Result<(), (
                 .await
                 .map_err(|_| ())?;
         }
-        pidash_services::domain::tokens::delete_runner_sessions_for_runners(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::tokens::delete_runner_sessions_for_runners(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &runners,
         )
         .await
@@ -2755,7 +2756,7 @@ pub(crate) async fn drain_pod_by_id(
     pod_id: Uuid,
 ) -> Result<(), ()> {
     let redis = client_from_settings(state.settings());
-    pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+    opendash_services::runner_sessions::live_drains::drain_pod_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -2871,10 +2872,10 @@ mod tests {
             assert!(strict_uuid(&rejected).is_none(), "{rejected}");
         }
     }
-    use pidash_db::runner_enroll::columns::revoke_reasons::KNOWN_REVOKE_REASONS;
-    use pidash_services::runner_enroll::queries::{enroll_reads, manage_reads};
-    use pidash_services::runner_enroll::revoke::check_revoke_reason;
-    use pidash_services::runner_enroll::tokens::{mint_refresh_token, REFRESH_TOKEN_PREFIX};
+    use opendash_db::runner_enroll::columns::revoke_reasons::KNOWN_REVOKE_REASONS;
+    use opendash_services::runner_enroll::queries::{enroll_reads, manage_reads};
+    use opendash_services::runner_enroll::revoke::check_revoke_reason;
+    use opendash_services::runner_enroll::tokens::{mint_refresh_token, REFRESH_TOKEN_PREFIX};
 
     const FIXTURE_ENDPOINTS: &str =
         include_str!("../../../../fixtures/runner_enroll/handlers/endpoints.golden.json");
@@ -3258,7 +3259,7 @@ mod tests {
         let revoke = normalize_sql(&manage_reads::machine_revoke_sql());
         assert!(revoke.contains(r#"SET "revoked_at" = "#), "{revoke}");
         // (The token-revoke core moved to
-        // `pidash_services::domain::tokens::revoke_tokens_for_dev_machine`,
+        // `opendash_services::domain::tokens::revoke_tokens_for_dev_machine`,
         // whose test carries the pin.)
     }
 

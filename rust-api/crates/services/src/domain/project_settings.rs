@@ -44,9 +44,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_db::entity::{issue_assignees, issues, project_members, projects};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_db::entity::{issue_assignees, issues, project_members, projects};
+use opendash_db::orm_tx::into_sqlx;
 
 use super::project_repos::{check_repos_value, REPOS_KEY};
 
@@ -177,9 +177,9 @@ pub fn agent_stages_of(settings: &Value) -> AgentStages {
 /// The stage switches a stored settings blob resolves to (both on for a
 /// missing row, a missing key or a malformed value) — the one conversion
 /// every reader uses.
-pub fn stage_switches_of(settings: &Value) -> pidash_types::orchestration::StageSwitches {
+pub fn stage_switches_of(settings: &Value) -> opendash_types::orchestration::StageSwitches {
     let stages = agent_stages_of(settings);
-    pidash_types::orchestration::StageSwitches {
+    opendash_types::orchestration::StageSwitches {
         review: stages.review_enabled(),
         test: stages.test_enabled(),
     }
@@ -193,7 +193,7 @@ pub fn stage_switches_of(settings: &Value) -> pidash_types::orchestration::Stage
 pub async fn stage_switches_for_project(
     db: &impl ConnectionTrait,
     project_id: Uuid,
-) -> Result<pidash_types::orchestration::StageSwitches, sea_orm::DbErr> {
+) -> Result<opendash_types::orchestration::StageSwitches, sea_orm::DbErr> {
     Ok(stage_switches_of(
         &project_settings_blob(db, project_id).await?,
     ))
@@ -671,7 +671,7 @@ mod tests {
     use sea_orm::QueryTrait;
     use serde_json::json;
 
-    use pidash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
 
     use super::*;
 
@@ -945,7 +945,7 @@ mod tests {
 
     #[test]
     fn issue_run_policy_permission_is_project_admin() {
-        use pidash_auth::permissions::ROLE_ADMIN as ADMIN;
+        use opendash_auth::permissions::ROLE_ADMIN as ADMIN;
         // Project admin and workspace admin may change it; members
         // and guests may not (403 Forbidden).
         let fragment = obj(&[("issue_run_policy", json!("project_members"))]);
@@ -992,7 +992,7 @@ mod tests {
 
     #[test]
     fn can_run_issue_pure_covers_both_modes() {
-        use pidash_auth::permissions::{
+        use opendash_auth::permissions::{
             ROLE_ADMIN as ADMIN, ROLE_GUEST as GUEST, ROLE_MEMBER as MEMBER,
         };
         // Default mode: creator or live assignee only; project

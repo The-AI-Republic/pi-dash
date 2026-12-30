@@ -4,7 +4,7 @@
 //! The hooks are the same object-safe traits the v1 drivers register on
 //! the domain [`HookRegistry`](crate::domain::HookRegistry)
 //! ([`IssueTransitionHook`], [`TaskEnqueueHook`]); the binary builds the
-//! `Arc`s once (the public `pidash_jobs::hooks` implementations over
+//! `Arc`s once (the public `opendash_jobs::hooks` implementations over
 //! the binary's deps) and shares them with every operation.
 //! Operations that need more (the move's post-commit drain and creation
 //! deps) take it as extra parameters.
@@ -38,7 +38,7 @@ impl Deps {
     /// Build the shared deps over caller-provided hooks. Callers that
     /// want OSS's own hooks (exactly the side effects the v1 endpoint
     /// gets) do not call this directly: they build the public
-    /// `pidash_jobs::hooks::HookDeps` bundle once and call its
+    /// `opendash_jobs::hooks::HookDeps` bundle once and call its
     /// `operation_deps`, which installs the OSS hooks through this
     /// constructor. The wiring cannot live here (services cannot name
     /// the hook implementations — the crate graph is `services` below

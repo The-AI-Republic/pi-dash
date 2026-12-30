@@ -3,13 +3,13 @@
 //! API-side D-12 creation runtime: factory + post-commit drain (PIDASHCONV-743).
 //!
 //! The D-12 creation drivers (`orchestration::creation`) run against the
-//! pool [`CreationSeam`][pidash_services::orchestration::creation::CreationSeam]
-//! and [`FinalizeAgentRunSeam`][pidash_services::orchestration::creation::FinalizeAgentRunSeam]
+//! pool [`CreationSeam`][opendash_services::orchestration::creation::CreationSeam]
+//! and [`FinalizeAgentRunSeam`][opendash_services::orchestration::creation::FinalizeAgentRunSeam]
 //! twin that lives in `project_move_handoff` (the api-side twin of
 //! `jobs::LiveCreationStore`). The move domain service creates handoff
 //! runs inside its own transaction span; its
 //! [`crate::domain_hooks::AppMovePostCommitHook`] drains them through the
-//! public [`MoveHook`][pidash_jobs::hooks::MoveHook], which calls back
+//! public [`MoveHook`][opendash_jobs::hooks::MoveHook], which calls back
 //! into this module for the api-only legs:
 //!
 //! - [`SpanCreationDeps::from_state`] builds the runtime facts
@@ -30,19 +30,19 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::config::RunnerSettings;
-use pidash_db::runner_sessions::machine_outbox::{self, MachineOutboxError};
-use pidash_db::runner_sessions::outbox as runner_outbox;
-use pidash_db::runner_sessions::outbox::OutboxError;
-use pidash_db::runner_sessions::RunnerSession;
-use pidash_services::domain::issues_move::MoveDrainError;
-use pidash_services::runner_runs::finalization as finalize_kernel;
-use pidash_services::runner_sessions::drain::{
+use opendash_db::config::RunnerSettings;
+use opendash_db::runner_sessions::machine_outbox::{self, MachineOutboxError};
+use opendash_db::runner_sessions::outbox as runner_outbox;
+use opendash_db::runner_sessions::outbox::OutboxError;
+use opendash_db::runner_sessions::RunnerSession;
+use opendash_services::domain::issues_move::MoveDrainError;
+use opendash_services::runner_runs::finalization as finalize_kernel;
+use opendash_services::runner_sessions::drain::{
     drain_pod_idle_list_stmt, drain_pod_log, next_for_runner_stmt, plan_assignment,
     AssignmentFacts, DispatchFacts, DrainEffect,
 };
-use pidash_services::runner_sessions::guards::alive_threshold;
-use pidash_services::runner_sessions::pubsub::{send_to_runner, PubsubStore};
+use opendash_services::runner_sessions::guards::alive_threshold;
+use opendash_services::runner_sessions::pubsub::{send_to_runner, PubsubStore};
 
 use crate::state::AppState;
 
@@ -50,7 +50,7 @@ use crate::state::AppState;
 /// span commits: one emit + inline apply per run, each isolated with
 /// its failure log (the old `drain_creation_outboxes` terminal leg;
 /// the dispatch + deferred legs moved to the public
-/// [`MoveHook`][pidash_jobs::hooks::MoveHook], OVL-16).
+/// [`MoveHook`][opendash_jobs::hooks::MoveHook], OVL-16).
 /// `terminal_created_by` is the ambient crum request user for the
 /// inline terminal effects.
 pub(crate) async fn drain_terminal_effects(
@@ -67,7 +67,7 @@ pub(crate) async fn drain_terminal_effects(
         pairs.extend(finalize_kernel::plan_publish_effects(*id));
     }
     let ports = crate::runner_runs::LivePorts::new(pool.clone(), state);
-    pidash_jobs::orchestration::drain_publish_effects(pairs, |effect| {
+    opendash_jobs::orchestration::drain_publish_effects(pairs, |effect| {
         crate::runner_runs::run_endpoints::drain_lifecycle_effects(
             pool,
             &ports,
@@ -100,8 +100,8 @@ pub(crate) struct MovePubsub<'p> {
 /// full-row projection, no `LIMIT`.
 fn active_sessions_select(
     runner_id: Uuid,
-) -> sea_orm::Select<pidash_db::entity::runner_session::Entity> {
-    use pidash_db::entity::runner_session;
+) -> sea_orm::Select<opendash_db::entity::runner_session::Entity> {
+    use opendash_db::entity::runner_session;
     runner_session::Entity::find()
         .filter(runner_session::Column::RunnerId.eq(runner_id))
         .filter(runner_session::Column::RevokedAt.is_null())
@@ -109,7 +109,7 @@ fn active_sessions_select(
 }
 
 fn session_from_model(
-    model: pidash_db::entity::runner_session::Model,
+    model: opendash_db::entity::runner_session::Model,
 ) -> Result<RunnerSession, OutboxError> {
     Ok(RunnerSession {
         id: model.id,
@@ -152,11 +152,11 @@ impl PubsubStore for MovePubsub<'_> {
         &self,
         runner_id: Uuid,
     ) -> Result<Vec<RunnerSession>, OutboxError> {
-        let db = pidash_db::pool::sea_orm_connection(self.pool);
+        let db = opendash_db::pool::sea_orm_connection(self.pool);
         let rows = active_sessions_select(runner_id)
             .all(&db)
             .await
-            .map_err(|error| OutboxError::from(pidash_db::orm_tx::into_sqlx(error)))?;
+            .map_err(|error| OutboxError::from(opendash_db::orm_tx::into_sqlx(error)))?;
         rows.into_iter().map(session_from_model).collect()
     }
 
@@ -165,8 +165,8 @@ impl PubsubStore for MovePubsub<'_> {
         session_id: Uuid,
         reason: &str,
     ) -> Result<(), OutboxError> {
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::pool::sea_orm_connection(self.pool),
             session_id,
             Utc::now(),
             reason,
@@ -210,14 +210,14 @@ pub(crate) async fn drain_pod_by_id(
     pubsub: &MovePubsub<'_>,
     pod_id: Uuid,
 ) -> Result<(), MoveDrainError> {
-    use pidash_db::entity::{agent_run, dev_machine, pod};
+    use opendash_db::entity::{agent_run, dev_machine, pod};
     use sea_orm::{
         ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder,
         TransactionTrait,
     };
 
     let map = |error: sea_orm::DbErr| MoveDrainError(error.to_string());
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let pod = pod::Entity::find()
         .filter(pod::Column::Id.eq(pod_id))
         .filter(pod::Column::DeletedAt.is_null())
@@ -348,7 +348,7 @@ pub(crate) async fn drain_pod_by_id(
             .exec(&txn)
             .await
             .map_err(map)?;
-        pidash_services::runner_sessions::live_drains::release_borrowed_pin(
+        opendash_services::runner_sessions::live_drains::release_borrowed_pin(
             &txn, &run, run_id, runner_id,
         )
         .await

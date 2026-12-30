@@ -24,7 +24,7 @@
 //! those Django predicates verbatim (see [`FilterCtx`]).
 //!
 //! Layering: the SQL shells live in
-//! `pidash_services::app_analytics::queries` (FX-A-Q-04, PIDASHCONV-349) and
+//! `opendash_services::app_analytics::queries` (FX-A-Q-04, PIDASHCONV-349) and
 //! the gates in [`super::gates`] (FX-A-G-01, PIDASHCONV-358). This module owns
 //! the HTTP shell (routes, session auth, gate), the scope fragments, the row
 //! fetching and the DRF-byte rendering — including `build_analytics_chart`
@@ -73,7 +73,7 @@
 //!
 //! Out of scope (sibling handler issues): workspace base analytics + the
 //! analytic-view viewset (PIDASHCONV-389), export-issues (PIDASHCONV-430).
-//! Query builders stay in `pidash_services::app_analytics::queries`, gates in
+//! Query builders stay in `opendash_services::app_analytics::queries`, gates in
 //! [`super::gates`].
 //! Handlers-B (PIDASHCONV-399) lives in this same module: the four
 //! owned routes `saved-analytic-view/<analytic_id>/` (GET),
@@ -135,15 +135,15 @@ use crate::state::AppState;
 
 use super::gates::{decide_gate, gate_for, tenant_context, GateOutcome};
 use crate::app_issues::{fetch_json_rows, query_last, Denial as IssuesDenial, QueryMap};
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_compat::response::json_response;
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_compat::response::json_response;
+use opendash_db::entity::{
     analytic_views, cycles, modules, project_members, projects, workspace_members, workspaces,
 };
-use pidash_db::issue_filters::issue_filters_get;
-use pidash_services::app_analytics::queries as q;
-use pidash_types::WorkspaceId;
+use opendash_db::issue_filters::issue_filters_get;
+use opendash_services::app_analytics::queries as q;
+use opendash_types::WorkspaceId;
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QuerySelect, RelationTrait,
 };
@@ -389,7 +389,7 @@ async fn workspace_role(
     slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<Option<i16>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Option<i16>> = workspace_role_query(slug, *user_id)
         .into_tuple()
         .one(&db)
@@ -457,7 +457,7 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = resolve_project_query(slug, &upper)
         .into_tuple()
         .one(&db)
@@ -506,7 +506,7 @@ async fn project_role(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<Option<i16>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Option<i16>> = project_role_query(slug, *project_id, *user_id)
         .into_tuple()
         .one(&db)
@@ -1493,7 +1493,7 @@ async fn work_item_completion_chart(
 ) -> Result<String, Denial> {
     // `Workspace.objects.get(slug=...)` — 404 when missing (unreachable past
     // the gate; the gate denies unknown slugs first).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let ws: Option<chrono::DateTime<chrono::FixedOffset>> = workspace_created_query(slug)
         .into_tuple()
         .one(&db)
@@ -2438,7 +2438,7 @@ async fn project_completion_chart(
                 Option<chrono::DateTime<chrono::FixedOffset>>,
                 Option<chrono::DateTime<chrono::FixedOffset>>,
             );
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let row: Option<CycleDatesRow> = cycle_dates_query(id)
                 .into_tuple()
                 .one(&db)
@@ -2463,7 +2463,7 @@ async fn project_completion_chart(
             .await
         }
         ThroughBranch::Module(id) => {
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let row: Option<(Option<NaiveDate>, Option<NaiveDate>)> = module_dates_query(id)
                 .into_tuple()
                 .one(&db)
@@ -2492,7 +2492,7 @@ async fn project_completion_chart(
             // unreachable past the gate for live projects, but a soft-deleted
             // project keeps its membership rows, so the MISS branch is live:
             // `project.created_at` on `None` is the generic 500).
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let row: Option<Option<chrono::DateTime<chrono::FixedOffset>>> =
                 project_created_query(*project_id)
                     .into_tuple()
@@ -2778,7 +2778,7 @@ async fn authed_gate(
     // scope, slug scoping); `role` is non-nullable, the outer Option is
     // row presence. No workspace soft-delete guard here (the hand-written
     // JOIN drops it) — kept verbatim.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let member: Option<Option<i16>> = authed_member_query(slug, actor.id)
         .into_tuple()
         .one(&db)
@@ -2793,7 +2793,7 @@ async fn authed_gate(
         // (`permissions/workspace.py:61-71`); only the denial body
         // differs, which never applies to these four routes.
         super::gates::Gate::ViewsetAdmin => role.is_some_and(|role| {
-            role == ROLE_ADMIN || role == pidash_auth::permissions::ROLE_MEMBER
+            role == ROLE_ADMIN || role == opendash_auth::permissions::ROLE_MEMBER
         }),
     };
     let facts = AllowFacts {
@@ -3381,7 +3381,7 @@ async fn get_saved_analytic(
         query: Option<Value>,
         query_dict: Option<Value>,
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let found: Option<SavedAnalyticRow> = saved_analytic_query(&slug, view_id)
         .into_model::<SavedAnalyticRow>()
         .one(&db)
@@ -3468,13 +3468,13 @@ const ANALYTIC_EXPORT_TASK: &str = "pi_dash.bgtasks.analytic_plot_export.analyti
 
 /// Best-effort deferred publish (the space-intake / views-search
 /// precedent): without the queue the response still stands.
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -3526,7 +3526,7 @@ async fn post_export_analytics(
     kwargs.insert("slug".to_owned(), Value::from(slug));
     enqueue_message(
         &pool,
-        pidash_jobs::TaskMessage::new(ANALYTIC_EXPORT_TASK, vec![], kwargs),
+        opendash_jobs::TaskMessage::new(ANALYTIC_EXPORT_TASK, vec![], kwargs),
     )
     .await;
     Ok(json_value_response(
@@ -3850,8 +3850,8 @@ async fn get_project_stats(
 //   `state_details, assignee_details, label_details, cycle_details,
 //   module_details`; buckets carry `dimension, [segment,] count|estimate`.
 
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_services::app_analytics::queries::sort_data_keys;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_services::app_analytics::queries::sort_data_keys;
 
 /// Regrouped buckets: keys in first-seen (row) order plus each key's
 /// bucket list. `serde_json::Map` has no `entry` API, so grouping runs
@@ -5145,7 +5145,7 @@ mod part3_tests {
             Err(Denial::ProjectNotFound)
         ));
         // date lookups decode against TEMP seeds.
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         type CycleDatesRow = (
             Option<chrono::DateTime<chrono::FixedOffset>>,
             Option<chrono::DateTime<chrono::FixedOffset>>,

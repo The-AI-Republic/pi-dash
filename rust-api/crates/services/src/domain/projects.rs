@@ -9,10 +9,10 @@
 //! Every statement is a SeaORM entity write or a sea-query statement
 //! (`rust-api/docs/orm-migration.md`). Writers take a SeaORM
 //! [`ConnectionTrait`]: the caller's pool
-//! (`pidash_db::pool::sea_orm_connection(&pool)`) or the caller's open
-//! sqlx transaction (`pidash_db::orm_tx::TxConn::new(&mut tx)`), so no
+//! (`opendash_db::pool::sea_orm_connection(&pool)`) or the caller's open
+//! sqlx transaction (`opendash_db::orm_tx::TxConn::new(&mut tx)`), so no
 //! transaction boundary moves. Errors stay [`sqlx::Error`] (through
-//! [`pidash_db::orm_tx::into_sqlx`]) for the callers' own conflict arms
+//! [`opendash_db::orm_tx::into_sqlx`]) for the callers' own conflict arms
 //! (app class-23 vs v1 23505-only BUG-1, the 23502 ops arms).
 //!
 //! Execution shapes, by writer kind:
@@ -62,11 +62,11 @@ use sea_orm::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     project_identifier_history, project_members, project_user_properties, projects,
     scheduler_bindings, workspaces,
 };
-use pidash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::orm_tx::{into_sqlx, TxConn};
 
 /// Run a sea-query statement on the connection; rows affected.
 async fn execute(
@@ -2363,7 +2363,7 @@ pub mod members {
 /// verbatim), and the intake triage inserts.
 pub mod states {
     use super::*;
-    use pidash_db::entity::states as tbl;
+    use opendash_db::entity::states as tbl;
 
     /// One state row: every column without a DB default. The app
     /// endpoint passes `is_triage == false` (and `is_hidden == false` —
@@ -2867,7 +2867,7 @@ mod tests {
     use super::members::*;
     use super::states::{add_default, add_triage, NewDefaultState, NewState};
     use super::*;
-    use pidash_db::pool::sea_orm_connection;
+    use opendash_db::pool::sea_orm_connection;
     use sea_orm::sea_query::PostgresQueryBuilder;
     use sea_orm::QueryTrait;
 

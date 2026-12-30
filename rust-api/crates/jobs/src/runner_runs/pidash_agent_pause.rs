@@ -6,7 +6,7 @@
 //! every five minutes, `apps/api/pi_dash/celery.py`).
 //!
 //! The driver is the domain function
-//! ([`pidash_services::domain::pidash_agent_state::pause_pidash_agents_with_expired_credentials`]):
+//! ([`opendash_services::domain::pidash_agent_state::pause_pidash_agents_with_expired_credentials`]):
 //! every new-path, non-revoked machine still `active` whose engine
 //! credential ran out gets an `engine_sign_in_required` auto-pause.
 //! The beat entry lives in `schedule.rs`; the task and beat names are
@@ -35,9 +35,9 @@ fn pause_engines_handler(pool: PgPool) -> Handler {
         let pool = pool.clone();
         let fut: Pin<Box<dyn Future<Output = Result<Verdict, HandlerError>> + Send>> = Box::pin(
             async move {
-                let sea = pidash_db::pool::sea_orm_connection(&pool);
+                let sea = opendash_db::pool::sea_orm_connection(&pool);
                 let (_paused, effects) =
-                    pidash_services::domain::pidash_agent_state::pause_pidash_agents_with_expired_credentials(
+                    opendash_services::domain::pidash_agent_state::pause_pidash_agents_with_expired_credentials(
                         &sea,
                         Utc::now(),
                     )
@@ -47,12 +47,12 @@ fn pause_engines_handler(pool: PgPool) -> Handler {
                     // Mirror Django's on_commit drains: pause drains pods,
                     // resume (not exercised here) would drain runners. Here
                     // only the pause arm fires.
-                    let runner = pidash_db::config::Settings::test_defaults().runner;
-                    let redis = pidash_db::redis::client_from_settings(
-                        &pidash_db::config::Settings::test_defaults(),
+                    let runner = opendash_db::config::Settings::test_defaults().runner;
+                    let redis = opendash_db::redis::client_from_settings(
+                        &opendash_db::config::Settings::test_defaults(),
                     );
                     for pod_id in &effects.drain_pod_ids {
-                        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+                        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                             &pool,
                             redis.as_ref(),
                             &runner,
@@ -62,7 +62,7 @@ fn pause_engines_handler(pool: PgPool) -> Handler {
                     }
                     for runner_id in &effects.drain_runner_ids {
                         let _ =
-                            pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+                            opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
                                 &pool,
                                 redis.as_ref(),
                                 &runner,

@@ -26,8 +26,8 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{dev_machine, runner as runner_entity};
-use pidash_db::orm_tx::{is_integrity_violation, TxConn};
+use opendash_db::entity::{dev_machine, runner as runner_entity};
+use opendash_db::orm_tx::{is_integrity_violation, TxConn};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
@@ -1051,8 +1051,8 @@ mod tests {
         let now: sea_orm::prelude::DateTimeWithTimeZone = Utc::now().into();
         let uname = format!("{label}-{}", &id.simple().to_string()[..8]);
         let email = format!("{label}-{}@example.test", id.simple());
-        let db = pidash_db::pool::sea_orm_connection(pool);
-        pidash_db::entity::users::Entity::insert(pidash_db::entity::users::ActiveModel {
+        let db = opendash_db::pool::sea_orm_connection(pool);
+        opendash_db::entity::users::Entity::insert(opendash_db::entity::users::ActiveModel {
             id: Set(id),
             password: Set("!".to_owned()),
             last_login: Set(None),
@@ -1107,27 +1107,29 @@ mod tests {
         let now: sea_orm::prelude::DateTimeWithTimeZone = Utc::now().into();
         let slug = format!("ws-{}", &ws_id.simple().to_string()[..8]);
         let ident = format!("P{}", proj_id.simple().to_string()[..6].to_uppercase());
-        let db = pidash_db::pool::sea_orm_connection(pool);
-        pidash_db::entity::workspaces::Entity::insert(pidash_db::entity::workspaces::ActiveModel {
-            id: Set(ws_id),
-            created_at: Set(now),
-            updated_at: Set(now),
-            name: Set(slug.clone()),
-            logo: Set(None),
-            slug: Set(slug),
-            created_by_id: Set(Some(owner_id)),
-            owner_id: Set(owner_id),
-            updated_by_id: Set(Some(owner_id)),
-            organization_size: Set(None),
-            deleted_at: Set(None),
-            logo_asset_id: Set(None),
-            timezone: Set("UTC".to_owned()),
-            background_color: Set(String::new()),
-        })
+        let db = opendash_db::pool::sea_orm_connection(pool);
+        opendash_db::entity::workspaces::Entity::insert(
+            opendash_db::entity::workspaces::ActiveModel {
+                id: Set(ws_id),
+                created_at: Set(now),
+                updated_at: Set(now),
+                name: Set(slug.clone()),
+                logo: Set(None),
+                slug: Set(slug),
+                created_by_id: Set(Some(owner_id)),
+                owner_id: Set(owner_id),
+                updated_by_id: Set(Some(owner_id)),
+                organization_size: Set(None),
+                deleted_at: Set(None),
+                logo_asset_id: Set(None),
+                timezone: Set("UTC".to_owned()),
+                background_color: Set(String::new()),
+            },
+        )
         .exec_without_returning(&db)
         .await
         .expect("seed workspace");
-        pidash_db::entity::projects::Entity::insert(pidash_db::entity::projects::ActiveModel {
+        opendash_db::entity::projects::Entity::insert(opendash_db::entity::projects::ActiveModel {
             id: Set(proj_id),
             created_at: Set(now),
             updated_at: Set(now),
@@ -1181,7 +1183,7 @@ mod tests {
         .exec_without_returning(&db)
         .await
         .expect("seed project");
-        pidash_db::entity::pod::Entity::insert(pidash_db::entity::pod::ActiveModel {
+        opendash_db::entity::pod::Entity::insert(opendash_db::entity::pod::ActiveModel {
             id: Set(pod_id),
             workspace_id: Set(ws_id),
             project_id: Set(proj_id),
@@ -1466,7 +1468,7 @@ mod tests {
         }
 
         // Both runners now belong to M2.
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         for rid in [r1, r2] {
             let row = runner_entity::Entity::find_by_id(rid)
                 .one(&db)
@@ -1493,7 +1495,7 @@ mod tests {
 
         // Token check: M1's ws2 token moved to M2; M1's ws1 token was
         // revoked because M2 already held one; M2's ws1 token stayed live.
-        let moved_ws2 = pidash_db::entity::machine_token::Entity::find_by_id(m1_ws2_tok)
+        let moved_ws2 = opendash_db::entity::machine_token::Entity::find_by_id(m1_ws2_tok)
             .one(&db)
             .await
             .unwrap()
@@ -1501,14 +1503,14 @@ mod tests {
         assert_eq!(moved_ws2.dev_machine_id, Some(m2_id));
         assert!(moved_ws2.revoked_at.is_none());
 
-        let revoked_ws1 = pidash_db::entity::machine_token::Entity::find_by_id(m1_ws1_tok)
+        let revoked_ws1 = opendash_db::entity::machine_token::Entity::find_by_id(m1_ws1_tok)
             .one(&db)
             .await
             .unwrap()
             .unwrap();
         assert!(revoked_ws1.revoked_at.is_some());
 
-        let kept_ws1 = pidash_db::entity::machine_token::Entity::find_by_id(m2_ws1_tok)
+        let kept_ws1 = opendash_db::entity::machine_token::Entity::find_by_id(m2_ws1_tok)
             .one(&db)
             .await
             .unwrap()
@@ -1637,7 +1639,7 @@ mod tests {
         }
 
         // VM 1 is untouched and still owns FP_A.
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let vm1_row = dev_machine::Entity::find_by_id(vm1_id)
             .one(&db)
             .await
@@ -1802,7 +1804,7 @@ mod tests {
             "both simultaneous sign-ins must converge onto one record"
         );
 
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let rows = dev_machine::Entity::find()
             .filter(dev_machine::Column::OwnerId.eq(user))
             .filter(dev_machine::Column::RevokedAt.is_null())
@@ -1927,7 +1929,7 @@ mod tests {
 
         // Both survivor and merged tombstone are gone; the revoked runner
         // survived with dev_machine_id = NULL.
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         assert!(dev_machine::Entity::find_by_id(m1_id)
             .one(&db)
             .await

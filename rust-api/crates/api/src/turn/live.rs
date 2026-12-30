@@ -1,20 +1,20 @@
 //! Live [`TurnSeam`] (PIDASHCONV-863, phase 7).
 //!
-//! The wiring behind `drive_turn` (`pidash_jobs::assistant::run_turn`), built
+//! The wiring behind `drive_turn` (`opendash_jobs::assistant::run_turn`), built
 //! from the modules the split issues shipped: the agent loop
-//! (`pidash_jobs::cloud_agent::agent`, 863 phase 6), the `ModelMessage`
-//! codec (`pidash_jobs::cloud_agent::history`, 1110), provider streaming
-//! (`pidash_jobs::cloud_agent::streaming`, 1111), the MCP client
+//! (`opendash_jobs::cloud_agent::agent`, 863 phase 6), the `ModelMessage`
+//! codec (`opendash_jobs::cloud_agent::history`, 1110), provider streaming
+//! (`opendash_jobs::cloud_agent::streaming`, 1111), the MCP client
 //! ([`super::mcp_client`], 1112) and the 18 local tools
 //! ([`super::tools_local`], 1113), plus the D-11 model runtime in the
 //! jobs crate (`Lane`, `ProviderTable`, `WireTool`) and the ported decision
-//! surfaces in `pidash_services` (BYOK gates, key cache, MCP planning,
+//! surfaces in `opendash_services` (BYOK gates, key cache, MCP planning,
 //! SSRF).
 //!
 //! Every method cites its Python original (`assistant/tasks.py:1-508`); the
 //! SQL shapes stay with the crate that already ports them — the jobs crate
 //! ([`rt::load_context_sql`] and friends, `tasks.py`) and
-//! `pidash_db::assistant::event_queries` (`events.py` / `history.py`) — so
+//! `opendash_db::assistant::event_queries` (`events.py` / `history.py`) — so
 //! this module composes them instead of re-deriving SQL.
 //!
 //! Deliberate divergences from Python, recorded in PR #1682:
@@ -40,26 +40,26 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
-use pidash_db::assistant::event_queries as events;
-use pidash_db::assistant::models::ThreadKind;
-use pidash_db::config::Settings;
-use pidash_db::entity::{
+use opendash_db::assistant::event_queries as events;
+use opendash_db::assistant::models::ThreadKind;
+use opendash_db::config::Settings;
+use opendash_db::entity::{
     assistant_event, assistant_message, assistant_thread, assistant_turn,
     assistant_user_llm_config, users, workspace_members, workspaces,
 };
-use pidash_jobs::assistant::run_turn as rt;
-use pidash_jobs::assistant::run_turn::{
+use opendash_jobs::assistant::run_turn as rt;
+use opendash_jobs::assistant::run_turn::{
     ModelError, SeamError, SkippedServer, ToolsetHandle, TurnContext, TurnSeam, TurnUsage,
 };
-use pidash_jobs::cloud_agent::provider::{self, Lane, WireTool};
-use pidash_jobs::cloud_agent::usage::{ProviderTable, RunUsage, UsageLimits, UsageNumber};
-use pidash_jobs::cloud_agent::{usage_table, AgentError, StreamItem};
-use pidash_services::assistant::agent::AssistantDeps;
-use pidash_services::assistant::crypto::CryptoError;
-use pidash_services::assistant::llm::{self as llm_service, KeyCache};
-use pidash_services::assistant::mcp as mcp_service;
-use pidash_services::assistant::ssrf;
-use pidash_services::assistant::tools_results::wrap_untrusted;
+use opendash_jobs::cloud_agent::provider::{self, Lane, WireTool};
+use opendash_jobs::cloud_agent::usage::{ProviderTable, RunUsage, UsageLimits, UsageNumber};
+use opendash_jobs::cloud_agent::{usage_table, AgentError, StreamItem};
+use opendash_services::assistant::agent::AssistantDeps;
+use opendash_services::assistant::crypto::CryptoError;
+use opendash_services::assistant::llm::{self as llm_service, KeyCache};
+use opendash_services::assistant::mcp as mcp_service;
+use opendash_services::assistant::ssrf;
+use opendash_services::assistant::tools_results::wrap_untrusted;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, DbErr, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder,
@@ -74,16 +74,16 @@ use super::mcp_client::{CallResult, McpContent, McpToolDef, McpValue, ResilientS
 use super::tool_schemas;
 use super::tools_local::{self, ToolFailure};
 use super::tools_local_store::{PgToolStore, RedisClient, ToolEnv};
-use pidash_jobs::cloud_agent::agent::{
+use opendash_jobs::cloud_agent::agent::{
     ensure_ascii, run_agent, ToolCallOutcome, ToolKind, Toolset as AgentToolset, TurnAgentConfig,
     TurnAgentOutcome, DEFAULT_TIMEOUT_SECS,
 };
-use pidash_jobs::cloud_agent::history::{self, TurnMessage};
+use opendash_jobs::cloud_agent::history::{self, TurnMessage};
 
 /// The assistant's usage limits (`UsageLimits(request_limit=25,
 /// tool_calls_limit=20)`, `assistant/tasks.py:342`).
 ///
-/// Built from the constants in `pidash_jobs::assistant::run_turn` so the
+/// Built from the constants in `opendash_jobs::assistant::run_turn` so the
 /// drive and the live run cannot drift apart. Lives here (not on the
 /// engine) so the cloud agent module imports nothing from the
 /// assistant (agent naming convention P2).
@@ -137,7 +137,7 @@ struct MessageRow {
 }
 
 fn sea_err(error: DbErr) -> SeamError {
-    db_error(pidash_db::orm_tx::into_sqlx(error))
+    db_error(opendash_db::orm_tx::into_sqlx(error))
 }
 
 /// The turn's last `assistant` row (`_mark_cut_off`, `tasks.py:518-520`):
@@ -148,8 +148,8 @@ pub const LAST_ASSISTANT_ROW_SQL: &str = "SELECT id, seq, payload, display_conte
 
 /// Flag the row's payload (`message.save(update_fields=["payload"])`,
 /// `tasks.py:523-524`). Re-exported for the OVL-09 overlay via
-/// `pidash_sdk::assistant`; the SQL lives in `domain::assistant`.
-pub use pidash_services::domain::assistant::MESSAGE_PAYLOAD_SAVE_SQL as MARK_CUT_OFF_SQL;
+/// `opendash_sdk::assistant`; the SQL lives in `domain::assistant`.
+pub use opendash_services::domain::assistant::MESSAGE_PAYLOAD_SAVE_SQL as MARK_CUT_OFF_SQL;
 
 /// [`LAST_ASSISTANT_ROW_SQL`] row: id, seq, payload, display_content,
 /// status, created_at, completed_at.
@@ -680,9 +680,9 @@ pub async fn append_event(
     let mut tx = pool.begin().await.map_err(db_error)?;
     let locked = assistant_thread::Entity::find_by_id(thread_id)
         .lock_exclusive()
-        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+        .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
         .await
-        .map_err(|e| db_error(pidash_db::orm_tx::into_sqlx(e)))?;
+        .map_err(|e| db_error(opendash_db::orm_tx::into_sqlx(e)))?;
     if locked.is_none() {
         return Err(SeamError(
             "AssistantThread matching query does not exist.".to_owned(),
@@ -693,13 +693,13 @@ pub async fn append_event(
         .column_as(assistant_event::Column::Seq.max(), "m")
         .filter(assistant_event::Column::ThreadId.eq(thread_id))
         .into_tuple()
-        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+        .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
         .await
-        .map_err(|e| db_error(pidash_db::orm_tx::into_sqlx(e)))?;
+        .map_err(|e| db_error(opendash_db::orm_tx::into_sqlx(e)))?;
     let seq = max.flatten().unwrap_or(0) + 1;
-    pidash_services::domain::assistant::append_event(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
-        &pidash_services::domain::assistant::NewEvent {
+    opendash_services::domain::assistant::append_event(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_services::domain::assistant::NewEvent {
             thread_id,
             turn_id,
             seq,
@@ -738,7 +738,7 @@ pub async fn publish_event(
         .filter(assistant_event::Column::ThreadId.eq(thread_id))
         .filter(assistant_event::Column::Seq.eq(seq))
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(id) => id,
@@ -752,7 +752,7 @@ pub async fn publish_event(
     };
     let thread = thread_id.to_string();
     let message = message_id.map(|id| id.to_string());
-    let payload_json = pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(payload);
+    let payload_json = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(payload);
     let created_at = render_stamp(now);
     let frame = events::serialize_event_json(&events::EventParts {
         id: event_id,
@@ -791,9 +791,9 @@ pub async fn create_message(
     let mut tx = pool.begin().await.map_err(db_error)?;
     let locked = assistant_thread::Entity::find_by_id(thread_id)
         .lock_exclusive()
-        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+        .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
         .await
-        .map_err(|e| db_error(pidash_db::orm_tx::into_sqlx(e)))?;
+        .map_err(|e| db_error(opendash_db::orm_tx::into_sqlx(e)))?;
     if locked.is_none() {
         return Err(SeamError(
             "AssistantThread matching query does not exist.".to_owned(),
@@ -804,13 +804,13 @@ pub async fn create_message(
         .column_as(assistant_message::Column::Seq.max(), "m")
         .filter(assistant_message::Column::ThreadId.eq(thread_id))
         .into_tuple()
-        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+        .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
         .await
-        .map_err(|e| db_error(pidash_db::orm_tx::into_sqlx(e)))?;
+        .map_err(|e| db_error(opendash_db::orm_tx::into_sqlx(e)))?;
     let seq = max.flatten().unwrap_or(0) + 1;
-    pidash_services::domain::assistant::create_message_row(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
-        &pidash_services::domain::assistant::NewMessage {
+    opendash_services::domain::assistant::create_message_row(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_services::domain::assistant::NewMessage {
             id: message_id,
             thread_id,
             turn_id,
@@ -1199,7 +1199,7 @@ impl TurnSeam for LiveTurnSeam {
     /// `_load_context` (`tasks.py:73-96`): the turn with its thread,
     /// workspace and user message; `None` unless QUEUED/RUNNING.
     async fn load_context(&self, turn_id: Uuid) -> Result<Option<TurnContext>, SeamError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = assistant_turn::Entity::find()
             .select_only()
             .columns([
@@ -1309,7 +1309,7 @@ impl TurnSeam for LiveTurnSeam {
     /// `_mark_running` (`tasks.py:99-107`): atomic claim plus the
     /// `turn_started` event.
     async fn mark_running(&self, ctx: &TurnContext) -> Result<bool, SeamError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let updated = assistant_turn::Entity::update_many()
             .col_expr(
                 assistant_turn::Column::Status,
@@ -1365,7 +1365,7 @@ impl TurnSeam for LiveTurnSeam {
     /// execution-time SSRF re-check, the cached decrypt and the lane
     /// selection; the resolved lane is kept for `open_stream`.
     async fn resolve_model(&self, ctx: &TurnContext) -> Result<String, ModelError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = assistant_user_llm_config::Entity::find()
             .select_only()
             .columns([
@@ -1590,7 +1590,7 @@ impl TurnSeam for LiveTurnSeam {
             self.settings.assistant.history_max_turns,
             self.settings.assistant.loop_history_max_turns,
         );
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let status = events::HISTORY_STATUS.as_str();
         let blobs: Vec<Value> = match assistant_turn::Entity::find()
             .select_only()
@@ -1864,8 +1864,8 @@ impl TurnSeam for LiveTurnSeam {
         status: &'static str,
     ) -> Result<(), SeamError> {
         let now = Utc::now();
-        pidash_services::domain::assistant::finalize_message(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::assistant::finalize_message(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             message_id,
             text,
             status,
@@ -1877,7 +1877,7 @@ impl TurnSeam for LiveTurnSeam {
         // the row is gone (`tasks.py:147`), before the completed check —
         // so the re-read below is the vanish check on both arms, not just
         // the envelope read.
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = assistant_message::Entity::find()
             .select_only()
             .columns([
@@ -1954,7 +1954,7 @@ impl TurnSeam for LiveTurnSeam {
     /// as cut off — `payload.truncated` on the row, then the envelope
     /// re-sent as a second `message_completed` for clients to merge.
     async fn mark_cut_off(&self, ctx: &TurnContext) -> Result<(), SeamError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = assistant_message::Entity::find()
             .select_only()
             .columns([
@@ -1979,8 +1979,8 @@ impl TurnSeam for LiveTurnSeam {
         let mut flagged = row.payload.as_object().cloned().unwrap_or_default();
         flagged.insert("truncated".to_owned(), Value::Bool(true));
         let merged = Value::Object(flagged);
-        pidash_services::domain::assistant::save_message_payload(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::assistant::save_message_payload(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             row.id,
             &merged,
         )
@@ -2012,11 +2012,11 @@ impl TurnSeam for LiveTurnSeam {
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         assistant_turn::Entity::find_by_id(ctx.turn_id)
             .lock_exclusive()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
-        let won = pidash_services::domain::assistant::complete_turn(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        let won = opendash_services::domain::assistant::complete_turn(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
             &model_messages,
             &usage,
@@ -2038,7 +2038,7 @@ impl TurnSeam for LiveTurnSeam {
             )
             .filter(assistant_thread::Column::Id.eq(ctx.thread_id))
             .filter(assistant_thread::Column::ActiveTurnId.eq(Some(ctx.turn_id)))
-            .exec(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .exec(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
         tx.commit().await.map_err(db_error)?;
@@ -2058,8 +2058,8 @@ impl TurnSeam for LiveTurnSeam {
             Utc::now(),
         )
         .await?;
-        pidash_services::domain::assistant::prune_turn_deltas(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::assistant::prune_turn_deltas(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             ctx.turn_id,
         )
         .await
@@ -2088,11 +2088,11 @@ impl TurnSeam for LiveTurnSeam {
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         assistant_turn::Entity::find_by_id(ctx.turn_id)
             .lock_exclusive()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
-        let won = pidash_services::domain::assistant::fail_turn(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        let won = opendash_services::domain::assistant::fail_turn(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
             row_code,
             row_detail,
@@ -2105,8 +2105,8 @@ impl TurnSeam for LiveTurnSeam {
             // never writes a second terminal event.
             return Ok(());
         }
-        pidash_services::domain::assistant::finalize_open_messages(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::assistant::finalize_open_messages(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
             rt::MSG_FAILED,
         )
@@ -2119,7 +2119,7 @@ impl TurnSeam for LiveTurnSeam {
             )
             .filter(assistant_thread::Column::Id.eq(ctx.thread_id))
             .filter(assistant_thread::Column::ActiveTurnId.eq(Some(ctx.turn_id)))
-            .exec(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .exec(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
         tx.commit().await.map_err(db_error)?;
@@ -2154,8 +2154,8 @@ impl TurnSeam for LiveTurnSeam {
             now,
         )
         .await?;
-        pidash_services::domain::assistant::prune_turn_deltas(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::assistant::prune_turn_deltas(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             ctx.turn_id,
         )
         .await
@@ -2168,7 +2168,7 @@ impl TurnSeam for LiveTurnSeam {
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         assistant_turn::Entity::find_by_id(ctx.turn_id)
             .lock_exclusive()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
         let won = assistant_turn::Entity::update_many()
@@ -2182,7 +2182,7 @@ impl TurnSeam for LiveTurnSeam {
             )
             .filter(assistant_turn::Column::Id.eq(ctx.turn_id))
             .filter(assistant_turn::Column::Status.eq(rt::TURN_RUNNING))
-            .exec(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .exec(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
         if won.rows_affected == 0 {
@@ -2191,8 +2191,8 @@ impl TurnSeam for LiveTurnSeam {
             // never writes a second terminal event.
             return Ok(());
         }
-        pidash_services::domain::assistant::finalize_open_messages(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::assistant::finalize_open_messages(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
             rt::MSG_CANCELLED,
         )
@@ -2205,7 +2205,7 @@ impl TurnSeam for LiveTurnSeam {
             )
             .filter(assistant_thread::Column::Id.eq(ctx.thread_id))
             .filter(assistant_thread::Column::ActiveTurnId.eq(Some(ctx.turn_id)))
-            .exec(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .exec(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(sea_err)?;
         tx.commit().await.map_err(db_error)?;
@@ -2219,8 +2219,8 @@ impl TurnSeam for LiveTurnSeam {
             Utc::now(),
         )
         .await?;
-        pidash_services::domain::assistant::prune_turn_deltas(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::assistant::prune_turn_deltas(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             ctx.turn_id,
         )
         .await
@@ -2241,7 +2241,7 @@ impl TurnSeam for LiveTurnSeam {
         body_detail: &str,
         model_name: &str,
     ) -> Result<Option<(String, String)>, SeamError> {
-        use pidash_jobs::assistant::{classify_provider_error, BYOK};
+        use opendash_jobs::assistant::{classify_provider_error, BYOK};
         let model = if model_name.is_empty() {
             let runs = self
                 .runs

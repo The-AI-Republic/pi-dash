@@ -288,6 +288,103 @@ class CodeOutputTest(SyntheticRepo):
         head = self.commit_head()
         self.assertEqual(self.run_guard(head, body="rename-phase: code"), 1)
 
+    def test_rustfmt_reformatting_passes_code_output_check(self):
+        (self.repo / "tools" / "rename" / "code-map.toml").write_text(
+            MAP + '\n[crate_imports]\n"pidash_db" = "opendash_db"\n')
+        src_dir = self.repo / "rust-api" / "crates" / "api" / "src"
+        src_dir.mkdir(parents=True)
+        (src_dir / "lib.rs").write_text(
+            "use openssl::sha;\n"
+            "use pidash_db::{b, a};\n"
+            "pub fn f(x: usize) -> usize { pidash_db::call(x) }\n"
+        )
+        self.base = self.commit_head()
+        # Simulate rename.py + cargo fmt (reordered imports, wrapped lines,
+        # trailing comma).
+        (src_dir / "lib.rs").write_text(
+            "use opendash_db::{a, b};\n"
+            "use openssl::sha;\n"
+            "pub fn f(\n"
+            "    x: usize,\n"
+            ") -> usize {\n"
+            "    opendash_db::call(\n"
+            "        x,\n"
+            "    )\n"
+            "}\n"
+        )
+        head = self.commit_head()
+        self.assertEqual(
+            self.run_guard(head, body="rename-phase: code\n"), 0)
+
+    def test_rust_hand_edit_beyond_rustfmt_fails_code_output_check(self):
+        (self.repo / "tools" / "rename" / "code-map.toml").write_text(
+            MAP + '\n[crate_imports]\n"pidash_db" = "opendash_db"\n')
+        src_dir = self.repo / "rust-api" / "crates" / "api" / "src"
+        src_dir.mkdir(parents=True)
+        (src_dir / "lib.rs").write_text(
+            'pub fn f() -> &\'static str { let _ = pidash_db::ok(); "wire" }\n'
+        )
+        self.base = self.commit_head()
+        (src_dir / "lib.rs").write_text(
+            'pub fn f() -> &\'static str { let _ = opendash_db::ok(); "edited" }\n'
+        )
+        head = self.commit_head()
+        self.assertEqual(
+            self.run_guard(head, body="rename-phase: code\n"), 1)
+
+
+class RustfmtEquivalentTest(unittest.TestCase):
+    def test_reordered_use_and_wrapping_equivalent(self):
+        a = (b"// keep comment\n"
+             b"use openssl::a;\n"
+             b"use opendash_db::{y, x};\n"
+             b"fn f(a: i32, b: i32) { g(a, b) }\n")
+        b = (b"  // keep comment\n"
+             b"use opendash_db::{x, y};\n"
+             b"use openssl::a;\n"
+             b"fn f(\n    a: i32,\n    b: i32,\n) {\n    g(a, b,)\n}\n")
+        self.assertTrue(guard.rustfmt_equivalent(a, b))
+
+    def test_changed_string_not_equivalent(self):
+        self.assertFalse(guard.rustfmt_equivalent(
+            b'const X: &str = "a";\n', b'const X: &str = "b";\n'))
+
+    def test_changed_comment_not_equivalent(self):
+        self.assertFalse(guard.rustfmt_equivalent(
+            b"// old\nfn f() {}\n", b"// new\nfn f() {}\n"))
+
+    def test_reordered_statements_not_equivalent(self):
+        self.assertFalse(guard.rustfmt_equivalent(
+            b"fn f() { a(); b(); }\n", b"fn f() { b(); a(); }\n"))
+
+    def test_generic_trailing_comma_and_arm_block_equivalent(self):
+        a = (
+            b"fn f() -> Result<Vec<String>, MyErr> {\n"
+            b"    let x = items.map(|s| s.trim());\n"
+            b"    match x {\n"
+            b"        Some(v) => Some(v),\n"
+            b"        None => None,\n"
+            b"    }\n"
+            b"}\n"
+        )
+        b = (
+            b"fn f() -> Result<\n"
+            b"    Vec<String>,\n"
+            b"    MyErr,\n"
+            b"> {\n"
+            b"    let x = items.map(|s| {\n"
+            b"        s.trim()\n"
+            b"    });\n"
+            b"    match x {\n"
+            b"        Some(v) => {\n"
+            b"            Some(v)\n"
+            b"        }\n"
+            b"        None => None,\n"
+            b"    }\n"
+            b"}\n"
+        )
+        self.assertTrue(guard.rustfmt_equivalent(a, b))
+
 
 class JobIdParseTest(unittest.TestCase):
     def test_basic(self):

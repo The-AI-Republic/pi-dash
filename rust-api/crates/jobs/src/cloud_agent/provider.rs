@@ -24,11 +24,11 @@ pub const ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com";
 
 /// Stainless retry contract (`openai/_constants.py:10-14`, identical
 /// in `anthropic/_constants.py`): the canonical
-/// [`pidash_services::assistant::retry`] policy (OVL-07 moved the
+/// [`opendash_services::assistant::retry`] policy (OVL-07 moved the
 /// former private copy there; the turn streaming loop shares it).
-pub use pidash_services::assistant::retry::MAX_RETRIES;
+pub use opendash_services::assistant::retry::MAX_RETRIES;
 
-/// A provider lane: the [`ModelRef`][pidash_services::assistant::llm::ModelRef]
+/// A provider lane: the [`ModelRef`][opendash_services::assistant::llm::ModelRef]
 /// branch plus the creator's decrypted key.
 #[derive(Debug, Clone)]
 pub enum Lane {
@@ -96,8 +96,8 @@ impl Lane {
 
 /// Build the lane for a resolved model plus its decrypted key
 /// (`build_model`, `llm.py:93-111`).
-pub fn lane_for(model: &pidash_services::assistant::llm::ModelRef, api_key: &str) -> Lane {
-    use pidash_services::assistant::llm::ModelRef;
+pub fn lane_for(model: &opendash_services::assistant::llm::ModelRef, api_key: &str) -> Lane {
+    use opendash_services::assistant::llm::ModelRef;
     match model {
         ModelRef::Anthropic { model } => Lane::Anthropic {
             model: model.clone(),

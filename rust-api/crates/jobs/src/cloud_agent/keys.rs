@@ -4,7 +4,7 @@
 //! plus `crypto.decrypt` under the configured backend, served from a
 //! short-lived in-process TTL+LRU cache. Two notes on the composition:
 //!
-//! * The ported [`KeyCache`][pidash_services::assistant::llm::KeyCache]
+//! * The ported [`KeyCache`][opendash_services::assistant::llm::KeyCache]
 //!   takes an infallible decrypt closure, so a KMS failure would cache
 //!   the fallback and serve it on later hits — Python retries the
 //!   decrypt instead. [`FallibleKeyCache`] below mirrors the port's
@@ -23,8 +23,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pidash_services::assistant::crypto::{decrypt, CryptoConfig, CryptoError, KmsTransport};
-use pidash_types::assistant::AssistantError;
+use opendash_services::assistant::crypto::{decrypt, CryptoConfig, CryptoError, KmsTransport};
+use opendash_types::assistant::AssistantError;
 
 /// `get_decrypted_api_key` failure: the `code` override plus the
 /// message, exactly as `tasks.py:206` reads them off the raised
@@ -248,7 +248,7 @@ impl Clone for KeyResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::assistant::crypto::KmsTransportError;
+    use opendash_services::assistant::crypto::KmsTransportError;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// `FernetBackend` needs no KMS: any transport works, this one panics

@@ -26,8 +26,8 @@
 //! gates from [`super::gates`] over the F-06 kernel.
 //!
 //! Layering: every statement below is built with the sea-query builder
-//! over the [`pidash_db::entity`] tables and executed through
-//! [`pidash_db::pool::sea_orm_connection`], decoded by name into
+//! over the [`opendash_db::entity`] tables and executed through
+//! [`opendash_db::pool::sea_orm_connection`], decoded by name into
 //! `FromQueryResult` rows. The QRY-D builders in
 //! `services::app_workspace::queries_extras` document the ported
 //! predicates; the predicates below spell the same conditions with
@@ -92,17 +92,17 @@ use chrono_tz::Tz;
 use crate::app_issues::Denial;
 use crate::app_workspace::gates;
 use crate::state::AppState;
-use pidash_compat::datetime::render_datetime_in;
-use pidash_compat::response::json_response;
-use pidash_db::entity::{
+use opendash_compat::datetime::render_datetime_in;
+use opendash_compat::response::json_response;
+use opendash_db::entity::{
     cycle_issues, cycles, estimate_points, estimates, issues, labels, module_issues, modules,
     project_members, projects, states, users, workspace_members, workspaces,
 };
-use pidash_services::app_project::ser_shared::{
+use opendash_services::app_project::ser_shared::{
     workspace_estimate_to_representation, EstimatePointRow as SharedEstimatePointRow,
     WorkspaceEstimateRow as SharedWorkspaceEstimateRow,
 };
-use pidash_services::app_workspace::queries_extras as qx;
+use opendash_services::app_workspace::queries_extras as qx;
 use sea_orm::{ColumnTrait, ConnectionTrait, DbBackend, FromQueryResult};
 use sea_query::{
     Alias, BinOper, CaseStatement, Condition, Expr, Func, IntoIden, JoinType, Order, Query,
@@ -275,7 +275,7 @@ async fn actor_timezone(
     pool: &sqlx::PgPool,
     user_id: &uuid::Uuid,
 ) -> Result<chrono_tz::Tz, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut stmt = Query::select();
     stmt.column(users::Column::UserTimezone)
         .from(users::Entity)
@@ -293,7 +293,7 @@ async fn fetch_workspace_role(
     slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<Option<i16>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut stmt = Query::select();
     stmt.column((a("wm"), workspace_members::Column::Role))
         .from_as(workspace_members::Entity, a("wm"))
@@ -324,8 +324,8 @@ async fn check_class_gate(
     slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<Option<Response>, Denial> {
-    use pidash_auth::permissions::workspace::WorkspaceFacts;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+    use opendash_auth::permissions::workspace::WorkspaceFacts;
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
     let deny = || {
         Response::builder()
             .status(StatusCode::FORBIDDEN)
@@ -335,7 +335,7 @@ async fn check_class_gate(
     };
     let role = fetch_workspace_role(pool, slug, user_id).await?;
     let facts = WorkspaceFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         has_admin_or_member_role: role
             .map(|role| i32::from(role) == ROLE_ADMIN || i32::from(role) == ROLE_MEMBER)
@@ -476,7 +476,7 @@ async fn labels_list(
     {
         return Ok(denied);
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let rows = query_built::<LabelListRow>(&db, &labels_stmt(&slug, user_id)).await?;
     let mut body = String::from("[");
     for (index, row) in rows.iter().enumerate() {
@@ -589,7 +589,7 @@ async fn states_list(
     {
         return Ok(denied);
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let rows = query_built::<StateListRow>(&db, &states_stmt(&slug, user_id)).await?;
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for row in &rows {
@@ -780,7 +780,7 @@ async fn estimates_list(
         return Ok(denied);
     }
     let timezone = actor_timezone(&pool, &user_id).await?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let ids: Vec<uuid::Uuid> = query_built::<EstimateIdRow>(&db, &estimate_ids_stmt(&slug))
         .await?
         .into_iter()
@@ -1080,7 +1080,7 @@ async fn cycles_list(
         return Ok(denied);
     }
     let timezone = actor_timezone(&pool, &user_id).await?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let rows = query_built::<CycleListRow>(&db, &cycles_stmt(&slug)).await?;
     let mut body = String::from("[");
     for (index, row) in rows.iter().enumerate() {
@@ -1308,7 +1308,7 @@ async fn modules_list(
         return Ok(denied);
     }
     let timezone = actor_timezone(&pool, &user_id).await?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let rows = query_built::<ModuleListRow>(&db, &modules_stmt(&slug)).await?;
     let mut body = String::from("[");
     for (index, row) in rows.iter().enumerate() {
@@ -1488,7 +1488,7 @@ mod tests {
     /// the per-group math is the QRY-D builder (1/3 + 2/3 pinned).
     #[test]
     fn state_keys_order_math_and_row() {
-        use pidash_services::app_project::ser_workflow::STATE_FIELDS;
+        use opendash_services::app_project::ser_workflow::STATE_FIELDS;
         assert_eq!(
             STATE_FIELDS,
             [
@@ -1534,7 +1534,7 @@ mod tests {
     /// the wire consts, datetimes arrive pre-rendered.
     #[test]
     fn estimate_wire_order_through_merged_shape() {
-        use pidash_services::app_project::ser_shared::{
+        use opendash_services::app_project::ser_shared::{
             ESTIMATE_POINT_WIRE_FIELDS, WORKSPACE_ESTIMATE_WIRE_FIELDS,
         };
         let point = SharedEstimatePointRow {
@@ -1593,7 +1593,7 @@ mod tests {
     /// `SkipField`s, in `Meta.fields` order.
     #[test]
     fn cycle_keys_and_row() {
-        use pidash_services::app_cycles::shape::CYCLE_SERIALIZER_FIELDS;
+        use opendash_services::app_cycles::shape::CYCLE_SERIALIZER_FIELDS;
         let kept: Vec<&str> = CYCLE_SERIALIZER_FIELDS
             .iter()
             .filter(|key| **key != "is_favorite" && **key != "status")
@@ -1633,7 +1633,7 @@ mod tests {
     /// `YYYY-MM-DD`; datetimes shift into the actor zone.
     #[test]
     fn module_keys_and_row() {
-        use pidash_services::app_modules::shape::MODULE_LIST_FIELD_ORDER;
+        use opendash_services::app_modules::shape::MODULE_LIST_FIELD_ORDER;
         let kept: Vec<&str> = MODULE_LIST_FIELD_ORDER
             .iter()
             .filter(|key| {
@@ -1831,7 +1831,7 @@ mod tests {
         create_lists_tables(&pool).await;
         seed_lists(&pool).await;
         let user = uuid::Uuid::parse_str("10000000-0000-0000-0000-0000000000bb").unwrap();
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
 
         // Labels: newest first, soft-deleted out.
         let rows = query_built::<LabelListRow>(&db, &labels_stmt("acme", user))

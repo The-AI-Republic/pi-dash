@@ -19,14 +19,14 @@
 //! project-create handlers call this same copy.
 //!
 //! The fallible core lives in
-//! [`pidash_db::runner_runs::pod`](pidash_db::runner_runs::pod)
+//! [`opendash_db::runner_runs::pod`](opendash_db::runner_runs::pod)
 //! (PIDASHCONV-1297) so the worker seed path — which cannot depend on
 //! the api crate — calls the same SQL; this module keeps the
 //! swallow-and-log receiver shape and re-exports the shared items.
 
 use sqlx::PgPool;
 
-pub use pidash_db::runner_runs::pod::{
+pub use opendash_db::runner_runs::pod::{
     default_pod_name, ensure_default_pod, insert_default_pod_sql, pod_created_by,
     pod_exists_for_project_sql, NewProject, DEFAULT_POD_DESCRIPTION,
 };

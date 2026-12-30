@@ -38,7 +38,7 @@
 //!   verification, inactive users anonymous) plus DRF `SessionAuthentication`
 //!   plus `InstanceAdminPermission.has_permission`
 //!   (`permissions/instance.py:12-18`) through the auth-layer domain gate
-//!   (`pidash_auth::license`, read-only).
+//!   (`opendash_auth::license`, read-only).
 //! - [`owned`]: route registration is the cutover granularity (same rule as
 //!   the D-26 `app_issues` family): the owned method serves from Rust,
 //!   every other method proxies so Django's 405-after-auth and metadata
@@ -53,22 +53,22 @@ use axum::Router;
 use chrono_tz::Tz;
 
 use crate::state::AppState;
-pub use pidash_compat::response::{json_ok_value as json_response, SERVER_ERROR_BODY};
-use pidash_db::entity::{instance_admins, instances, users};
-use pidash_db::pool::sea_orm_connection;
+pub use opendash_compat::response::{json_ok_value as json_response, SERVER_ERROR_BODY};
+use opendash_db::entity::{instance_admins, instances, users};
+use opendash_db::pool::sea_orm_connection;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 /// `BACKEND_SESSION_KEY` value Django accepts here: `AUTHENTICATION_BACKENDS`
 /// is exactly `(ModelBackend,)` (`settings/common.py:125`).
 pub const MODEL_BACKEND: &str = "django.contrib.auth.backends.ModelBackend";
 
-pub(crate) use pidash_compat::http::verify_session_hash;
+pub(crate) use opendash_compat::http::verify_session_hash;
 /// Salt for `user.get_session_auth_hash()`, re-exported from its
-/// canonical home (`pidash_compat::http`, OVL-04 part 6) so this public
+/// canonical home (`opendash_compat::http`, OVL-04 part 6) so this public
 /// path — and `pidash-sdk::compat`, which re-exports it until part 8
 /// repoints at the canonical home — keeps resolving.
-pub use pidash_compat::http::SESSION_AUTH_HASH_SALT;
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::SESSION_AUTH_HASH_SALT;
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
 /// Exact bytes of the DRF `NotAuthenticated` denial: anonymous on a guarded
 /// endpoint (`request.successful_authenticator` is `None`, so
@@ -348,7 +348,7 @@ pub async fn require_admin(
         .filter(instance_admins::Column::InstanceId.eq(instance_id))
         .filter(
             instance_admins::Column::Role
-                .gte(pidash_db::license::queries::ADMIN_PERMISSION_ROLE_GTE),
+                .gte(opendash_db::license::queries::ADMIN_PERMISSION_ROLE_GTE),
         )
         .filter(instance_admins::Column::UserId.eq(actor.id))
         .order_by_desc(instance_admins::Column::CreatedAt)
@@ -356,8 +356,8 @@ pub async fn require_admin(
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
-    let allows = pidash_auth::license::permissions::instance_admin_allows(
-        &pidash_auth::license::permissions::InstanceAdminFacts {
+    let allows = opendash_auth::license::permissions::instance_admin_allows(
+        &opendash_auth::license::permissions::InstanceAdminFacts {
             authenticated: true,
             instance_present: true,
             has_admin_row: admin.is_some(),

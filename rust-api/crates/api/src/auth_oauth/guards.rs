@@ -23,7 +23,7 @@
 //! (PIDASHCONV-327, AUTHOAUTH-F6/F7/F8).
 //!
 //! Error-dict rendering (`adapter/error.py:77-92`, `get_error_dict`) is
-//! already ported as `pidash_services::auth_oauth::error` (PIDASHCONV-325,
+//! already ported as `opendash_services::auth_oauth::error` (PIDASHCONV-325,
 //! AUTHOAUTH-F5) and is referenced here, not redefined.
 //!
 //! # Throttle semantics
@@ -32,7 +32,7 @@
 //! (`device.py:132-138`): per-IP, and — like every `AnonRateThrottle` —
 //! only unauthenticated callers are counted. The counter math itself is
 //! DRF's `SimpleRateThrottle`, already ported as
-//! `pidash_services::auth_session::guards` (D-16); handlers drive it with
+//! `opendash_services::auth_session::guards` (D-16); handlers drive it with
 //! [`DEVICE_START_THROTTLE_SCOPE`], [`DEVICE_START_THROTTLE_RATE_STR`],
 //! and [`device_start_cache_key`]. Nothing here duplicates that kernel.
 
@@ -63,7 +63,7 @@ pub const DEVICE_START_THROTTLE_RATE_STR: &str = "20/minute";
 /// Parse [`DEVICE_START_THROTTLE_RATE_STR`] into `(requests, seconds)`
 /// via the shared DRF `parse_rate` kernel: `(20, 60)`.
 pub fn device_start_throttle_rate() -> Option<(u32, u64)> {
-    pidash_services::auth_session::guards::parse_rate(Some(DEVICE_START_THROTTLE_RATE_STR))
+    opendash_services::auth_session::guards::parse_rate(Some(DEVICE_START_THROTTLE_RATE_STR))
 }
 
 /// `AnonRateThrottle` cache key for `device/start/`
@@ -71,7 +71,7 @@ pub fn device_start_throttle_rate() -> Option<(u32, u64)> {
 /// who are never throttled — mirrors `device.py:132-138` over DRF
 /// `throttling.py:173-180`.
 pub fn device_start_cache_key(authenticated: bool, ident: &str) -> Option<String> {
-    pidash_services::auth_session::guards::anon_cache_key(
+    opendash_services::auth_session::guards::anon_cache_key(
         DEVICE_START_THROTTLE_SCOPE,
         authenticated,
         ident,
@@ -226,7 +226,7 @@ impl OauthProvider {
     /// `*_NOT_CONFIGURED` error name for this provider
     /// (`adapter/error.py:43-47`), via the shared services kernel.
     pub fn not_configured_name(self) -> Option<&'static str> {
-        pidash_services::auth_oauth::error::not_configured_name(match self {
+        opendash_services::auth_oauth::error::not_configured_name(match self {
             OauthProvider::Google => "google",
             OauthProvider::Github => "github",
             OauthProvider::Gitlab => "gitlab",

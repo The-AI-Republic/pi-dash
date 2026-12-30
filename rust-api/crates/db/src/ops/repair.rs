@@ -8,7 +8,7 @@
 //! `01a93e17216faea7bfc156b0f864cbbe420d1c52`):
 //! batch SQL, the advisory-lock key, the renumber rule, and the
 //! version-sync payload shape. Decision logic (which branch, which
-//! message) lives in `pidash_services::ops::repair`; prompts, printing,
+//! message) lives in `opendash_services::ops::repair`; prompts, printing,
 //! exit codes and the Celery publish live in the binary's `ops::repair`.
 //! Every executor is SeaORM over `sea_orm_connection(pool)` (or `TxConn`
 //! inside the renumber transaction) with `sqlx::Error` signatures kept
@@ -447,7 +447,7 @@ fn project_sequences_query(project_id: &Uuid) -> Select<issue_sequences::Entity>
         .order_by_desc(issue_sequences::Column::CreatedAt)
 }
 
-// NOTE: the repair writes moved to `pidash_services::domain`
+// NOTE: the repair writes moved to `opendash_services::domain`
 // (PIDASHCONV-1630) — covered tables write only from domain/ per
 // design D7. `LINK_COMMENT_SQL`, `descriptions_insert_sql` and
 // `apply_copy_batch` live in `domain::comments`;
@@ -562,7 +562,7 @@ impl FixTx<'_> {
     }
 
     /// The transaction's connection for the domain-owned write
-    /// (`pidash_services::domain::issues::apply_fix_plan`, the two
+    /// (`opendash_services::domain::issues::apply_fix_plan`, the two
     /// `bulk_update`s `:90-91`); the driver commits afterwards. Split
     /// from `commit_plan` (PIDASHCONV-1630): covered-table SQL lives in
     /// domain/, and this crate cannot depend on it.

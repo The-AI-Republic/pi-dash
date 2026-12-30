@@ -39,7 +39,7 @@
 //! `null`; `data` / `message` (`JSONField(null=True)`) splice raw;
 //! datetimes cross this boundary already rendered as DRF `iso-8601`
 //! strings (`+00:00` rewritten to `Z`, microseconds only when nonzero) —
-//! formatting owns to the DB edge (`pidash_api::serializer::render_datetime`),
+//! formatting owns to the DB edge (`opendash_api::serializer::render_datetime`),
 //! exactly like the space lite serializers. These models have no `Decimal`
 //! columns, so no decimal rendering applies.
 //!

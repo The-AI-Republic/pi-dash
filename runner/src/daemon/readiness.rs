@@ -21,7 +21,7 @@
 
 use chrono::{DateTime, Duration, Utc};
 
-use pidash_ipc::dto::{Check, ReadinessReport, ReadinessState};
+use opendash_ipc::dto::{Check, ReadinessReport, ReadinessState};
 
 use crate::config::file;
 use crate::config::schema::{Config, RunnerConfig};

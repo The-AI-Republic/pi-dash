@@ -4,7 +4,7 @@
 //!
 //! * Cancel signal (`assistant/views/messages.py:125`, `threads.py:107`):
 //!   `SET assistant:cancel:<turn_id> "1" EX 600`, every failure swallowed.
-//!   Key builder: [`pidash_jobs::assistant::cancel_key`].
+//!   Key builder: [`opendash_jobs::assistant::cancel_key`].
 //! * Message-POST throttle cache (`messages.py:39-42`, decision ported in
 //!   `pidash-api`'s `assistant::throttles`): DRF sliding-window history at
 //!   `throttle_assistant_message_<user_pk>` with a 3600s timeout.
@@ -384,7 +384,7 @@ mod tests {
     fn cancel_command_spec_pins_key_value_and_expiry() {
         // Same contract `pidash-api`'s `assistant::redis::cancel_set_command`
         // pins (`SET assistant:cancel:<turn_id> "1" EX 600`, key built by
-        // `pidash_jobs::assistant::cancel_key`, which this crate cannot name
+        // `opendash_jobs::assistant::cancel_key`, which this crate cannot name
         // without an import cycle): the transport sends exactly these three.
         let turn: uuid::Uuid = "db68f428-df63-4de8-b060-2d4038a5b1f4"
             .parse()

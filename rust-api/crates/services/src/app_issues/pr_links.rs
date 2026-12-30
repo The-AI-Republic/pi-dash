@@ -68,7 +68,7 @@
 //!   (`db/mixins.py:72-78`); the detach outcome carries those enqueues
 //!   as data ([`TaskEnqueue`]) for the executing layer. The task string
 //!   is pinned by value against
-//!   `pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK` (this crate
+//!   `opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK` (this crate
 //!   cannot import `pidash-jobs`).
 //!
 //! # Ported quirks (translate, don't redesign)
@@ -202,7 +202,7 @@ pub const REVIEW_LINK_SOFT_DELETE_SQL: &str = "UPDATE \"git_code_review_links\" 
 
 /// `soft_delete_related_objects` (`bgtasks/deletion_task.py:18`): full
 /// Celery name, plain `@shared_task`. Pinned by value against
-/// `pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK`.
+/// `opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK`.
 pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 // ---------------------------------------------------------------------------

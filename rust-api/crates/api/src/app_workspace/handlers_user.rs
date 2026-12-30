@@ -9,9 +9,9 @@
 //!
 //! Wiring only, no new logic: auth through
 //! [`crate::license::resolve_actor`] (Django-session `request.user`),
-//! shapes from `pidash_services::app_workspace::ser_user` (PIDASHCONV-603),
+//! shapes from `opendash_services::app_workspace::ser_user` (PIDASHCONV-603),
 //! SeaORM reads plus the covered-table saves in
-//! `pidash_services::domain::user_saves`, throttle specs + header
+//! `opendash_services::domain::user_saves`, throttle specs + header
 //! bytes from [`super::gates`] (PIDASHCONV-613), publishers from
 //! `...::tasks` (PIDASHCONV-614), `User.save()` semantics from
 //! `...::models_user::user` (PIDASHCONV-607). Fixture:
@@ -103,14 +103,14 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use std::net::SocketAddr;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     file_assets, instance_admins, instances, project_members as pm_entity, sessions, users,
     workspace_member_invites, workspace_members, workspaces,
 };
-use pidash_services::app_workspace::{models_user, queries_user, ser_extras, ser_user, tasks};
-use pidash_services::auth_session::{guards as throttle_kernel, shapes as auth_shapes};
-use pidash_services::domain::user_saves;
-use pidash_services::read::{self, AssetRow, ProfileRow};
+use opendash_services::app_workspace::{models_user, queries_user, ser_extras, ser_user, tasks};
+use opendash_services::auth_session::{guards as throttle_kernel, shapes as auth_shapes};
+use opendash_services::domain::user_saves;
+use opendash_services::read::{self, AssetRow, ProfileRow};
 use sea_orm::sea_query::{CaseStatement, Expr, ExprTrait, Func};
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
@@ -121,12 +121,12 @@ use super::gates;
 use crate::middleware::SessionHandle;
 use crate::paginator::py_float_str;
 use crate::state::AppState;
-use pidash_compat::db::is_integrity_error;
-use pidash_compat::py::{py_repr_string, py_strip};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_services::domain::identity;
-use pidash_services::domain::projects::members as project_members;
+use opendash_compat::db::is_integrity_error;
+use opendash_compat::py::{py_repr_string, py_strip};
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_services::domain::identity;
+use opendash_services::domain::projects::members as project_members;
 
 // ---------------------------------------------------------------------------
 // Exact bodies (F-W24-15 `errors`, byte-pinned in `tests` below)
@@ -401,7 +401,7 @@ impl From<users::Model> for UserRow {
 /// lookup is unscoped. A miss is [`Denial::ObjectNotFound`].
 async fn fetch_user(pool: &PgPool, user_id: uuid::Uuid) -> Result<UserRow, Denial> {
     let model = users::Entity::find_by_id(user_id)
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ObjectNotFound)?;
@@ -473,7 +473,7 @@ async fn render_asset_url(pool: &PgPool, asset: &AssetRow) -> Result<Option<Stri
             .column(workspaces::Column::Slug)
             .filter(workspaces::Column::Id.eq(workspace_id))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
             .map_err(|_| Denial::ServerError)?;
         Some(slug.ok_or(Denial::ObjectNotFound)?)
@@ -671,7 +671,7 @@ fn other_admin_exists_case(
 /// selected column, no `ORDER BY` (ported bug 4 — vacuous guard,
 /// every row collects). WHERE: member + active + manager scope.
 fn project_deactivate_scan_query(user_id: uuid::Uuid) -> Select<pm_entity::Entity> {
-    use pidash_db::entity::project_members as pm;
+    use opendash_db::entity::project_members as pm;
     let annotations = other_admin_exists_case(
         Expr::col((pm::Entity, pm::Column::IsActive)),
         Expr::col((pm::Entity, pm::Column::Role)),
@@ -1675,7 +1675,7 @@ async fn validate_asset_pk(
         .filter(file_assets::Column::Id.eq(id))
         .filter(file_assets::Column::DeletedAt.is_null())
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Err(PkOutcome::ServerError))?;
     if exists.is_none() {
@@ -2161,7 +2161,7 @@ impl Cache {
             .url
             .as_deref()
             .filter(|u| !u.is_empty())?;
-        pidash_db::redis::open_client(url)
+        opendash_db::redis::open_client(url)
             .ok()
             .map(|client| Self { client })
     }
@@ -2234,13 +2234,13 @@ async fn check_email_throttle(cache: Option<&Cache>, user_id: &uuid::Uuid) -> bo
 // ---------------------------------------------------------------------------
 
 async fn enqueue_emit(pool: &PgPool, task: &str, args: Vec<Value>) {
-    let message = pidash_jobs::TaskMessage::new(task, args, Map::new());
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, Map::new());
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }
@@ -2261,7 +2261,7 @@ async fn logout(pool: &PgPool, extension: &Option<Extension<SessionHandle>>) -> 
     if let Some(key) = key {
         sessions::Entity::delete_many()
             .filter(sessions::Column::SessionKey.eq(key))
-            .exec(&pidash_db::pool::sea_orm_connection(pool))
+            .exec(&opendash_db::pool::sea_orm_connection(pool))
             .await
             .map_err(|_| Denial::ServerError)?;
     }
@@ -2307,7 +2307,7 @@ async fn validate_new_email(
 async fn email_taken(pool: &PgPool, email: &str, user_id: uuid::Uuid) -> Result<bool, Denial> {
     let taken: Option<uuid::Uuid> = email_availability_query(email, user_id)
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(taken.is_some())
@@ -2449,7 +2449,7 @@ pub async fn me_settings(
         None => invite_query.filter(workspace_member_invites::Column::Email.is_null()),
     };
     let invites = match invite_query
-        .count(&pidash_db::pool::sea_orm_connection(pool))
+        .count(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(count) => count as i64,
@@ -2466,7 +2466,7 @@ pub async fn me_settings(
     if let Some(last_id) = profile.last_workspace_id {
         let member: Option<uuid::Uuid> = match last_workspace_exists_query(actor.id, last_id)
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
         {
             Ok(member) => member,
@@ -2476,7 +2476,7 @@ pub async fn me_settings(
             let workspace: Option<SettingsWorkspaceRow> =
                 match last_workspace_row_query(actor.id, Some(last_id), true)
                     .into_model::<SettingsWorkspaceRow>()
-                    .one(&pidash_db::pool::sea_orm_connection(pool))
+                    .one(&opendash_db::pool::sea_orm_connection(pool))
                     .await
                 {
                     Ok(workspace) => workspace,
@@ -2516,7 +2516,7 @@ pub async fn me_settings(
         let fallback: Option<SettingsWorkspaceRow> =
             match last_workspace_row_query(actor.id, None, false)
                 .into_model::<SettingsWorkspaceRow>()
-                .one(&pidash_db::pool::sea_orm_connection(pool))
+                .one(&opendash_db::pool::sea_orm_connection(pool))
                 .await
             {
                 Ok(fallback) => fallback,
@@ -2568,7 +2568,7 @@ pub async fn me_instance_admin(
     };
     let instance: Option<InstanceRow> = match instance_first_query()
         .into_model::<InstanceRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(instance) => instance,
@@ -2578,7 +2578,7 @@ pub async fn me_instance_admin(
     let admin: Option<uuid::Uuid> =
         match instance_admin_exists_query(actor.id, instance.map(|row| row.id))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
         {
             Ok(admin) => admin,
@@ -2685,7 +2685,8 @@ pub async fn me_partial_update(
         updated_at: now,
     };
     let update =
-        identity::save_me_profile(&pidash_db::pool::sea_orm_connection(pool), row.id, &save).await;
+        identity::save_me_profile(&opendash_db::pool::sea_orm_connection(pool), row.id, &save)
+            .await;
     if let Err(error) = update {
         return write_denial(error).into_response();
     }
@@ -2926,7 +2927,7 @@ pub async fn email_update(
         is_staff: derived.is_staff,
     };
     if let Err(error) = user_saves::save_email(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         actor.id,
         &derived.email,
         now,
@@ -3011,14 +3012,14 @@ fn password_salt() -> String {
 /// `auth_oauth`/`workspace_seed` precedent).
 fn encode_random_password() -> String {
     let raw = uuid::Uuid::new_v4().simple().to_string();
-    pidash_auth::password::hash_password(&raw, &password_salt(), 600_000)
+    opendash_auth::password::hash_password(&raw, &password_salt(), 600_000)
 }
 
 /// Run the bulk deactivation in `batch_size=100` chunks (bug 5: no
 /// `updated_at`, no `deleted_at` filter, pk-direct). Workspace rows
 /// only — the project arm moved to `domain::projects::members`.
 async fn bulk_deactivate(pool: &PgPool, ids: &[uuid::Uuid]) -> Result<(), Denial> {
-    user_saves::bulk_deactivate_workspace_members(&pidash_db::pool::sea_orm_connection(pool), ids)
+    user_saves::bulk_deactivate_workspace_members(&opendash_db::pool::sea_orm_connection(pool), ids)
         .await
         .map_err(|_| Denial::ServerError)
 }
@@ -3044,15 +3045,15 @@ async fn invite_purge(
         None => purge.filter(workspace_member_invites::Column::Email.is_null()),
     };
     purge
-        .exec(&pidash_db::pool::sea_orm_connection(pool))
+        .exec(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map(|_| ())
-        .map_err(|error| write_denial(pidash_db::orm_tx::into_sqlx(error)))
+        .map_err(|error| write_denial(opendash_db::orm_tx::into_sqlx(error)))
 }
 
 /// `HostSettings` over the resolved F-03 URLs (the `auth_session`
 /// `host_settings` precedent).
-fn host_settings(settings: &pidash_db::config::Settings) -> auth_shapes::HostSettings<'_> {
+fn host_settings(settings: &opendash_db::config::Settings) -> auth_shapes::HostSettings<'_> {
     let urls = &settings.urls;
     auth_shapes::HostSettings {
         web_url: urls.web_url.as_deref(),
@@ -3093,7 +3094,7 @@ pub async fn me_deactivate(
         .filter(instance_admins::Column::UserId.eq(actor.id))
         .filter(instance_admins::Column::DeletedAt.is_null())
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(guarded) => guarded,
@@ -3107,7 +3108,7 @@ pub async fn me_deactivate(
     // unreachable (bug 4).
     let projects: Vec<DeactivateScanRow> = match project_deactivate_scan_query(actor.id)
         .into_model::<DeactivateScanRow>()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(projects) => projects,
@@ -3123,7 +3124,7 @@ pub async fn me_deactivate(
     }
     let workspaces: Vec<DeactivateScanRow> = match workspace_deactivate_scan_query(actor.id)
         .into_model::<DeactivateScanRow>()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(workspaces) => workspaces,
@@ -3141,7 +3142,7 @@ pub async fn me_deactivate(
         }
     }
     if let Err(denial) =
-        project_members::deactivate_many(&pidash_db::pool::sea_orm_connection(pool), &project_ids)
+        project_members::deactivate_many(&opendash_db::pool::sea_orm_connection(pool), &project_ids)
             .await
             .map_err(|_| Denial::ServerError)
     {
@@ -3161,17 +3162,17 @@ pub async fn me_deactivate(
     // Session purge (`:316`, hard delete, UUID-as-text — bug 11).
     if let Err(error) = sessions::Entity::delete_many()
         .filter(sessions::Column::UserId.eq(actor.id.to_string()))
-        .exec(&pidash_db::pool::sea_orm_connection(pool))
+        .exec(&opendash_db::pool::sea_orm_connection(pool))
         .await
-        .map_err(|error| write_denial(pidash_db::orm_tx::into_sqlx(error)))
+        .map_err(|error| write_denial(opendash_db::orm_tx::into_sqlx(error)))
     {
         return error.into_response();
     }
     // Deactivating signs the engine out everywhere (`base.py:320-322`,
     // #2910): every machine of the user loses its live credential.
     {
-        let sea = pidash_db::pool::sea_orm_connection(pool);
-        match pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credentials_for_user(
+        let sea = opendash_db::pool::sea_orm_connection(pool);
+        match opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credentials_for_user(
             &sea, actor.id, now,
         )
         .await
@@ -3179,9 +3180,9 @@ pub async fn me_deactivate(
             Ok((_count, effects)) => {
                 if !effects.drain_pod_ids.is_empty() || !effects.drain_runner_ids.is_empty() {
                     // Mirror Django's on_commit drains for the pause flips.
-                    let redis = pidash_db::redis::client_from_settings(state.settings());
+                    let redis = opendash_db::redis::client_from_settings(state.settings());
                     for pod_id in &effects.drain_pod_ids {
-                        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+                        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                             pool,
                             redis.as_ref(),
                             &state.settings().runner,
@@ -3191,7 +3192,7 @@ pub async fn me_deactivate(
                     }
                     for runner_id in &effects.drain_runner_ids {
                         let _ =
-                            pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+                            opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
                                 pool,
                                 redis.as_ref(),
                                 &state.settings().runner,
@@ -3201,7 +3202,7 @@ pub async fn me_deactivate(
                     }
                 }
             }
-            Err(pidash_services::domain::pidash_agent_credential::RevokeError::Database(error)) => {
+            Err(opendash_services::domain::pidash_agent_credential::RevokeError::Database(error)) => {
                 return write_denial(error).into_response();
             }
             Err(_) => return Denial::ServerError.into_response(),
@@ -3215,7 +3216,7 @@ pub async fn me_deactivate(
     let step: Value =
         serde_json::from_str(queries_user::ONBOARDING_RESET_JSON).expect("static reset json");
     if let Err(error) = user_saves::deactivate_profile_reset(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         profile.id,
         &step,
         now,
@@ -3249,7 +3250,7 @@ pub async fn me_deactivate(
         is_staff: derived.is_staff,
     };
     if let Err(error) = user_saves::deactivate_user_save(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         actor.id,
         &derived.email,
         &password_hash,
@@ -3372,7 +3373,7 @@ async fn write_profile_flag(
 ) -> Result<(), Denial> {
     let coerced = profile_flag_value(value)?;
     user_saves::patch_profile_flag(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         profile_id,
         flag,
         coerced,
@@ -4116,26 +4117,26 @@ mod tests {
             .filter(workspace_member_invites::Column::Email.eq("ada@x.io"))
             .filter(workspace_member_invites::Column::DeletedAt.is_null());
         let count = invite_query
-            .count(&pidash_db::pool::sea_orm_connection(&pool))
+            .count(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("invite count");
         assert_eq!(count, 1);
 
         let hit: Option<uuid::Uuid> = last_workspace_exists_query(user, ws)
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&pool))
+            .one(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("exists");
         assert_eq!(hit, Some(ws));
         let row: Option<SettingsWorkspaceRow> = last_workspace_row_query(user, Some(ws), true)
             .into_model::<SettingsWorkspaceRow>()
-            .one(&pidash_db::pool::sea_orm_connection(&pool))
+            .one(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("fetch");
         assert_eq!(row.map(|r| r.slug), Some("acme".to_owned()));
         let row: Option<SettingsWorkspaceRow> = last_workspace_row_query(user, None, false)
             .into_model::<SettingsWorkspaceRow>()
-            .one(&pidash_db::pool::sea_orm_connection(&pool))
+            .one(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("fallback");
         assert_eq!(row.map(|r| r.slug), Some("acme".to_owned()));
@@ -4169,19 +4170,19 @@ mod tests {
             .expect("seed instance");
         let found: Option<InstanceRow> = instance_first_query()
             .into_model::<InstanceRow>()
-            .one(&pidash_db::pool::sea_orm_connection(&pool))
+            .one(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("first");
         assert_eq!(found.map(|r| r.id), Some(instance));
         let admin: Option<uuid::Uuid> = instance_admin_exists_query(user, Some(instance))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&pool))
+            .one(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("admin");
         assert!(admin.is_none());
         let admin: Option<uuid::Uuid> = instance_admin_exists_query(user, None)
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&pool))
+            .one(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("admin null");
         assert!(admin.is_none());
@@ -4195,7 +4196,7 @@ mod tests {
             .expect("seed pm");
         let scans: Vec<DeactivateScanRow> = project_deactivate_scan_query(user)
             .into_model::<DeactivateScanRow>()
-            .all(&pidash_db::pool::sea_orm_connection(&pool))
+            .all(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("project scans");
         assert_eq!(scans.len(), 1);
@@ -4204,7 +4205,7 @@ mod tests {
         assert_eq!(scans[0].total_members, 1);
         let scans: Vec<DeactivateScanRow> = workspace_deactivate_scan_query(user)
             .into_model::<DeactivateScanRow>()
-            .all(&pidash_db::pool::sea_orm_connection(&pool))
+            .all(&opendash_db::pool::sea_orm_connection(&pool))
             .await
             .expect("workspace scans");
         assert_eq!(scans.len(), 1);

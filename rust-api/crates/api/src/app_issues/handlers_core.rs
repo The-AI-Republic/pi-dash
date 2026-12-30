@@ -22,11 +22,11 @@
 //! Layering: field validation here is the DRF `is_valid()` half (per-field
 //! `to_internal_value` + model validators + `validate_<field>`); the
 //! object-level `validate()` half is the merged
-//! [`issue_create_validate`](pidash_services::app_issues::serializers_create::issue_create_validate)
+//! [`issue_create_validate`](opendash_services::app_issues::serializers_create::issue_create_validate)
 //! kernel (PIDASHCONV-638), called with prefetched probes. Detail rendering
 //! is the merged serializers-B kernel (PIDASHCONV-639) over the merged
 //! queries-A statements (PIDASHCONV-648). Guards go through the F-06
-//! [`decide_allow`](pidash_auth::permissions::allow::decide_allow) kernel
+//! [`decide_allow`](opendash_auth::permissions::allow::decide_allow) kernel
 //! only. Signals become explicit calls: orchestration via 594
 //! `capture_prior_state` + `fire_state_transition`, plus the `github_signals`
 //! completion-comment leg (`trigger_completion_comment`, which enqueues
@@ -104,47 +104,47 @@ use sea_orm::{
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity::{
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity::{
     assistant_user_llm_config, cycle_issues, estimate_points, file_assets, issue_assignees,
     issue_labels, issue_links, issue_reactions, issue_subscribers, issue_types, issues, labels,
     module_issues, modules, pod, project_issue_types, project_members, projects, runner, states,
     users, workspaces,
 };
-use pidash_db::tasks_ticker::models::issue_agent_ticker::{tickers_for_issue, IssueAgentTicker};
-use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
-use pidash_services::app_issues::serializers_create::{
+use opendash_db::tasks_ticker::models::issue_agent_ticker::{tickers_for_issue, IssueAgentTicker};
+use opendash_services::app_issues::agent_runs::{self, RenderedAgentRun};
+use opendash_services::app_issues::serializers_create::{
     self, estimate_exists, fetch_pod_ref, fetch_resolved_project, filter_assignee_members,
     filter_project_labels, issue_create_to_representation, issue_create_validate, parent_exists,
     state_exists, CreateValidateError, ExecutorPolicy, IssueCreateRow, LockedIssueAttrs,
     LockedIssueValues, PodRef, ResolvedProject, ValidateAttrs, ValidateContext, ValidateInstance,
     ValidateProbes, ValidatedAttrs,
 };
-use pidash_services::app_issues::serializers_detail::{
+use opendash_services::app_issues::serializers_detail::{
     issue_detail_to_representation, serialize_drf_datetime, AgentTickerInput, IssueDetailBaseRow,
     IssueDetailRow,
 };
-use pidash_services::app_issues::serializers_engage;
-use pidash_services::auth_session::shapes::{base_host, HostSettings};
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::issues::IssueFieldSet as IssueSaveRow;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
-use pidash_services::orchestration::clock::ProjectClockPolicy;
-use pidash_services::read;
-use pidash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
-use pidash_services::run_creation::pidash_agent_availability::{
+use opendash_services::app_issues::serializers_engage;
+use opendash_services::auth_session::shapes::{base_host, HostSettings};
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::issues::IssueFieldSet as IssueSaveRow;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use opendash_services::orchestration::clock::ProjectClockPolicy;
+use opendash_services::read;
+use opendash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
+use opendash_services::run_creation::pidash_agent_availability::{
     pidash_agent_availability, pidash_agent_probe, LlmProfile, PidashAgentProbe,
     HEARTBEAT_GRACE_SECS,
 };
-use pidash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
-use pidash_types::orchestration::StateRef;
-use pidash_types::WorkspaceId;
+use opendash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
+use opendash_types::orchestration::StateRef;
+use opendash_types::WorkspaceId;
 
 use super::access;
 use super::{
@@ -160,10 +160,10 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_data, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::datetime::{
+use opendash_compat::datetime::{
     parse_digits, parse_iso_date_part, parse_iso_datetime, split_tz_suffix,
 };
-use pidash_compat::response::{json_created, no_content as empty_response};
+use opendash_compat::response::{json_created, no_content as empty_response};
 
 /// Detail path in `app/urls/issue.py:81-84` form.
 pub const CORE_DETAIL_PATH: &str = "/api/workspaces/{slug}/projects/{project_id}/issues/{pk}/";
@@ -486,7 +486,7 @@ async fn tenant_facts(
 
 /// The SeaORM connection over a pool (a wrapper; no I/O).
 fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
@@ -2141,7 +2141,7 @@ async fn validate_shape(
                     // wire — the field bounds fire first — but cheap).
                     if spec.name == "complexity_score" {
                         if let Err(error) =
-                            pidash_services::app_issues::serializers_create::validate_complexity_score(
+                            opendash_services::app_issues::serializers_create::validate_complexity_score(
                                 Some(int as i32),
                             )
                         {
@@ -2832,7 +2832,7 @@ async fn run_validate(
     // checks, before the executor normalize, exactly Django's order. A
     // pod failure returns first, so the runner never queries then.
     let runner_error = if !pod_returns && assigned_runner.is_some() {
-        let write = pidash_services::domain::issue_assignment::ExecutionTargetWrite {
+        let write = opendash_services::domain::issue_assignment::ExecutionTargetWrite {
             issue_id: instance.map(|row| row.id),
             runner_present: true,
             runner_id: assigned_runner.flatten(),
@@ -2840,17 +2840,17 @@ async fn run_validate(
             project_id: project_id.or_else(|| instance.map(|row| row.project_id)),
             user_id: Some(actor.user_id),
         };
-        match pidash_services::domain::issue_assignment::validate_execution_target(
+        match opendash_services::domain::issue_assignment::validate_execution_target(
             &orm(pool),
             &write,
         )
         .await
         {
             Ok(()) => None,
-            Err(pidash_services::domain::issue_assignment::ValidateError::Field(error)) => {
+            Err(opendash_services::domain::issue_assignment::ValidateError::Field(error)) => {
                 Some(error)
             }
-            Err(pidash_services::domain::issue_assignment::ValidateError::Db(_)) => {
+            Err(opendash_services::domain::issue_assignment::ValidateError::Db(_)) => {
                 return Err(db_error());
             }
         }
@@ -3764,7 +3764,7 @@ async fn fetch_agent_runs(
 async fn fetch_blocker_summary(
     pool: &sqlx::PgPool,
     issue_id: &Uuid,
-) -> Result<pidash_services::orchestration::blockers::RelationsSummary, Denial> {
+) -> Result<opendash_services::orchestration::blockers::RelationsSummary, Denial> {
     read::fetch_blocker_summary(pool, issue_id)
         .await
         .map_err(|_| Denial::ServerError)
@@ -3836,7 +3836,7 @@ async fn render_detail_map(
     let is_epic = fetch_is_epic(pool, save.type_id).await?;
     let assigned_pod_id = save.assigned_pod_id.map(|value| value.to_string());
     let assigned_runner_id = save.assigned_runner_id.map(|value| value.to_string());
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let assigned_runner_detail =
         super::access::fetch_assigned_runner_detail(&orm, save.assigned_runner_id)
             .await
@@ -4020,7 +4020,7 @@ async fn gate_web_state_change(
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)?;
     let allowed =
-        pidash_services::domain::project_settings::can_run_issue(&orm, actor, &issue, &project)
+        opendash_services::domain::project_settings::can_run_issue(&orm, actor, &issue, &project)
             .await
             .map_err(|_| Denial::ServerError)?;
     if allowed {
@@ -4716,7 +4716,7 @@ async fn create_issue_inner(
     // the create commit; mirror that.
     if validated.contains_key("assigned_runner_id") {
         let runner_id = outcome.issue.assigned_runner_id;
-        pidash_services::domain::issue_assignment::apply_execution_target(
+        opendash_services::domain::issue_assignment::apply_execution_target(
             orm, issue_id, runner_id, user_id,
         )
         .await
@@ -4963,7 +4963,7 @@ async fn partial_update_inner(
     // a re-pointed run drains its pod on commit, exactly as Django's
     // `transaction.on_commit(_drain)`.
     if validated.contains_key("assigned_runner_id") {
-        let apply = pidash_services::domain::issue_assignment::apply_execution_target(
+        let apply = opendash_services::domain::issue_assignment::apply_execution_target(
             orm,
             pk,
             overlay_runner_id,
@@ -4983,7 +4983,7 @@ async fn partial_update_inner(
         // §13.1: the issue's pod changed with no runner in the request —
         // the dedicated assignment clears (the old pod's runner can no
         // longer serve it).
-        pidash_services::domain::issue_assignment::clear_dedicated_runner(
+        opendash_services::domain::issue_assignment::clear_dedicated_runner(
             orm,
             pk,
             "pod changed",
@@ -5126,7 +5126,7 @@ pub async fn put_update_issue(
     // response body carries the post-apply image, exactly as Django's
     // `update()` → `apply_execution_target` → serialize.
     if validated.contains_key("assigned_runner_id") {
-        let apply = pidash_services::domain::issue_assignment::apply_execution_target(
+        let apply = opendash_services::domain::issue_assignment::apply_execution_target(
             orm,
             pk,
             put_runner_id,
@@ -5144,7 +5144,7 @@ pub async fn put_update_issue(
         }
     } else if validated.contains_key("assigned_pod_id") && put_runner_id.is_some() {
         // §13.1: the pod changed with no runner in the request.
-        pidash_services::domain::issue_assignment::clear_dedicated_runner(
+        opendash_services::domain::issue_assignment::clear_dedicated_runner(
             orm,
             pk,
             "pod changed",
@@ -5855,7 +5855,7 @@ mod tests {
         // Valid shapes still parse, including multibyte separators
         // (`fromisoformat` accepts any single char there; the
         // `split_date_time`/`parse_iso_time` vectors moved to
-        // `pidash_compat::datetime` with those functions).
+        // `opendash_compat::datetime` with those functions).
         assert!(parse_drf_date("2024W05").is_some());
         assert!(parse_drf_date("2024W053").is_some());
         assert!(parse_drf_date("2024-W05-3").is_some());
@@ -6841,7 +6841,7 @@ mod tests {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
 
-        let state_handle = AppState::new("test").with_pools(pidash_db::Pools::primary_only(pool));
+        let state_handle = AppState::new("test").with_pools(opendash_db::Pools::primary_only(pool));
         let session_for = |uid: Uuid| {
             let mut session = crate::middleware::session::RequestSession::empty();
             session.set("_auth_user_id".to_owned(), Value::String(uid.to_string()));

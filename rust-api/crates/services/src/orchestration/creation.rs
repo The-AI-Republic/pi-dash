@@ -60,7 +60,7 @@
 //!
 //! Python holds one `transaction.atomic()` per builder call (create,
 //! finalize-or-render, prompt save, `dispatch_after_commit` capture). The
-//! jobs-side driver opens one [`Transaction`][pidash_db::tx::Transaction],
+//! jobs-side driver opens one [`Transaction`][opendash_db::tx::Transaction],
 //! runs the whole driver on it, commits, then drains the collected
 //! dispatches via `dispatch_agent_run` (post-commit, never inline) — so
 //! the lock→insert→save atomicity and the on-commit dispatch survive the
@@ -94,13 +94,15 @@ use uuid::Uuid;
 
 use crate::runner_sessions::guards::HEARTBEAT_GRACE_SECS;
 
-use pidash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
-use pidash_db::orchestration::is_terminal_status;
-use pidash_db::orchestration::runs::ACTIVE_STATUSES;
-use pidash_db::runner_runs::agent_run;
-use pidash_types::agent_runs::AgentExecutorKind;
-pub use pidash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
-use pidash_types::orchestration::{ContinuationOutcome, PhaseConfig, StateRef, TransitionOutcome};
+use opendash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
+use opendash_db::orchestration::is_terminal_status;
+use opendash_db::orchestration::runs::ACTIVE_STATUSES;
+use opendash_db::runner_runs::agent_run;
+use opendash_types::agent_runs::AgentExecutorKind;
+pub use opendash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
+use opendash_types::orchestration::{
+    ContinuationOutcome, PhaseConfig, StateRef, TransitionOutcome,
+};
 
 use crate::domain::project_repos::RenderedRepo;
 use crate::domain::project_settings::AgentStages;
@@ -196,7 +198,7 @@ pub async fn state_name_group(
     db: &impl sea_orm::ConnectionTrait,
     state_id: Uuid,
 ) -> Result<Option<(String, String)>, sea_orm::DbErr> {
-    use pidash_db::entity::states;
+    use opendash_db::entity::states;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     states::Entity::find()
         .select_only()
@@ -393,7 +395,7 @@ pub fn finalize_lock_sql() -> String {
 /// writes (PDASHOSS01-183): `classify(error, error_code=error_code)` —
 /// no runner reason on the orchestration paths.
 pub fn finalize_failure_reason(error_code: &str, error: &str) -> String {
-    pidash_types::runner_runs::classify_failure(error, "", error_code)
+    opendash_types::runner_runs::classify_failure(error, "", error_code)
         .value()
         .to_owned()
 }
@@ -635,7 +637,7 @@ pub fn run_insert_returning_sql() -> String {
 /// above, one per constant (named after it), decoded by name.
 pub mod orm {
     use chrono::{DateTime, Utc};
-    use pidash_db::entity::{
+    use opendash_db::entity::{
         agent_run as run, dev_machine, git_code_review_links as reviews, git_repositories as repos,
         git_repository_bindings as bindings, issue_agent_ticker as ticker, issue_assignees,
         issue_comments as comments, issue_labels, issue_relations as relations, issues, labels,
@@ -901,7 +903,7 @@ pub mod orm {
 
     /// The engine-pause columns of one dev machine (`#2903` pause state).
     pub fn dev_machine_select(machine_id: Uuid) -> SelectStatement {
-        use pidash_db::entity::dev_machine::Column as C;
+        use opendash_db::entity::dev_machine::Column as C;
         Query::select()
             .columns([C::EnginePausedByOwner, C::EngineAutoPauseReason])
             .from(dev_machine::Entity)
@@ -1583,7 +1585,7 @@ fn map_executor(value: String) -> Result<AgentExecutorKind, sqlx::Error> {
 /// (migration 0029) and every read path must tolerate it.
 ///
 /// Canonical home of the jobs-side mapper (PIDASHCONV-1645): the
-/// jobs drivers and the overlay (`pidash_sdk::ops::map_run_view`)
+/// jobs drivers and the overlay (`opendash_sdk::ops::map_run_view`)
 /// share this implementation.
 pub fn map_run_view(row: &PgRow) -> Result<RunView, sqlx::Error> {
     let status: String = row.try_get("status")?;
@@ -1969,7 +1971,7 @@ pub fn phase_kind_for_issue(state: Option<StateView>) -> String {
         group: &state.group,
         name: &state.name,
     });
-    let template = pidash_types::orchestration::template_name_for(as_ref.as_ref());
+    let template = opendash_types::orchestration::template_name_for(as_ref.as_ref());
     recipes::kind_for(template, recipes::WORK_KIND_CODING).to_owned()
 }
 
@@ -2126,10 +2128,10 @@ pub fn pinned_runner_for(
 ) -> Option<Uuid> {
     let runner = runner?;
     let is_pidash_agent = runner.provisioning
-        == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
+        == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let pod_member = runner.pod_dispatch
-        == pidash_db::runner_enroll::columns::enums::RUNNER_POD_DISPATCH_POD_MEMBER;
-    if !pidash_auth::permissions::runner::locality_pin_allowed(
+        == opendash_db::runner_enroll::columns::enums::RUNNER_POD_DISPATCH_POD_MEMBER;
+    if !opendash_auth::permissions::runner::locality_pin_allowed(
         true,
         is_pidash_agent,
         pod_member,
@@ -2180,7 +2182,8 @@ pub fn select_parent_for_next_run(
         group: &state.group,
         name: &state.name,
     });
-    let cfg: Option<&PhaseConfig> = pidash_types::orchestration::phase_config_for(as_ref.as_ref());
+    let cfg: Option<&PhaseConfig> =
+        opendash_types::orchestration::phase_config_for(as_ref.as_ref());
     let Some(cfg) = cfg else {
         return (Some(latest.id), false);
     };
@@ -2190,7 +2193,7 @@ pub fn select_parent_for_next_run(
         } else {
             latest.phase_kind
         };
-        let template = pidash_types::orchestration::template_name_for(as_ref.as_ref());
+        let template = opendash_types::orchestration::template_name_for(as_ref.as_ref());
         latest_kind != recipes::kind_for(template, recipes::WORK_KIND_CODING)
     });
     if !cross_stage {

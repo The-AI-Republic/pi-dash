@@ -10,7 +10,7 @@
 //!   so each call bridges with [`block_on`].
 //! - [`SqlMailDb`]: receiver/actor/issue reads, the 7-tuple email
 //!   configuration (via the existing
-//!   [`get_email_configuration`](pidash_services::license::config::get_email_configuration)
+//!   [`get_email_configuration`](opendash_services::license::config::get_email_configuration)
 //!   composition — never a fork), the `sent_at` write, and the
 //!   per-mention display-name lookup, over the primary pool.
 //! - [`IssueUpdatesRenderer`]: the real `issue-updates.html` over
@@ -67,8 +67,8 @@ use super::email_notification::{
 use super::mail_send::{self, OutgoingMail, SmtpSend};
 use crate::queue::{self, NewJob};
 use crate::task_message::TaskMessage;
-use pidash_db::config::ConfigValue;
-use pidash_db::entity::{
+use opendash_db::config::ConfigValue;
+use opendash_db::entity::{
     email_notification_logs as logs_entity, file_assets as file_assets_entity,
     issues as issues_entity, projects as projects_entity, users as users_entity,
     workspaces as workspaces_entity,
@@ -102,7 +102,7 @@ impl LiveRedisMail {
     /// Parse-only constructor (no I/O; safe in tests and the mirror).
     pub fn from_url(url: &str) -> Result<Self, redis::RedisError> {
         Ok(Self {
-            client: pidash_db::redis::open_client(url)?,
+            client: opendash_db::redis::open_client(url)?,
         })
     }
 
@@ -111,7 +111,7 @@ impl LiveRedisMail {
     /// booting anyway would ACK-and-drop mail (the stub failure this issue
     /// exists to prevent). `serve` degrades instead because none of its
     /// handlers own mail traffic.
-    pub fn from_settings(settings: &pidash_db::config::Settings) -> Result<Self, String> {
+    pub fn from_settings(settings: &opendash_db::config::Settings) -> Result<Self, String> {
         let url = settings
             .redis
             .url
@@ -388,7 +388,7 @@ impl MailDb for SqlMailDb {
     async fn receiver_email(&self, receiver_id: &str) -> Result<Option<String>, MailDbError> {
         use sea_orm::EntityTrait;
         let id = parse_id(receiver_id)?;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // `MAIL_RECEIVER_SQL` is `SELECT email FROM users WHERE id = $1`
         // (`users` has no `deleted_at` column — stock `UserManager`).
         let user = users_entity::Entity::find_by_id(id)
@@ -404,7 +404,7 @@ impl MailDb for SqlMailDb {
     async fn actor(&self, actor_id: &str) -> Result<ActorSnapshot, MailDbError> {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
         let id = parse_id(actor_id)?;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // Two-statement equivalent of `MAIL_ACTOR_SQL` (users + avatar
         // asset + workspace): first the user, then the asset/workspace
         // joins through the avatar FK. One statement is `Entity::find`
@@ -474,7 +474,7 @@ impl MailDb for SqlMailDb {
         // raises `DoesNotExist` — silent release + return, no query needed.
         let raw = issue_id.ok_or_else(|| MailDbError::NotFound("None".to_owned()))?;
         let id = parse_id(raw)?;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let issue = issues_entity::Entity::find_by_id(id)
             .filter(issues_entity::Column::DeletedAt.is_null())
             .one(&db)
@@ -519,11 +519,11 @@ impl MailDb for SqlMailDb {
         // `get_email_configuration()` runs INSIDE the send flow in Python
         // (`:173-181`): a store failure is a generic-`except` logged
         // release, like every other read error here.
-        let store = pidash_db::config::PgConfigStore::new(self.pool.clone());
-        let keyring = pidash_db::config::encryption::Keyring::from_env();
-        let registry = pidash_db::config::registry::global();
+        let store = opendash_db::config::PgConfigStore::new(self.pool.clone());
+        let keyring = opendash_db::config::encryption::Keyring::from_env();
+        let registry = opendash_db::config::registry::global();
         let values =
-            pidash_services::license::config::get_email_configuration(&store, &keyring, registry)
+            opendash_services::license::config::get_email_configuration(&store, &keyring, registry)
                 .await
                 .map_err(|error| MailDbError::Db(format!("email configuration failed: {error}")))?;
         email_config_from_values(&values)
@@ -540,7 +540,7 @@ impl MailDb for SqlMailDb {
         if ids.is_empty() {
             return Ok(());
         }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let now = chrono::Utc::now();
         let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
         logs_entity::Entity::update_many()
@@ -563,7 +563,7 @@ impl MentionSource for SqlMailDb {
         let id = user_id
             .parse::<uuid::Uuid>()
             .map_err(|_| MentionLookupError::Db(format!("bad uuid {user_id:?}")))?;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let user = users_entity::Entity::find_by_id(id)
             .one(&db)
             .await
@@ -1220,7 +1220,7 @@ mod tests {
 
     #[test]
     fn redis_from_settings_requires_url() {
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         assert!(settings.redis.url.is_none());
         assert!(LiveRedisMail::from_settings(&settings).is_err());
         let mut bad = settings.clone();
@@ -1473,7 +1473,7 @@ mod tests {
 
     #[test]
     fn email_config_mapping_matches_resolve_smtp() {
-        use pidash_db::config::ConfigValue::{Bool, Int, Null, Str};
+        use opendash_db::config::ConfigValue::{Bool, Int, Null, Str};
         let values = vec![
             Str("smtp.test".to_owned()),
             Str("user".to_owned()),

@@ -46,7 +46,7 @@ use super::scan::{scheduler_enabled, FIRE_SCHEDULER_BINDING_TASK};
 use crate::py_repr;
 use crate::queue::JobRow;
 use crate::worker::{HandlerError, Registry, Verdict};
-use pidash_db::tasks_ticker::models::LAST_ERROR_MAX_LEN;
+use opendash_db::tasks_ticker::models::LAST_ERROR_MAX_LEN;
 
 /// Run status that marks a produced run as a prompt-build failure
 /// (`runner/models.py:207`, `AgentRunStatus.FAILED = "failed"`).
@@ -76,7 +76,7 @@ pub fn is_non_terminal_status(status: &str) -> bool {
 /// NEWPIDASH-262: an `ASSIGNED` run that never started older than
 /// this many seconds is no longer considered in flight. The runner
 /// never polled, so `started_at` stays NULL and `assigned_at` only
-/// ages. Mirrors `pidash_services::runner_sessions::session_service::ASSIGNED_NEVER_STARTED_SECS`
+/// ages. Mirrors `opendash_services::runner_sessions::session_service::ASSIGNED_NEVER_STARTED_SECS`
 /// and the sweep bound: once the bound passes the scheduler may
 /// dispatch the next pass even before the sweep has failed the run.
 pub const ASSIGNED_NEVER_STARTED_SECS: i64 = 180;
@@ -125,7 +125,7 @@ pub fn is_in_flight_at(
                 // NEWPIDASH-241 T2: fresh authenticated same-attempt capacity
                 // waits remain protected beyond the cutoff.
                 if let (Some(cw), Some(now2)) = (capacity_wait, now) {
-                    if pidash_services::runner_runs::capacity::is_fresh_capacity_wait(
+                    if opendash_services::runner_runs::capacity::is_fresh_capacity_wait(
                         cw,
                         assignment_token,
                         *now2,
@@ -830,10 +830,10 @@ pub async fn phase1_claim(
     binding_id: &Uuid,
     now: &DateTime<Utc>,
 ) -> Result<Phase1, FireError> {
-    use pidash_db::entity::scheduler_bindings;
+    use opendash_db::entity::scheduler_bindings;
     let mut tx = pool.begin().await?;
     let claim: Option<ClaimRow> = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let found = conn
             .query_one(DbBackend::Postgres.build(&claim_select_stmt(*binding_id)))
             .await?;
@@ -912,7 +912,7 @@ pub async fn phase1_claim(
             // (`scheduler.py:183-196`).
             let message = bad_rrule_error(&row.dtstart, &row.rrule);
             {
-                let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                 scheduler_bindings::Entity::update_many()
                     .col_expr(scheduler_bindings::Column::LastError, Expr::value(message))
                     .col_expr(scheduler_bindings::Column::Enabled, Expr::value(false))
@@ -936,7 +936,7 @@ pub async fn phase1_claim(
             // error: disable without a `last_error` so the UI can badge
             // "Completed" rather than implying a misconfiguration.
             {
-                let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                 scheduler_bindings::Entity::update_many()
                     .col_expr(
                         scheduler_bindings::Column::LastError,
@@ -964,7 +964,7 @@ pub async fn phase1_claim(
         } => {
             let cleared = advanced_last_error(&row.last_error);
             {
-                let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                 scheduler_bindings::Entity::update_many()
                     .col_expr(scheduler_bindings::Column::NextRunAt, Expr::value(advanced))
                     .col_expr(scheduler_bindings::Column::LastError, Expr::value(cleared))
@@ -1001,11 +1001,11 @@ pub async fn phase3a_record_run(
     run: &DispatchRun,
     series_completed: bool,
 ) -> Result<(), FireError> {
-    use pidash_db::entity::scheduler_bindings;
+    use opendash_db::entity::scheduler_bindings;
     let failed = run.status == FAILED_RUN_STATUS;
     let mut tx = pool.begin().await?;
     let target = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         conn.query_one(DbBackend::Postgres.build(&reacquire_select_stmt(*binding_id)))
             .await?
     };
@@ -1015,7 +1015,7 @@ pub async fn phase3a_record_run(
         } else {
             String::new()
         };
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let mut update = scheduler_bindings::Entity::update_many()
             .col_expr(scheduler_bindings::Column::LastRunId, Expr::value(run.id))
             .col_expr(scheduler_bindings::Column::LastError, Expr::value(message))
@@ -1049,16 +1049,16 @@ pub async fn phase3b_rollback(
     prev_next_run_at: Option<DateTime<Utc>>,
     fail_reason: Option<&str>,
 ) -> Result<(), FireError> {
-    use pidash_db::entity::scheduler_bindings;
+    use opendash_db::entity::scheduler_bindings;
     let mut tx = pool.begin().await?;
     let target = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         conn.query_one(DbBackend::Postgres.build(&reacquire_select_stmt(*binding_id)))
             .await?
     };
     if target.is_some() {
         let message = rollback_error(fail_reason);
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         scheduler_bindings::Entity::update_many()
             .col_expr(
                 scheduler_bindings::Column::NextRunAt,
@@ -1108,7 +1108,7 @@ pub async fn fire_scheduler_binding(
     // Phase 2 runs outside the claim transaction: holding the row lock across
     // the dispatcher (which registers `transaction.on_commit(drain_pod_by_id)`)
     // would break pod drain (`scheduler.py:207-211`).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let target = db
         .query_one(DbBackend::Postgres.build(&dispatch_select_stmt(binding)))
         .await?

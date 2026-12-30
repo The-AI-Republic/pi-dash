@@ -41,11 +41,11 @@ pub mod runner_seams;
 
 use std::path::PathBuf;
 
-use pidash_db::config::Settings;
-use pidash_db::tasks_cleanup::cleanup_queries::MongoSink;
-use pidash_db::Pools;
+use opendash_db::config::Settings;
+use opendash_db::tasks_cleanup::cleanup_queries::MongoSink;
+use opendash_db::Pools;
 
-use pidash_services::extensions::AssistantModelSeam;
+use opendash_services::extensions::AssistantModelSeam;
 
 use crate::worker::Registry;
 
@@ -59,9 +59,9 @@ pub struct OssWorkerCtx {
     /// The worker's pools (handlers close over clones).
     pub pools: Pools,
     /// The shared SeaORM connection (ORM-01, design D5), built with
-    /// [`pidash_db::sea_orm_connection`] over the primary pool. The
+    /// [`opendash_db::sea_orm_connection`] over the primary pool. The
     /// handle wraps the pool (no second pool); handlers clone it.
-    pub orm: pidash_db::DatabaseConnection,
+    pub orm: opendash_db::DatabaseConnection,
     /// The resolved settings (dispatch + runner + execute slices).
     pub settings: Settings,
     /// The Mongo sink for cleanup tasks, if MongoDB is configured.
@@ -79,7 +79,7 @@ pub struct OssWorkerCtx {
 impl OssWorkerCtx {
     /// The shared SeaORM connection. Domain services (stage 8) run
     /// their writes on this handle's transactions.
-    pub fn orm(&self) -> &pidash_db::DatabaseConnection {
+    pub fn orm(&self) -> &opendash_db::DatabaseConnection {
         &self.orm
     }
 }
@@ -97,22 +97,22 @@ impl OssWorkerCtx {
 /// workers own identical registries:
 ///
 /// ```rust
-/// use pidash_db::config::Settings;
-/// use pidash_jobs::oss_worker::{register_oss_handlers, OssWorkerCtx};
-/// use pidash_jobs::worker::Registry;
+/// use opendash_db::config::Settings;
+/// use opendash_jobs::oss_worker::{register_oss_handlers, OssWorkerCtx};
+/// use opendash_jobs::worker::Registry;
 ///
 /// // The trait defaults with a canned title: the CE behaviour lives
 /// // in the defaults.
 /// #[derive(Debug)]
 /// struct DefaultSeam;
 ///
-/// impl pidash_services::extensions::AssistantModelSeam for DefaultSeam {
+/// impl opendash_services::extensions::AssistantModelSeam for DefaultSeam {
 ///     fn generate_title(
 ///         &self,
-///         request: pidash_services::extensions::TitleRequest,
-///     ) -> pidash_services::extensions::SeamFuture<
+///         request: opendash_services::extensions::TitleRequest,
+///     ) -> opendash_services::extensions::SeamFuture<
 ///         '_,
-///         Result<String, pidash_services::extensions::TitleError>,
+///         Result<String, opendash_services::extensions::TitleError>,
 ///     > {
 ///         let _ = request;
 ///         Box::pin(async move { Ok("canned".to_owned()) })
@@ -130,9 +130,9 @@ impl OssWorkerCtx {
 /// // the client only parses here — it never dials.
 /// let mut settings = Settings::test_defaults();
 /// settings.redis.url = Some("redis://localhost:1/".to_owned());
-/// let pools = pidash_db::Pools::primary_only(pool);
+/// let pools = opendash_db::Pools::primary_only(pool);
 /// let ctx = OssWorkerCtx {
-///     orm: pidash_db::sea_orm_connection(pools.primary()),
+///     orm: opendash_db::sea_orm_connection(pools.primary()),
 ///     pools,
 ///     settings,
 ///     mongo: None,
@@ -140,7 +140,7 @@ impl OssWorkerCtx {
 ///     assistant_seam: std::sync::Arc::new(DefaultSeam),
 /// };
 /// register_oss_handlers(&mut registry, &ctx).expect("mail seams build");
-/// assert!(registry.owns(pidash_jobs::assistant::SWEEP_TASK));
+/// assert!(registry.owns(opendash_jobs::assistant::SWEEP_TASK));
 /// # }
 /// ```
 pub fn register_oss_handlers(registry: &mut Registry, ctx: &OssWorkerCtx) -> Result<(), String> {
@@ -236,7 +236,7 @@ pub fn register_oss_handlers(registry: &mut Registry, ctx: &OssWorkerCtx) -> Res
         .url
         .as_deref()
         .filter(|url| !url.is_empty())
-        .map(pidash_db::redis::open_client)
+        .map(opendash_db::redis::open_client)
     {
         None => None,
         Some(Ok(client)) => Some(client),
@@ -312,7 +312,7 @@ pub fn register_oss_handlers(registry: &mut Registry, ctx: &OssWorkerCtx) -> Res
     // The cloud-agent tools hold the same instance for their domain
     // write txns (PIDASHCONV-1596).
     let transition_hook: std::sync::Arc<
-        dyn pidash_services::domain::transition::IssueTransitionHook,
+        dyn opendash_services::domain::transition::IssueTransitionHook,
     > = std::sync::Arc::new(crate::issue_transition::WorkerTransitionHook::new(
         ctx.pools.primary().clone(),
         ctx.settings.pidash_agent.clone(),
@@ -481,10 +481,10 @@ mod tests {
     impl AssistantModelSeam for DefaultSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
@@ -509,7 +509,7 @@ mod tests {
         settings.redis.url = Some("redis://localhost:1/".to_owned());
         let pools = Pools::primary_only(pool);
         let ctx = OssWorkerCtx {
-            orm: pidash_db::sea_orm_connection(pools.primary()),
+            orm: opendash_db::sea_orm_connection(pools.primary()),
             pools,
             settings,
             mongo: None,

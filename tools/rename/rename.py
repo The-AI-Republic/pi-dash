@@ -103,6 +103,16 @@ EXCLUDED_PACKAGE_DIRS = (
 
 LOCK_FILES = {"Cargo.lock", "pnpm-lock.yaml"}
 
+MIGRATION_PATH_RES = (
+    re.compile(r"(^|/)rust-api/crates/migration/"),
+    re.compile(r"(^|/)rust-cloud/crates/cloud-migration/"),
+    re.compile(r"(^|/)migrations/"),
+)
+
+
+def is_migration_path(rel):
+    return any(rx.search(rel) for rx in MIGRATION_PATH_RES)
+
 # Text files the code phase may rewrite `cargo -p` / `--filter` args in.
 FLAG_REWRITE_SUFFIXES = (
     ".yml", ".yaml", ".sh", ".ps1", ".bash", ".zsh",
@@ -241,21 +251,30 @@ def load_frozen(doc_path):
 # ---------------------------------------------------------------------------
 
 def load_code_map(path):
-    try:
-        import tomllib
-    except ImportError:
-        tomllib = None
-    if tomllib is not None:
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
-    else:
-        data = _toml_minimal(read_text(path) or "")
+    data = _load_code_map_raw(path)
     cargo = dict(data.get("cargo", {}))
     npm = dict(data.get("npm", {}))
     compat = bool(data.get("compat_aliases", {}).get("enabled", False))
     if not cargo and not npm:
         fail(f"no rename map in {path}")
     return cargo, npm, compat
+
+
+def load_crate_imports(path):
+    """Load the optional `[crate_imports]` table (`old_lib` -> `new_lib`)."""
+    data = _load_code_map_raw(path)
+    return dict(data.get("crate_imports", {}))
+
+
+def _load_code_map_raw(path):
+    try:
+        import tomllib
+    except ImportError:
+        tomllib = None
+    if tomllib is not None:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    return _toml_minimal(read_text(path) or "")
 
 
 def _toml_minimal(text):
@@ -329,34 +348,177 @@ def toml_section_kind(header):
     return None
 
 
-def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
+def _strip_package_key(inline_table, expected_pkg):
+    """Remove redundant `package = "<expected_pkg>"` from an inline TOML table."""
+    pat = re.compile(
+        r',\s*package\s*=\s*"' + re.escape(expected_pkg) + r'"'
+        r'|package\s*=\s*"' + re.escape(expected_pkg) + r'"\s*,\s*'
+        r'|\s*package\s*=\s*"' + re.escape(expected_pkg) + r'"\s*'
+    )
+    return pat.sub("", inline_table)
+
+
+def _strip_lib_pins(lines, crate_imports, rel, edit):
+    """Remove `[lib]` pin `name = "<old_lib>"` for mapped crate imports."""
+    out = []
+    i = 0
+    changed = False
+    while i < len(lines):
+        body, _ = split_line(lines[i])
+        stripped = body.strip()
+        if stripped == "[lib]":
+            # Gather lines belonging to this `[lib]` section up to the next header.
+            j = i + 1
+            while j < len(lines):
+                b, _ = split_line(lines[j])
+                s = b.strip()
+                if s.startswith("[") and s.rstrip().endswith("]"):
+                    break
+                j += 1
+            sec = lines[i + 1 : j]
+            kept = []
+            removed_old = None
+            has_other_kv = False
+            for ln in sec:
+                lb, _ = split_line(ln)
+                ls = lb.strip()
+                m = re.match(r'^name\s*=\s*"([^"]+)"\s*(?:#.*)?$', ls)
+                if m and m.group(1) in crate_imports:
+                    removed_old = m.group(1)
+                    continue
+                if ls and not ls.startswith("#"):
+                    has_other_kv = True
+                kept.append(ln)
+            if removed_old is not None:
+                edit.record(rel, f'[lib] name = "{removed_old}"',
+                            "(default lib name)")
+                changed = True
+                if has_other_kv:
+                    out.append(lines[i])
+                    out.extend(kept)
+                else:
+                    # Drop the empty `[lib]` block and collapse any double blank
+                    # line left behind.
+                    if (out and split_line(out[-1])[0].strip() == ""
+                            and j < len(lines)):
+                        # Keep the single blank line already in `out` before the
+                        # next section header.
+                        pass
+                i = j
+                continue
+        out.append(lines[i])
+        i += 1
+    return out, changed
+
+
+def workspace_migration_inherited_deps(root, cargo_rel, dep_key_map):
+    """Return old dependency keys inherited with `workspace = true` by any
+    untouched migration crate in the same Cargo workspace."""
+    if not dep_key_map:
+        return set()
+    ws_dir = (root / cargo_rel).parent
+    ws_text = read_text(root / cargo_rel)
+    if not ws_text or "[workspace]" not in ws_text:
+        return set()
+    inherited = set()
+    for m in re.finditer(r'"([^"]+)"', ws_text):
+        member = m.group(1)
+        member_cargo = (ws_dir / member / "Cargo.toml").resolve()
+        try:
+            member_rel = member_cargo.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if not is_migration_path(member_rel) or not member_cargo.is_file():
+            continue
+        mtext = read_text(member_cargo)
+        if not mtext:
+            continue
+        for old_pkg in dep_key_map:
+            if re.search(
+                r'^\s*' + re.escape(old_pkg)
+                + r'\s*=\s*\{[^}]*\bworkspace\s*=\s*true\b',
+                mtext,
+                re.MULTILINE,
+            ):
+                inherited.add(old_pkg)
+    return inherited
+
+
+def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False,
+                  crate_imports=None, keep_workspace_aliases=()):
     """Rewrite `[package] name`, dependency `package =` keys, and
     `[profile.*.package.<name>]` override headers (they name a package, so
     the rename must follow them or the override silently stops matching).
 
-    When a `[package] name` is renamed and the crate has a library target
-    (`has_lib`), pin `[lib] name` to the old crate name: the dependency keys
-    stay old by design, so `use pidash_*::` paths keep resolving both for
-    other crates (via the key) and for the crate itself, its bins, tests
-    and doctests (via the lib name). Without the pin the lib name would
-    follow the package and every own-crate path would break. Bin-only
-    manifests (no `src/lib.rs`) never get a `[lib]` section.
+    When `crate_imports` is empty (P4 mode): renaming a `[package] name`
+    with a library target pins `[lib] name` to the old crate name and keeps
+    dependency keys old, so `use pidash_*::` paths stay untouched.
+
+    When `crate_imports` is populated (crate-import rename mode): removes
+    `[lib] name = "<old_lib>"` pins, renames dependency keys from `<old_pkg>`
+    to `<new_pkg>`, and drops redundant `package = "<new_pkg>"` attributes.
+    Keys listed in `keep_workspace_aliases` keep their old entry alongside
+    the new entry in `[workspace.dependencies]` so untouched migration crates
+    inheriting `{ workspace = true }` keep compiling.
     """
+    crate_imports = crate_imports or {}
+    dep_key_map = {
+        old.replace("_", "-"): new.replace("_", "-")
+        for old, new in crate_imports.items()
+    }
+    keep_ws = set(keep_workspace_aliases)
     lines = split_kept(text)
+    changed = False
+    if crate_imports:
+        lines, lib_changed = _strip_lib_pins(lines, crate_imports, rel, edit)
+        changed |= lib_changed
+    # Pre-scan [workspace.dependencies] keys so keeping a workspace alias is
+    # idempotent on re-runs.
+    existing_ws_keys = set()
+    cur_sec = None
+    for ln in lines:
+        b, _ = split_line(ln)
+        s = b.strip()
+        if s.startswith("[") and s.rstrip().endswith("]"):
+            cur_sec = s
+            continue
+        if cur_sec == "[workspace.dependencies]":
+            km = re.match(r"^\s*([A-Za-z0-9_.-]+)\s*=", b)
+            if km:
+                existing_ws_keys.add(km.group(1))
     out = []
     section = None
     i = 0
-    changed = False
     renamed_old = None
     package_header_idx = None
     seen_lib_header = False
-    # Multiline `[dependencies.foo]` tables: collect, then insert package key.
-    pending_table = None  # (old_name, header_index)
+    # Multiline `[dependencies.foo]` tables: collect, then insert/strip package key.
+    pending_table = None  # (old_name, header_index, renamed_key)
     pending_has_package = False
     pending_buf = []
+    crate_comment_re = (
+        re.compile(
+            r"\b("
+            + "|".join(re.escape(k) for k in sorted(crate_imports, key=len, reverse=True))
+            + r")(?=::)"
+        )
+        if crate_imports else None
+    )
     while i < len(lines):
         body, ending = split_line(lines[i])
         stripped = body.strip()
+        if stripped.startswith("#") and crate_comment_re is not None:
+            def _csub(cm):
+                old_c = cm.group(1)
+                new_c = crate_imports[old_c]
+                edit.record(rel, old_c + "::", new_c + "::")
+                return new_c
+            new_body, n = crate_comment_re.subn(_csub, body)
+            if n:
+                out.append(new_body + ending)
+                changed = True
+                i += 1
+                continue
         if stripped.startswith("[") and stripped.rstrip().endswith("]"):
             if pending_table is not None:
                 changed |= flush_deps_table(out, edit, rel, cargo_map,
@@ -388,8 +550,23 @@ def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
                 len(parts) >= 2 and parts[-2] == "dependencies"
             ):
                 dep = parts[-1].strip().strip("\"'")
+                if dep in dep_key_map:
+                    new_dep = dep_key_map[dep]
+                    new_header = re.sub(
+                        r"(\.\s*[\"']?)" + re.escape(dep) + r"([\"']?\s*\])$",
+                        lambda m: m.group(1) + new_dep + m.group(2),
+                        body,
+                    )
+                    edit.record(rel, dep, new_dep)
+                    changed = True
+                    pending_table = (dep, len(out), True)
+                    pending_has_package = False
+                    pending_buf = []
+                    out.append(new_header + ending)
+                    i += 1
+                    continue
                 if dep in cargo_map:
-                    pending_table = (dep, len(out))
+                    pending_table = (dep, len(out), False)
                     pending_has_package = False
                     pending_buf = []
                     out.append(lines[i])
@@ -399,6 +576,17 @@ def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
             i += 1
             continue
         if pending_table is not None:
+            if pending_table[2]:
+                # Drop redundant `package = "<new>"` inside a renamed table.
+                new_pkg = dep_key_map[pending_table[0]]
+                if re.match(r'^\s*package\s*=\s*"' + re.escape(new_pkg) + r'"\s*$', body):
+                    changed = True
+                    i += 1
+                    if i < len(lines) and split_line(lines[i])[0].strip().startswith("["):
+                        out.extend(pending_buf)
+                        pending_table, pending_buf = None, []
+                        pending_has_package = False
+                    continue
             if re.match(r'^\s*package\s*=', body):
                 pending_has_package = True
             pending_buf.append(lines[i])
@@ -424,6 +612,57 @@ def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
                 continue
         if kind in ("deps", "workspace"):
             m = re.match(r"^(\s*)([A-Za-z0-9_.-]+)(\s*=\s*)(.*)$", body)
+            if m and m.group(2) in dep_key_map:
+                old, new = m.group(2), dep_key_map[m.group(2)]
+                rest = m.group(4)
+                if kind == "workspace" and old in keep_ws:
+                    if new in existing_ws_keys:
+                        out.append(lines[i])
+                        i += 1
+                        continue
+                    cleaned = _strip_package_key(rest, new)
+                    edit.record(rel, old, new)
+                    out.append(f"{m.group(1)}{new}{m.group(3)}{cleaned}{ending}")
+                    out.append(
+                        f"{m.group(1)}# Kept for migration crate(s) "
+                        f"(migration files are not edited by rename PRs).{ending}"
+                    )
+                    out.append(lines[i])
+                    existing_ws_keys.add(new)
+                    changed = True
+                    i += 1
+                    continue
+                if rest.startswith("{") and rest.rstrip().endswith("}"):
+                    cleaned = _strip_package_key(rest, new)
+                    edit.record(rel, old, new)
+                    out.append(f"{m.group(1)}{new}{m.group(3)}{cleaned}{ending}")
+                    changed = True
+                    i += 1
+                    continue
+                if rest.startswith("{"):
+                    buf = [lines[i]]
+                    j = i + 1
+                    depth = rest.count("{") - rest.count("}")
+                    while j < len(lines) and depth > 0:
+                        b, _ = split_line(lines[j])
+                        depth += b.count("{") - b.count("}")
+                        buf.append(lines[j])
+                        j += 1
+                    joined = "".join(buf)
+                    renamed_joined = (
+                        f"{m.group(1)}{new}{m.group(3)}"
+                        + _strip_package_key(joined[m.start(4):], new)
+                    )
+                    edit.record(rel, old, new)
+                    out.append(renamed_joined)
+                    changed = True
+                    i = j
+                    continue
+                out.append(f"{m.group(1)}{new}{m.group(3)}{rest}{ending}")
+                edit.record(rel, old, new)
+                changed = True
+                i += 1
+                continue
             if m and m.group(2) in cargo_map:
                 old, new = m.group(2), cargo_map[m.group(2)]
                 rest = m.group(4)
@@ -496,7 +735,8 @@ def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
                                     pending_table,
                                     pending_has_package, pending_buf)
     if (renamed_old is not None and has_lib and not seen_lib_header
-            and package_header_idx is not None):
+            and package_header_idx is not None
+            and renamed_old not in dep_key_map):
         lib_name = renamed_old.replace("-", "_")
         block = ["[lib]\n", f"name = \"{lib_name}\"\n"]
         insert_at = None
@@ -522,7 +762,10 @@ def rewrite_cargo(text, cargo_map, rel, edit, has_lib=False):
 
 
 def flush_deps_table(out, edit, rel, cargo_map, pending, has_package, buf):
-    old, _ = pending
+    old, _, renamed_key = pending
+    if renamed_key:
+        out.extend(buf)
+        return False
     new = cargo_map.get(old, old)
     if has_package:
         out.extend(buf)
@@ -1182,6 +1425,236 @@ def rewrite_check_tables(text, npm_map, rel, edit):
     return text, changed
 
 
+def lex_rust(src):
+    """Split Rust source into contiguous `(kind, start, end)` spans where
+    `kind` is `'code'`, `'comment'`, or `'string'`.
+
+    Handles `//` line comments (incl. doc comments), nested `/* ... */`
+    block comments, cooked `"..."` / `b"..."` / `c"..."` strings (with
+    backslash escapes and line continuations), raw `r#*"..."*#` /
+    `br#*"..."*#` / `cr#*"..."*#` strings, and char/byte-char literals
+    while leaving lifetimes (`'a`) and raw identifiers (`r#type`) as code.
+    """
+    n = len(src)
+    spans = []
+    code_start = 0
+    i = 0
+
+    def emit_code(end):
+        nonlocal code_start
+        if end > code_start:
+            spans.append(("code", code_start, end))
+
+    def ident_before(pos):
+        return pos > 0 and (src[pos - 1].isalnum() or src[pos - 1] == "_")
+
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        # Raw strings: [bc]?r#*"..."*#
+        rpos = -1
+        if not ident_before(i):
+            if c == "r":
+                rpos = i
+            elif c in ("b", "c") and nxt == "r":
+                rpos = i + 1
+        if rpos != -1:
+            h = rpos + 1
+            while h < n and src[h] == "#":
+                h += 1
+            if h < n and src[h] == '"':
+                hashes = h - rpos - 1
+                close = '"' + "#" * hashes
+                j = src.find(close, h + 1)
+                end = n if j == -1 else j + len(close)
+                emit_code(i)
+                spans.append(("string", i, end))
+                i = code_start = end
+                continue
+        # Cooked byte/C strings: b"..." / c"..."
+        if c in ("b", "c") and nxt == '"' and not ident_before(i):
+            j = i + 2
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            emit_code(i)
+            spans.append(("string", i, min(j, n)))
+            i = code_start = min(j, n)
+            continue
+        # Byte char literal: b'...'
+        if c == "b" and nxt == "'" and not ident_before(i):
+            j = i + 2
+            if j < n and src[j] == "\\":
+                k = src.find("'", j + 2)
+                end = (k + 1) if k != -1 else n
+            elif j + 1 < n and src[j + 1] == "'":
+                end = j + 2
+            else:
+                i += 1
+                continue
+            emit_code(i)
+            spans.append(("string", i, end))
+            i = code_start = end
+            continue
+        # Cooked string literal: "..."
+        if c == '"':
+            j = i + 1
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            emit_code(i)
+            spans.append(("string", i, min(j, n)))
+            i = code_start = min(j, n)
+            continue
+        # Char literal vs lifetime: 'x', '\n', '\x7f', '\u{...}'
+        if c == "'":
+            if nxt == "\\":
+                k = src.find("'", i + 2)
+                if k != -1 and "\n" not in src[i:k]:
+                    end = k + 1
+                    emit_code(i)
+                    spans.append(("string", i, end))
+                    i = code_start = end
+                    continue
+            elif i + 2 < n and src[i + 2] == "'" and nxt != "\n":
+                end = i + 3
+                emit_code(i)
+                spans.append(("string", i, end))
+                i = code_start = end
+                continue
+            i += 1
+            continue
+        # Line comment (incl. /// and //!)
+        if c == "/" and nxt == "/":
+            j = src.find("\n", i)
+            end = n if j == -1 else j
+            emit_code(i)
+            spans.append(("comment", i, end))
+            i = code_start = end
+            continue
+        # Nested block comment /* ... */
+        if c == "/" and nxt == "*":
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if src[j] == "/" and j + 1 < n and src[j + 1] == "*":
+                    depth += 1
+                    j += 2
+                elif src[j] == "*" and j + 1 < n and src[j + 1] == "/":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            emit_code(i)
+            spans.append(("comment", i, j))
+            i = code_start = j
+            continue
+        i += 1
+    emit_code(n)
+    return spans
+
+
+def rewrite_rust_crates(text, crate_imports, rel, edit):
+    """Rewrite mapped Rust crate names in code and comments/doc-comments.
+
+    String literals are never rewritten, with one narrow exception:
+    `rust-api/crates/sdk/tests/surface.rs` embeds `"<sdk>::"` snapshot
+    prefixes checked directly against `SURFACE.txt`.
+    """
+    if not crate_imports:
+        return text, False
+    pat = re.compile(
+        r"\b("
+        + "|".join(re.escape(k) for k in sorted(crate_imports, key=len, reverse=True))
+        + r")\b"
+    )
+    surface_pat = (
+        re.compile(r"\bpidash_sdk(?=::)")
+        if rel == "rust-api/crates/sdk/tests/surface.rs" and "pidash_sdk" in crate_imports
+        else None
+    )
+    out = []
+    changed = False
+
+    def sub(m):
+        old = m.group(1)
+        new = crate_imports[old]
+        edit.record(rel, old, new)
+        return new
+
+    for kind, start, end in lex_rust(text):
+        seg = text[start:end]
+        if kind in ("code", "comment"):
+            new_seg, n = pat.subn(sub, seg)
+            if n:
+                changed = True
+            out.append(new_seg)
+        elif surface_pat is not None:
+            new_sdk = crate_imports["pidash_sdk"]
+            new_seg, n = surface_pat.subn(
+                lambda m, new_sdk=new_sdk: (
+                    edit.record(rel, "pidash_sdk::", new_sdk + "::"),
+                    new_sdk,
+                )[1],
+                seg,
+            )
+            if n:
+                changed = True
+            out.append(new_seg)
+        else:
+            out.append(seg)
+    return "".join(out), changed
+
+
+def rewrite_crate_path_refs(text, crate_imports, rel, edit):
+    """Rewrite `<old_crate>::` path references in docs, scripts, `SURFACE.txt`
+    and guard tests, plus `rust-cloud/scripts/write_guard.py` crate lists.
+
+    Anchoring on `::` avoids touching non-Rust names (e.g. nginx
+    `upstream pidash_api` or frozen wire strings).
+    """
+    if not crate_imports:
+        return text, False
+    pat = re.compile(
+        r"(?:(?<=\\b)|(?<![A-Za-z0-9_]))("
+        + "|".join(re.escape(k) for k in sorted(crate_imports, key=len, reverse=True))
+        + r")(?=::)"
+    )
+
+    def sub(m):
+        old = m.group(1)
+        new = crate_imports[old]
+        edit.record(rel, old + "::", new + "::")
+        return new
+
+    text, n = pat.subn(sub, text)
+    changed = n > 0
+    if rel == "rust-cloud/scripts/write_guard.py":
+        for old, new in sorted(crate_imports.items(), key=lambda kv: len(kv[0]), reverse=True):
+            if f'"{old}"' in text:
+                count = text.count(f'"{old}"')
+                text = text.replace(f'"{old}"', f'"{new}"')
+                edit.record(rel, f'"{old}"', f'"{new}"', count)
+                changed = True
+        old_prefix = 'first_seg.startswith("pidash_")'
+        new_prefix = 'first_seg.startswith(("opendash_", "pidash_"))'
+        if old_prefix in text:
+            text = text.replace(old_prefix, new_prefix)
+            edit.record(rel, old_prefix, new_prefix)
+            changed = True
+    return text, changed
+
+
 def code_slot_for(rel):
     base = rel.rsplit("/", 1)[-1]
     if rel == "CONTRIBUTING.md":
@@ -1194,6 +1667,8 @@ def code_slot_for(rel):
         return "checktables"
     if base == "Cargo.toml":
         return "cargo"
+    if base.endswith(".rs"):
+        return "rust"
     if base == "package.json":
         return "package.json"
     if base == "allowlist.json":
@@ -1215,24 +1690,50 @@ def code_slot_for(rel):
     return None
 
 
-def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
+CRATE_REF_SUFFIXES = (".py", ".md", ".txt", ".ts", ".tsx", ".js", ".mjs",
+                      ".yml", ".yaml", ".sh")
+CRATE_REF_SKIP_PREFIXES = ("docs/rename/", "tools/rename/")
+CRATE_REF_SKIP_NAMES = ("OSS_PIN",)
+
+
+def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run,
+                   crate_imports=None):
+    crate_imports = crate_imports or {}
+    dep_key_map = {
+        old.replace("_", "-"): new.replace("_", "-")
+        for old, new in crate_imports.items()
+    }
     edit = CodeEdit()
     results = {}
     for rel in repo_files(root):
         if is_excluded(rel):
             continue
-        if rel.rsplit("/", 1)[-1] in LOCK_FILES:
+        base = rel.rsplit("/", 1)[-1]
+        if base in LOCK_FILES:
             continue
         slot = code_slot_for(rel)
         text = read_text(root / rel)
         if text is None:
             continue
         changed = False
+        in_migration = is_migration_path(rel)
         if slot == "cargo":
             manifest_dir = root / rel.rsplit("/", 1)[0]
             has_lib = (manifest_dir / "src" / "lib.rs").is_file()
-            text, changed = rewrite_cargo(text, cargo_map, rel, edit,
-                                         has_lib=has_lib)
+            if in_migration:
+                text, changed = rewrite_cargo(text, cargo_map, rel, edit,
+                                              has_lib=has_lib)
+            else:
+                keep_ws = workspace_migration_inherited_deps(
+                    root, rel, dep_key_map)
+                text, changed = rewrite_cargo(
+                    text, cargo_map, rel, edit, has_lib=has_lib,
+                    crate_imports=crate_imports,
+                    keep_workspace_aliases=keep_ws)
+        elif slot == "rust":
+            if crate_imports and not in_migration:
+                text, changed = rewrite_rust_crates(
+                    text, crate_imports, rel, edit)
         elif slot == "contrib":
             text, changed = rewrite_contrib(text, cargo_map, rel, edit)
         elif slot == "deskfilters":
@@ -1265,13 +1766,28 @@ def run_code_phase(root, cargo_map, npm_map, compat_aliases, dry_run):
             text, changed = rewrite_flag_args(text, cargo_map, npm_map, rel,
                                               edit)
         else:
-            scan_leftovers(text, cargo_map, npm_map, rel, edit)
-            continue
+            if (crate_imports and not in_migration
+                    and not rel.startswith(CRATE_REF_SKIP_PREFIXES)
+                    and base not in CRATE_REF_SKIP_NAMES
+                    and base.endswith(CRATE_REF_SUFFIXES)):
+                text, changed = rewrite_crate_path_refs(
+                    text, crate_imports, rel, edit)
+            else:
+                scan_leftovers(text, cargo_map, npm_map, rel, edit)
+                continue
         # A file in a managed slot may also carry flag args (CI scripts in
         # package.json `scripts`, yml-adjacent ts files, …): sweep them.
         if slot in ("package.json", "tsconfig", "vite", "imports"):
             text, more = rewrite_flag_args(text, cargo_map, npm_map, rel,
                                            edit)
+            changed |= more
+        if (crate_imports and not in_migration
+                and slot not in ("cargo", "rust")
+                and not rel.startswith(CRATE_REF_SKIP_PREFIXES)
+                and base not in CRATE_REF_SKIP_NAMES
+                and base.endswith(CRATE_REF_SUFFIXES)):
+            text, more = rewrite_crate_path_refs(
+                text, crate_imports, rel, edit)
             changed |= more
         if changed:
             results[rel] = text
@@ -1453,8 +1969,10 @@ def main(argv=None):
     root = Path(args.root).resolve()
     if args.phase == "code":
         cargo_map, npm_map, compat_file = load_code_map(args.code_map)
+        crate_imports = load_crate_imports(args.code_map)
         compat = compat_file or args.compat_aliases
-        edit = run_code_phase(root, cargo_map, npm_map, compat, args.dry_run)
+        edit = run_code_phase(root, cargo_map, npm_map, compat, args.dry_run,
+                              crate_imports=crate_imports)
     else:
         if not args.text_list:
             fail("--phase text requires --list text-rewrites.toml")

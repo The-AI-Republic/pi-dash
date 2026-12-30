@@ -639,7 +639,7 @@ pub mod machine_token {
     /// exist on this model, and no other column is touched.
     pub const REVOKE_UPDATE_COLUMNS: &[&str] = &["revoked_at"];
     // NOTE: the `revoke` SQL const lived here; the statement moved to
-    // `pidash_services::domain::tokens::revoke_machine_token_by_id`
+    // `opendash_services::domain::tokens::revoke_machine_token_by_id`
     // (PIDASHCONV-1520), whose test carries the pin.
 }
 
@@ -1392,7 +1392,7 @@ mod tests {
         );
         assert_eq!(machine_token::REVOKE_UPDATE_COLUMNS, &["revoked_at"]);
         // (The `REVOKE_SQL` pin moved with the statement to
-        // `pidash_services::domain::tokens`.)
+        // `opendash_services::domain::tokens`.)
         assert!(machine_token::needs_revoke::<u8>(None));
         assert!(!machine_token::needs_revoke(Some(1u8)));
     }

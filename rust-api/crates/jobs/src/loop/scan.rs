@@ -3,9 +3,9 @@
 //! Ports the scanner half of `pi_dash/bgtasks/loop.py`
 //! (`_is_enabled`, `_stagger`, `_next_fire_for_job`, `_reconcile_targets`,
 //! `_advance_ineligible_due`, `scan_due_targets`, lines 40-177) via the
-//! D-03 queries layer ([`pidash_db::r#loop::queries`], owned by
+//! D-03 queries layer ([`opendash_db::r#loop::queries`], owned by
 //! PIDASHCONV-154 — called, never re-ported) and the shared predicate
-//! logic ([`pidash_services::r#loop::eligibility`]).
+//! logic ([`opendash_services::r#loop::eligibility`]).
 //!
 //! The scanner runs once a minute under Celery Beat
 //! (`celery.py:127-130`, `scan-due-loop-targets`) and does two things:
@@ -54,10 +54,10 @@ use crate::task_message::TaskMessage;
 use crate::tasks_ticker::rrule::next_fire_from_rrule;
 use crate::worker::{HandlerError, Registry, Verdict};
 use crate::Error;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::r#loop::models::loop_job::{self, LoopJob};
-use pidash_db::r#loop::models::loop_target;
-use pidash_db::r#loop::queries;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::r#loop::models::loop_job::{self, LoopJob};
+use opendash_db::r#loop::models::loop_target;
+use opendash_db::r#loop::queries;
 
 // ---------------------------------------------------------------------------
 // Task names, beat entry, settings
@@ -446,7 +446,7 @@ pub async fn reconcile_targets(pool: &PgPool, now: &DateTime<Utc>) -> Result<usi
     if !should_reconcile(now.minute(), every) {
         return Ok(0);
     }
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let mut created = 0usize;
     for job in queries::fetch_enabled_jobs(&db).await? {
         let Some(next) = next_fire_for_job(&job, now) else {
@@ -514,7 +514,7 @@ pub async fn advance_ineligible_due(
     now: &DateTime<Utc>,
     eligible_ids: &HashSet<Uuid>,
 ) -> Result<usize, Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let targets = queries::fetch_due_targets(&db, *now).await?;
     // Per-job next-fire cache (`bgtasks/loop.py:125,129-131`), warmed
     // from the enabled-job read the scanner already trusts.
@@ -533,7 +533,7 @@ pub async fn advance_ineligible_due(
             Some(job) => job.clone(),
             None => {
                 let fetched = {
-                    let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                    let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                     fetch_job_by_id(&conn, &target.job_id).await?
                 };
                 match fetched {
@@ -559,22 +559,22 @@ pub async fn advance_ineligible_due(
         // on the same transaction through `TxConn`; `fetch_member_role`
         // stays on the sqlx executor between them.
         let (master_paused, job_opted_out) = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             let master_paused = !queries::fetch_master_enabled(&conn, target.user_id).await?;
             let off_ids = queries::fetch_off_job_ids(&conn, target.user_id).await?;
             (master_paused, off_ids.contains(&target.job_id))
         };
         let role = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             fetch_member_role(&conn, &target.workspace_id, &target.user_id)
                 .await?
                 .map(|r| r as i32)
         };
         let has_llm = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             queries::fetch_user_has_llm(&conn, target.user_id).await?
         };
-        let reason = pidash_services::r#loop::eligibility::check(
+        let reason = opendash_services::r#loop::eligibility::check(
             master_paused,
             job_opted_out,
             role,
@@ -592,7 +592,7 @@ pub async fn advance_ineligible_due(
         // `bulk_update` bypasses `auto_now`: `updated_at` goes back
         // unchanged (faithful no-op, kept as-is — see module docs).
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             conn.execute(DbBackend::Postgres.build(&advance_update(
                 next_run_at,
                 *now,
@@ -620,7 +620,7 @@ pub async fn scan_due_targets(pool: &PgPool, now: &DateTime<Utc>) -> Result<usiz
     let cap = dispatch_cap();
     // Evaluate the eligible set once; cap the dispatch slice in Rust and
     // reuse the full set to exclude eligibles from the ineligible pass.
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let eligible_ids: Vec<Uuid> = queries::fetch_eligible_due_target_ids(&db, *now).await?;
     let ids = cap_ids(eligible_ids.clone(), cap);
     for target_id in &ids {

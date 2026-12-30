@@ -26,7 +26,7 @@
 //!
 //! Shapes that stay local: the test-only `body_bytes` / `set_cookies` /
 //! nested `hex_encode` helpers; `csrf_gate`, `csrf_check_token` and
-//! `csrf_rotate_cookie` (thin adapters over the `pidash_auth` kernels
+//! `csrf_rotate_cookie` (thin adapters over the `opendash_auth` kernels
 //! and the local `CsrfDenial` / `CookieCtx` types); the divergent
 //! `csrf_request_token`, `bearer_token`, `header_value` and `urljoin`
 //! pairs; the `origin_allowed` / `split_origin` singletons
@@ -387,7 +387,7 @@ pub fn form_field(body: &[u8], headers: &HeaderMap, key: &str) -> Option<String>
 
 // ---------------------------------------------------------------------------
 // `project_list_scalars`: moved verbatim from
-// `pidash_api::v1_cycles_modules::body` by OVL-14 (PIDASHCONV-1649) —
+// `opendash_api::v1_cycles_modules::body` by OVL-14 (PIDASHCONV-1649) —
 // the v1-write operations in `pidash-services` need it and cannot
 // depend on `pidash-api`. The body module re-exports it.
 // ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 //! Port of `apps/api/pi_dash/runner/services/machine_outbox.py:111-393`
 //! (the Redis operations; key builders, `_VALID_TYPES` /
 //! `_OFFLINE_REJECT`, `_serialize` and `_decode_read_result` live in
-//! `pidash_types::runner_sessions`, the session-row SQL in
+//! `opendash_types::runner_sessions`, the session-row SQL in
 //! [`super::models`]). The machine twin of [`super::outbox`] with a
 //! smaller valid-type set (`welcome` / `ping` / `create_runner` /
 //! `config_push`), no consumer-claim/reap/trim verbs (they do not
@@ -113,8 +113,8 @@ use redis::aio::MultiplexedConnection;
 use serde_json::{Map, Value};
 use thiserror::Error as ThisError;
 
-use pidash_types::runner_sessions::keys::machine as keys;
-use pidash_types::runner_sessions::{
+use opendash_types::runner_sessions::keys::machine as keys;
+use opendash_types::runner_sessions::{
     decode_read_result, eviction_body, is_offline_reject_machine_type, is_valid_machine_type,
     serialize, DecodeError, DecodedMessage, StreamEntry, StreamRead,
 };

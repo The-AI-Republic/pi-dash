@@ -30,8 +30,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 
-use pidash_db::redis::client_from_settings;
-use pidash_services::extensions::CredentialError;
+use opendash_db::redis::client_from_settings;
+use opendash_services::extensions::CredentialError;
 
 use crate::desktop_gate::header_value;
 use crate::desktop_gate::PidashAgentDesktopCredential;
@@ -44,14 +44,14 @@ use super::{error_response, json_body, pool_of, request_actor, Denial};
 async fn drain_legacy_effects(
     pool: &sqlx::PgPool,
     state: &AppState,
-    effects: &pidash_services::runner_enroll::dispatch_rules::PauseEffects,
+    effects: &opendash_services::runner_enroll::dispatch_rules::PauseEffects,
 ) {
     if effects.drain_pod_ids.is_empty() && effects.drain_runner_ids.is_empty() {
         return;
     }
     let redis = client_from_settings(state.settings());
     for pod_id in &effects.drain_pod_ids {
-        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -60,7 +60,7 @@ async fn drain_legacy_effects(
         .await;
     }
     for runner_id in &effects.drain_runner_ids {
-        let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -184,9 +184,9 @@ async fn get_profile(
     // Legacy desktop machines take the profile outcome (§9, #2910);
     // never fails the request.
     {
-        let sea = pidash_db::pool::sea_orm_connection(&pool);
+        let sea = opendash_db::pool::sea_orm_connection(&pool);
         let effects =
-            pidash_services::domain::pidash_agent_state::apply_profile_outcome_to_legacy_machines(
+            opendash_services::domain::pidash_agent_state::apply_profile_outcome_to_legacy_machines(
                 &sea,
                 actor.id,
                 if available {
@@ -270,9 +270,9 @@ async fn post_token(
         Err(CredentialError::WalletEmpty { .. }) => Some("wallet_empty"),
         Err(CredentialError::Classified { .. }) => None,
     } {
-        let sea = pidash_db::pool::sea_orm_connection(&pool);
+        let sea = opendash_db::pool::sea_orm_connection(&pool);
         let effects =
-            pidash_services::domain::pidash_agent_state::apply_profile_outcome_to_legacy_machines(
+            opendash_services::domain::pidash_agent_state::apply_profile_outcome_to_legacy_machines(
                 &sea,
                 actor.id,
                 legacy_reason,
@@ -372,19 +372,20 @@ pub fn is_desktop_from_extension(
 /// whether its encrypted key is non-empty.
 async fn fetch_llm_has_key(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<bool, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // `into_tuple`: with `select_only` the row holds one column, so decoding
     // it as the full Model fails on every user who has a config row.
-    let key: Option<Option<Vec<u8>>> = pidash_db::entity::assistant_user_llm_config::Entity::find()
-        .filter(pidash_db::entity::assistant_user_llm_config::Column::UserId.eq(*user_id))
-        .select_only()
-        .column(pidash_db::entity::assistant_user_llm_config::Column::ApiKeyEncrypted)
-        .into_tuple()
-        .one(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
+    let key: Option<Option<Vec<u8>>> =
+        opendash_db::entity::assistant_user_llm_config::Entity::find()
+            .filter(opendash_db::entity::assistant_user_llm_config::Column::UserId.eq(*user_id))
+            .select_only()
+            .column(opendash_db::entity::assistant_user_llm_config::Column::ApiKeyEncrypted)
+            .into_tuple()
+            .one(&db)
+            .await
+            .map_err(|_| Denial::ServerError)?;
     Ok(key
-        .map(|key| pidash_db::assistant::models::has_secret(&key))
+        .map(|key| opendash_db::assistant::models::has_secret(&key))
         .unwrap_or(false))
 }
 
@@ -553,7 +554,7 @@ mod live_tests {
     use std::sync::Arc;
 
     use super::*;
-    use pidash_services::extensions::{
+    use opendash_services::extensions::{
         AssistantModelSeam, CredentialError, PidashAgentProfile, SeamFuture, TitleError,
         TitleRequest,
     };
@@ -640,11 +641,11 @@ mod live_tests {
 
     async fn live_state(seam: Option<Arc<dyn AssistantModelSeam>>) -> Option<(AppState, String)> {
         let url = std::env::var("DATABASE_URL").ok()?;
-        let cfg = pidash_db::config::DbConfig::new(url, 5).expect("db config");
-        let pools = pidash_db::Pools::connect(&cfg, None)
+        let cfg = opendash_db::config::DbConfig::new(url, 5).expect("db config");
+        let pools = opendash_db::Pools::connect(&cfg, None)
             .await
             .expect("connect pools");
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         // The operator switch stays in the profile verdict, so the tests
         // run with it on and read the seam's own values through.
         settings.pidash_agent.enabled = true;
@@ -702,7 +703,7 @@ mod live_tests {
         use sha2::{Digest, Sha256};
         let key = Sha256::digest(
             [
-                pidash_compat::http::SESSION_AUTH_HASH_SALT.as_bytes(),
+                opendash_compat::http::SESSION_AUTH_HASH_SALT.as_bytes(),
                 secret_key.as_bytes(),
             ]
             .concat(),

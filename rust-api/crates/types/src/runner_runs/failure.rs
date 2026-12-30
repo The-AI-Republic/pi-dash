@@ -6,7 +6,7 @@
 //! ([`repeated_failure_limit_for`]) and the write-path classifier
 //! ([`classify`]). `consecutive_failure_streak` needs the database and lives
 //! with the agent-run queries
-//! (`pidash_db::runner_runs::agent_run::failure_streak_sql`).
+//! (`opendash_db::runner_runs::agent_run::failure_streak_sql`).
 //!
 //! The string values are persisted and feed dashboards: a wire contract.
 //! Renaming one is a breaking change — add new values instead.

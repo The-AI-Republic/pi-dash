@@ -4,13 +4,13 @@
 //! (`@shared_task`, no decorator options — default ack-on-success, Celery
 //! `max_retries = 3` / `default_retry_delay = 180s` per the jobs plane).
 //! The pure planners live in
-//! [`pidash_services::tasks_cleanup::workspace_seed`]; this module owns the
+//! [`opendash_services::tasks_cleanup::workspace_seed`]; this module owns the
 //! SQL, the [`SeedStore`] trait the fakes replay, [`run`] (the orchestration
 //! at `:543-564`), [`delay_message`] (the `.delay()` equivalent), and
 //! [`register`] (the worker [`Registry`][crate::worker::Registry] entry).
 //!
 //! Every write runs under an explicit
-//! [`pidash_db::context::RequestContext`] whose actor is the seed bot user
+//! [`opendash_db::context::RequestContext`] whose actor is the seed bot user
 //! created at `:522-532` — the jobs-plane form of
 //! `save(created_by_id=bot_user.id, disable_auto_set_user=True)`.
 //! `updated_by` stays NULL on every seeded row except `Page` and
@@ -68,17 +68,17 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use pidash_db::context::RequestContext;
-use pidash_db::entity::{
+use opendash_db::context::RequestContext;
+use opendash_db::entity::{
     cycle_issues, cycles, issue_activities, issue_labels, issue_views, labels, module_issues,
     modules, pages, pod, project_pages, project_user_properties, projects, states, workspaces,
 };
-use pidash_db::runner_runs::pod::NewProject;
-use pidash_services::app_project::ser_project::next_work_item_sequence;
-use pidash_services::orchestration::creation::{state_name_group, CreationError};
-use pidash_services::orchestration::entries::PreflightSeam;
-use pidash_services::tasks_cleanup::workspace_seed as logic;
-use pidash_types::orchestration::{phase_config_for, StateRef};
+use opendash_db::runner_runs::pod::NewProject;
+use opendash_services::app_project::ser_project::next_work_item_sequence;
+use opendash_services::orchestration::creation::{state_name_group, CreationError};
+use opendash_services::orchestration::entries::PreflightSeam;
+use opendash_services::tasks_cleanup::workspace_seed as logic;
+use opendash_types::orchestration::{phase_config_for, StateRef};
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 
@@ -630,8 +630,8 @@ pub async fn run<S: SeedStore>(store: &S, input: &RunInput) -> Result<SeedReport
         )
         .await?;
     let ctx = RequestContext::new(
-        pidash_types::WorkspaceId::from(workspace_id.to_string()),
-        Some(pidash_types::UserId::from(bot_id.to_string())),
+        opendash_types::WorkspaceId::from(workspace_id.to_string()),
+        Some(opendash_types::UserId::from(bot_id.to_string())),
     );
     store
         .insert_workspace_member(workspace_id, bot_id, BOT_WORKSPACE_ROLE, "")
@@ -1237,16 +1237,16 @@ fn page_view_props() -> Value {
 pub struct PgSeedStore {
     pool: sqlx::PgPool,
     now: DateTime<Utc>,
-    managed: pidash_db::config::PidashAgentSettings,
-    assistant_seam: std::sync::Arc<dyn pidash_services::extensions::AssistantModelSeam>,
+    managed: opendash_db::config::PidashAgentSettings,
+    assistant_seam: std::sync::Arc<dyn opendash_services::extensions::AssistantModelSeam>,
 }
 
 impl PgSeedStore {
     pub fn new(
         pool: sqlx::PgPool,
         now: DateTime<Utc>,
-        managed: pidash_db::config::PidashAgentSettings,
-        assistant_seam: std::sync::Arc<dyn pidash_services::extensions::AssistantModelSeam>,
+        managed: opendash_db::config::PidashAgentSettings,
+        assistant_seam: std::sync::Arc<dyn opendash_services::extensions::AssistantModelSeam>,
     ) -> Self {
         Self {
             pool,
@@ -1265,7 +1265,7 @@ impl PgSeedStore {
     }
 
     fn db(&self) -> sea_orm::DatabaseConnection {
-        pidash_db::pool::sea_orm_connection(&self.pool)
+        opendash_db::pool::sea_orm_connection(&self.pool)
     }
 }
 
@@ -1321,7 +1321,7 @@ impl SeedStore for PgSeedStore {
         &self,
         workspace_id: uuid::Uuid,
     ) -> Result<Vec<WorkspaceMemberRow>, String> {
-        use pidash_db::entity::workspace_members;
+        use opendash_db::entity::workspace_members;
         // `.values("member_id", "role")`, `-created_at` model ordering.
         let db = self.db();
         let rows: Vec<(uuid::Uuid, i16)> = workspace_members::Entity::find()
@@ -1433,7 +1433,7 @@ impl SeedStore for PgSeedStore {
     }
 
     async fn max_issue_sequence(&self, project_id: uuid::Uuid) -> Result<Option<i64>, String> {
-        use pidash_db::entity::issue_sequences;
+        use opendash_db::entity::issue_sequences;
         // `SELECT pg_advisory_xact_lock` + max in one transaction, like
         // `Issue.save` (`issue.py:313-328`). The seeded project is brand
         // new, so no concurrent writer exists; the lock is parity, not
@@ -1446,7 +1446,7 @@ impl SeedStore for PgSeedStore {
             .await
             .map_err(Self::db_err)?;
         let max: Option<i64> = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             issue_sequences::Entity::find()
                 .filter(issue_sequences::Column::ProjectId.eq(project_id))
                 .filter(issue_sequences::Column::DeletedAt.is_null())
@@ -1470,7 +1470,7 @@ impl SeedStore for PgSeedStore {
         project_id: uuid::Uuid,
         state_id: uuid::Uuid,
     ) -> Result<Option<f64>, String> {
-        use pidash_db::entity::issues;
+        use opendash_db::entity::issues;
         // Plain `Issue.objects` scope: soft-delete only. (`issue_objects`
         // would exclude triage/archived/draft, but `Issue.save` queries
         // through `Issue.objects`.)
@@ -1551,9 +1551,9 @@ impl SeedStore for PgSeedStore {
     ) -> Result<uuid::Uuid, String> {
         // `User.objects.create :522-532` + `User.save` email/display
         // normalization; every other column at its model default.
-        use pidash_services::domain::identity::{create_bot_user, NewBotUser};
+        use opendash_services::domain::identity::{create_bot_user, NewBotUser};
         create_bot_user(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &NewBotUser {
                 id: None,
                 username,
@@ -1579,11 +1579,11 @@ impl SeedStore for PgSeedStore {
         company_role: &str,
     ) -> Result<uuid::Uuid, String> {
         // `.objects.create` without `created_by`: NULL audit.
-        use pidash_services::domain::workspaces::members::{add_seed, SeedMember};
+        use opendash_services::domain::workspaces::members::{add_seed, SeedMember};
         let view_props = ws_default_props();
         let issue_props = ws_issue_props();
         add_seed(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &SeedMember {
                 workspace_id,
                 member_id,
@@ -1607,7 +1607,7 @@ impl SeedStore for PgSeedStore {
         // `Project(...) :101-111` + `save` in one transaction: the
         // demote-others update (`project.py:292-298`) and the insert are
         // atomic, like `Project.save`'s `transaction.atomic` block.
-        use pidash_services::domain::projects::{create_seed_project, SeedProject};
+        use opendash_services::domain::projects::{create_seed_project, SeedProject};
         let actor = ctx_actor(ctx)?;
         create_seed_project(
             &self.pool,
@@ -1631,7 +1631,7 @@ impl SeedStore for PgSeedStore {
     }
 
     async fn ensure_default_pod(&self, project: &NewProject) -> Result<Option<uuid::Uuid>, String> {
-        pidash_db::runner_runs::pod::ensure_default_pod(&self.pool, project)
+        opendash_db::runner_runs::pod::ensure_default_pod(&self.pool, project)
             .await
             .map_err(Self::db_err)
     }
@@ -1646,12 +1646,12 @@ impl SeedStore for PgSeedStore {
     ) -> Result<uuid::Uuid, String> {
         // One `bulk_create` row (`:115-126`): `bulk_create` skips
         // `ProjectMember.save`, so no auto `ProjectUserProperty` row here.
-        use pidash_services::domain::projects::members::{add_seed, SeedProjectMember};
+        use opendash_services::domain::projects::members::{add_seed, SeedProjectMember};
         let actor = ctx_actor(ctx)?;
         let view_props = project_default_props();
         let preferences = default_preferences();
         add_seed(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &SeedProjectMember {
                 project_id,
                 workspace_id,
@@ -1708,10 +1708,10 @@ impl SeedStore for PgSeedStore {
         project_id: uuid::Uuid,
         state: &StateInsert,
     ) -> Result<uuid::Uuid, String> {
-        use pidash_services::domain::projects::states::{add_seed, SeedState};
+        use opendash_services::domain::projects::states::{add_seed, SeedState};
         let actor = ctx_actor(ctx)?;
         add_seed(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &SeedState {
                 workspace_id,
                 project_id,
@@ -1849,10 +1849,10 @@ impl SeedStore for PgSeedStore {
         project_id: uuid::Uuid,
         issue: &IssueInsert,
     ) -> Result<uuid::Uuid, String> {
-        use pidash_services::domain::issues::{insert_seed_issue, SeedIssue};
+        use opendash_services::domain::issues::{insert_seed_issue, SeedIssue};
         let actor = ctx_actor(ctx)?;
         insert_seed_issue(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &SeedIssue {
                 workspace_id,
                 project_id,
@@ -1883,12 +1883,12 @@ impl SeedStore for PgSeedStore {
             creator_universe, fetch_presence, gate_fn, gate_verdicts, profile_fn, JobsMatcher,
         };
         use crate::orchestration::{LiveCreationStore, StoreDeps};
-        use pidash_db::agent_runs::status::AgentRunTrigger;
-        use pidash_services::orchestration::creation::{
+        use opendash_db::agent_runs::status::AgentRunTrigger;
+        use opendash_services::orchestration::creation::{
             resolve_fallback_creator, resolve_pod_for_issue,
         };
-        use pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce;
-        use pidash_services::orchestration::entries::{
+        use opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce;
+        use opendash_services::orchestration::entries::{
             bump_orchestration_error_count, fire_state_transition, FireOutcome, FireRequest,
         };
 
@@ -1965,7 +1965,7 @@ impl SeedStore for PgSeedStore {
             name: &seeded_name,
         };
         let seed_ticking = phase_config_for(Some(&seeded_ref)).is_some();
-        let mut tx = pidash_db::tx::Transaction::begin(&self.pool)
+        let mut tx = opendash_db::tx::Transaction::begin(&self.pool)
             .await
             .map_err(Self::db_err)?;
         let (probed_creator, probed_pod, proceed) = if !seed_ticking {
@@ -2204,9 +2204,9 @@ impl SeedStore for PgSeedStore {
     ) -> Result<uuid::Uuid, String> {
         // The `Issue.save` row (`issue.py:343`): NULL audit, workspace set
         // from the project by `ProjectBaseModel.save`.
-        use pidash_services::domain::issues::{insert_seed_issue_sequence, SeedIssueSequence};
+        use opendash_services::domain::issues::{insert_seed_issue_sequence, SeedIssueSequence};
         insert_seed_issue_sequence(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &SeedIssueSequence {
                 issue_id,
                 project_id,
@@ -2229,9 +2229,9 @@ impl SeedStore for PgSeedStore {
         // The explicit `.objects.create` row (`:293-298`): NULL audit
         // (`BaseModel.save` wipes the constructor arg, no crum user),
         // default `sequence = 1`.
-        use pidash_services::domain::issues::{insert_seed_issue_sequence, SeedIssueSequence};
+        use opendash_services::domain::issues::{insert_seed_issue_sequence, SeedIssueSequence};
         insert_seed_issue_sequence(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             &SeedIssueSequence {
                 issue_id,
                 project_id,
@@ -2521,8 +2521,8 @@ pub fn register_workspace_seed(
     registry: &mut Registry,
     pool: sqlx::PgPool,
     seed_data_dir: Option<PathBuf>,
-    managed: pidash_db::config::PidashAgentSettings,
-    assistant_seam: std::sync::Arc<dyn pidash_services::extensions::AssistantModelSeam>,
+    managed: opendash_db::config::PidashAgentSettings,
+    assistant_seam: std::sync::Arc<dyn opendash_services::extensions::AssistantModelSeam>,
 ) {
     let handler: Handler = Arc::new(move |job: crate::queue::JobRow| {
         let pool = pool.clone();
@@ -3048,7 +3048,7 @@ mod tests {
     #[tokio::test]
     async fn none_seed_dir_runs_full_embedded_catalog() {
         fn rows(filename: &str) -> Vec<Value> {
-            let text = pidash_services::ops::seeds::embedded(filename).expect("catalog name");
+            let text = opendash_services::ops::seeds::embedded(filename).expect("catalog name");
             serde_json::from_slice(text.as_bytes()).expect("embedded parses")
         }
         let ws = uuid::Uuid::from_u128(902);
@@ -3205,7 +3205,7 @@ mod tests {
 
     #[test]
     fn seaorm_members_order_desc() {
-        use pidash_db::entity::workspace_members;
+        use opendash_db::entity::workspace_members;
         use sea_orm::{DbBackend, QueryTrait};
         let ws = uuid::Uuid::from_u128(1);
         let sql = workspace_members::Entity::find()

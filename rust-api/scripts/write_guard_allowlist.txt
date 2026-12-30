@@ -1,5 +1,5 @@
 # ORM write-guard allowlist (ORM-09, design D7).
-# One line per pre-existing write to a covered table outside pidash_services::domain:
+# One line per pre-existing write to a covered table outside opendash_services::domain:
 # <path> | <OP table> | <statement fingerprint> | <sql|sea-query>.
 # Fingerprints hash the statement, not line numbers: unrelated edits do not churn this list.
 # The list only shrinks: remove the entry in the same PR that removes the site.

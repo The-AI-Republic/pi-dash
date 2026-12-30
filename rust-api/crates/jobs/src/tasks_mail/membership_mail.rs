@@ -90,7 +90,7 @@ use uuid::Uuid;
 use super::mail_send::{escape_context, plain_text_from_html, py_str, render_template, send_mail};
 use crate::queue::JobRow;
 use crate::worker::{Handler, Verdict};
-use pidash_db::entity::{
+use opendash_db::entity::{
     project_member_invites as project_invites_entity, project_members as project_members_entity,
     projects as projects_entity, users as users_entity,
     workspace_member_invites as workspace_invites_entity, workspaces as workspaces_entity,
@@ -255,7 +255,7 @@ async fn load_user_by_id(
     user_id: &Uuid,
 ) -> Result<Option<MailUser>, sea_orm::DbErr> {
     use sea_orm::EntityTrait;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = users_entity::Entity::find_by_id(*user_id).one(&db).await?;
     Ok(model.map(|m| MailUser {
         first_name: m.first_name,
@@ -269,7 +269,7 @@ async fn load_user_by_email(
     email: &str,
 ) -> Result<Option<MailUser>, sea_orm::DbErr> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = users_entity::Entity::find()
         .filter(users_entity::Column::Email.eq(Some(email.to_owned())))
         .one(&db)
@@ -405,7 +405,7 @@ pub fn project_add_user_email_handler(pool: PgPool) -> Handler {
                         let invitor_id = Uuid::parse_str(&args[2]).map_err(|e| e.to_string())?;
                         // `User.objects.get(pk=invitor_id)` first, like
                         // Python `:29-30` (bare `first_name`, no fallback).
-                        let db = pidash_db::pool::sea_orm_connection(&pool);
+                        let db = opendash_db::pool::sea_orm_connection(&pool);
                         let inviter_model = {
                             use sea_orm::EntityTrait;
                             users_entity::Entity::find_by_id(invitor_id)
@@ -532,7 +532,7 @@ pub fn workspace_invitation_handler(pool: PgPool) -> Handler {
                             .map_err(|e| e.to_string())?
                             .ok_or_else(|| "User.DoesNotExist".to_owned())?;
                         // `Workspace.objects.get(pk=...)`: silent miss.
-                        let db = pidash_db::pool::sea_orm_connection(&pool);
+                        let db = opendash_db::pool::sea_orm_connection(&pool);
                         let workspace_model = {
                             use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
                             workspaces_entity::Entity::find_by_id(workspace_id)
@@ -674,7 +674,7 @@ pub fn project_invitation_handler(pool: PgPool) -> Handler {
                             .ok_or_else(|| "User.DoesNotExist".to_owned())?;
                         // `Project.objects.get(pk=...)`: silent miss
                         // (default manager: soft-deleted rows invisible).
-                        let db = pidash_db::pool::sea_orm_connection(&pool);
+                        let db = opendash_db::pool::sea_orm_connection(&pool);
                         let project_model = {
                             use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
                             projects_entity::Entity::find_by_id(project_id)

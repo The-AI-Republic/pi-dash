@@ -40,12 +40,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderMap, HeaderValue};
 use axum::response::Response;
-use pidash_db::entity::api_tokens;
+use opendash_db::entity::api_tokens;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 
 use crate::state::AppState;
-use pidash_services::auth_session::guards::{allow_request, parse_rate, throttle_wait};
+use opendash_services::auth_session::guards::{allow_request, parse_rate, throttle_wait};
 
 /// `ApiKeyRateThrottle.scope` (`rate_limit.py:21`).
 pub const API_KEY_SCOPE: &str = "api_key";
@@ -214,7 +214,7 @@ pub fn decide(history: &[f64], requests: u32, window_secs: u64, now: f64) -> Ver
     if !decision.allowed {
         let wait = throttle_wait(&decision.history, requests, window_secs, now);
         return Verdict::Deny {
-            retry_after: pidash_services::auth_session::guards::retry_after_secs(wait),
+            retry_after: opendash_services::auth_session::guards::retry_after_secs(wait),
         };
     }
     let used = u32::try_from(decision.history.len()).unwrap_or(u32::MAX);
@@ -329,7 +329,7 @@ fn api_key_rate() -> Option<&'static str> {
 }
 
 async fn is_service_token(pool: &PgPool, api_key: &str) -> bool {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     match api_tokens::Entity::find()
         .select_only()
         .column(api_tokens::Column::Id)
@@ -356,7 +356,7 @@ pub async fn check(
     headers: &HeaderMap,
 ) -> Result<Option<RateHeaders>, Throttled> {
     let api_key = headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     // `get_cache_key` returns `None` for a missing key: DRF allows. The
@@ -734,14 +734,14 @@ mod tests {
             runtime.block_on(async {
                 let (url, seen) = redis_stub(b"\x80\x05junk").await;
                 let state = AppState::new("test")
-                    .with_redis(pidash_db::redis::RedisHandle::from_url(&url).expect("stub url"));
+                    .with_redis(opendash_db::redis::RedisHandle::from_url(&url).expect("stub url"));
                 let pool = sqlx::postgres::PgPoolOptions::new()
                     .acquire_timeout(std::time::Duration::from_millis(500))
                     .connect_lazy("postgresql://127.0.0.1:1/throttle_probe")
                     .expect("lazy pool");
                 let mut headers = HeaderMap::new();
                 headers.insert(
-                    pidash_auth::token::API_KEY_HEADER,
+                    opendash_auth::token::API_KEY_HEADER,
                     HeaderValue::from_static("pidash_api_probe"),
                 );
                 // Fail open: allowed, no headers (the history is unknown).

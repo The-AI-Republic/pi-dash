@@ -20,11 +20,11 @@ use sea_orm::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     issue_description_versions as version_entity, issues as issue_entity, workspaces,
 };
 
-use pidash_services::app_intake::permissions as guards;
+use opendash_services::app_intake::permissions as guards;
 
 use super::{
     actor, guard_denial, guest_view_all, load_membership, parse_id, pool_of, query_last,
@@ -32,7 +32,7 @@ use super::{
 };
 use crate::serializer::{render_datetime, render_datetime_in};
 use crate::state::AppState;
-use pidash_compat::datetime::render_uuid_opt as opt_uuid;
+use opendash_compat::datetime::render_uuid_opt as opt_uuid;
 
 /// One `issue_description_versions` row.
 struct VersionRow {
@@ -200,7 +200,7 @@ async fn versions_context(
     };
     // `Issue.objects.get(workspace__slug, project_id, pk=work_item_id)`
     // — a miss is 404.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     #[derive(Debug, FromQueryResult)]
     struct IssueProbe {
         id: Uuid,
@@ -271,7 +271,7 @@ pub async fn detail(
         Ok(context) => context,
         Err(response) => return response,
     };
-    let db = pidash_db::pool::sea_orm_connection(&context.pool);
+    let db = opendash_db::pool::sea_orm_connection(&context.pool);
     let found_result: Result<Option<VersionFullRow>, sea_orm::DbErr> =
         version_entity::Entity::find_by_id(pk)
             .select_only()
@@ -373,7 +373,7 @@ pub async fn list(
     if page_size <= 0 {
         return Denial::ServerError.into_response();
     }
-    let db = pidash_db::pool::sea_orm_connection(&context.pool);
+    let db = opendash_db::pool::sea_orm_connection(&context.pool);
     let total_count: Result<u64, sea_orm::DbErr> = version_entity::Entity::find()
         .join(
             JoinType::InnerJoin,

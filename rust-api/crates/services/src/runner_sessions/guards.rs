@@ -27,10 +27,10 @@
 //!
 //! # Use, don't port
 //!
-//! * `AgentRunStatus` → `pidash_types::runner_runs` (whose docs name
+//! * `AgentRunStatus` → `opendash_types::runner_runs` (whose docs name
 //!   D-14 as a reuser); the sets below hold those variants.
 //! * `RunnerStatus` / `RunnerProvisioning` values + `MAX_PER_USER`
-//!   → `pidash_db::runner_enroll::columns::{enums, runner}`; the SQL
+//!   → `opendash_db::runner_enroll::columns::{enums, runner}`; the SQL
 //!   consts inline the same literals and the tests pin them against
 //!   those consts so the two cannot drift.
 //! * `effective_executor_for_issue` → [`crate::run_creation`] (D-11);
@@ -78,8 +78,8 @@
 //! the `#[cfg(test)]` suite below.
 
 use chrono::{DateTime, Duration, Utc};
-use pidash_db::runner_enroll::columns::runner::MAX_PER_USER;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_db::runner_enroll::columns::runner::MAX_PER_USER;
+use opendash_types::runner_runs::AgentRunStatus;
 
 // ---------------------------------------------------------------------------
 // Consts (`matcher.py:44-81`)
@@ -237,7 +237,7 @@ pub fn eligible_for_assignment_predicate(runner_param: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::runner_enroll::columns::enums::{
+    use opendash_db::runner_enroll::columns::enums::{
         RUNNER_PROVISIONING_DESKTOP_BUNDLED, RUNNER_STATUS_ONLINE, RUNNER_STATUS_REVOKED,
     };
     use serde_json::Value;

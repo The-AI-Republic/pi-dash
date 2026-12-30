@@ -86,25 +86,25 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_compat::http::percent_encode;
-use pidash_db::config::encryption::Keyring;
-use pidash_db::entity::{
+use opendash_compat::http::percent_encode;
+use opendash_db::config::encryption::Keyring;
+use opendash_db::entity::{
     git_comment_syncs, git_issue_syncs, git_provider_accounts, git_repositories,
     git_repository_bindings, issue_comments, issue_sequences, issues, pod, states,
 };
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::scope::ScopedIssue;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::integrations::accounts::account_credential;
-use pidash_services::integrations::adapters_github::{
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::scope::ScopedIssue;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::integrations::accounts::account_credential;
+use opendash_services::integrations::adapters_github::{
     ClientAuth, GitHubAdapter, GithubClient, GithubError,
 };
-use pidash_services::integrations::adapters_gitlab::{
+use opendash_services::integrations::adapters_gitlab::{
     GitLabAdapter, GitLabConfig, GitLabRequest, GitLabResponse, GitLabTransport,
 };
-use pidash_types::integrations::registry::{provider_payload, resolve_adapter_key};
-use pidash_types::integrations::{
+use opendash_types::integrations::registry::{provider_payload, resolve_adapter_key};
+use opendash_types::integrations::{
     GitProviderAdapter, GitProviderError, RemoteComment, RemoteIssue, RemoteRepository,
 };
 use sea_orm::{
@@ -926,7 +926,7 @@ pub fn completion_lookup_query(sync_id: Uuid) -> Select<git_issue_syncs::Entity>
         .column_as(issues::Column::Id, "issue_id")
         .column_as(issues::Column::ProjectId, "issue_project_id")
         .column_as(
-            pidash_db::entity::workspaces::Column::Slug,
+            opendash_db::entity::workspaces::Column::Slug,
             "workspace_slug",
         )
         .join(
@@ -1138,12 +1138,12 @@ fn response_json_list(response: reqwest::blocking::Response) -> Result<Vec<Value
 }
 
 /// `_next_url` (`github_client.py:75-81`) via the
-/// [`next_url`][pidash_db::app_integrations::queries_github::next_url]
+/// [`next_url`][opendash_db::app_integrations::queries_github::next_url]
 /// canonical (PIDASHCONV-1625): `re.match` per comma part, so a
 /// `>`-less part, an empty URL, or `>`-before-`;` spacing is skipped
 /// rather than matched or poisoning the header.
 pub fn next_link(header: &str) -> Option<String> {
-    pidash_db::app_integrations::queries_github::next_url(header)
+    opendash_db::app_integrations::queries_github::next_url(header)
 }
 
 impl ReqwestGithubClient {
@@ -1290,18 +1290,18 @@ impl GithubClient for ReqwestGithubClient {
 /// passthrough). Returns only what the mint consumes (id + key); the slug
 /// is validated, never sent (the JWT carries `iss` only).
 async fn resolve_github_app_config(pool: &PgPool) -> Result<(String, String), GithubError> {
-    let store = pidash_db::config::PgConfigStore::new(pool.clone());
+    let store = opendash_db::config::PgConfigStore::new(pool.clone());
     resolve_github_app_config_in(&store).await
 }
 
 /// Store-generic half of [`resolve_github_app_config`], so unit tests pin
 /// the db/env routing without a live database.
-async fn resolve_github_app_config_in<S: pidash_db::config::accessor::ConfigStore>(
+async fn resolve_github_app_config_in<S: opendash_db::config::accessor::ConfigStore>(
     store: &S,
 ) -> Result<(String, String), GithubError> {
-    let registry = pidash_db::config::registry::global();
+    let registry = opendash_db::config::registry::global();
     let keyring = Keyring::from_env();
-    let values = pidash_db::config::accessor::get_many_in(
+    let values = opendash_db::config::accessor::get_many_in(
         registry,
         store,
         &keyring,
@@ -1315,7 +1315,7 @@ async fn resolve_github_app_config_in<S: pidash_db::config::accessor::ConfigStor
     let config = (
         app_id.trim().to_owned(),
         app_slug.trim().to_owned(),
-        pidash_db::app_integrations::queries_github::normalize_private_key(Some(&private_key)),
+        opendash_db::app_integrations::queries_github::normalize_private_key(Some(&private_key)),
     );
     let mut missing: Vec<&str> = Vec::new();
     if config.0.is_empty() {
@@ -1339,13 +1339,13 @@ async fn resolve_github_app_config_in<S: pidash_db::config::accessor::ConfigStor
 /// Registry value coercion (the api mint's arms, verbatim): non-string
 /// scalars render like Python (`true` renders `True`); anything else reads
 /// as missing.
-fn config_string(values: &HashMap<String, pidash_db::config::ConfigValue>, key: &str) -> String {
+fn config_string(values: &HashMap<String, opendash_db::config::ConfigValue>, key: &str) -> String {
     match values.get(key) {
-        Some(pidash_db::config::ConfigValue::Str(value)) => value.clone(),
-        Some(pidash_db::config::ConfigValue::Int(value)) => value.to_string(),
-        Some(pidash_db::config::ConfigValue::Float(value)) => value.to_string(),
-        Some(pidash_db::config::ConfigValue::Bool(true)) => "True".to_owned(),
-        Some(pidash_db::config::ConfigValue::Bool(false)) => "False".to_owned(),
+        Some(opendash_db::config::ConfigValue::Str(value)) => value.clone(),
+        Some(opendash_db::config::ConfigValue::Int(value)) => value.to_string(),
+        Some(opendash_db::config::ConfigValue::Float(value)) => value.to_string(),
+        Some(opendash_db::config::ConfigValue::Bool(true)) => "True".to_owned(),
+        Some(opendash_db::config::ConfigValue::Bool(false)) => "False".to_owned(),
         _ => String::new(),
     }
 }
@@ -2080,7 +2080,7 @@ pub async fn upsert_issue(
     let issue_iid = remote.external_iid.clone();
     let name = prefixed_issue_name(&scan.provider, &issue_iid, &remote.title);
     let (description_html, description_stripped) = safe_render(Some(&remote.body));
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let existing: Option<(Uuid, Uuid)> = issue_sync_lookup_query(scan.binding_id, &issue_iid)
         .into_tuple()
         .one(&db)
@@ -2090,7 +2090,7 @@ pub async fn upsert_issue(
         None => {
             let mut tx = pool.begin().await.map_err(sqlx_error)?;
             let (issue_id, sync_id, state_id) = create_issue(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 scan,
                 remote,
                 &name,
@@ -2112,7 +2112,7 @@ pub async fn upsert_issue(
             // collapsed into the same statement (identical final bytes).
             // No `save()` means no signals: neither leg runs here.
             domain_issues::update_git_mirror_issue(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 &domain_issues::GitMirrorIssueUpdate {
                     issue_id,
                     name,
@@ -2129,7 +2129,7 @@ pub async fn upsert_issue(
             .map_err(sqlx_error)?;
             let mut tx = pool.begin().await.map_err(sqlx_error)?;
             {
-                let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                 update_issue_sync(&conn, scan, remote, &sync_id, &issue_id, now).await?;
             }
             tx.commit().await.map_err(sqlx_error)?;
@@ -2245,7 +2245,7 @@ pub async fn upsert_comment(
         .to_owned();
     let comment_stripped = strip_html_text(&comment_html);
     let remote_id = remote.external_id.clone();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let existing: Option<(Uuid, String, String, Value, Option<Uuid>)> =
         issue_comment_lookup_query(*issue_id, &scan.provider, &remote_id)
             .into_tuple()
@@ -2294,9 +2294,12 @@ pub async fn upsert_comment(
                 labels: &empty_list,
                 edited_at: None,
             };
-            comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
-                .await
-                .map_err(sqlx_error)?;
+            comment_domain::insert_description_row(
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
+                &rows,
+            )
+            .await
+            .map_err(sqlx_error)?;
             let linked = comment_domain::CommentRows {
                 created_by: Some(scan.actor_id),
                 updated_by: Some(scan.actor_id),
@@ -2304,7 +2307,7 @@ pub async fn upsert_comment(
                 ..rows
             };
             comment_domain::insert_comment_row_linked(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 &linked,
             )
             .await
@@ -2326,9 +2329,12 @@ pub async fn upsert_comment(
                 project_id: scan.project_id,
                 actor: scan.actor_id,
             };
-            comment_domain::update_sync_comment(&pidash_db::orm_tx::TxConn::new(&mut tx), &update)
-                .await
-                .map_err(sqlx_error)?;
+            comment_domain::update_sync_comment(
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
+                &update,
+            )
+            .await
+            .map_err(sqlx_error)?;
             // Change-tracked description refresh (`issue.py:629-646`):
             // only the render triple, only when it changed, only with a
             // description row to write to. The comparison runs against the
@@ -2344,7 +2350,7 @@ pub async fn upsert_comment(
                 if let Some(description_id) = description_id {
                     if html_changed {
                         comment_domain::sync_description_html(
-                            &pidash_db::orm_tx::TxConn::new(&mut tx),
+                            &opendash_db::orm_tx::TxConn::new(&mut tx),
                             description_id,
                             &comment_html,
                         )
@@ -2353,7 +2359,7 @@ pub async fn upsert_comment(
                     }
                     if stripped_changed {
                         comment_domain::sync_description_stripped(
-                            &pidash_db::orm_tx::TxConn::new(&mut tx),
+                            &opendash_db::orm_tx::TxConn::new(&mut tx),
                             description_id,
                             &comment_stripped,
                         )
@@ -2362,7 +2368,7 @@ pub async fn upsert_comment(
                     }
                     if json_changed {
                         comment_domain::sync_description_json(
-                            &pidash_db::orm_tx::TxConn::new(&mut tx),
+                            &opendash_db::orm_tx::TxConn::new(&mut tx),
                             description_id,
                             &empty_json,
                         )
@@ -2370,7 +2376,7 @@ pub async fn upsert_comment(
                         .map_err(sqlx_error)?;
                     }
                     comment_domain::touch_synced_description(
-                        &pidash_db::orm_tx::TxConn::new(&mut tx),
+                        &opendash_db::orm_tx::TxConn::new(&mut tx),
                         description_id,
                         None,
                         *now,
@@ -2382,7 +2388,7 @@ pub async fn upsert_comment(
             comment_id
         }
     };
-    let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+    let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
     let sync_row: Option<Uuid> = comment_sync_lookup_query(*sync_id, &remote_id)
         .into_tuple()
         .one(&conn)
@@ -2503,7 +2509,7 @@ pub async fn reconcile_upstream_gone(
 ) -> Result<(), String> {
     let db_error = |error: sea_orm::DbErr| format!("reconcile mirrors: {error}");
     use sea_orm::{EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(Uuid, String, Value)> = reconcile_list_query(*binding_id)
         .into_tuple()
         .all(&db)
@@ -2546,7 +2552,7 @@ pub async fn sync_all_bindings(pool: &PgPool) -> Result<usize, String> {
     if !git_sync_enabled() {
         return Ok(0);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let ids: Vec<Uuid> = enabled_bindings_query()
         .into_tuple()
         .all(&db)
@@ -2586,7 +2592,7 @@ pub async fn sync_one_binding(
             });
         }
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = binding_scan_query(id)
         .into_model::<BindingScanRow>()
         .one(&db)
@@ -2672,7 +2678,7 @@ async fn record_provider_fault(
     pool: &PgPool,
     text: &str,
 ) -> Result<(), String> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     stamp_binding_error(&db, scan.binding_id, text)
         .await
         .map_err(|error| format!("{}: fault record failed: {error}", SYNC_ONE_BINDING_TASK))?;
@@ -2852,7 +2858,7 @@ pub async fn post_completion_comment(
             });
         }
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = completion_lookup_query(id)
         .into_model::<CompletionRow>()
         .one(&db)
@@ -3757,8 +3763,8 @@ mod tests {
     // Registry value coercion: the api mint's arms, pinned per variant.
     #[test]
     fn config_string_coerces_like_python() {
-        use pidash_db::config::ConfigValue::{Bool, Float, Int, Null, Str};
-        let values: HashMap<String, pidash_db::config::ConfigValue> = [
+        use opendash_db::config::ConfigValue::{Bool, Float, Int, Null, Str};
+        let values: HashMap<String, opendash_db::config::ConfigValue> = [
             ("s".to_owned(), Str("v".to_owned())),
             ("i".to_owned(), Int(14719999)),
             ("f".to_owned(), Float(1.5)),
@@ -3777,20 +3783,20 @@ mod tests {
         assert_eq!(config_string(&values, "absent"), "");
     }
 
-    /// In-memory [`pidash_db::config::accessor::ConfigStore`]: rows for the
+    /// In-memory [`opendash_db::config::accessor::ConfigStore`]: rows for the
     /// db-sourced keys under test; env-sourced keys still read the process
     /// environment through the real registry, exactly like production.
     struct MapStore {
         rows: HashMap<String, String>,
     }
 
-    impl pidash_db::config::accessor::ConfigStore for MapStore {
+    impl opendash_db::config::accessor::ConfigStore for MapStore {
         async fn fetch(
             &self,
             keys: &[&str],
         ) -> Result<
-            HashMap<String, pidash_db::config::accessor::ConfigRow>,
-            pidash_db::config::accessor::ConfigError,
+            HashMap<String, opendash_db::config::accessor::ConfigRow>,
+            opendash_db::config::accessor::ConfigError,
         > {
             Ok(keys
                 .iter()
@@ -3798,7 +3804,7 @@ mod tests {
                     self.rows.get(*key).map(|value| {
                         (
                             (*key).to_owned(),
-                            pidash_db::config::accessor::ConfigRow {
+                            opendash_db::config::accessor::ConfigRow {
                                 value: Some(value.clone()),
                                 is_encrypted: false,
                             },

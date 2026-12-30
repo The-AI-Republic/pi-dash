@@ -8,7 +8,7 @@
 //! need the acting user, which `cycle_view` arm a list `GET` takes —
 //! and, for transfers, the guard checks, the estimate branch and the
 //! `progress_snapshot` assembly. The SQL itself lives in the db sibling
-//! (`pidash_db::v1_cycles_modules::cycle_queries`); this module decides
+//! (`opendash_db::v1_cycles_modules::cycle_queries`); this module decides
 //! *which* builder the handler calls and with what inputs, composed over
 //! facts the handler already loaded (URL kwargs, query params, actor,
 //! DB rows).
@@ -68,7 +68,7 @@
 //! call (`:462-478`) are handler/tasks-owned (PIDASHCONV-362 /
 //! PIDASHCONV-310); `burndown_plot` outputs arrive as caller-supplied
 //! facts (the D-27 `burndown_*_sql` precedent in
-//! `pidash_api::app_cycles::handlers_archive`).
+//! `opendash_api::app_cycles::handlers_archive`).
 //!
 //! Ported transfer bugs:
 //!
@@ -84,7 +84,7 @@
 //! (PIDASHCONV-309), activity enqueues (PIDASHCONV-310), prefetch round
 //! trips (handlers).
 
-use pidash_db::v1_cycles_modules::cycle_queries::{ArchivedFilter, CycleView, OrderBy};
+use opendash_db::v1_cycles_modules::cycle_queries::{ArchivedFilter, CycleView, OrderBy};
 
 /// A cycle read shape: which db builder the handler calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

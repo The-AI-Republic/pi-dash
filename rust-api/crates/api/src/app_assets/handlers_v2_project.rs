@@ -6,10 +6,10 @@
 //! `AssetCheckEndpoint` (GET), `DuplicateAssetEndpoint` (POST),
 //! `WorkspaceAssetDownloadEndpoint` (GET) and `ProjectAssetDownloadEndpoint`
 //! (GET). Query shapes come from
-//! [`pidash_services::app_assets::queries_v2_project`] (column maps,
+//! [`opendash_services::app_assets::queries_v2_project`] (column maps,
 //! storage-key shapes, golden SQL referenced per handler), gates from
 //! [`crate::app_assets::guards`], the patch publisher kwargs from
-//! [`pidash_services::app_assets::tasks::metadata_delay_kwargs`], session
+//! [`opendash_services::app_assets::tasks::metadata_delay_kwargs`], session
 //! auth from [`crate::license::resolve_actor`]. Sibling handler issues
 //! (394/400) own their files and extend [`crate::app_assets::routes`];
 //! merges keep both sides.
@@ -89,18 +89,18 @@ use crate::app_assets::guards;
 use crate::app_assets::quote_filename;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_compat::db::is_integrity_error;
-use pidash_compat::py::py_json_string;
-use pidash_compat::response::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_compat::db::is_integrity_error;
+use opendash_compat::py::py_json_string;
+use opendash_compat::response::{
     json_response as raw, json_value as json_status, no_content, server_error,
 };
-use pidash_db::entity::{file_assets, project_members, projects, workspace_members, workspaces};
-use pidash_services::app_assets::queries_v2_project as q;
-use pidash_services::domain::projects as domain_projects;
-use pidash_types::WorkspaceId;
+use opendash_db::entity::{file_assets, project_members, projects, workspace_members, workspaces};
+use opendash_services::app_assets::queries_v2_project as q;
+use opendash_services::domain::projects as domain_projects;
+use opendash_types::WorkspaceId;
 use sea_orm::sea_query::{Expr, InsertStatement, Query};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, JoinType, QueryFilter,
@@ -244,11 +244,11 @@ fn pool(state: &AppState) -> Option<&sqlx::PgPool> {
     state.pools().map(|pools| pools.primary())
 }
 
-fn orm_connection(state: &AppState) -> Option<pidash_db::DatabaseConnection> {
+fn orm_connection(state: &AppState) -> Option<opendash_db::DatabaseConnection> {
     state
         .orm()
         .cloned()
-        .or_else(|| pool(state).map(pidash_db::pool::sea_orm_connection))
+        .or_else(|| pool(state).map(opendash_db::pool::sea_orm_connection))
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +298,7 @@ fn workspace_role_query(user_id: &Uuid, slug: &str) -> Select<workspace_members:
 
 #[allow(clippy::result_large_err)]
 async fn workspace_role(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     user_id: &Uuid,
     slug: &str,
 ) -> Result<Option<i32>, Response> {
@@ -334,7 +334,7 @@ fn project_role_query(
 
 #[allow(clippy::result_large_err)]
 async fn project_role(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     user_id: &Uuid,
     project_id: &Uuid,
     slug: &str,
@@ -357,7 +357,7 @@ const GATE_ROLES: &[i32] = &[ROLE_ADMIN, ROLE_MEMBER, ROLE_GUEST];
 // the crate-wide `Result<_, Response>` helper shape stays as-is.
 #[allow(clippy::result_large_err)]
 async fn gate_workspace(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     slug: &str,
     actor_id: &Uuid,
     endpoint: guards::AssetEndpoint,
@@ -388,7 +388,7 @@ async fn gate_workspace(
 // the crate-wide `Result<_, Response>` helper shape stays as-is.
 #[allow(clippy::result_large_err)]
 async fn gate_project(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     slug: &str,
     project_id: &Uuid,
     actor_id: &Uuid,
@@ -446,7 +446,7 @@ fn resolve_project_query(slug: &str, identifier: &str) -> Select<projects::Entit
 
 #[allow(clippy::result_large_err)]
 async fn resolve_project_id(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     slug: &str,
     value: &str,
 ) -> Result<Uuid, Response> {
@@ -475,7 +475,7 @@ fn workspace_lookup_query(slug: &str) -> Select<workspaces::Entity> {
 
 #[allow(clippy::result_large_err)]
 async fn workspace_lookup(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     slug: &str,
 ) -> Result<Uuid, Response> {
     let row: Option<Uuid> = workspace_lookup_query(slug)
@@ -859,7 +859,7 @@ fn project_scoped_get_query(
 }
 
 async fn project_scoped_get(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     asset_id: &Uuid,
     slug: &str,
     project_id: &Uuid,
@@ -1153,7 +1153,7 @@ async fn post_project_asset(
         &asset_id,
     );
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -1258,9 +1258,9 @@ async fn patch_project_asset(
     // `is_uploaded = True` is set before the metadata check (`:584-587`);
     // the publish carries the URL kwarg `pk`, not a re-read.
     if !python_truthy(&asset.storage_metadata) {
-        let kwargs = pidash_services::app_assets::tasks::metadata_delay_kwargs(&pk.to_string());
-        let message = pidash_jobs::TaskMessage::new(
-            pidash_jobs::space::GET_ASSET_OBJECT_METADATA_TASK,
+        let kwargs = opendash_services::app_assets::tasks::metadata_delay_kwargs(&pk.to_string());
+        let message = opendash_jobs::TaskMessage::new(
+            opendash_jobs::space::GET_ASSET_OBJECT_METADATA_TASK,
             Vec::new(),
             kwargs,
         );
@@ -1268,12 +1268,12 @@ async fn patch_project_asset(
         // as the sibling `publish_metadata` in
         // `handlers_v2_user_workspace.rs`: a failed enqueue warns and the
         // response stands.
-        let job = pidash_jobs::queue::NewJob::new(
+        let job = opendash_jobs::queue::NewJob::new(
             message.task.clone(),
             Value::Array(message.args.clone()),
             Value::Object(message.kwargs.clone()),
         );
-        if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+        if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
             tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
         }
     }
@@ -1422,7 +1422,7 @@ async fn get_project_asset(
         Some(_) => return server_error(),
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -1639,7 +1639,7 @@ async fn post_bulk_asset(
                         return does_not_exist();
                     }
                     if domain_projects::save_project_cover(
-                        &pidash_db::pool::sea_orm_connection(pool),
+                        &opendash_db::pool::sea_orm_connection(pool),
                         project_id,
                         row.id,
                         Utc::now(),
@@ -1658,7 +1658,7 @@ async fn post_bulk_asset(
             | q::BulkBranch::CommentDescription
             | q::BulkBranch::DraftIssueDescription => {
                 if let Err(error) = result {
-                    let error = pidash_db::orm_tx::into_sqlx(error);
+                    let error = opendash_db::orm_tx::into_sqlx(error);
                     if !is_integrity_error(&error) {
                         return server_error();
                     }
@@ -1668,7 +1668,7 @@ async fn post_bulk_asset(
             // `handle_exception` → 400; anything else → 500.
             q::BulkBranch::PageDescription => {
                 if let Err(error) = result {
-                    let error = pidash_db::orm_tx::into_sqlx(error);
+                    let error = opendash_db::orm_tx::into_sqlx(error);
                     if is_integrity_error(&error) {
                         return raw(StatusCode::BAD_REQUEST, PAYLOAD_NOT_VALID_BODY);
                     }
@@ -1699,7 +1699,10 @@ fn workspace_id_of_query(slug: &str) -> Select<workspaces::Entity> {
 }
 
 #[allow(clippy::result_large_err)]
-async fn workspace_id_of(db: &pidash_db::DatabaseConnection, slug: &str) -> Result<Uuid, Response> {
+async fn workspace_id_of(
+    db: &opendash_db::DatabaseConnection,
+    slug: &str,
+) -> Result<Uuid, Response> {
     let row: Option<Uuid> = workspace_id_of_query(slug)
         .into_tuple::<Uuid>()
         .one(db)
@@ -1882,7 +1885,7 @@ async fn post_duplicate_asset(
     // `request.get_host()` branch needs `not is_server`), so a missing
     // Host falls through instead of 500ing.
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -2154,7 +2157,7 @@ fn download_query(
 
 async fn download_lookup(
     state: &AppState,
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     slug: &str,
     project_id: Option<&Uuid>,
     asset_id: &Uuid,
@@ -2186,7 +2189,7 @@ async fn download_lookup(
         Some(_) => return server_error(),
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -2318,13 +2321,13 @@ impl std::error::Error for InvalidEndpoint {}
 /// (`use_global_endpoint`, `botocore/signers.py:859`); header auth
 /// keeps the regional host.
 fn endpoint_parts(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     presign: bool,
     is_server: bool,
 ) -> Result<(String, String), InvalidEndpoint> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(InvalidEndpoint);
     }
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
@@ -2407,7 +2410,7 @@ fn disposition_value(filename: &Filename) -> String {
 /// filename=...)` (`v2.py:621-625,801-805,828-833`, `storage.py:126-153`):
 /// presigned GET with the attachment disposition above.
 fn presigned_get_url(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -2492,7 +2495,7 @@ fn presigned_get_url(
 /// (`v2.py:568`, `storage.py:79-113`): `{"url","fields"}` with
 /// botocore's field order and the `storage.py` condition order.
 fn presigned_post(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -2625,7 +2628,7 @@ enum CopyError {
 /// `x-amz-*` headers and `Authorization` value, so tests pin the
 /// signature without network.
 fn copy_auth_headers(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     is_server: bool,
@@ -2689,7 +2692,7 @@ fn copy_auth_headers(
 /// `is_server` mirrors the `S3Storage` constructor flag: the duplicate
 /// copy passes `True` and signs against the configured endpoint.
 async fn s3_copy_object(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     is_server: bool,
@@ -2733,7 +2736,7 @@ async fn s3_copy_object(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::StorageSettings;
+    use opendash_db::config::StorageSettings;
 
     fn test_storage() -> StorageSettings {
         StorageSettings {

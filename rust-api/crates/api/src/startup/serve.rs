@@ -9,7 +9,7 @@
 //! composes the same path with its own settings, seams, routes and layers:
 //!
 //! ```rust
-//! let parts = pidash_api::startup::ServeBuilder::for_tests()
+//! let parts = opendash_api::startup::ServeBuilder::for_tests()
 //!     .merge_routes(axum::Router::new().route(
 //!         "/api/overlay-ping",
 //!         axum::routing::get(|| async { "pong" }),
@@ -29,9 +29,9 @@ use axum::response::IntoResponse;
 use axum::routing::Route;
 use tower::{Layer, Service};
 
-use pidash_db::config::Settings;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::user_settings::SettingsSchema;
+use opendash_db::config::Settings;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::user_settings::SettingsSchema;
 
 use super::{connect_serve_pools, queue_schema_pool, settings_from_env, shutdown_signal};
 use crate::desktop_gate::PidashAgentDesktopRequestGate;
@@ -278,7 +278,7 @@ impl ServeBuilder {
         // `serve` also runs workerless (the V-02 matrix starts no worker
         // for the Rust run), so `serve` must gate too (PIDASHCONV-854).
         // Fail-fast like `worker`: refusing to start beats per-request 500s.
-        pidash_migration::check(&pidash_db::sea_orm_connection(queue_schema_pool(
+        pidash_migration::check(&opendash_db::sea_orm_connection(queue_schema_pool(
             queue_schema_owner.as_ref(),
             pools.primary(),
         )))
@@ -295,13 +295,13 @@ impl ServeBuilder {
         // Shared Redis client (PIDASHCONV-265): cancel signals, the throttle
         // cache, and the SSE live tail multiplex over it. Absent without a
         // `REDIS_URL` (handlers degrade per-site: swallow / allow / replay-only).
-        let redis = pidash_db::redis::RedisHandle::from_settings(&settings);
+        let redis = opendash_db::redis::RedisHandle::from_settings(&settings);
         if redis.is_some() {
             tracing::info!("redis handle ready (client connects lazily per operation)");
         }
         // The shared SeaORM connection wraps the primary pool (ORM-01,
         // design D5): one pool, two handles.
-        let orm = pidash_db::sea_orm_connection(pools.primary());
+        let orm = opendash_db::sea_orm_connection(pools.primary());
         let state = Self::assemble_state(
             version,
             settings,
@@ -327,9 +327,9 @@ impl ServeBuilder {
         settings: Settings,
         edge: EdgeHandle,
         pools: Option<(
-            pidash_db::Pools,
-            pidash_db::DatabaseConnection,
-            Option<pidash_db::redis::RedisHandle>,
+            opendash_db::Pools,
+            opendash_db::DatabaseConnection,
+            Option<opendash_db::redis::RedisHandle>,
         )>,
         state_mods: Vec<StateMod>,
     ) -> AppState {
@@ -375,10 +375,10 @@ mod tests {
     impl AssistantModelSeam for MarkerAssistantSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("marker-title".to_owned()) })
@@ -463,8 +463,8 @@ mod tests {
         assert!(parts.state.user_settings_schema().is_empty());
         assert!(!parts.state.is_desktop_request(&empty_credential()));
 
-        let schema = pidash_services::user_settings::extend_settings_schema(
-            &pidash_services::user_settings::base_settings_schema(),
+        let schema = opendash_services::user_settings::extend_settings_schema(
+            &opendash_services::user_settings::base_settings_schema(),
             &std::collections::BTreeMap::from([(
                 "openhub".to_string(),
                 std::collections::BTreeMap::from([(
@@ -482,7 +482,7 @@ mod tests {
         let title = parts
             .state
             .assistant_seam()
-            .generate_title(pidash_services::extensions::TitleRequest {
+            .generate_title(opendash_services::extensions::TitleRequest {
                 user_id: uuid::Uuid::nil(),
                 description: "Fix the thing".to_owned(),
                 byok: None,
@@ -513,7 +513,7 @@ mod tests {
         let title = parts
             .state
             .assistant_seam()
-            .generate_title(pidash_services::extensions::TitleRequest {
+            .generate_title(opendash_services::extensions::TitleRequest {
                 user_id: uuid::Uuid::nil(),
                 description: "Fix the thing".to_owned(),
                 byok: None,
@@ -634,7 +634,7 @@ mod tests {
         let pool =
             sqlx::PgPool::connect_lazy("postgres://localhost:1/unused").expect("lazy pool builds");
         let parts = ServeBuilder::for_tests()
-            .with_state(|state| state.with_pools(pidash_db::Pools::primary_only(pool)))
+            .with_state(|state| state.with_pools(opendash_db::Pools::primary_only(pool)))
             .merge_routes(ping_extra(&events))
             .wrap_inside(probe("inside", events.clone()))
             .wrap(probe("outside", events.clone()))

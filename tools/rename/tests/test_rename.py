@@ -877,5 +877,139 @@ class AllowlistTest(unittest.TestCase):
             "allowlist")
 
 
+CRATE_IMPORTS = {
+    "pidash_db": "opendash_db",
+    "pidash_services": "opendash_services",
+    "pidash_sdk": "opendash_sdk",
+    "pidash_cloud_db": "opendash_cloud_db",
+}
+
+
+class CrateImportsTest(unittest.TestCase):
+    def test_shipped_crate_imports_load(self):
+        shipped = Path(rename.__file__).resolve().parent / "code-map.toml"
+        imports = rename.load_crate_imports(str(shipped))
+        self.assertEqual(imports["pidash_db"], "opendash_db")
+        self.assertEqual(imports["pidash_ipc"], "opendash_ipc")
+        self.assertEqual(imports["pidash_cloud_api"], "opendash_cloud_api")
+        self.assertNotIn("pidash_migration", imports)
+        self.assertNotIn("pidash_cloud_migration", imports)
+        self.assertNotIn("pidash", imports)
+
+    def test_cargo_strips_lib_pin_and_renames_dep_keys(self):
+        text = (
+            '[package]\nname = "opendash-services"\n\n'
+            '[lib]\nname = "pidash_services"\n\n'
+            '[dependencies]\n'
+            'pidash-db = { path = "../db", package = "opendash-db" }\n'
+            'pidash-sdk = { workspace = true }\n'
+            'pidash-migration = { path = "../migration" }\n'
+        )
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_cargo(
+            text, CARGO_MAP, "rust-api/crates/services/Cargo.toml", edit,
+            has_lib=True, crate_imports=CRATE_IMPORTS)
+        self.assertTrue(changed)
+        self.assertNotIn('[lib]', out)
+        self.assertNotIn('name = "pidash_services"', out)
+        self.assertIn('opendash-db = { path = "../db" }\n', out)
+        self.assertIn('opendash-sdk = { workspace = true }\n', out)
+        self.assertIn('pidash-migration = { path = "../migration" }\n', out)
+        # Idempotent.
+        out2, changed2 = rename.rewrite_cargo(
+            out, CARGO_MAP, "rust-api/crates/services/Cargo.toml",
+            rename.CodeEdit(), has_lib=True, crate_imports=CRATE_IMPORTS)
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_cargo_keeps_workspace_alias_for_migration_crate(self):
+        text = (
+            '[workspace.dependencies]\n'
+            'pidash-sdk = { git = "https://example.invalid/r", rev = "abc", package = "opendash-sdk" }\n'
+            'pidash-cloud-db = { path = "crates/cloud-db", package = "opendash-cloud-db" }\n'
+        )
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_cargo(
+            text, CARGO_MAP, "rust-cloud/Cargo.toml", edit,
+            crate_imports=CRATE_IMPORTS, keep_workspace_aliases={"pidash-sdk"})
+        self.assertTrue(changed)
+        self.assertIn(
+            'opendash-sdk = { git = "https://example.invalid/r", rev = "abc" }\n',
+            out)
+        self.assertIn(
+            'pidash-sdk = { git = "https://example.invalid/r", rev = "abc", package = "opendash-sdk" }\n',
+            out)
+        self.assertIn('opendash-cloud-db = { path = "crates/cloud-db" }\n', out)
+        # Idempotent.
+        out2, changed2 = rename.rewrite_cargo(
+            out, CARGO_MAP, "rust-cloud/Cargo.toml", rename.CodeEdit(),
+            crate_imports=CRATE_IMPORTS, keep_workspace_aliases={"pidash-sdk"})
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_rust_rewrites_code_and_comments_but_never_strings(self):
+        src = (
+            "//! See [`pidash_db::Pool`] and `pidash_services::run`.\n"
+            "use pidash_db::entity::issues;\n"
+            "extern crate pidash_services;\n"
+            "const WIRE: &str = \"pidash_db::literal\";\n"
+            "const RAW: &str = r#\"pidash_services::raw\"#;\n"
+            "const BYTES: &[u8] = b\"pidash_db\";\n"
+            "fn f<'a>(r#type: &'a str) -> &'a str {\n"
+            "    /* nested /* pidash_db */ comment */\n"
+            "    let _ = pidash_services::ok(r#type);\n"
+            "    WIRE\n"
+            "}\n"
+        )
+        edit = rename.CodeEdit()
+        out, changed = rename.rewrite_rust_crates(
+            src, CRATE_IMPORTS, "rust-api/crates/api/src/lib.rs", edit)
+        self.assertTrue(changed)
+        self.assertIn("[`opendash_db::Pool`]", out)
+        self.assertIn("`opendash_services::run`", out)
+        self.assertIn("use opendash_db::entity::issues;", out)
+        self.assertIn("extern crate opendash_services;", out)
+        self.assertIn("/* nested /* opendash_db */ comment */", out)
+        self.assertIn("opendash_services::ok(r#type)", out)
+        # Strings stay untouched.
+        self.assertIn('const WIRE: &str = "pidash_db::literal";', out)
+        self.assertIn('const RAW: &str = r#"pidash_services::raw"#;', out)
+        self.assertIn('const BYTES: &[u8] = b"pidash_db";', out)
+        # Idempotent.
+        out2, changed2 = rename.rewrite_rust_crates(
+            out, CRATE_IMPORTS, "rust-api/crates/api/src/lib.rs",
+            rename.CodeEdit())
+        self.assertFalse(changed2)
+        self.assertEqual(out, out2)
+
+    def test_surface_rs_rewrites_snapshot_string_prefix(self):
+        src = (
+            'const P: &str = concat!("pidash_sdk::", "a");\n'
+            'use pidash_sdk::a::B;\n'
+        )
+        out, changed = rename.rewrite_rust_crates(
+            src, CRATE_IMPORTS, "rust-api/crates/sdk/tests/surface.rs",
+            rename.CodeEdit())
+        self.assertTrue(changed)
+        self.assertIn('concat!("opendash_sdk::", "a")', out)
+        self.assertIn('use opendash_sdk::a::B;', out)
+
+    def test_crate_path_refs_anchors_on_double_colon(self):
+        text = (
+            "upstream pidash_api {\n"
+            "  proxy_pass http://pidash_api;\n"
+            "}\n"
+            "Calls `pidash_services::domain::run`.\n"
+            'RE = re.compile(r"\\bpidash_services::domain\\b")\n'
+        )
+        out, changed = rename.rewrite_crate_path_refs(
+            text, CRATE_IMPORTS, "rust-api/README.md", rename.CodeEdit())
+        self.assertTrue(changed)
+        self.assertIn("upstream pidash_api", out)
+        self.assertIn("http://pidash_api;", out)
+        self.assertIn("`opendash_services::domain::run`", out)
+        self.assertIn(r'r"\bopendash_services::domain\b"', out)
+
+
 if __name__ == "__main__":
     unittest.main()

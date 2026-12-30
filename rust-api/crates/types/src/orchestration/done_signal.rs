@@ -10,7 +10,7 @@
 //! * `parse` (`:56-87`) → [`parse`].
 //! * `_normalize` (`:90-138`) → [`normalize`].
 //!
-//! (`ingest_into_run` (`:141-181`) is L2's, in `pidash_db::orchestration`.)
+//! (`ingest_into_run` (`:141-181`) is L2's, in `opendash_db::orchestration`.)
 //!
 //! Translation notes:
 //!

@@ -50,7 +50,7 @@
 //!
 //! Single-owner notes (never fork a helper). The
 //! `validate_html_content` / `validate_binary_data` transcription is owned
-//! by [`pidash_types::v1_assets::sticky`] (D-21, merged) and reused here;
+//! by [`opendash_types::v1_assets::sticky`] (D-21, merged) and reused here;
 //! only the error *bodies* differ (this layer emits the raised details,
 //! that layer the live list-wrapped wire bodies). The Django
 //! `URLValidator` transcription below is necessarily local: the
@@ -99,7 +99,7 @@
 //! fetching for `entity_data` (`objects.get`) is a handler query — this
 //! module owns the dispatch map and the `None` rules.
 
-use pidash_types::v1_assets::sticky as sticky_kernel;
+use opendash_types::v1_assets::sticky as sticky_kernel;
 use serde::Serialize;
 use serde_json::{Map, Value};
 

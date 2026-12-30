@@ -10,7 +10,7 @@
 //! `fields.py:56-58`), and the folded failure trio (PDASHOSS01-187):
 //! `error_details` jsonb with the `error_code` / `error` read-only
 //! properties and the generated `refusal_category` column. `is_terminal` / `is_active` (`:1136-1159`)
-//! live on the L1 [`pidash_types::runner_runs::AgentRunStatus`] and
+//! live on the L1 [`opendash_types::runner_runs::AgentRunStatus`] and
 //! are reused, not re-ported.
 //!
 //! D-11's `db::agent_runs::agent_run` keeps its own 22-column read
@@ -32,8 +32,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::OnDelete;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::{AgentRunStatus, AgentRunTrigger};
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::{AgentRunStatus, AgentRunTrigger};
 
 /// Physical table (`Meta.db_table`, `models.py:1038`).
 pub const TABLE: &str = "agent_run";
@@ -110,7 +110,7 @@ pub const WORK_TYPE_MAX_LENGTH: usize = 32;
 pub const THREAD_ID_MAX_LENGTH: usize = 128;
 /// `failure_reason` bound (`models.py`, PDASHOSS01-183, `max_length=64`,
 /// `db_index=True`). The canonical taxonomy lives in
-/// `pidash_types::runner_runs::failure`; not declared as `choices`.
+/// `opendash_types::runner_runs::failure`; not declared as `choices`.
 pub const FAILURE_REASON_MAX_LENGTH: usize = 64;
 /// `llm_model` bound (`models.py:1015`, `max_length=128`).
 pub const LLM_MODEL_MAX_LENGTH: usize = 128;
@@ -511,7 +511,7 @@ impl AgentRun {
 mod tests {
     use super::*;
     use crate::runner_runs::test_support as ts;
-    use pidash_types::agent_runs::MACHINE_EXECUTORS;
+    use opendash_types::agent_runs::MACHINE_EXECUTORS;
 
     fn run_fixture() -> serde_json::Value {
         ts::model(&ts::fx02(), "AgentRun").clone()
@@ -973,7 +973,7 @@ mod tests {
 
     #[test]
     fn run_sets_match_l1_status_sets() {
-        use pidash_types::runner_runs::TERMINAL_RUN_STATUSES;
+        use opendash_types::runner_runs::TERMINAL_RUN_STATUSES;
         let sets = &ts::fx02()["run_sets"];
         let mut terminal: Vec<String> = TERMINAL_RUN_STATUSES
             .iter()

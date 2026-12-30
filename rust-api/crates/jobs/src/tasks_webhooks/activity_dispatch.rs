@@ -98,21 +98,21 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     comment_reactions, cycles, estimate_points, estimates, issue_activities, issue_comments,
     issue_reactions, issue_subscribers, issues, labels, modules, pod, projects, runner, states,
     users,
 };
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::Pools;
-use pidash_services::domain::issues::{touch_issue, touch_issues};
-use pidash_services::tasks_webhooks::activity_issue::{
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::Pools;
+use opendash_services::domain::issues::{touch_issue, touch_issues};
+use opendash_services::tasks_webhooks::activity_issue::{
     plan_create_comment, plan_create_cycle_issue, plan_create_issue, plan_create_module_issue,
     plan_delete_comment, plan_delete_cycle_issue, plan_delete_issue, plan_delete_module_issue,
     plan_update_comment, plan_update_issue, ActivityRow, BuildError, CreatedIssueRef, CycleRef,
     UpdateResolvers,
 };
-use pidash_services::tasks_webhooks::activity_misc::{
+use opendash_services::tasks_webhooks::activity_misc::{
     plan_create_attachment, plan_create_comment_reaction, plan_create_draft, plan_create_intake,
     plan_create_issue_reaction, plan_create_link, plan_create_relation, plan_create_vote,
     plan_create_worklog, plan_delete_attachment, plan_delete_comment_reaction, plan_delete_draft,
@@ -120,7 +120,7 @@ use pidash_services::tasks_webhooks::activity_misc::{
     plan_delete_worklog, plan_update_draft, plan_update_link, plan_update_worklog, CommentRef,
     IssueRef,
 };
-use pidash_services::tasks_webhooks::activity_tracks::{
+use opendash_services::tasks_webhooks::activity_tracks::{
     DescriptionLatest, EstimatePointRef, IssueActivityDraft, IssueSubscriberDraft, LabelRef,
     ParentRef, PodRef, RunnerRef, StateRef, TrackFrame, UserRef,
 };
@@ -128,8 +128,8 @@ use pidash_services::tasks_webhooks::activity_tracks::{
 use crate::queue::{enqueue, NewJob};
 use crate::worker::{Handler, Registry, Verdict};
 
-/// Re-export of the canonical [`pidash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
-pub use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+/// Re-export of the canonical [`opendash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
+pub use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// `notifications.delay(...)` target (`notification_task.py:190-200`).
 pub const NOTIFICATIONS_TASK: &str = "pi_dash.bgtasks.notification_task.notifications";
@@ -180,7 +180,7 @@ pub fn is_known_activity_type(activity_type: &str) -> bool {
 /// PIDASHCONV-196): parses like `uuid.UUID(...)` and requires version 4.
 /// Re-exported here so dispatcher callers test the same guard the driver
 /// enforces (`:1609`).
-pub use pidash_services::tasks_webhooks::activity_tracks::is_valid_uuid;
+pub use opendash_services::tasks_webhooks::activity_tracks::is_valid_uuid;
 
 /// The bound `issue_activity` call (`:1593-1605`). `requested_data` and
 /// `current_instance` stay raw (`Option<String>`); `intake` is accepted
@@ -348,7 +348,7 @@ fn project_workspace_query(id: Uuid) -> Select<projects::Entity> {
 }
 
 /// `Issue.objects.filter(pk=issue_id).first()` for the touch (`:1620`).
-/// The touch itself is [`pidash_services::domain::issues::touch_issue`].
+/// The touch itself is [`opendash_services::domain::issues::touch_issue`].
 fn issue_exists_query(id: Uuid) -> Select<issues::Entity> {
     issues::Entity::find()
         .select_only()
@@ -516,9 +516,9 @@ pub fn drf_datetime(value: &DateTime<Utc>) -> String {
 }
 
 /// `json.dumps` with Django separators — moved to its canonical home
-/// `pidash_compat::py::django_dumps` by OVL-14 (PIDASHCONV-1649);
+/// `opendash_compat::py::django_dumps` by OVL-14 (PIDASHCONV-1649);
 /// re-exported here so every existing path keeps working.
-pub use pidash_compat::py::django_dumps;
+pub use opendash_compat::py::django_dumps;
 
 /// One inserted `IssueActivity` row plus its `RETURNING` columns, ready to
 /// serialize (`bulk_create` returns the created rows, `:1675`, and the
@@ -773,7 +773,7 @@ pub fn build_notifications_job(call: &IssueActivityCall, serialized: &str) -> Ne
 
 use std::collections::{HashMap, HashSet};
 
-use pidash_services::tasks_webhooks::activity_tracks::extract_ids;
+use opendash_services::tasks_webhooks::activity_tracks::extract_ids;
 
 /// How the driver fails. The Python broad-except (`:1693-1695`) swallows
 /// everything into log-and-return, so the handler always settles `Ack`:
@@ -1001,7 +1001,7 @@ async fn fetch_update_snapshots(
         }
     }
     let parent_list: Vec<String> = parent_ids.into_iter().collect();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut parents = HashMap::new();
     if !parent_list.is_empty() {
         let parsed = parse_snapshot_ids(&parent_list);
@@ -1317,7 +1317,7 @@ async fn fetch_cycles(
         return Ok(map);
     }
     let parsed = parse_snapshot_ids(ids);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let models = cycles::Entity::find()
         .select_only()
         .columns([cycles::Column::Id, cycles::Column::Name])
@@ -1349,7 +1349,7 @@ async fn fetch_existing_issues(
         return Ok(HashSet::new());
     }
     let parsed = parse_snapshot_ids(ids);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let models = issues::Entity::find()
         .select_only()
         .column(issues::Column::Id)
@@ -1397,7 +1397,7 @@ async fn collect_rows(
     match call.activity_type.as_str() {
         "issue.activity.created" => {
             // `Issue.objects.get` raises on a miss or a bad pk (`:567`).
-            let created_db = pidash_db::pool::sea_orm_connection(pool);
+            let created_db = opendash_db::pool::sea_orm_connection(pool);
             let created: Option<(DateTime<Utc>, Option<Uuid>)> =
                 created_issue_query(lookup_uuid(&frame.issue_id, "create issue")?)
                     .into_model::<CreatedIssueRow>()
@@ -1451,7 +1451,7 @@ async fn collect_rows(
             let mut users = HashMap::new();
             if !assignee_list.is_empty() {
                 let parsed = parse_snapshot_ids(&assignee_list);
-                let users_db = pidash_db::pool::sea_orm_connection(pool);
+                let users_db = opendash_db::pool::sea_orm_connection(pool);
                 let models = users::Entity::find()
                     .select_only()
                     .columns([users::Column::Id, users::Column::DisplayName])
@@ -1621,7 +1621,7 @@ async fn collect_rows(
             if let Some(id) = module_id {
                 let parsed = parse_snapshot_ids(std::slice::from_ref(&id));
                 if !parsed.is_empty() {
-                    let modules_db = pidash_db::pool::sea_orm_connection(pool);
+                    let modules_db = opendash_db::pool::sea_orm_connection(pool);
                     let models = modules::Entity::find()
                         .select_only()
                         .columns([modules::Column::Id, modules::Column::Name])
@@ -1696,7 +1696,7 @@ async fn collect_rows(
             let reaction = reaction_string(parsed_opt(requested).as_ref())?;
             let lookup = match (&reaction, &call.actor_id) {
                 (Some(reaction), Some(actor)) => {
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     issue_reaction_query(
                         reaction,
                         project_uuid,
@@ -1727,7 +1727,7 @@ async fn collect_rows(
             let reaction = reaction_string(parsed_opt(requested).as_ref())?;
             let lookup = match (&reaction, &call.actor_id) {
                 (Some(reaction), Some(actor)) => {
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     comment_reaction_query(
                         reaction,
                         project_uuid,
@@ -1746,7 +1746,7 @@ async fn collect_rows(
             // `IssueComment.objects.get(pk=comment_id, project_id=...)`.
             let comment = match &lookup {
                 Some((_, comment_id)) => {
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     comment_issue_query(lookup_uuid(comment_id, "comment lookup")?, project_uuid)
                         .into_tuple::<Uuid>()
                         .one(&db)
@@ -1781,7 +1781,7 @@ async fn collect_rows(
             let current_value = parsed_opt(current);
             let resolved = match scalar_id(current_value.as_ref(), "comment_id") {
                 Some(comment_id) => {
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     comment_issue_query(lookup_uuid(&comment_id, "comment lookup")?, project_uuid)
                         .into_tuple::<Uuid>()
                         .one(&db)
@@ -1895,7 +1895,7 @@ async fn fetch_issue_refs(
         return Ok(map);
     }
     let parsed = parse_snapshot_ids(ids);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stmt = issue_ref_statement(&parsed);
     let rows = db
         .query_all(DbBackend::Postgres.build(&stmt))
@@ -1970,7 +1970,7 @@ async fn bulk_insert(
             epoch: Set(Some(bound.row.epoch)),
         });
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issue_activities::Entity::insert_many(models)
         .exec(&db)
         .await
@@ -1993,7 +1993,7 @@ async fn insert_immediate(
     now: DateTime<Utc>,
 ) -> Result<(), DispatchError> {
     let bound = bind_row(row.clone())?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issue_activities::Entity::insert_many(vec![issue_activities::ActiveModel {
         id: Set(Uuid::new_v4()),
         created_at: Set(created_at.into()),
@@ -2034,7 +2034,7 @@ async fn persist(
         insert_immediate(pool, row, *created_at, now).await?;
     }
     if let Some(activity_id) = collected.touch_activity {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         issue_activities::Entity::update_many()
             .col_expr(
                 issue_activities::Column::CreatedAt,
@@ -2057,7 +2057,7 @@ async fn persist(
         // (`activity_issue::CycleOutcome::touched_issue_ids`): one statement
         // over the soft-filtered set — same final rows as the per-record
         // guarded saves.
-        touch_issues(&pidash_db::pool::sea_orm_connection(pool), &touched)
+        touch_issues(&opendash_db::pool::sea_orm_connection(pool), &touched)
             .await
             .map_err(|error| DispatchError::Log(format!("record touches: {error}")))?;
     }
@@ -2066,7 +2066,7 @@ async fn persist(
         // `bulk_create(ignore_conflicts=True)` fills `id` (uuid4 default)
         // and `created_at`/`updated_at` (`auto_now_add`/`auto_now` in
         // `db/mixins.py`) client-side, so set the same stamps here.
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         issue_subscribers::Entity::insert_many(vec![issue_subscribers::ActiveModel {
             id: Set(Uuid::new_v4()),
             created_at: Set(now.into()),
@@ -2107,7 +2107,7 @@ pub async fn run_activity<R: RedisOrigin>(
     }
     // `:1612-1613` — raises (miss) into the broad-except.
     let project_uuid = Uuid::parse_str(project_id).map_err(|_| DispatchError::Quiet)?;
-    let run_db = pidash_db::pool::sea_orm_connection(pool);
+    let run_db = opendash_db::pool::sea_orm_connection(pool);
     let workspace_id: Uuid = project_workspace_query(project_uuid)
         .into_tuple::<Uuid>()
         .one(&run_db)
@@ -2147,7 +2147,7 @@ pub async fn run_activity<R: RedisOrigin>(
             .is_some();
         if found {
             // Own try/except-pass: touch failures never abort the build.
-            let _ = touch_issue(&pidash_db::pool::sea_orm_connection(pool), touch_id).await;
+            let _ = touch_issue(&opendash_db::pool::sea_orm_connection(pool), touch_id).await;
         }
     }
     let collected = collect_rows(pool, &frame, call, project_id).await?;
@@ -3006,7 +3006,7 @@ mod tests {
         let actor = Uuid::new_v4();
         let ids: Vec<Uuid> = (0..2).map(|_| Uuid::new_v4()).collect();
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             let models: Vec<issue_activities::ActiveModel> = ids
                 .iter()
                 .map(|&id| issue_activities::ActiveModel {

@@ -25,7 +25,7 @@
 //! every golden row, so removing any gate below breaks the build.
 //!
 //! Shape of the port: the class-gate kernels live in the read-only F-06
-//! foundation (`pidash_auth::permissions::{project,workspace}`); this module
+//! foundation (`opendash_auth::permissions::{project,workspace}`); this module
 //! only pins which gate each D-21 route carries ([`gate_for`]), the throttle
 //! selection ([`throttle_for`]) with its rates and header names, and the
 //! view-inline role matrix as pure functions over caller-fetched facts.
@@ -72,10 +72,10 @@
 //! Ported-from→HEAD on all D-21 permission and view sources, verified
 //! 2026-09-30).
 
-use pidash_auth::permissions::project::{decide_project_lite, ProjectFacts};
-use pidash_auth::permissions::workspace::{decide_workspace_user, WorkspaceFacts};
-use pidash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
+use opendash_auth::permissions::project::{decide_project_lite, ProjectFacts};
+use opendash_auth::permissions::workspace::{decide_workspace_user, WorkspaceFacts};
+use opendash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
 
 /// The DRF-default permission-denied body every D-21 class denial renders.
 ///
@@ -98,7 +98,7 @@ pub const DELETE_DENIED_BODY: &str =
 
 /// `ROLE` values (`app/permissions/base.py:13-16`), re-exported from the
 /// F-06 kernel so handlers compare against one home.
-pub use pidash_auth::permissions::{
+pub use opendash_auth::permissions::{
     ROLE_ADMIN as ADMIN_ROLE, ROLE_GUEST as GUEST_ROLE, ROLE_MEMBER as MEMBER_ROLE,
 };
 
@@ -388,7 +388,7 @@ pub fn delete_guard(is_creator: bool, is_admin: bool) -> Result<(), DeleteDeny> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::{ProjectId, WorkspaceId};
+    use opendash_types::{ProjectId, WorkspaceId};
     use serde_json::Value;
 
     fn fixture() -> Value {

@@ -27,7 +27,7 @@
 //! (the issue names it `tasks/signals.json`; the recorded behavior lives
 //! under the `completion_guards.golden.json` name).
 
-use pidash_db::entity::{git_issue_syncs, issues, states};
+use opendash_db::entity::{git_issue_syncs, issues, states};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Select};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -168,7 +168,7 @@ pub async fn capture_prior_state(
     let Some(issue_id) = issue_id else {
         return Ok(None);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     prior_state_query(*issue_id)
         .into_tuple()
         .one(&db)
@@ -190,7 +190,7 @@ pub async fn dispatch_completion_comment(
     prev_state_id: Option<&Uuid>,
 ) -> Result<DispatchOutcome, String> {
     let db_error = |error: sea_orm::DbErr| format!("completion dispatch lookup: {error}");
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let current_group: Option<String> = match current_state_id {
         None => None,
         Some(state_id) => state_group_query(*state_id)

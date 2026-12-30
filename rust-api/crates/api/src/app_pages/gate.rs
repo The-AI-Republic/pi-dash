@@ -8,7 +8,7 @@
 //!
 //! Shape of the port, following the [`crate::app_issues`] `Gate` precedent:
 //! the permission-class decision kernel lives in the read-only F-06
-//! foundation (`pidash_auth::permissions::page::{decide_page,
+//! foundation (`opendash_auth::permissions::page::{decide_page,
 //! check_project_action_access}`); this module pins which gate each page
 //! route carries, adds the async [`tenant_context`]/[`resolve_gate`]
 //! row fetching (handlers call it — no handler takes an unscoped database
@@ -56,16 +56,16 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
-use pidash_auth::permissions::page::{decide_page, PageFacts, PageLookup, PageOutcome, PageRef};
-use pidash_auth::permissions::ROLE_GUEST;
-use pidash_auth::scope::TenantScope;
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_auth::permissions::page::{decide_page, PageFacts, PageLookup, PageOutcome, PageRef};
+use opendash_auth::permissions::ROLE_GUEST;
+use opendash_auth::scope::TenantScope;
+use opendash_types::{ProjectId, WorkspaceId};
 
 use crate::state::AppState;
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
-use pidash_db::entity::{pages, project_members, projects, workspaces};
+use opendash_db::entity::{pages, project_members, projects, workspaces};
 use sea_orm::{
     ColumnTrait, DatabaseConnection, EntityTrait, FromQueryResult, JoinType, QueryFilter,
     QuerySelect, RelationTrait, Select,
@@ -74,7 +74,7 @@ use sea_orm::{
 /// SeaORM connection over the request's sqlx pool (no I/O; the
 /// `app_issues` precedent).
 fn orm(pool: &sqlx::PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Exact bytes of the DRF `IsAuthenticated` denial (401): what anonymous
@@ -532,7 +532,7 @@ pub fn description_visible_to_requester(requester_is_owner: bool, page_access: i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
 
     fn scope() -> TenantScope {
         TenantScope::new(WorkspaceId::from("acme"))

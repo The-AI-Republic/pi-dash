@@ -20,7 +20,7 @@
 //!   and one folded `if`), and `parse_django_datetime` +
 //!   `parse_fromisoformat` + `parse_django_datetime_re` +
 //!   `ParsedDatetime` (the Django `parse_datetime` + DRF `strptime`
-//!   chain, moved from `pidash_api::v1_cycles_modules::cycle` by
+//!   chain, moved from `opendash_api::v1_cycles_modules::cycle` by
 //!   OVL-14, PIDASHCONV-1649; the cycle module re-exports it);
 //! - kept local: the `space/intake.rs` `render_dt` (`AutoSi`
 //!   trimming diverges from the core for trailing-zero micros —
@@ -491,7 +491,7 @@ pub fn parse_iso_datetime(text: &str) -> Option<(NaiveDateTime, Option<i64>)> {
 
 // ---------------------------------------------------------------------------
 // Django `parse_datetime` + DRF `strptime` fallthrough: moved verbatim from
-// `pidash_api::v1_cycles_modules::cycle` by OVL-14 (PIDASHCONV-1649) — the
+// `opendash_api::v1_cycles_modules::cycle` by OVL-14 (PIDASHCONV-1649) — the
 // v1-write operations in `pidash-services` need it and cannot depend on
 // `pidash-api`. The cycle module re-exports it, so its own paths and
 // tests keep running this copy. Named `parse_django_datetime` (not

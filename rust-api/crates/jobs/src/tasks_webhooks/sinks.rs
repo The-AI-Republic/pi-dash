@@ -27,7 +27,7 @@
 //!   the postgres-shaped `log_data` row (`logger_task.py:97-100`). The
 //!   unconfigured path never touches mongo. [`route_for_logs`] pins it.
 //! * The mongo write is `insert_one` in Python; here it goes through the
-//!   shared [`MongoSink::archive`][pidash_db::tasks_cleanup::cleanup_queries::MongoSink::archive]
+//!   shared [`MongoSink::archive`][opendash_db::tasks_cleanup::cleanup_queries::MongoSink::archive]
 //!   with a single-document batch (the foundation helper only exposes the
 //!   batch path). Same row effect: the one document lands in
 //!   `api_activity_logs`.
@@ -48,11 +48,11 @@ use chrono::{DateTime, Utc};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Select, Set};
 use serde_json::{Map, Value};
 
-use pidash_db::entity::{api_activity_logs, workspaces};
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::tasks_cleanup::cleanup_queries::{json_to_bson, MongoSink};
-use pidash_db::Pools;
-use pidash_services::tasks_webhooks::{is_role_event, preprocess_data_properties};
+use opendash_db::entity::{api_activity_logs, workspaces};
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::tasks_cleanup::cleanup_queries::{json_to_bson, MongoSink};
+use opendash_db::Pools;
+use opendash_services::tasks_webhooks::{is_role_event, preprocess_data_properties};
 
 use crate::worker::{Handler, Registry, Verdict};
 
@@ -447,7 +447,7 @@ pub async fn lookup_workspace_owner(
     pool: &sqlx::PgPool,
     slug: &str,
 ) -> Result<Option<uuid::Uuid>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let owner: Option<uuid::Uuid> = workspace_owner_query(slug)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -504,7 +504,7 @@ pub async fn insert_api_activity_log(
 ) -> Result<(), SinkError> {
     let row = parse_activity_log_row(log_data)?;
     let now = Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     activity_log_insert(row, now)
         .insert(&db)
         .await

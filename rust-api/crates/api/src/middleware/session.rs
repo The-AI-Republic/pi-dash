@@ -6,7 +6,7 @@
 //! Python references: `apps/api/pi_dash/authentication/middleware/session.py`
 //! and `apps/api/pi_dash/db/models/session.py`. The pure request half
 //! (cookie-name routing, key screening, `session_data` decoding, expiry
-//! predicate) already lives in [`pidash_auth::session`]; this module is the
+//! predicate) already lives in [`opendash_auth::session`]; this module is the
 //! tower half: loading the session into request extensions, and the full
 //! `process_response` contract (delete vs. save vs. touch, cookie
 //! attributes, `Vary: Cookie`).
@@ -24,7 +24,7 @@
 //!    `ADMIN_SESSION_COOKIE_AGE` on `instances` paths and the ordinary
 //!    cookie uses the session expiry age. Attributes are always `Path=/`,
 //!    `SameSite=Lax`, the configured domain, and `Secure`/`HttpOnly` only
-//!    when truthy — see [`pidash_auth::session::render_set_cookie`].
+//!    when truthy — see [`opendash_auth::session::render_set_cookie`].
 //! 4. A save that misses its row raises `SessionInterrupted` in Django
 //!    (a 400 with the stock bad-request page); the layer answers the
 //!    same page. Every other store failure is an empty `500`.
@@ -55,14 +55,14 @@ use axum::body::Body;
 use axum::http::{header, Request, Response, StatusCode};
 use tower::{Layer, Service};
 
-use pidash_auth::session::{
+use opendash_auth::session::{
     cookie_value, generate_session_key, is_expired, is_plausible_session_key, render_delete_cookie,
     render_set_cookie, SetCookie,
 };
-use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
 use crate::license::{verify_session_hash, MODEL_BACKEND};
-use pidash_compat::response::empty_response_no_content_type;
+use opendash_compat::response::empty_response_no_content_type;
 
 /// What went wrong talking to the session table. An existing-key save
 /// that misses its row is Django's `UpdateError` (`SessionInterrupted`
@@ -243,7 +243,7 @@ impl PgSessionStore {
     }
 
     fn db(&self) -> sea_orm::DatabaseConnection {
-        pidash_db::pool::sea_orm_connection(&self.pool)
+        opendash_db::pool::sea_orm_connection(&self.pool)
     }
 }
 
@@ -252,7 +252,7 @@ impl SessionStore for PgSessionStore {
         let db = self.db();
         Box::pin(async move {
             use sea_orm::EntityTrait as _;
-            let model = pidash_db::entity::sessions::Entity::find_by_id(key)
+            let model = opendash_db::entity::sessions::Entity::find_by_id(key)
                 .one(&db)
                 .await
                 .map_err(|e| StoreError::Other(e.to_string()))?;
@@ -275,7 +275,7 @@ impl SessionStore for PgSessionStore {
                 // update is `UpdateError` too (`db.py` `except
                 // DatabaseError` with `must_create=False`).
                 use sea_orm::ActiveModelTrait as _;
-                let model = pidash_db::entity::sessions::ActiveModel {
+                let model = opendash_db::entity::sessions::ActiveModel {
                     session_key: sea_orm::ActiveValue::Unchanged(key.clone()),
                     session_data: sea_orm::Set(row.session_data.clone()),
                     expire_date: sea_orm::Set(expire_date_of(row.expire_date_unix)),
@@ -302,11 +302,11 @@ impl SessionStore for PgSessionStore {
                 return Ok(None);
             };
             use sea_orm::{EntityTrait as _, QuerySelect as _};
-            let user = pidash_db::entity::users::Entity::find_by_id(id)
+            let user = opendash_db::entity::users::Entity::find_by_id(id)
                 .select_only()
                 .columns([
-                    pidash_db::entity::users::Column::Password,
-                    pidash_db::entity::users::Column::IsActive,
+                    opendash_db::entity::users::Column::Password,
+                    opendash_db::entity::users::Column::IsActive,
                 ])
                 .into_tuple::<(String, bool)>()
                 .one(&db)
@@ -323,7 +323,7 @@ impl SessionStore for PgSessionStore {
         let db = self.db();
         Box::pin(async move {
             use sea_orm::EntityTrait as _;
-            pidash_db::entity::sessions::Entity::delete_by_id(key)
+            opendash_db::entity::sessions::Entity::delete_by_id(key)
                 .exec(&db)
                 .await
                 .map_err(|e| StoreError::Other(e.to_string()))?;
@@ -349,14 +349,14 @@ async fn insert_new(
     // Fresh keys loop until unused, like `_get_new_session_key`.
     loop {
         let key = generate_session_key();
-        let model = pidash_db::entity::sessions::ActiveModel {
+        let model = opendash_db::entity::sessions::ActiveModel {
             session_key: sea_orm::Set(key.clone()),
             session_data: sea_orm::Set(row.session_data.clone()),
             expire_date: sea_orm::Set(expire_date_of(row.expire_date_unix)),
             user_id: sea_orm::Set(row.user_id.clone()),
             device_info: sea_orm::Set(row.device_info.clone()),
         };
-        match pidash_db::entity::sessions::Entity::insert(model)
+        match opendash_db::entity::sessions::Entity::insert(model)
             .on_conflict_do_nothing()
             .exec(db)
             .await
@@ -678,13 +678,13 @@ pub struct SessionConfig<S> {
 impl<S> SessionConfig<S> {
     /// Build from the F-03 `Settings` overlay. The admin cookie name has no
     /// setting (it is hardcoded in `common.py`), so it comes from
-    /// [`pidash_auth::session::ADMIN_SESSION_COOKIE_NAME`].
-    pub fn from_settings(settings: &pidash_db::config::Settings, store: Option<S>) -> Self {
+    /// [`opendash_auth::session::ADMIN_SESSION_COOKIE_NAME`].
+    pub fn from_settings(settings: &opendash_db::config::Settings, store: Option<S>) -> Self {
         Self {
             store,
             secret_key: settings.secret_key.clone().into_bytes(),
             cookie_name: settings.session.cookie_name.clone(),
-            admin_cookie_name: pidash_auth::session::ADMIN_SESSION_COOKIE_NAME.to_string(),
+            admin_cookie_name: opendash_auth::session::ADMIN_SESSION_COOKIE_NAME.to_string(),
             cookie_domain: settings.session.cookie_domain.clone(),
             cookie_secure: settings.session.cookie_secure,
             cookie_age_secs: settings.session.cookie_age_secs,
@@ -696,7 +696,7 @@ impl<S> SessionConfig<S> {
     /// Which cookie this path uses: paths containing `"instances"` read the
     /// admin cookie, the rest the ordinary one — the substring test is
     /// verbatim Python (`in request.path`), shared with
-    /// [`pidash_auth::session::cookie_name_for_path`].
+    /// [`opendash_auth::session::cookie_name_for_path`].
     pub fn cookie_name_for(&self, path: &str) -> &str {
         if path.contains("instances") {
             &self.admin_cookie_name
@@ -721,12 +721,12 @@ impl<S> SessionConfig<S> {
             SessionExpiry::BrowserClose => (None, None, now_unix + self.cookie_age_secs),
             SessionExpiry::AgeSecs(secs) => (
                 Some(secs),
-                Some(pidash_auth::session::http_date(now_unix + secs)),
+                Some(opendash_auth::session::http_date(now_unix + secs)),
                 now_unix + secs,
             ),
             SessionExpiry::AtUnix(at) => (
                 Some(at - now_unix),
-                Some(pidash_auth::session::http_date(at)),
+                Some(opendash_auth::session::http_date(at)),
                 at,
             ),
             SessionExpiry::Default => {
@@ -737,7 +737,7 @@ impl<S> SessionConfig<S> {
                 };
                 (
                     Some(age),
-                    Some(pidash_auth::session::http_date(now_unix + age)),
+                    Some(opendash_auth::session::http_date(now_unix + age)),
                     now_unix + self.cookie_age_secs,
                 )
             }
@@ -921,7 +921,7 @@ fn server_error() -> Response<Body> {
 /// exception fires before `set_cookie`, so no session cookie rides
 /// along.
 fn session_interrupted() -> Response<Body> {
-    pidash_compat::response::bad_request_page()
+    opendash_compat::response::bad_request_page()
 }
 
 async fn apply_response_rules<Store: SessionStore>(
@@ -1017,7 +1017,7 @@ fn push_set_cookie(response: &mut Response<Body>, value: &str) {
 mod tests {
     use super::*;
     use axum::http::StatusCode;
-    use pidash_auth::session::{ADMIN_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME};
+    use opendash_auth::session::{ADMIN_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME};
     use tower::{Layer, ServiceExt};
 
     const SECRET: &[u8] = b"f08-test-secret-key";
@@ -1041,7 +1041,7 @@ mod tests {
     }
 
     fn auth_hash() -> String {
-        pidash_compat::http::session_auth_hash("", SECRET)
+        opendash_compat::http::session_auth_hash("", SECRET)
     }
 
     /// Seed one live row carrying the full Django auth trio, through any store.
@@ -1052,7 +1052,7 @@ mod tests {
         backend: &str,
         session_hash: &str,
     ) {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         let signer = Signer::new(SECRET, SESSION_SIGNING_SALT);
         let session_data = signer
@@ -1503,7 +1503,7 @@ mod tests {
 
     #[tokio::test]
     async fn save_every_request_persists_unmodified_sessions() {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         let store = MemorySessionStore::new();
         // Seed a live row: signed payload, expiry far in the future.
@@ -1547,7 +1547,7 @@ mod tests {
 
     #[tokio::test]
     async fn touched_but_unmodified_session_varies_without_saving() {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         let store = MemorySessionStore::new();
         let signer = Signer::new(SECRET, SESSION_SIGNING_SALT);
@@ -1627,7 +1627,7 @@ mod tests {
 
     #[test]
     fn load_keeps_arbitrary_session_keys() {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         // A Django-issued row with app keys beyond the `_auth_*` trio.
         let signer = Signer::new(SECRET, SESSION_SIGNING_SALT);
@@ -1659,7 +1659,7 @@ mod tests {
 
     #[test]
     fn load_maps_stored_session_expiry() {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         // (payload, expected `SessionExpiry`) — the `get_expiry_age` /
         // `get_expiry_date` read rules (`base.py:200-245`). The ISO
@@ -1712,7 +1712,7 @@ mod tests {
 
     #[tokio::test]
     async fn save_every_request_keeps_stored_expiry_age() {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         // An admin login row: `_session_expiry: 3600` in the payload. The
         // re-save must keep now + 3600, not fall back to the 7-day age.
@@ -1766,7 +1766,7 @@ mod tests {
 
     #[test]
     fn clear_resets_a_stored_expiry_override() {
-        use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+        use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
 
         // `flush()` drops `_session_expiry` with the rest of the dict, so
         // a cleared-then-repopulated session saves under the settings age.
@@ -1796,7 +1796,7 @@ mod tests {
         // The exact lookup the Django SessionStore issues: row by primary
         // key, payload plus expiry. Pinned so schema drift shows up here.
         use sea_orm::{DbBackend, EntityTrait as _, QueryTrait as _};
-        let sql = pidash_db::entity::sessions::Entity::find_by_id("k")
+        let sql = opendash_db::entity::sessions::Entity::find_by_id("k")
             .build(DbBackend::Postgres)
             .to_string();
         assert!(
@@ -1810,11 +1810,11 @@ mod tests {
     #[test]
     fn pg_user_loads_password_and_active() {
         use sea_orm::{DbBackend, EntityTrait as _, QuerySelect as _, QueryTrait as _};
-        let sql = pidash_db::entity::users::Entity::find_by_id(uuid::Uuid::nil())
+        let sql = opendash_db::entity::users::Entity::find_by_id(uuid::Uuid::nil())
             .select_only()
             .columns([
-                pidash_db::entity::users::Column::Password,
-                pidash_db::entity::users::Column::IsActive,
+                opendash_db::entity::users::Column::Password,
+                opendash_db::entity::users::Column::IsActive,
             ])
             .build(DbBackend::Postgres)
             .to_string();
@@ -2126,7 +2126,7 @@ mod tests {
             .to_bytes();
         assert_eq!(
             &body[..],
-            pidash_compat::response::DJANGO_BAD_REQUEST_400_BODY.as_bytes()
+            opendash_compat::response::DJANGO_BAD_REQUEST_400_BODY.as_bytes()
         );
     }
 

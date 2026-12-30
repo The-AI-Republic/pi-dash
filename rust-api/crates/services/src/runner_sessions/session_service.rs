@@ -39,7 +39,7 @@
 //! [`SetClause`] lists pinning the
 //! `SET` order, branch predicates over caller-fetched facts, and the
 //! ordered [`SessionEffect`]s the executing layer fires after commit
-//! via the foundation post-commit wrapper (`pidash_db::tx`). The
+//! via the foundation post-commit wrapper (`opendash_db::tx`). The
 //! executing layers are the session handlers (PIDASHCONV-557/558).
 //! Cross-domain work is carried as effect descriptors or provider
 //! planner calls — never executed here:
@@ -58,9 +58,9 @@
 //!
 //! Reused, never redefined: [`super::guards::BUSY_STATUSES`], the
 //! assign/cancel/resume frames
-//! (`pidash_types::runner_sessions::envelopes`), `AgentRunStatus`
-//! (`pidash_types::runner_runs`), the `agent_run` / `pod` column
-//! lists (`pidash_db::runner_runs`), and the `SetClause` / `SetValue`
+//! (`opendash_types::runner_sessions::envelopes`), `AgentRunStatus`
+//! (`opendash_types::runner_runs`), the `agent_run` / `pod` column
+//! lists (`opendash_db::runner_runs`), and the `SetClause` / `SetValue`
 //! plan types (`crate::runner_runs`, the [`super::drain`] precedent).
 //!
 //! Fixture: `rust-api/fixtures/runner_sessions/fx-rses-06-session-service.json`
@@ -104,15 +104,15 @@
 //!   missing key — and a truthy non-string is stored via `str()`.
 
 use chrono::{DateTime, Duration, Utc};
-use pidash_types::runner_runs::AgentRunStatus;
-use pidash_types::runner_sessions::envelopes;
+use opendash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_sessions::envelopes;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::runner_runs::finalization::{plan_finalize_values, FinalizeValues};
 use crate::runner_runs::{qualified_columns, SetClause, SetValue};
 use crate::runner_sessions::guards::BUSY_STATUSES;
-use pidash_compat::py::{py_repr, py_str, py_strip, py_truthy};
+use opendash_compat::py::{py_repr, py_str, py_strip, py_truthy};
 
 // ---------------------------------------------------------------------------
 // Grace windows (`session_service.py:33-55`)
@@ -916,7 +916,7 @@ pub fn should_schedule_drain(reaped_count: usize, stopped_cancel_count: usize) -
 
 /// One deferred session-service side effect. Each variant names the
 /// exact Python call it replaces and the boundary it fires on; the
-/// executing layer runs them through `pidash_db::tx` post-commit
+/// executing layer runs them through `opendash_db::tx` post-commit
 /// actions with the same per-effect isolation as the source.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SessionEffect {
@@ -1344,7 +1344,7 @@ pub fn resolve_runner_slug_sql() -> String {
     format!(
         "SELECT {}, {}, {} FROM \"runner\" INNER JOIN \"pod\" ON (\"runner\".\"pod_id\" = \"pod\".\"id\") INNER JOIN \"projects\" ON (\"pod\".\"project_id\" = \"projects\".\"id\") WHERE \"runner\".\"id\" = $1 ORDER BY \"runner\".\"last_heartbeat_at\" DESC, \"runner\".\"created_at\" DESC LIMIT 1",
         qualified_columns("runner", &crate::runner_sessions::guards::RUNNER_COLUMNS),
-        qualified_columns("pod", pidash_db::runner_runs::pod::COLUMNS),
+        qualified_columns("pod", opendash_db::runner_runs::pod::COLUMNS),
         qualified_columns("projects", crate::runner_runs::PROJECT_COLUMNS),
     )
 }
@@ -1378,7 +1378,7 @@ pub fn resolve_slug(facts: &SlugFacts) -> Option<String> {
 /// list the merged ports pin), for the redeliver / resume-ack
 /// lookups below.
 fn agent_run_projection() -> String {
-    qualified_columns("agent_run", pidash_db::runner_runs::agent_run::COLUMNS)
+    qualified_columns("agent_run", opendash_db::runner_runs::agent_run::COLUMNS)
 }
 
 /// Normalize the redeliver skip id (`:417-422`):
@@ -3300,7 +3300,7 @@ mod tests {
             .split(", ")
             .map(|q| q.split('.').nth(1).unwrap().trim_matches('"'))
             .collect();
-        assert_eq!(columns, pidash_db::runner_runs::agent_run::COLUMNS);
+        assert_eq!(columns, opendash_db::runner_runs::agent_run::COLUMNS);
     }
 
     #[test]

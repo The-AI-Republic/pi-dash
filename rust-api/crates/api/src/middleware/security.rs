@@ -83,7 +83,7 @@ impl SecurityConfig {
 
     /// Build from the F-03 `Settings` overlay: Django defaults, with the
     /// production `SECURE_PROXY_SSL_HEADER` flag wired through.
-    pub fn from_settings(settings: &pidash_db::config::Settings) -> Self {
+    pub fn from_settings(settings: &opendash_db::config::Settings) -> Self {
         Self::django_defaults(settings.secure_proxy_ssl_header)
     }
 

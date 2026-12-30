@@ -55,7 +55,7 @@
 
 use std::collections::BTreeSet;
 
-use pidash_types::integrations::{
+use opendash_types::integrations::{
     GitProviderAdapter, GitProviderCapabilities, GitProviderError, ParsedCodeReview,
     ParsedRepository, ProviderWebhookEvent, RemoteCodeReview, RemoteComment, RemoteIssue,
     RemoteRepository, RepositoryPage,

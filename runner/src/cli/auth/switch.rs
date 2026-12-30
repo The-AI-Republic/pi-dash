@@ -278,11 +278,11 @@ pub async fn count_active_runs(paths: &Paths) -> usize {
         "cancel_requested",
         "waiting_for_worktree",
     ];
-    let Ok(mut client) = pidash_ipc::Client::connect(paths.ipc_socket_path()).await else {
+    let Ok(mut client) = opendash_ipc::Client::connect(paths.ipc_socket_path()).await else {
         return 0;
     };
-    let Ok(pidash_ipc::protocol::Response::Runs(runs)) = client
-        .call(pidash_ipc::protocol::Request::RunsList {
+    let Ok(opendash_ipc::protocol::Response::Runs(runs)) = client
+        .call(opendash_ipc::protocol::Request::RunsList {
             limit: Some(200),
             runner: None,
         })

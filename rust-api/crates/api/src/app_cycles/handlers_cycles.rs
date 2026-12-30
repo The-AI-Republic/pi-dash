@@ -9,9 +9,9 @@
 //!
 //! The queryset behind every read is the annotated `get_queryset`
 //! (`base.py:69-182`, F-C27-03) built with the
-//! `pidash_services::app_cycles::queries` fragments; the write paths go
+//! `opendash_services::app_cycles::queries` fragments; the write paths go
 //! through the `CycleWriteSerializer` rules (F-C27-01,
-//! `pidash_services::app_cycles::shape`) and the `@allow_permission`
+//! `opendash_services::app_cycles::shape`) and the `@allow_permission`
 //! gates (F-C27-07, [`crate::app_cycles::gates`]). Non-owned methods
 //! (`PUT`, `OPTIONS`, and everything else on these paths) proxy to
 //! Django per the F-02 cutover edge, so the undecorated PUT-update
@@ -68,9 +68,9 @@ use crate::middleware::body_limit::read_request_bytes;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -450,14 +450,14 @@ fn allow_facts(
     let workspace_role = workspace_role.map(i32::from);
     let project_role = project_role.map(i32::from);
     AllowFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: workspace_role.is_some(),
         has_allowed_workspace_role: workspace_role.is_some_and(|role| allowed.contains(&role)),
         is_creator,
         has_allowed_project_role: project_role.is_some_and(|role| allowed.contains(&role)),
         is_project_member: project_role.is_some(),
-        is_workspace_admin: workspace_role == Some(pidash_auth::permissions::ROLE_ADMIN),
+        is_workspace_admin: workspace_role == Some(opendash_auth::permissions::ROLE_ADMIN),
     }
 }
 
@@ -516,13 +516,13 @@ fn parse_pk(raw: &str) -> Option<uuid::Uuid> {
 
 /// Best-effort deferred publish (the space intake precedent): without
 /// the queue the response still stands.
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1606,12 +1606,12 @@ async fn validate_and_rewrite(
 // Task publishes (deferred, best-effort)
 // ---------------------------------------------------------------------------
 
-// Canonical task names live in `pidash_services::domain::activity`.
-use pidash_services::domain::activity::MODEL_ACTIVITY_TASK;
+// Canonical task names live in `opendash_services::domain::activity`.
+use opendash_services::domain::activity::MODEL_ACTIVITY_TASK;
 /// Celery wire name for `recent_visited_task` (bare `@shared_task`
 /// default).
 const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
-use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// One `model_activity.delay(...)` enqueue (`base.py:318-326`,
 /// `:397-405`): kwargs in call order; `requested_data` is the raw
@@ -1628,8 +1628,8 @@ fn model_activity_message(
     actor_id: &uuid::Uuid,
     slug: &str,
     origin: &str,
-) -> pidash_jobs::TaskMessage {
-    let kwargs = pidash_services::v1_projects::tasks::model_activity_kwargs(
+) -> opendash_jobs::TaskMessage {
+    let kwargs = opendash_services::v1_projects::tasks::model_activity_kwargs(
         "cycle",
         &model_id.to_string(),
         requested_data,
@@ -1638,7 +1638,7 @@ fn model_activity_message(
         slug,
         Some(origin),
     );
-    pidash_jobs::TaskMessage::new(MODEL_ACTIVITY_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(MODEL_ACTIVITY_TASK, vec![], kwargs)
 }
 
 /// One `recent_visited_task.delay(...)` enqueue (`base.py:468-474`).
@@ -1647,7 +1647,7 @@ fn recent_visited_message(
     user_id: &uuid::Uuid,
     project_id: &uuid::Uuid,
     slug: &str,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::with_capacity(5);
     kwargs.insert("entity_name".to_owned(), Value::String("cycle".to_owned()));
     kwargs.insert(
@@ -1660,7 +1660,7 @@ fn recent_visited_message(
         Value::String(project_id.to_string()),
     );
     kwargs.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    pidash_jobs::TaskMessage::new(RECENT_VISITED_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(RECENT_VISITED_TASK, vec![], kwargs)
 }
 
 /// One `issue_activity.delay(...)` enqueue (`base.py:483-499`): nine
@@ -1675,7 +1675,7 @@ fn issue_activity_message(
     project_id: &uuid::Uuid,
     epoch: i64,
     origin: &str,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     let payload = serde_json::json!({
         "cycle_id": pk.to_string(),
         "cycle_name": cycle_name.to_owned(),
@@ -1700,18 +1700,18 @@ fn issue_activity_message(
     kwargs.insert("epoch".to_owned(), Value::from(epoch));
     kwargs.insert("notification".to_owned(), Value::Bool(true));
     kwargs.insert("origin".to_owned(), Value::String(origin.to_owned()));
-    pidash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
 }
 
 /// `soft_delete_related_objects.delay("db", "cycle", pk, using=None)`
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("cycle".to_owned()),
@@ -2780,7 +2780,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,

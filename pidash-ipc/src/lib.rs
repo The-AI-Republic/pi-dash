@@ -22,7 +22,7 @@ pub mod protocol;
 #[cfg(windows)]
 pub mod windows_pipe;
 
-// Convenience flat re-exports so downstream clients can `use pidash_ipc::{...}`
+// Convenience flat re-exports so downstream clients can `use opendash_ipc::{...}`
 // without threading through the submodule layout.
 pub use client::Client;
 pub use dto::*;

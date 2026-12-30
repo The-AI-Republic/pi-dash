@@ -19,7 +19,7 @@
 //! never re-derived: permission gates + denial bodies
 //! (`super::gates`, PIDASHCONV-436), the HMAC guard (`super::hmac`,
 //! PIDASHCONV-436), read SQL + outbound-request shapes
-//! (`pidash_db::app_integrations::queries_github`, PIDASHCONV-433), the
+//! (`opendash_db::app_integrations::queries_github`, PIDASHCONV-433), the
 //! webhook serializers (services, PIDASHCONV-365), and the enqueue
 //! boundary (PIDASHCONV-439 — the app flow enqueues nothing; the install
 //! session lifecycle is synchronous DB writes).
@@ -78,7 +78,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::app_integrations::queries_github as queries;
+use opendash_db::app_integrations::queries_github as queries;
 
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
@@ -88,8 +88,8 @@ use super::gates::{
     WEBHOOK_BAD_SIGNATURE_BODY,
 };
 use super::hmac::verify_webhook_signature;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_compat::response::{json_response, redirect_found_html};
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::{json_response, redirect_found_html};
 
 /// The five owned paths. Every other method on each path proxies to
 /// Django (DRF's 405-after-auth and metadata responses live there),
@@ -328,13 +328,14 @@ const CONFIG_KEYS: &[&str] = &[
 /// (`_normalize_private_key`, `:54-60`). A store failure escapes to the
 /// base 500, exactly like a DB error in Python.
 async fn github_app_config(pool: &PgPool, secret_key: &str) -> Result<GithubAppConfig, Denial> {
-    use pidash_db::config::{ConfigValue, PgConfigStore};
+    use opendash_db::config::{ConfigValue, PgConfigStore};
     let store = PgConfigStore::new(pool.clone());
-    let registry = pidash_db::config::registry::global();
-    let keyring = pidash_services::license::encryption::Keyring::from_secret(secret_key);
-    let values = pidash_db::config::accessor::get_many_in(registry, &store, &keyring, CONFIG_KEYS)
-        .await
-        .map_err(|_| Denial::ServerError)?;
+    let registry = opendash_db::config::registry::global();
+    let keyring = opendash_services::license::encryption::Keyring::from_secret(secret_key);
+    let values =
+        opendash_db::config::accessor::get_many_in(registry, &store, &keyring, CONFIG_KEYS)
+            .await
+            .map_err(|_| Denial::ServerError)?;
     let string = |key: &str| match values.get(key) {
         Some(ConfigValue::Str(value)) => value.clone(),
         Some(ConfigValue::Int(value)) => value.to_string(),
@@ -415,8 +416,8 @@ struct WorkspaceRef {
 /// `{"detail": "No Workspace matches the given query."}` (404).
 #[allow(clippy::result_large_err)]
 async fn workspace_by_slug(pool: &PgPool, slug: &str) -> Result<WorkspaceRef, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
         .await
         .map_err(|_| Denial::ServerError.into_response())?;
     match row {
@@ -434,9 +435,9 @@ async fn workspace_by_slug(pool: &PgPool, slug: &str) -> Result<WorkspaceRef, Re
 /// `Workspace.objects.get(pk=...)` for the callback success redirect
 /// (the session's `select_related("workspace")`, `github.py:752`).
 async fn workspace_by_id(pool: &PgPool, id: Uuid) -> Result<WorkspaceRef, Denial> {
-    use pidash_db::entity::workspaces;
+    use opendash_db::entity::workspaces;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(Uuid, String)> = workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -460,7 +461,7 @@ async fn workspace_integration(
     pool: &PgPool,
     workspace_id: Uuid,
 ) -> Result<Option<queries::WorkspaceIntegrationRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let integration_id = queries::fetch_integration_id_by_provider(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -501,8 +502,8 @@ struct AppInstallation {
     metadata: serde_json::Value,
 }
 
-impl From<pidash_db::entity::git_provider_accounts::Model> for AppInstallation {
-    fn from(row: pidash_db::entity::git_provider_accounts::Model) -> Self {
+impl From<opendash_db::entity::git_provider_accounts::Model> for AppInstallation {
+    fn from(row: opendash_db::entity::git_provider_accounts::Model) -> Self {
         use serde_json::Value;
         let at = |at: sea_orm::prelude::DateTimeWithTimeZone| at.with_timezone(&chrono::Utc);
         let metadata = row.metadata.clone();
@@ -587,9 +588,9 @@ async fn app_installation_for(
     pool: &PgPool,
     workspace_integration_id: Uuid,
 ) -> Result<Option<AppInstallation>, Denial> {
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = git_provider_accounts::Entity::find()
         .filter(git_provider_accounts::Column::DeletedAt.is_null())
         .filter(git_provider_accounts::Column::Provider.eq("github"))
@@ -613,9 +614,9 @@ async fn app_installation_for(
 /// rows untouched for 7 days. Errors are logged and swallowed, never
 /// raised — the callers always continue.
 async fn lazy_cleanup_install_sessions(pool: &PgPool) {
-    use pidash_db::entity::git_provider_install_sessions;
+    use opendash_db::entity::git_provider_install_sessions;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stamped = chrono::Utc::now();
     let expired = git_provider_install_sessions::Entity::update_many()
         .col_expr(
@@ -733,13 +734,15 @@ async fn app_status(
         Ok(config) => config,
         Err(denial) => return denial.into_response(),
     };
-    let memberships =
-        match queries::fetch_admin_memberships(&pidash_db::pool::sea_orm_connection(pool), user.id)
-            .await
-        {
-            Ok(memberships) => memberships,
-            Err(_) => return Denial::ServerError.into_response(),
-        };
+    let memberships = match queries::fetch_admin_memberships(
+        &opendash_db::pool::sea_orm_connection(pool),
+        user.id,
+    )
+    .await
+    {
+        Ok(memberships) => memberships,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
     let mut workspaces = Vec::with_capacity(memberships.len());
     for membership in &memberships {
         let installation = match workspace_integration(pool, membership.workspace_id).await {
@@ -841,7 +844,7 @@ async fn install_start(
         Err(response) => return response,
     };
     if !match queries::fetch_is_workspace_admin(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         workspace.id,
     )
@@ -859,9 +862,9 @@ async fn install_start(
     // `GithubAppInstallSession.objects.create(...)` (`github.py:681`):
     // `BaseModel.save` stamps `created_by` with the request user and
     // leaves `updated_by` NULL on create (`db/models/base.py:36-39`).
-    use pidash_db::entity::git_provider_install_sessions;
+    use opendash_db::entity::git_provider_install_sessions;
     use sea_orm::{ActiveModelTrait, Set};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stamped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
     let inserted = git_provider_install_sessions::ActiveModel {
         id: Set(Uuid::new_v4()),
@@ -1106,7 +1109,7 @@ async fn save_installation_refresh(
     installation: &AppInstallation,
     extra_update_fields: &[&str],
 ) -> Result<(), GithubTransportError> {
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
     // `update_fields` always carries the five refresh columns; the only
     // `extra_update_fields` value in the codebase is `"suspended_at"`
@@ -1190,7 +1193,7 @@ async fn app_refresh(
         Err(response) => return response,
     };
     if !match queries::fetch_is_workspace_admin(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         workspace.id,
     )
@@ -1232,7 +1235,7 @@ async fn app_refresh(
         Ok(connection) => connection,
         Err(_) => return Denial::ServerError.into_response(),
     };
-    let connection = pidash_db::orm_tx::TxConn::new(&mut connection);
+    let connection = opendash_db::orm_tx::TxConn::new(&mut connection);
     match refresh_app_installation(&connection, &installation, &config, true, &[]).await {
         Ok(refreshed) => {
             let body = serialize_app_installation(Some(&refreshed));
@@ -1415,7 +1418,7 @@ async fn get_or_create_workspace_integration(
     workspace_id: Uuid,
     actor_id: Uuid,
 ) -> Result<queries::WorkspaceIntegrationRow, GithubTransportError> {
-    use pidash_db::entity::{integrations, workspace_integrations};
+    use opendash_db::entity::{integrations, workspace_integrations};
     use sea_orm::{ActiveModelTrait, Set, Unchanged};
     // `_get_or_create_github_integration` (`github.py:90-99`).
     let integration_id: Uuid = match queries::fetch_integration_id_by_provider(db)
@@ -1467,9 +1470,9 @@ async fn get_or_create_workspace_integration(
     // The shim row is never rendered (its id is the only thing the
     // integration reads back), so the bound `now()` for both stamps is
     // interchangeable with the two `now()` calls the inline text used.
-    pidash_services::domain::tokens::insert_github_shim_token(
+    opendash_services::domain::tokens::insert_github_shim_token(
         db,
-        &pidash_services::domain::tokens::NewGithubShimToken {
+        &opendash_services::domain::tokens::NewGithubShimToken {
             id: token_id,
             label: format!("github-integration-{workspace_id}"),
             token: format!("github-shim-{}", Uuid::new_v4()),
@@ -1534,7 +1537,7 @@ async fn upsert_account_row(
     installed_at: Option<DateTime<Utc>>,
     suspended_at: Option<DateTime<Utc>>,
 ) -> Result<Uuid, GithubTransportError> {
-    use pidash_db::entity::{git_provider_accounts, workspace_integrations};
+    use opendash_db::entity::{git_provider_accounts, workspace_integrations};
     use sea_orm::{
         ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     };
@@ -1728,10 +1731,10 @@ async fn upsert_app_installation(
         .begin()
         .await
         .map_err(|error| GithubTransportError(error.to_string()))?;
-    use pidash_db::entity::{git_provider_accounts, workspaces};
+    use opendash_db::entity::{git_provider_accounts, workspaces};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     let wi = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut transaction);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut transaction);
         get_or_create_workspace_integration(&conn, workspace_id, actor_id).await?
     };
     // The cross-workspace guard (`github.py:256-260`): the same
@@ -1739,7 +1742,7 @@ async fn upsert_app_installation(
     // (Rows with a NULL `workspace_integration_id` never satisfy `<>`;
     // every write path here sets the WI.)
     let elsewhere: Option<String> = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut transaction);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut transaction);
         git_provider_accounts::Entity::find()
             .select_only()
             .column(workspaces::Column::Slug)
@@ -1767,7 +1770,7 @@ async fn upsert_app_installation(
         )));
     }
     let installation = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut transaction);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut transaction);
         let row_id = upsert_account_row(
             &conn,
             wi.id,
@@ -1810,7 +1813,7 @@ async fn app_installation_by_id(
     db: &impl sea_orm::ConnectionTrait,
     id: Uuid,
 ) -> Result<Option<AppInstallation>, sea_orm::DbErr> {
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let row = git_provider_accounts::Entity::find()
         .filter(git_provider_accounts::Column::DeletedAt.is_null())
@@ -1829,7 +1832,7 @@ async fn app_installation_by_id(
 /// `github.py:140-147`): `WEB_URL` or `APP_BASE_URL` or `""`, trailing
 /// slashes stripped, then `/settings/profile/integrations/?<params>`.
 fn profile_integrations_url(
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     params: &[(&str, &str)],
 ) -> String {
     let base = settings
@@ -1856,11 +1859,11 @@ async fn callback_fail(
     pool: &PgPool,
     session_id: Uuid,
     error: &str,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
 ) -> Response {
-    use pidash_db::entity::git_provider_install_sessions;
+    use opendash_db::entity::git_provider_install_sessions;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let bumped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
     git_provider_install_sessions::Entity::update_many()
         .col_expr(
@@ -1931,7 +1934,7 @@ async fn app_callback(
         ));
     }
     let session = match queries::fetch_install_session_by_state(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &session_state,
     )
     .await
@@ -1956,9 +1959,9 @@ async fn app_callback(
     // `expires_at <= now` (strictly `<=`, NOT the sweep's `<` —
     // `github.py:765-769`).
     if queries::install_session_callback_expired(session.expires_at, Utc::now()) {
-        use pidash_db::entity::git_provider_install_sessions;
+        use opendash_db::entity::git_provider_install_sessions;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let bumped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
         git_provider_install_sessions::Entity::update_many()
             .col_expr(
@@ -1986,7 +1989,7 @@ async fn app_callback(
         return callback_fail(pool, session.id, "actor_mismatch", state.settings()).await;
     }
     if !match queries::fetch_is_workspace_admin(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         session.workspace_id,
     )
@@ -2092,9 +2095,9 @@ async fn app_callback(
         }
     };
     {
-        use pidash_db::entity::git_provider_install_sessions;
+        use opendash_db::entity::git_provider_install_sessions;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let stamped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
         git_provider_install_sessions::Entity::update_many()
             .col_expr(
@@ -2265,7 +2268,7 @@ async fn refresh_pr_links(pool: &PgPool, payload: &serde_json::Value) -> Result<
     let pull_value = payload.get("pull_request").cloned().unwrap_or_default();
     let snapshot = pr_snapshot_from_payload(&pull_value);
     let mut matched: i64 = 0;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     #[derive(Debug, sea_orm::FromQueryResult)]
     #[allow(non_snake_case)]
     struct ReviewRow {
@@ -2273,7 +2276,7 @@ async fn refresh_pr_links(pool: &PgPool, payload: &serde_json::Value) -> Result<
         remote_updated_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
         metadata: serde_json::Value,
     }
-    use pidash_db::entity::git_code_review_links;
+    use opendash_db::entity::git_code_review_links;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let stamp = |value: Option<DateTime<Utc>>| {
         value.map(|at| at.with_timezone(&chrono::FixedOffset::east_opt(0).expect("zero offset")))
@@ -2482,9 +2485,9 @@ async fn app_webhook(
     };
     // `get_or_create(delivery_id, defaults=...)` (`github.py:894-903`).
     // Sunset 4/6: write to generic git_webhook_deliveries (provider='github').
-    use pidash_db::entity::git_webhook_deliveries;
+    use opendash_db::entity::git_webhook_deliveries;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stamped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
     let delivery_id_str = delivery_uuid.to_string();
     let metadata = match installation_id {
@@ -2637,9 +2640,9 @@ async fn route_delivery(
         async fn git_provider_account_by_installation(
             db: &impl sea_orm::ConnectionTrait,
             installation_id: i64,
-        ) -> Result<Option<pidash_db::entity::git_provider_accounts::Model>, sea_orm::DbErr>
+        ) -> Result<Option<opendash_db::entity::git_provider_accounts::Model>, sea_orm::DbErr>
         {
-            use pidash_db::entity::git_provider_accounts;
+            use opendash_db::entity::git_provider_accounts;
             use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
             git_provider_accounts::Entity::find()
                 .filter(git_provider_accounts::Column::DeletedAt.is_null())
@@ -2657,7 +2660,7 @@ async fn route_delivery(
 
         let account = match installation_id {
             Some(id) => {
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 git_provider_account_by_installation(&db, id)
                     .await
                     .map_err(|e| e.to_string())?
@@ -2673,9 +2676,9 @@ async fn route_delivery(
             account.last_check_error = "GitHub App installation removed or suspended".to_owned();
             account.status = "degraded".to_owned();
             {
-                use pidash_db::entity::git_provider_accounts;
+                use opendash_db::entity::git_provider_accounts;
                 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 git_provider_accounts::Entity::update_many()
                     .col_expr(
                         git_provider_accounts::Column::SuspendedAt,
@@ -2714,9 +2717,9 @@ async fn route_delivery(
             let mut metadata = account.metadata.as_object().cloned().unwrap_or_default();
             metadata.remove("suspended_at");
             {
-                use pidash_db::entity::git_provider_accounts;
+                use opendash_db::entity::git_provider_accounts;
                 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 git_provider_accounts::Entity::update_many()
                     .col_expr(
                         git_provider_accounts::Column::Status,
@@ -2752,9 +2755,9 @@ async fn route_delivery(
                     let now_dt: sea_orm::prelude::DateTimeWithTimeZone = now.into();
                     let updated_dt: sea_orm::prelude::DateTimeWithTimeZone =
                         chrono::Utc::now().into();
-                    use pidash_db::entity::git_provider_accounts;
+                    use opendash_db::entity::git_provider_accounts;
                     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     git_provider_accounts::Entity::update_many()
                         .col_expr(
                             git_provider_accounts::Column::VerifiedAt,
@@ -2779,9 +2782,9 @@ async fn route_delivery(
                     let now_dt: sea_orm::prelude::DateTimeWithTimeZone = now.into();
                     let updated_dt: sea_orm::prelude::DateTimeWithTimeZone =
                         chrono::Utc::now().into();
-                    use pidash_db::entity::git_provider_accounts;
+                    use opendash_db::entity::git_provider_accounts;
                     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     git_provider_accounts::Entity::update_many()
                         .col_expr(
                             git_provider_accounts::Column::LastCheckError,
@@ -2823,9 +2826,9 @@ async fn route_delivery(
                     let now = crate::runner_enroll::now_micros();
                     let now_dt: sea_orm::prelude::DateTimeWithTimeZone = now.into();
                     let bumped: sea_orm::prelude::DateTimeWithTimeZone = chrono::Utc::now().into();
-                    use pidash_db::entity::git_provider_accounts;
+                    use opendash_db::entity::git_provider_accounts;
                     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     git_provider_accounts::Entity::update_many()
                         .col_expr(
                             git_provider_accounts::Column::VerifiedAt,
@@ -2852,9 +2855,9 @@ async fn route_delivery(
                     let msg = truncate_error(&error.to_string());
                     let bumped = chrono::Utc::now();
                     let bumped_dt: sea_orm::prelude::DateTimeWithTimeZone = bumped.into();
-                    use pidash_db::entity::git_provider_accounts;
+                    use opendash_db::entity::git_provider_accounts;
                     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     git_provider_accounts::Entity::update_many()
                         .col_expr(
                             git_provider_accounts::Column::LastCheckError,
@@ -2884,9 +2887,9 @@ async fn installation_by_installation_id(
     pool: &PgPool,
     installation_id: i64,
 ) -> Result<Option<AppInstallation>, sea_orm::DbErr> {
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = git_provider_accounts::Entity::find()
         .filter(git_provider_accounts::Column::DeletedAt.is_null())
         .filter(git_provider_accounts::Column::Provider.eq("github"))
@@ -3054,7 +3057,7 @@ mod tests {
         .expect("integration probe");
         let mut connection = pool.acquire().await.expect("connection");
         let wi = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut connection);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut connection);
             get_or_create_workspace_integration(&conn, workspace_id, user_id)
                 .await
                 .expect("workspace integration")
@@ -3084,7 +3087,7 @@ mod tests {
         // `installation_id` is globally unique: random per run.
         let installation_id = 1_000_000_000 + (Uuid::new_v4().as_u128() % 8_000_000_000) as i64;
         let row_id = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut connection);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut connection);
             upsert_account_row(
                 &conn,
                 wi.id,
@@ -3116,7 +3119,7 @@ mod tests {
         );
         assert_eq!(account_stamps.1, None, "git_provider_accounts updated_by");
         let installation = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut connection);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut connection);
             app_installation_by_id(&conn, row_id)
                 .await
                 .expect("fetch installation")
@@ -3137,7 +3140,7 @@ mod tests {
         let other_actor = Uuid::new_v4();
         let installation_id_2 = 1_000_000_000 + (Uuid::new_v4().as_u128() % 8_000_000_000) as i64;
         let row_id_2 = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut connection);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut connection);
             upsert_account_row(
                 &conn,
                 wi.id,
@@ -3345,7 +3348,7 @@ mod tests {
 
     #[test]
     fn redirect_url_strips_base_and_orders_params() {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.web_url = Some("https://dash.example.com/".to_owned());
         assert_eq!(
             profile_integrations_url(

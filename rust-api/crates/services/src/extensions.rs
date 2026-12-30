@@ -34,7 +34,7 @@ use std::fmt::Debug;
 use std::future::Future;
 use std::pin::Pin;
 
-use pidash_types::assistant::errors::AssistantError;
+use opendash_types::assistant::errors::AssistantError;
 use uuid::Uuid;
 
 /// A seam future: boxed so the trait stays object-safe behind the

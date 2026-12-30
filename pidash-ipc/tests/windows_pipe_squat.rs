@@ -7,7 +7,7 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use pidash_ipc::{Client, Request, windows_pipe_name};
+use opendash_ipc::{Client, Request, windows_pipe_name};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
 use windows_sys::Win32::Foundation::LocalFree;
@@ -96,15 +96,20 @@ async fn client_accepts_the_owner_only_daemon_pipe() {
     let dir = std::env::temp_dir().join(format!("pidash-own-{}", uuid::Uuid::new_v4()));
     let sock = dir.join("pidash.sock");
     let name = windows_pipe_name(&sock);
-    let server = pidash_ipc::windows_pipe::create_owner_only_pipe(&name, true).unwrap();
+    let server = opendash_ipc::windows_pipe::create_owner_only_pipe(&name, true).unwrap();
     let served = tokio::spawn(async move {
         server.connect().await.unwrap();
         let mut line = String::new();
         BufReader::new(server).read_line(&mut line).await.unwrap();
         line
     });
-    let mut client = Client::connect(&sock).await.expect("own daemon pipe is accepted");
+    let mut client = Client::connect(&sock)
+        .await
+        .expect("own daemon pipe is accepted");
     let _ = tokio::time::timeout(Duration::from_millis(500), client.call(Request::Hello)).await;
-    let line = tokio::time::timeout(Duration::from_secs(5), served).await.unwrap().unwrap();
+    let line = tokio::time::timeout(Duration::from_secs(5), served)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(line.contains("hello"), "{line}");
 }

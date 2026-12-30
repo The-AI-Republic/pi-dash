@@ -4,7 +4,7 @@
 //!
 //! What survives P3 step A (agent naming convention): the creation
 //! re-exports (`execution_fields` and friends, owned by
-//! `pidash_services::run_creation::execution`), the runner-plane
+//! `opendash_services::run_creation::execution`), the runner-plane
 //! `dispatch_agent_run` (non-cloud kinds drain their pod), and the
 //! post-commit collector. The cloud lease/offer engine, the event
 //! append, and their tests died with the retired plane; P4 removed
@@ -18,14 +18,14 @@ use sea_orm::{ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QuerySelec
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::agent_run;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::pool::sea_orm_connection;
+use opendash_db::entity::agent_run;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::pool::sea_orm_connection;
 
 /// The executor resolve (`execution_fields`) now lives in
-/// `pidash_services::run_creation::execution`; this re-export keeps every
-/// `pidash_jobs::run_dispatch::…` path stable.
-pub use pidash_services::run_creation::execution::{
+/// `opendash_services::run_creation::execution`; this re-export keeps every
+/// `opendash_jobs::run_dispatch::…` path stable.
+pub use opendash_services::run_creation::execution::{
     execution_fields, lock_workspace, ActorScope, DeferredAdmissionError, ExecutionFields,
 };
 
@@ -127,7 +127,7 @@ mod tests {
 
     use serde_json::Value;
 
-    use pidash_services::run_creation::WORKSPACE_LOCK_SQL;
+    use opendash_services::run_creation::WORKSPACE_LOCK_SQL;
 
     static FIXTURE: &str =
         include_str!("../../../fixtures/dispatch/fx-disp-06-dispatch.golden.json");

@@ -118,29 +118,29 @@ use crate::middleware::body_limit::read_request_bytes;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::project::ProjectFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_compat::db::is_integrity_error;
-use pidash_compat::response::{empty_response, json_response};
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::project::ProjectFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_compat::db::is_integrity_error;
+use opendash_compat::response::{empty_response, json_response};
+use opendash_db::entity::{
     deploy_boards as db_entity, file_assets as fa_entity, project_member_invites as pmi_entity,
     project_members as pm_entity, project_user_properties as pup_entity, projects as proj_entity,
     user_favorites as uf_entity, users as user_entity, workspace_members as wm_entity,
     workspaces as ws_entity,
 };
-use pidash_services::app_project::ser_member::{
+use opendash_services::app_project::ser_member::{
     invite_to_representation, project_lite_to_representation, resolve_project_cover_image_url,
     resolve_workspace_logo_url, workspace_lite_to_representation, ProjectLiteRow,
     ProjectMemberInviteRow, WorkspaceLiteRow,
 };
-use pidash_services::app_project::ser_project::{DeployBoardRead, DEPLOY_BOARD_INITIAL_BODY};
-use pidash_services::app_project::tasks::{
+use opendash_services::app_project::ser_project::{DeployBoardRead, DEPLOY_BOARD_INITIAL_BODY};
+use opendash_services::app_project::tasks::{
     invite_token, INTEGRITY_ERROR_BODY, OBJECT_NOT_FOUND_BODY, SERVER_ERROR_BODY,
     VALIDATION_ERROR_BODY,
 };
-use pidash_services::domain::workspaces::members;
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_services::domain::workspaces::members;
+use opendash_types::{ProjectId, WorkspaceId};
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -371,12 +371,12 @@ fn integrity_denial(err: sqlx::Error) -> Denial {
 /// The shared SeaORM connection over an sqlx pool (no I/O — it wraps the
 /// pool).
 fn sea_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// [`integrity_denial`] over a SeaORM failure.
 fn orm_integrity_denial(err: sea_orm::DbErr) -> Denial {
-    integrity_denial(pidash_db::orm_tx::into_sqlx(err))
+    integrity_denial(opendash_db::orm_tx::into_sqlx(err))
 }
 
 // ---------------------------------------------------------------------------
@@ -1560,11 +1560,11 @@ fn default_board_views_json() -> String {
 /// `soft_delete_related_objects.delay("db", <model>, pk, using=None)`
 /// (`db/mixins.py:77`): three positional args, `using` stays a null
 /// kwarg (FX-APROJ-08 live capture).
-fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -1576,13 +1576,13 @@ fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage
 
 /// Best-effort deferred publish (the cycles precedent): without the
 /// queue the response still stands.
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1640,9 +1640,9 @@ pub(crate) async fn create_project_member(
                 .map_err(|_| Denial::ServerError)?;
         let prefs: Value =
             serde_json::from_str(&default_preferences_json()).map_err(|_| Denial::ServerError)?;
-        pidash_services::domain::projects::members::add_property_db_now(
-            &pidash_db::pool::sea_orm_connection(pool),
-            &pidash_services::domain::projects::members::NewMemberProperty {
+        opendash_services::domain::projects::members::add_property_db_now(
+            &opendash_db::pool::sea_orm_connection(pool),
+            &opendash_services::domain::projects::members::NewMemberProperty {
                 workspace_id,
                 project_id: *project_id,
                 user_id: member_id,
@@ -1663,9 +1663,9 @@ pub(crate) async fn create_project_member(
         serde_json::from_str(&default_member_props_json()).map_err(|_| Denial::ServerError)?;
     let prefs: Value =
         serde_json::from_str(&default_preferences_json()).map_err(|_| Denial::ServerError)?;
-    pidash_services::domain::projects::members::add(
-        &pidash_db::pool::sea_orm_connection(pool),
-        &pidash_services::domain::projects::members::NewProjectMember {
+    opendash_services::domain::projects::members::add(
+        &opendash_db::pool::sea_orm_connection(pool),
+        &opendash_services::domain::projects::members::NewProjectMember {
             workspace_id,
             project_id: Some(*project_id),
             user_id: member_id,
@@ -2156,8 +2156,8 @@ fn project_invitation_message(
     token: &str,
     current_site: &str,
     inviter: &str,
-) -> pidash_jobs::TaskMessage {
-    pidash_jobs::TaskMessage::new(
+) -> opendash_jobs::TaskMessage {
+    opendash_jobs::TaskMessage::new(
         PROJECT_INVITATION_TASK,
         vec![
             Value::String(email.to_owned()),
@@ -2342,7 +2342,7 @@ async fn invite_create(
     // meets uuid collisions. Dropping `tx` uncommitted on any `return`
     // below rolls the batches back.
     let mut tx = pool.begin().await.map_err(|_| Denial::ServerError)?;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+    let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
     let now_ts: sea_orm::prelude::DateTimeWithTimeZone = now.into();
     for batch in pending.chunks(INVITE_BULK_BATCH_SIZE) {
         let mut models: Vec<pmi_entity::ActiveModel> = Vec::with_capacity(batch.len());
@@ -2517,22 +2517,22 @@ async fn bulk_insert_members(
         serde_json::from_str(&default_member_props_json()).map_err(|_| Denial::ServerError)?;
     let prefs: Value =
         serde_json::from_str(&default_preferences_json()).map_err(|_| Denial::ServerError)?;
-    let rows: Vec<pidash_services::domain::projects::members::BulkRow> = project_ids
+    let rows: Vec<opendash_services::domain::projects::members::BulkRow> = project_ids
         .iter()
         .map(
-            |project_id| pidash_services::domain::projects::members::BulkRow {
+            |project_id| opendash_services::domain::projects::members::BulkRow {
                 workspace_id: *workspace_id,
                 project_id: Some(*project_id),
                 user_id: *user_id,
-                role: pidash_services::domain::projects::members::RoleBind::Int(i64::from(role)),
+                role: opendash_services::domain::projects::members::RoleBind::Int(i64::from(role)),
                 created_by: Some(*user_id),
                 created_at: chrono::Utc::now(),
                 updated_at: chrono::Utc::now(),
             },
         )
         .collect();
-    pidash_services::domain::projects::members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::bulk_add(
+        &opendash_db::pool::sea_orm_connection(pool),
         &rows,
         &props,
         &prefs,
@@ -2564,10 +2564,10 @@ async fn bulk_insert_user_properties(
     let prefs: Value =
         serde_json::from_str(&default_preferences_json()).map_err(|_| Denial::ServerError)?;
     let rich = serde_json::json!({});
-    let rows: Vec<pidash_services::domain::projects::members::BulkProperty<'_>> = project_ids
+    let rows: Vec<opendash_services::domain::projects::members::BulkProperty<'_>> = project_ids
         .iter()
         .map(
-            |project_id| pidash_services::domain::projects::members::BulkProperty {
+            |project_id| opendash_services::domain::projects::members::BulkProperty {
                 workspace_id: *workspace_id,
                 project_id: *project_id,
                 user_id: *user_id,
@@ -2583,8 +2583,8 @@ async fn bulk_insert_user_properties(
             },
         )
         .collect();
-    pidash_services::domain::projects::members::bulk_add_properties(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::bulk_add_properties(
+        &opendash_db::pool::sea_orm_connection(pool),
         &rows,
         true,
     )
@@ -2745,8 +2745,8 @@ async fn user_invite_create(
     }
     if !project_ids.is_empty() {
         // Reactivate live rows (`QuerySet.update` stamps no `updated_at`).
-        pidash_services::domain::projects::members::reactivate_slug(
-            &pidash_db::pool::sea_orm_connection(&pool),
+        opendash_services::domain::projects::members::reactivate_slug(
+            &opendash_db::pool::sea_orm_connection(&pool),
             &slug,
             &project_ids,
             resolved.id,
@@ -2952,7 +2952,7 @@ async fn join_post(
             let issue_props: Value = serde_json::from_str(&default_issue_props_json())
                 .map_err(|_| Denial::ServerError)?;
             members::add(
-                &pidash_db::pool::sea_orm_connection(&pool),
+                &opendash_db::pool::sea_orm_connection(&pool),
                 &members::NewMember {
                     workspace_id: invite.workspace_id,
                     user_id,
@@ -2974,9 +2974,13 @@ async fn join_post(
             // `ws_member` is a SeaORM `Option<Uuid>` (not the old sqlx
             // tuple); the connection follows the main-side convention
             // (`sea_orm_connection`), as in the `members::add` call above.
-            members::activate_by_id(&pidash_db::pool::sea_orm_connection(&pool), id, created_by)
-                .await
-                .map_err(|_| Denial::ServerError)?;
+            members::activate_by_id(
+                &opendash_db::pool::sea_orm_connection(&pool),
+                id,
+                created_by,
+            )
+            .await
+            .map_err(|_| Denial::ServerError)?;
         }
     }
     // The existing project membership is looked up by workspace only —
@@ -3002,8 +3006,8 @@ async fn join_post(
         Some(id) => {
             // `project_member.role = project_member.role`: the role
             // re-saves unchanged (ported quirk).
-            pidash_services::domain::projects::members::reactivate_by_id(
-                &pidash_db::pool::sea_orm_connection(&pool),
+            opendash_services::domain::projects::members::reactivate_by_id(
+                &opendash_db::pool::sea_orm_connection(&pool),
                 id,
                 created_by,
             )
@@ -3442,7 +3446,7 @@ async fn board_create(
             match insert {
                 Ok(_) => id,
                 Err(err) => {
-                    if !is_integrity_error(&pidash_db::orm_tx::into_sqlx(err)) {
+                    if !is_integrity_error(&opendash_db::orm_tx::into_sqlx(err)) {
                         return Err(Denial::ServerError);
                     }
                     // The `get_or_create` retry: one more `get`, whose
@@ -3992,10 +3996,10 @@ async fn validate_patch_pk(
             .one(&db)
             .await
             .map_err(|_| Denial::ServerError)?,
-        ("intakes", true) => pidash_db::entity::intakes::Entity::find_by_id(id)
+        ("intakes", true) => opendash_db::entity::intakes::Entity::find_by_id(id)
             .select_only()
-            .column(pidash_db::entity::intakes::Column::Id)
-            .filter(pidash_db::entity::intakes::Column::DeletedAt.is_null())
+            .column(opendash_db::entity::intakes::Column::Id)
+            .filter(opendash_db::entity::intakes::Column::DeletedAt.is_null())
             .into_tuple::<uuid::Uuid>()
             .one(&db)
             .await
@@ -4407,8 +4411,8 @@ async fn board_partial_update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::app_project::tasks::ViewError;
-    use pidash_services::app_project::tasks::{detail_body, handle_exception};
+    use opendash_services::app_project::tasks::ViewError;
+    use opendash_services::app_project::tasks::{detail_body, handle_exception};
 
     fn fixture(name: &str) -> Value {
         let path = format!(
@@ -5020,7 +5024,7 @@ mod tests {
         let expected = object_keys(&serde_json::to_string(created).unwrap());
         assert_eq!(
             expected,
-            pidash_services::app_project::ser_project::DEPLOY_BOARD_KEY_ORDER
+            opendash_services::app_project::ser_project::DEPLOY_BOARD_KEY_ORDER
                 .iter()
                 .map(|key| key.to_string())
                 .collect::<Vec<_>>()
@@ -5048,7 +5052,7 @@ mod tests {
 
     #[test]
     fn soft_delete_message_shape() {
-        use pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK;
+        use opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK;
         let pk = uuid::Uuid::nil();
         let message = soft_delete_message("deployboard", &pk);
         assert_eq!(message.task.as_str(), SOFT_DELETE_TASK);

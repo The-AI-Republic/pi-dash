@@ -49,9 +49,9 @@
 //!   409, anything else falls off the `except` block (500, BUG-3).
 //!
 //! Layering (all foundation use is read-only): row SQL + pure transforms in
-//! `pidash_db::license::queries`; shapes in `pidash_types::license`;
-//! `get_email_configuration` + Fernet in `pidash_services::license`;
-//! the admin gate decision in `pidash_auth::license`; cursor/envelope math
+//! `opendash_db::license::queries`; shapes in `opendash_types::license`;
+//! `get_email_configuration` + Fernet in `opendash_services::license`;
+//! the admin gate decision in `opendash_auth::license`; cursor/envelope math
 //! and datetime rendering in the F-07 kernels (`crate::paginator`,
 //! `crate::serializer`). This module owns the HTTP shell, the session gate
 //! (via `super`), the SMTP conversation, and the workspace write path.
@@ -112,8 +112,8 @@ use super::{
 };
 use crate::state::AppState;
 use crate::v1_cycles_modules::json::{self, JsonFail};
-use pidash_compat::db::is_unique_violation;
-use pidash_db::entity::{file_assets, instance_configurations, users, workspaces};
+use opendash_compat::db::is_unique_violation;
+use opendash_db::entity::{file_assets, instance_configurations, users, workspaces};
 use sea_orm::sea_query::ExprTrait;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
@@ -175,7 +175,7 @@ async fn get_configurations(
         Err(denial) => return denial.into_response(),
     };
     // `InstanceConfiguration.objects.all()` (`Meta.ordering -created_at`).
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let configs = match instance_configurations::Entity::find()
         .filter(instance_configurations::Column::DeletedAt.is_null())
         .order_by_desc(instance_configurations::Column::CreatedAt)
@@ -186,13 +186,13 @@ async fn get_configurations(
         Err(_) => return Denial::ServerError.into_response(),
     };
     let keyring =
-        pidash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
-    let registry = pidash_db::config::registry::global();
+        opendash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
+    let registry = opendash_db::config::registry::global();
     let mut out = Vec::with_capacity(configs.len());
     for cfg in &configs {
         // `map_config_row` decodes from PgRow; the SeaORM row already
         // carries the same fields, so construct the map result directly.
-        let mapped = pidash_db::license::models::instance_configuration::InstanceConfiguration {
+        let mapped = opendash_db::license::models::instance_configuration::InstanceConfiguration {
             id: cfg.id,
             created_at: cfg.created_at.with_timezone(&chrono::Utc),
             updated_at: cfg.updated_at.with_timezone(&chrono::Utc),
@@ -226,7 +226,7 @@ struct RenderedConfig {
 
 impl RenderedConfig {
     fn from_row(
-        row: &pidash_db::license::models::instance_configuration::InstanceConfiguration,
+        row: &opendash_db::license::models::instance_configuration::InstanceConfiguration,
         actor: &Actor,
     ) -> Self {
         Self {
@@ -251,21 +251,21 @@ impl RenderedConfig {
 /// is the wire order: `id` first via `PrimaryKeyRelatedField`, model
 /// `_meta` order, then appended `source` / `is_managed`).
 fn rendered_config_value(
-    row: &pidash_db::license::models::instance_configuration::InstanceConfiguration,
-    keyring: &pidash_services::license::encryption::Keyring,
-    registry: &pidash_db::config::registry::ConfigRegistry,
+    row: &opendash_db::license::models::instance_configuration::InstanceConfiguration,
+    keyring: &opendash_services::license::encryption::Keyring,
+    registry: &opendash_db::config::registry::ConfigRegistry,
     actor: &Actor,
 ) -> Value {
     let rendered = RenderedConfig::from_row(row, actor);
     let decrypt =
-        |stored: &str| pidash_services::license::encryption::decrypt_data(keyring, Some(stored));
+        |stored: &str| opendash_services::license::encryption::decrypt_data(keyring, Some(stored));
     let source_of = |key: &str| {
         registry.get(key).map(|entry| match entry.source {
-            pidash_db::config::registry::ConfigSource::Env => "env",
-            pidash_db::config::registry::ConfigSource::Db => "db",
+            opendash_db::config::registry::ConfigSource::Env => "env",
+            opendash_db::config::registry::ConfigSource::Db => "db",
         })
     };
-    let view_row = pidash_types::license::serializers_core::InstanceConfigurationRow {
+    let view_row = opendash_types::license::serializers_core::InstanceConfigurationRow {
         id: &rendered.id,
         created_at: &rendered.created_at,
         updated_at: &rendered.updated_at,
@@ -277,7 +277,7 @@ fn rendered_config_value(
         created_by: rendered.created_by.as_deref(),
         updated_by: rendered.updated_by.as_deref(),
     };
-    let view = pidash_types::license::serializers_core::instance_configuration_to_representation(
+    let view = opendash_types::license::serializers_core::instance_configuration_to_representation(
         &view_row, &decrypt, &source_of,
     );
     serde_json::to_value(&view).expect("config view serializes")
@@ -315,12 +315,12 @@ async fn patch_configurations(
     // fetched and never created. An empty key set short-circuits to `[]`
     // (Django raises `EmptyResultSet` and skips the database).
     let keys: Vec<&str> = data.keys();
-    let rows = match pidash_db::license::queries::fetch_config_by_keys(&pool, &keys).await {
+    let rows = match opendash_db::license::queries::fetch_config_by_keys(&pool, &keys).await {
         Ok(rows) => rows,
         Err(_) => return Denial::ServerError.into_response(),
     };
     let keyring =
-        pidash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
+        opendash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
     // Per-row transform (`configuration.py:48-54`): `""` when the request
     // value is `None`, else `str(raw).strip()`; encrypted rows store
     // `encrypt_data(value)`.
@@ -329,7 +329,7 @@ async fn patch_configurations(
         let raw = data.field(&row.key);
         let normalized = py_str_value(raw);
         let stored = if row.is_encrypted {
-            pidash_services::license::encryption::encrypt_data(&keyring, Some(&normalized))
+            opendash_services::license::encryption::encrypt_data(&keyring, Some(&normalized))
         } else {
             normalized
         };
@@ -338,12 +338,12 @@ async fn patch_configurations(
     if !pairs.is_empty() {
         // `bulk_update(rows, ["value"], batch_size=100)`: one `UPDATE ...
         // CASE` per batch (`configuration.py:56-57`).
-        for chunk in pairs.chunks(pidash_db::license::queries::CONFIG_BULK_UPDATE_BATCH_SIZE) {
+        for chunk in pairs.chunks(opendash_db::license::queries::CONFIG_BULK_UPDATE_BATCH_SIZE) {
             let refs: Vec<(uuid::Uuid, &str)> = chunk
                 .iter()
                 .map(|(id, value)| (*id, value.as_str()))
                 .collect();
-            match pidash_db::license::queries::apply_config_batch(&pool, &refs).await {
+            match opendash_db::license::queries::apply_config_batch(&pool, &refs).await {
                 Ok(_) => {}
                 Err(sqlx::Error::Database(_)) => {
                     return Denial::BadError("The payload is not valid".to_owned()).into_response()
@@ -354,7 +354,7 @@ async fn patch_configurations(
     }
     // The response re-serializes the fetched rows with the new values
     // (the queryset instances were mutated in place).
-    let registry = pidash_db::config::registry::global();
+    let registry = opendash_db::config::registry::global();
     let updated: HashMap<&str, &str> = pairs
         .iter()
         .map(|(id, value)| {
@@ -536,7 +536,7 @@ async fn disable_email_feature(
     // One conditional `UPDATE`: `ENABLE_SMTP` becomes `"0"`, the other
     // five keys become `""`. Rows for missing keys are not created.
     // Any failure is 400 with the exact message (`:82-86`).
-    match pidash_db::license::queries::disable_email_config(&pool).await {
+    match opendash_db::license::queries::disable_email_config(&pool).await {
         Ok(_) => Response::builder()
             .status(StatusCode::OK)
             .header(axum::http::header::CONTENT_TYPE, "application/json")
@@ -588,16 +588,17 @@ async fn email_credential_check(
     // (`configuration.py:124-131`): a store failure escapes to the base
     // 500, exactly like a DB error in Python.
     let keyring =
-        pidash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
-    let registry = pidash_db::config::registry::global();
-    let store = pidash_db::config::PgConfigStore::new(pool.clone());
-    let values =
-        match pidash_services::license::config::get_email_configuration(&store, &keyring, registry)
-            .await
-        {
-            Ok(values) => values,
-            Err(_) => return Denial::ServerError.into_response(),
-        };
+        opendash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
+    let registry = opendash_db::config::registry::global();
+    let store = opendash_db::config::PgConfigStore::new(pool.clone());
+    let values = match opendash_services::license::config::get_email_configuration(
+        &store, &keyring, registry,
+    )
+    .await
+    {
+        Ok(values) => values,
+        Err(_) => return Denial::ServerError.into_response(),
+    };
     let mut values = values.into_iter();
     let stored_host = values.next().and_then(config_string);
     let stored_username = values.next().and_then(config_string);
@@ -763,8 +764,8 @@ fn json_scalar_string(value: &Value) -> String {
 
 /// A resolved email value: DB rows arrive as strings; the call-time
 /// defaults can be `Int` (`EMAIL_PORT` 587), `Bool`, or `Null`.
-fn config_string(value: pidash_db::config::ConfigValue) -> Option<String> {
-    use pidash_db::config::ConfigValue;
+fn config_string(value: opendash_db::config::ConfigValue) -> Option<String> {
+    use opendash_db::config::ConfigValue;
     match value {
         ConfigValue::Str(s) => Some(s),
         ConfigValue::Int(i) => Some(i.to_string()),
@@ -822,7 +823,7 @@ fn candidate_string(
 fn candidate_flag(
     data: &ParsedBody,
     key: &str,
-    stored: Option<&pidash_db::config::ConfigValue>,
+    stored: Option<&opendash_db::config::ConfigValue>,
 ) -> bool {
     match candidate_present(data.field(key)) {
         Some(BodyField::Json(Value::Bool(enabled))) => *enabled,
@@ -834,8 +835,8 @@ fn candidate_flag(
 /// `_flag_is_enabled` over a stored value
 /// (`configuration.py:89-99`): booleans pass through, anything
 /// else compares `str(value).strip() == "1"`.
-fn flag_is_enabled_stored(value: &pidash_db::config::ConfigValue) -> bool {
-    use pidash_db::config::ConfigValue;
+fn flag_is_enabled_stored(value: &opendash_db::config::ConfigValue) -> bool {
+    use opendash_db::config::ConfigValue;
     match value {
         ConfigValue::Bool(enabled) => *enabled,
         _ => config_py_str(value).trim() == "1",
@@ -851,7 +852,7 @@ fn flag_is_enabled_stored(value: &pidash_db::config::ConfigValue) -> bool {
 /// caller answers the generic 400.
 /// Returns the raw integer; range is checked by the SMTP layer, where an
 /// out-of-range port raises `OverflowError` into the generic fallthrough.
-pub fn parse_email_port(value: &pidash_db::config::ConfigValue) -> Option<i64> {
+pub fn parse_email_port(value: &opendash_db::config::ConfigValue) -> Option<i64> {
     parse_py_int(&config_py_str(value))
 }
 
@@ -860,8 +861,8 @@ pub fn parse_email_port(value: &pidash_db::config::ConfigValue) -> Option<i64> {
 /// strings; the port default can be the int 587; a missing host
 /// default is `None`. `str()` renders ints plainly, floats as
 /// `repr`, `True`/`False` capitalized, `None` as `"None"`.
-fn config_py_str(value: &pidash_db::config::ConfigValue) -> String {
-    use pidash_db::config::ConfigValue;
+fn config_py_str(value: &opendash_db::config::ConfigValue) -> String {
+    use opendash_db::config::ConfigValue;
     match value {
         ConfigValue::Str(s) => s.clone(),
         ConfigValue::Int(i) => i.to_string(),
@@ -1446,9 +1447,9 @@ mod smtp {
         // ran `check_headers` first, so a failure here is an unparsable
         // address (the `ValueError` the view answers generically).
         let to = recipients.join(", ");
-        let from = pidash_jobs::tasks_mail::mail_send::address_header("From", from)?;
-        let to = pidash_jobs::tasks_mail::mail_send::address_header("To", &to)?;
-        let subject = pidash_jobs::tasks_mail::mail_send::subject_header(SUBJECT)?;
+        let from = opendash_jobs::tasks_mail::mail_send::address_header("From", from)?;
+        let to = opendash_jobs::tasks_mail::mail_send::address_header("To", &to)?;
+        let subject = opendash_jobs::tasks_mail::mail_send::subject_header(SUBJECT)?;
         let now = chrono::Utc::now();
         let date = now.format("%a, %d %b %Y %H:%M:%S +0000").to_string();
         let mut out = format!("{from}\r\n{to}\r\n{subject}\r\nDate: {date}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\nContent-Transfer-Encoding: 7bit\r\n\r\n{BODY}\r\n");
@@ -1533,12 +1534,12 @@ mod smtp {
         // is the `ValueError` the view answers generically — then the
         // headers validate (`BadHeaderError`), then the message renders.
         let from = resolve_from(cfg.from_email);
-        let envelope_from = pidash_jobs::tasks_mail::mail_send::envelope_address(from)
+        let envelope_from = opendash_jobs::tasks_mail::mail_send::envelope_address(from)
             .map_err(|_| MailError::Failed)?;
         let mut envelope_rcpts = Vec::with_capacity(cfg.recipients.len());
         for recipient in cfg.recipients {
             envelope_rcpts.push(
-                pidash_jobs::tasks_mail::mail_send::envelope_address(recipient)
+                opendash_jobs::tasks_mail::mail_send::envelope_address(recipient)
                     .map_err(|_| MailError::Failed)?,
             );
         }
@@ -1684,7 +1685,7 @@ mod smtp {
         /// failure shapes the old pass-through never had.
         #[test]
         fn envelope_sanitizes_like_django_send() {
-            let envelope = pidash_jobs::tasks_mail::mail_send::envelope_address;
+            let envelope = opendash_jobs::tasks_mail::mail_send::envelope_address;
             assert_eq!(
                 envelope("Team Open Dash <team@airepublic.com>").expect("valid"),
                 "<team@airepublic.com>"
@@ -2282,7 +2283,7 @@ async fn workspace_slug_check(
         Ok(exists) => exists,
         Err(denial) => return denial.into_response(),
     };
-    let restricted = pidash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS
+    let restricted = opendash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS
         .contains(&slug.as_str());
     json_response(serde_json::json!({"status": !(exists || restricted)}))
 }
@@ -2295,7 +2296,7 @@ async fn slug_exists(pool: &sqlx::PgPool, slug: &str) -> Result<bool, Denial> {
         return Ok(false);
     }
     use sea_orm::sea_query::{Alias, Expr, Func};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspaces::Entity::find()
         .filter(workspaces::Column::DeletedAt.is_null())
         .filter(
@@ -2331,8 +2332,8 @@ async fn list_workspaces(
     // cursor failures are DRF `ParseError` 400s with `detail` bodies.
     let per_page = match crate::paginator::parse_per_page(
         query_last(&query, "per_page").as_deref(),
-        pidash_db::license::queries::WORKSPACE_DEFAULT_PER_PAGE,
-        pidash_db::license::queries::WORKSPACE_MAX_PER_PAGE,
+        opendash_db::license::queries::WORKSPACE_DEFAULT_PER_PAGE,
+        opendash_db::license::queries::WORKSPACE_MAX_PER_PAGE,
     ) {
         Ok(n) => n,
         Err(err) => return Denial::BadDetail(err.detail()).into_response(),
@@ -2372,7 +2373,7 @@ async fn list_workspaces(
     // The DB `OFFSET` stays `i64`: a huge positive page saturates to an
     // empty page past the end (NEWPIDASH-345).
     let db_page = page.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
-    let (rows, has_more) = match pidash_db::license::queries::fetch_workspace_page(
+    let (rows, has_more) = match opendash_db::license::queries::fetch_workspace_page(
         &pool,
         search.as_deref(),
         db_page,
@@ -2415,10 +2416,10 @@ async fn list_workspaces(
 
 async fn workspace_total_count(pool: &sqlx::PgPool, search: Option<&str>) -> Result<i64, Denial> {
     use sea_orm::sea_query::{Alias, Expr, Func};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut sel = workspaces::Entity::find().filter(workspaces::Column::DeletedAt.is_null());
     if let Some(term) = search {
-        let param = pidash_db::license::queries::icontains_param(term);
+        let param = opendash_db::license::queries::icontains_param(term);
         // `UPPER(name::text) LIKE UPPER(param)` — use the builder func
         // rather than stitching SQL text via binary Like.
         sel = sel.filter(
@@ -2446,10 +2447,10 @@ async fn workspace_total_count(pool: &sqlx::PgPool, search: Option<&str>) -> Res
 /// `total_projects`/`total_members` come from the annotations.
 async fn render_workspace_row(
     pool: &sqlx::PgPool,
-    row: &pidash_db::license::queries::WorkspaceListRow,
+    row: &opendash_db::license::queries::WorkspaceListRow,
     actor: &Actor,
 ) -> Result<Value, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let owner = users::Entity::find_by_id(row.owner_id)
         .one(&db)
         .await
@@ -2469,9 +2470,9 @@ async fn render_workspace_row(
         AssetUrl::Present(url) => url,
         AssetUrl::Skip => None,
     };
-    let view = pidash_types::license::serializers_workspace::Workspace {
+    let view = opendash_types::license::serializers_workspace::Workspace {
         id: row.id.to_string(),
-        owner: pidash_types::license::serializers_workspace::UserLite {
+        owner: opendash_types::license::serializers_workspace::UserLite {
             id: owner_id.to_string(),
             email: owner_email,
             first_name,
@@ -2523,7 +2524,7 @@ async fn workspace_logo_url(
         return Ok(fallback());
     };
     // `(id, entity_type, workspace_id, project_id, issue_id)`, unscoped.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let asset = file_assets::Entity::find_by_id(asset_id)
         .one(&db)
         .await
@@ -2556,7 +2557,7 @@ async fn asset_workspace_slug(
 ) -> Result<Option<String>, Denial> {
     // Unscoped, like the forward-FK descriptor; a missing row is the
     // `RelatedObjectDoesNotExist` path (null at the caller).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspaces::Entity::find_by_id(workspace_id)
         .one(&db)
         .await
@@ -2672,9 +2673,9 @@ async fn create_workspace(
     let workspace_id = uuid::Uuid::new_v4();
     let created_at = chrono::Utc::now();
     let updated_at = chrono::Utc::now();
-    let insert = pidash_services::domain::workspaces::create(
+    let insert = opendash_services::domain::workspaces::create(
         &pool,
-        &pidash_services::domain::workspaces::NewWorkspace {
+        &opendash_services::domain::workspaces::NewWorkspace {
             id: workspace_id,
             name: &validated.name,
             slug: &validated.slug,
@@ -2715,9 +2716,9 @@ async fn create_workspace(
     let member_now = chrono::Utc::now();
     let member_view_props = default_view_props();
     let member_issue_props = default_issue_props();
-    let member_result = pidash_services::domain::workspaces::members::add(
-        &pidash_db::pool::sea_orm_connection(&pool),
-        &pidash_services::domain::workspaces::members::NewMember {
+    let member_result = opendash_services::domain::workspaces::members::add(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        &opendash_services::domain::workspaces::members::NewMember {
             workspace_id,
             user_id: Some(actor.id),
             role: 20,
@@ -2759,9 +2760,9 @@ async fn create_workspace(
         AssetUrl::Present(url) => url,
         AssetUrl::Skip => None,
     };
-    let view = pidash_types::license::serializers_workspace::Workspace {
+    let view = opendash_types::license::serializers_workspace::Workspace {
         id: workspace_id.to_string(),
-        owner: pidash_types::license::serializers_workspace::UserLite {
+        owner: opendash_types::license::serializers_workspace::UserLite {
             id: actor.id.to_string(),
             email: actor.email.clone(),
             first_name: actor.first_name.clone(),
@@ -3496,7 +3497,7 @@ async fn validate_workspace_input(
             } else {
                 let trimmed = slug.trim().to_owned();
                 let mut valid = true;
-                if pidash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS
+                if opendash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS
                     .contains(&trimmed.as_str())
                 {
                     field_error(&mut errors, "slug", "Slug is not valid");
@@ -3711,7 +3712,7 @@ async fn unique_slug_taken(pool: &sqlx::PgPool, slug: &str) -> Result<bool, Deni
     if slug.contains('\0') {
         return Ok(false);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspaces::Entity::find()
         .filter(workspaces::Column::DeletedAt.is_null())
         .filter(workspaces::Column::Slug.eq(slug))
@@ -3783,7 +3784,7 @@ async fn asset_by_id(
     raw: &str,
     errors: &mut FieldErrors,
 ) -> Result<Option<uuid::Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let exists = file_assets::Entity::find()
         .filter(file_assets::Column::Id.eq(id))
         .filter(file_assets::Column::DeletedAt.is_null())
@@ -3908,7 +3909,7 @@ mod handler_tests {
         // `str(587.9)` is `"587.9"`, `str(None)` is `"None"` — none
         // int-parseable, so all three are the generic 400 now (the old
         // direct-`int()` answers died with BUG-2).
-        use pidash_db::config::ConfigValue;
+        use opendash_db::config::ConfigValue;
         assert_eq!(parse_email_port(&ConfigValue::Int(587)), Some(587));
         assert_eq!(
             parse_email_port(&ConfigValue::Str("587".to_owned())),
@@ -3976,7 +3977,7 @@ mod handler_tests {
         // through, anything else compares `str(value).strip() == "1"`.
         // Cases mirror the Django coercion table in
         // `test_email_credentials_check.py::test_flag_and_port_coercions`.
-        use pidash_db::config::ConfigValue;
+        use opendash_db::config::ConfigValue;
         use serde_json::json;
         let stored_on = ConfigValue::Str("1".to_owned());
         let stored_off = ConfigValue::Str("0".to_owned());

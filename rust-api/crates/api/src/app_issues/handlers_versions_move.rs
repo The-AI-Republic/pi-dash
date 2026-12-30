@@ -79,7 +79,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use pidash_db::entity::{issue_description_versions, issue_versions, issues, users, workspaces};
+use opendash_db::entity::{issue_description_versions, issue_versions, issues, users, workspaces};
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, FromQueryResult, JoinType,
@@ -90,23 +90,23 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::edge;
-use pidash_services::app_issues::serializers_assoc::{
+use opendash_services::app_issues::serializers_assoc::{
     issue_description_version_detail_to_representation, issue_version_detail_to_representation,
     IssueDescriptionVersionDetailRow, IssueVersionDetailRow,
 };
-use pidash_services::app_issues::serializers_engage::git_issue_synced;
-use pidash_services::app_issues::{
+use opendash_services::app_issues::serializers_engage::git_issue_synced;
+use opendash_services::app_issues::{
     issue_detail_base_to_representation, issue_is_actively_synced, IssueDetailBaseRow,
     SourceIssueRow,
 };
-use pidash_services::domain;
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::issues::{
+use opendash_services::domain;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::issues::{
     CreationDeps, MoveDomainOutcome, MovePostCommitHook, MoveRejection,
 };
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{WriteActor, WriteCtx, WriteScope};
 
 use super::access;
 use super::queries_engage::VERSION_PAGE_KEYS;
@@ -120,8 +120,8 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_json_text, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::datetime::{render_date, render_datetime_in, render_uuid_opt, uuid_string};
-use pidash_compat::response::escape_u2028 as escape_json_text;
+use opendash_compat::datetime::{render_date, render_datetime_in, render_uuid_opt, uuid_string};
+use opendash_compat::response::escape_u2028 as escape_json_text;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -270,7 +270,7 @@ fn json_string(value: &str) -> String {
 /// Render `body` (already exact JSON bytes) with an explicit status,
 /// escaped through the canonical `escape_u2028` (OVL-04).
 fn json_response(status: StatusCode, body: String) -> Response {
-    pidash_compat::response::json_response(status, escape_json_text(&body))
+    opendash_compat::response::json_response(status, escape_json_text(&body))
 }
 
 type HandlerResult = Result<Response, Denial>;
@@ -403,7 +403,7 @@ fn pool_of(state: &AppState) -> Result<PgPool, Denial> {
 
 /// A SeaORM connection over the request pool (no I/O).
 fn orm(pool: &PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 // ---------------------------------------------------------------------------
@@ -1905,7 +1905,7 @@ mod tests {
     }
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)

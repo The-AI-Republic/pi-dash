@@ -10,9 +10,9 @@
 //! Django — route registration is the cutover granularity, no flag needed.
 //!
 //! Layering: SQL text plus post validation live in
-//! `pidash_services::app_assets::queries_v2_user_workspace` (PIDASHCONV-356);
+//! `opendash_services::app_assets::queries_v2_user_workspace` (PIDASHCONV-356);
 //! gates in [`crate::app_assets::guards`] (PIDASHCONV-378); the metadata
-//! publisher kwargs in `pidash_services::app_assets::tasks` (PIDASHCONV-387).
+//! publisher kwargs in `opendash_services::app_assets::tasks` (PIDASHCONV-387).
 //! This module owns the HTTP shell (routes, session auth, request parsing),
 //! the handler-owned reads/writes (entity links, lookups the query layer
 //! does not cover: static by-id, restore through `all_objects`), row
@@ -99,12 +99,12 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity::{file_assets, projects, users, workspace_members, workspaces};
-use pidash_services::app_assets::queries_v2_user_workspace as q;
-use pidash_services::ops::users as user_save;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity::{file_assets, projects, users, workspace_members, workspaces};
+use opendash_services::app_assets::queries_v2_user_workspace as q;
+use opendash_services::ops::users as user_save;
+use opendash_types::WorkspaceId;
 use sea_orm::sea_query::{Expr, InsertStatement, Query};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, JoinType, QueryFilter,
@@ -115,9 +115,9 @@ use super::guards;
 use super::quote_filename;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_compat::py::py_json_string;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_compat::response::{
+use opendash_compat::py::py_json_string;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::{
     json_response as raw, json_value as json_status, no_content, server_error,
 };
 
@@ -195,11 +195,11 @@ fn pool(state: &AppState) -> Option<&sqlx::PgPool> {
     state.pools().map(|pools| pools.primary())
 }
 
-fn orm_connection(state: &AppState) -> Option<pidash_db::DatabaseConnection> {
+fn orm_connection(state: &AppState) -> Option<opendash_db::DatabaseConnection> {
     state
         .orm()
         .cloned()
-        .or_else(|| pool(state).map(pidash_db::pool::sea_orm_connection))
+        .or_else(|| pool(state).map(opendash_db::pool::sea_orm_connection))
 }
 
 /// `IsAuthenticated` (`app/views/base.py`, `BaseAPIView` default):
@@ -557,7 +557,7 @@ fn parse_asset_id(raw: &str) -> Result<Uuid, Response> {
 
 /// Celery task name for the metadata publishers
 /// (`storage_metadata_task.py:14`; also
-/// `pidash_services::app_assets::tasks::TASK_GET_ASSET_OBJECT_METADATA` —
+/// `opendash_services::app_assets::tasks::TASK_GET_ASSET_OBJECT_METADATA` —
 /// spelled here so this module never depends on the services tasks unit
 /// beyond the predicate).
 pub const TASK_GET_ASSET_OBJECT_METADATA: &str =
@@ -570,13 +570,14 @@ pub const TASK_GET_ASSET_OBJECT_METADATA: &str =
 async fn publish_metadata(pool: &sqlx::PgPool, asset_id: &Uuid) {
     let mut kwargs = Map::with_capacity(1);
     kwargs.insert("asset_id".to_owned(), Value::String(asset_id.to_string()));
-    let message = pidash_jobs::TaskMessage::new(TASK_GET_ASSET_OBJECT_METADATA, Vec::new(), kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message =
+        opendash_jobs::TaskMessage::new(TASK_GET_ASSET_OBJECT_METADATA, Vec::new(), kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -621,7 +622,7 @@ fn asset_delete_lookup(asset_id: &Uuid) -> Select<file_assets::Entity> {
 /// `asset_delete`: `FileAsset.objects.filter(id).first()` + flip
 /// (`v2.py:32-39,:236-245`) — silent when missing, no 404.
 async fn asset_delete(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     asset_id: &Uuid,
 ) -> Result<(), sea_orm::DbErr> {
     let row: Option<Uuid> = asset_delete_lookup(asset_id)
@@ -836,7 +837,7 @@ fn user_unlink_lookup(owner_id: &Uuid) -> Select<users::Entity> {
 /// `auto_now` `updated_at` (PIDASHCONV-1397).
 #[allow(clippy::result_large_err)]
 async fn user_entity_save(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     pool: &sqlx::PgPool,
     asset_id: &Uuid,
     entity_type: &str,
@@ -873,8 +874,8 @@ async fn user_entity_save(
                 &user_save::new_user_token(),
                 now,
             );
-            pidash_services::domain::identity::link_avatar_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::identity::link_avatar_asset(
+                &opendash_db::pool::sea_orm_connection(pool),
                 *owner_id,
                 *asset_id,
                 &write,
@@ -912,8 +913,8 @@ async fn user_entity_save(
                 &user_save::new_user_token(),
                 now,
             );
-            pidash_services::domain::identity::link_cover_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::identity::link_cover_asset(
+                &opendash_db::pool::sea_orm_connection(pool),
                 *owner_id,
                 *asset_id,
                 &write,
@@ -933,7 +934,7 @@ async fn user_entity_save(
 /// (`db/models/user.py:169-187`) — see `user_entity_save` (PIDASHCONV-1397).
 #[allow(clippy::result_large_err)]
 async fn user_entity_delete(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     pool: &sqlx::PgPool,
     entity_type: &str,
     owner_id: &Uuid,
@@ -961,8 +962,8 @@ async fn user_entity_delete(
                 &user_save::new_user_token(),
                 now,
             );
-            pidash_services::domain::identity::unlink_avatar_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::identity::unlink_avatar_asset(
+                &opendash_db::pool::sea_orm_connection(pool),
                 *owner_id,
                 &write,
                 now,
@@ -993,8 +994,8 @@ async fn user_entity_delete(
                 &user_save::new_user_token(),
                 now,
             );
-            pidash_services::domain::identity::unlink_cover_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::identity::unlink_cover_asset(
+                &opendash_db::pool::sea_orm_connection(pool),
                 *owner_id,
                 &write,
                 now,
@@ -1014,7 +1015,7 @@ async fn user_entity_delete(
 /// request user) — hence the `now` / `actor_id` parameters.
 #[allow(clippy::result_large_err)]
 async fn workspace_entity_save(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     pool: &sqlx::PgPool,
     asset_id: &Uuid,
     entity_type: &str,
@@ -1040,8 +1041,8 @@ async fn workspace_entity_save(
                     .await
                     .map_err(|_| server_error())?;
             }
-            pidash_services::domain::workspaces::stamp_logo(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::workspaces::stamp_logo(
+                &opendash_db::pool::sea_orm_connection(pool),
                 workspace_id,
                 *asset_id,
                 now,
@@ -1066,8 +1067,8 @@ async fn workspace_entity_save(
                     .await
                     .map_err(|_| server_error())?;
             }
-            pidash_services::domain::projects::stamp_cover_image(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::projects::stamp_cover_image(
+                &opendash_db::pool::sea_orm_connection(pool),
                 project_id,
                 *asset_id,
                 now,
@@ -1087,7 +1088,7 @@ async fn workspace_entity_save(
 /// `updated_at` / `updated_by` stamps ride along (`now` / `actor_id`).
 #[allow(clippy::result_large_err)]
 async fn workspace_entity_delete(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     pool: &sqlx::PgPool,
     entity_type: &str,
     asset: &AssetRow,
@@ -1110,8 +1111,8 @@ async fn workspace_entity_delete(
                 .await
                 .map_err(|_| server_error())?;
             row.ok_or_else(does_not_exist)?;
-            pidash_services::domain::workspaces::clear_logo_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::workspaces::clear_logo_asset(
+                &opendash_db::pool::sea_orm_connection(pool),
                 workspace_id,
                 now,
                 actor_id,
@@ -1130,8 +1131,8 @@ async fn workspace_entity_delete(
                 .await
                 .map_err(|_| server_error())?;
             let Some(_) = row else { return Ok(()) };
-            pidash_services::domain::projects::clear_cover_image_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+            opendash_services::domain::projects::clear_cover_image_asset(
+                &opendash_db::pool::sea_orm_connection(pool),
                 project_id,
                 now,
                 actor_id,
@@ -1236,7 +1237,7 @@ async fn user_post(
         return server_error();
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -1387,7 +1388,7 @@ fn workspace_lookup_query(slug: &str) -> Select<workspaces::Entity> {
 /// (`v2.py:349`): miss raises → the 404 envelope.
 #[allow(clippy::result_large_err)]
 async fn workspace_id_for(
-    db: &pidash_db::DatabaseConnection,
+    db: &opendash_db::DatabaseConnection,
     slug: &str,
 ) -> Result<Uuid, Response> {
     let row: Option<Uuid> = workspace_lookup_query(slug)
@@ -1549,7 +1550,7 @@ async fn workspace_post(
         return server_error();
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -1739,7 +1740,7 @@ async fn workspace_get(
         return server_error();
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -1823,7 +1824,7 @@ async fn static_get(
         return server_error();
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -2022,12 +2023,12 @@ impl std::error::Error for InvalidEndpoint {}
 /// endpoint for every region (`use_global_endpoint`,
 /// `botocore/signers.py:859`); header auth keeps the regional host.
 fn endpoint_parts(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     presign: bool,
 ) -> Result<(String, String), InvalidEndpoint> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(InvalidEndpoint);
     }
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
@@ -2072,7 +2073,7 @@ fn endpoint_parts(
 /// `filename=None` mints a fresh uuid4 hex per call
 /// (`_get_content_disposition(disposition, None)`).
 fn presigned_get_url(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -2180,7 +2181,7 @@ fn uri_encode_path(path: &str) -> String {
 /// (`storage.py`): `{"url","fields"}` with botocore's field order and
 /// the `storage.py` condition order.
 fn presigned_post(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -2297,7 +2298,7 @@ fn base64_encode(input: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::StorageSettings;
+    use opendash_db::config::StorageSettings;
 
     fn test_storage() -> StorageSettings {
         StorageSettings {
@@ -2534,8 +2535,8 @@ mod tests {
 
     #[test]
     fn restore_gate_passes_member_roles_only() {
-        use pidash_auth::permissions::allow::AllowFacts;
-        use pidash_auth::scope::TenantScope;
+        use opendash_auth::permissions::allow::AllowFacts;
+        use opendash_auth::scope::TenantScope;
         let scope = TenantScope::new(WorkspaceId::from("acme"));
         let facts = |role: Option<i16>| AllowFacts {
             workspace: WorkspaceId::from("acme"),
@@ -2712,7 +2713,7 @@ mod tests {
         );
         assert_eq!(
             TASK_GET_ASSET_OBJECT_METADATA,
-            pidash_services::app_assets::tasks::TASK_GET_ASSET_OBJECT_METADATA
+            opendash_services::app_assets::tasks::TASK_GET_ASSET_OBJECT_METADATA
         );
     }
 

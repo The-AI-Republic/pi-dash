@@ -32,7 +32,7 @@
 //! (`FireTickSeam`/`ExecuteSeams` precedent): D-14 matcher drains, the
 //! D-11 `dispatch_waiting` call, D-12 orchestration + handoff +
 //! agent-system-user, and the chat-event Redis publish (the jobs crate
-//! has no Redis dependency; `pidash_db::redis::RedisHandle` has no
+//! has no Redis dependency; `opendash_db::redis::RedisHandle` has no
 //! publish method, so a direct publish would be a foundation change).
 //! Celery `.delay` fan-out needs no seam: it enqueues into
 //! `rust_job_queue`, which routes local when a handler is registered
@@ -77,21 +77,21 @@ use serde_json::{json, Value};
 use sqlx::{Acquire, PgPool};
 use uuid::Uuid;
 
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::runner_runs::{AgentChatMessage, AgentChatSession};
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::scope::ScopedIssue;
-use pidash_services::integrations::serializers::isoformat;
-use pidash_services::runner_runs::chat::{self, ChatEffect, NewEventInputs};
-use pidash_services::runner_runs::failure_effects;
-use pidash_services::runner_runs::finalization::{self, TerminalEffectsInputs};
-use pidash_services::runner_runs::lifecycle::{self, LifecycleError};
-use pidash_services::runner_runs::scheduler_hook::{self, SchedulerHookPlan};
-use pidash_services::runner_runs::LifecycleEffect;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::{
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::runner_runs::{AgentChatMessage, AgentChatSession};
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::scope::ScopedIssue;
+use opendash_services::integrations::serializers::isoformat;
+use opendash_services::runner_runs::chat::{self, ChatEffect, NewEventInputs};
+use opendash_services::runner_runs::failure_effects;
+use opendash_services::runner_runs::finalization::{self, TerminalEffectsInputs};
+use opendash_services::runner_runs::lifecycle::{self, LifecycleError};
+use opendash_services::runner_runs::scheduler_hook::{self, SchedulerHookPlan};
+use opendash_services::runner_runs::LifecycleEffect;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::{
     classify_run_error, run_message_dedupe_ttl_secs, AgentChatMessageRole, AgentChatMessageStatus,
     AgentChatSessionStatus, AgentRunStatus, DevMachineInfo, RunErrorKind, RunnerInfo,
     TERMINAL_RUN_STATUSES,
@@ -147,7 +147,7 @@ pub const OBSERVABILITY_STALE_SECS_DEFAULT: i64 = 90;
 /// NEWPIDASH-262: an `ASSIGNED` run with `started_at IS NULL` older
 /// than this many seconds is considered lost (runner never polled).
 /// 180s = 3 minutes, >2× heartbeat grace (90s). Mirrors
-/// `pidash_services::runner_sessions::session_service::ASSIGNED_NEVER_STARTED_SECS`.
+/// `opendash_services::runner_sessions::session_service::ASSIGNED_NEVER_STARTED_SECS`.
 pub const ASSIGNED_NEVER_STARTED_SECS: i64 = 180;
 
 /// Resolve a seconds setting: the env var under Django's setting name,
@@ -232,7 +232,7 @@ impl From<sqlx::Error> for SweepError {
 
 impl From<sea_orm::DbErr> for SweepError {
     fn from(error: sea_orm::DbErr) -> Self {
-        SweepError::Db(pidash_db::orm_tx::into_sqlx(error))
+        SweepError::Db(opendash_db::orm_tx::into_sqlx(error))
     }
 }
 
@@ -307,7 +307,7 @@ pub trait RunnerRunsSeams: Send + Sync {
     /// `None` skips the fire (fakes that never reach a sample run).
     fn issue_transition_hook(
         &self,
-    ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>;
+    ) -> Option<std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook>>;
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +437,7 @@ pub fn is_fresh_capacity_wait(
     token: Option<Uuid>,
     now: DateTime<Utc>,
 ) -> bool {
-    pidash_services::runner_runs::capacity::is_fresh_capacity_wait(cw, token, now)
+    opendash_services::runner_runs::capacity::is_fresh_capacity_wait(cw, token, now)
 }
 
 pub fn assigned_never_started_cutoff(now: DateTime<Utc>) -> DateTime<Utc> {
@@ -1148,7 +1148,7 @@ async fn reap_assigned_never_started_row(
     // NEWPIDASH-241 T2: fresh authenticated same-attempt capacity waits
     // remain protected beyond 180s; stale/wrong-token reports retain bounded recovery.
     if let Some(cw) = candidate.capacity_wait.as_ref() {
-        if pidash_services::runner_runs::capacity::is_fresh_capacity_wait(
+        if opendash_services::runner_runs::capacity::is_fresh_capacity_wait(
             cw,
             candidate.assignment_token,
             Utc::now(),
@@ -1273,7 +1273,7 @@ async fn reap_pre_start_unconfirmed_row(
     };
     // Same fresh-capacity protection as the assigned arm.
     if let Some(cw) = candidate.capacity_wait.as_ref() {
-        if pidash_services::runner_runs::capacity::is_fresh_capacity_wait(
+        if opendash_services::runner_runs::capacity::is_fresh_capacity_wait(
             cw,
             candidate.assignment_token,
             Utc::now(),
@@ -1541,7 +1541,7 @@ pub async fn apply_agent_run_terminal_effects(
         // once the hooks transaction has committed.
         match seams.issue_transition_hook() {
             Some(hook) => {
-                pidash_services::runner_runs::sample::fire_state_move(hook.as_ref(), state_move)
+                opendash_services::runner_runs::sample::fire_state_move(hook.as_ref(), state_move)
                     .await
             }
             None => tracing::warn!("sample: no transition hook; run {run_id} moved without it"),
@@ -1595,7 +1595,7 @@ struct HooksOutcome {
     pending_fire: Option<Uuid>,
     handoff_after_txn: bool,
     /// The sample's committed move to Done, fired after commit.
-    sample_state_move: Option<pidash_services::runner_runs::sample::SampleStateMove>,
+    sample_state_move: Option<opendash_services::runner_runs::sample::SampleStateMove>,
 }
 
 /// The hooks transaction body (`:115-168`): issue lock, run lock, the
@@ -1659,7 +1659,7 @@ async fn hooks_transaction(
             &mut pending_fire,
         )
         .await?;
-        if pidash_services::runner_runs::sample::is_sample_run(&facts.run_config) {
+        if opendash_services::runner_runs::sample::is_sample_run(&facts.run_config) {
             sample_state_move = run_sample_hook_in_savepoint(tx, seams, run_id).await?;
         }
         finalization::update_hooks_marker(&TxConn::new(&mut *tx), *run_id, Utc::now()).await?;
@@ -1729,13 +1729,13 @@ async fn run_sample_hook_in_savepoint(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     seams: &dyn RunnerRunsSeams,
     run_id: &Uuid,
-) -> Result<Option<pidash_services::runner_runs::sample::SampleStateMove>, SweepError> {
+) -> Result<Option<opendash_services::runner_runs::sample::SampleStateMove>, SweepError> {
     let mut savepoint = tx.begin().await?;
     let applied = match seams.agent_system_user().await {
-        Ok(agent_user_id) => pidash_services::runner_runs::sample::apply_sample_result(
+        Ok(agent_user_id) => opendash_services::runner_runs::sample::apply_sample_result(
             &mut savepoint,
             *run_id,
-            pidash_services::runner_runs::sample::SampleActors {
+            opendash_services::runner_runs::sample::SampleActors {
                 agent_user_id,
                 created_by: None,
             },
@@ -2011,8 +2011,8 @@ async fn run_capacity_plan(
                 // `release_runner_if_idle` (PDASHOSS01-231): free a
                 // stale `busy` runner before the drains, or they can
                 // never assign it.
-                pidash_services::runner_sessions::live_drains::release_runner_if_idle(
-                    &pidash_db::pool::sea_orm_connection(pool),
+                opendash_services::runner_sessions::live_drains::release_runner_if_idle(
+                    &opendash_db::pool::sea_orm_connection(pool),
                     *runner_id,
                 )
                 .await?;
@@ -2187,7 +2187,7 @@ pub fn register_runner_runs_tasks(
 mod tests {
     use super::*;
     use chrono::TimeZone;
-    use pidash_types::runner_runs::{enrich_run_error, RUN_MESSAGE_DEDUPE_TTL_SECS_DEFAULT};
+    use opendash_types::runner_runs::{enrich_run_error, RUN_MESSAGE_DEDUPE_TTL_SECS_DEFAULT};
     use serde_json::json;
 
     static FIXTURE: &str =
@@ -2555,7 +2555,7 @@ mod tests {
             provisioning < pod_dispatch && pod_dispatch < visibility,
             "pod_dispatch between provisioning and visibility (Django field order #2903)"
         );
-        let expected_runner: Vec<String> = pidash_db::runner_enroll::columns::runner::COLUMNS
+        let expected_runner: Vec<String> = opendash_db::runner_enroll::columns::runner::COLUMNS
             .iter()
             .map(|c| format!("\"runner\".\"{c}\""))
             .collect();
@@ -2563,7 +2563,7 @@ mod tests {
             runner_entries, expected_runner,
             "runner column order must match Django field order"
         );
-        let expected_agent: Vec<String> = pidash_db::runner_runs::agent_run::COLUMNS
+        let expected_agent: Vec<String> = opendash_db::runner_runs::agent_run::COLUMNS
             .iter()
             .map(|c| format!("\"agent_run\".\"{c}\""))
             .collect();
@@ -2729,7 +2729,7 @@ mod tests {
         }
         fn issue_transition_hook(
             &self,
-        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        ) -> Option<std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook>>
         {
             None
         }
@@ -2897,7 +2897,7 @@ mod tests {
         }
         fn issue_transition_hook(
             &self,
-        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        ) -> Option<std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook>>
         {
             None
         }
@@ -2927,7 +2927,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
+        crate::queue::ensure_schema(&opendash_db::sea_orm_connection(&pool))
             .await
             .expect("ensure queue schema");
         let seams = Arc::new(RecordingSeams {

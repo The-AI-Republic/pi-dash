@@ -2,13 +2,13 @@
 //!
 //! The reads and writes [`super::runner_open`] and [`super::runner_poll`]
 //! run, as SeaORM / sea-query builders over the kernels' planned values
-//! (`pidash_services::runner_sessions::session_service` keeps the
+//! (`opendash_services::runner_sessions::session_service` keeps the
 //! planning; this module only spells the statements). Each builder
 //! keeps the Django statement's predicates, ordering, `LIMIT` and lock;
 //! the text twins the kernel still exports document the captured SQL.
 //!
 //! The chat-release builders mirror the SeaORM chat kernel that lands
-//! with pi-dash#2953 (`pidash_services::runner_runs::chat`), name for
+//! with pi-dash#2953 (`opendash_services::runner_runs::chat`), name for
 //! name, so the swap is mechanical once it merges.
 
 use chrono::{DateTime, Utc};
@@ -20,14 +20,14 @@ use sea_orm::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_chat_event, agent_chat_message, agent_chat_session, agent_run, agent_run_event, pod,
     projects, runner, runner_live_state,
 };
-use pidash_db::runner_runs::{AgentChatMessage, AgentChatSession};
-use pidash_services::runner_runs::chat::{FailTurnPlan, MessageStatusUpdate, NewEventInputs};
-use pidash_services::runner_runs::{SetClause, SetValue};
-use pidash_types::runner_runs::{
+use opendash_db::runner_runs::{AgentChatMessage, AgentChatSession};
+use opendash_services::runner_runs::chat::{FailTurnPlan, MessageStatusUpdate, NewEventInputs};
+use opendash_services::runner_runs::{SetClause, SetValue};
+use opendash_types::runner_runs::{
     AgentChatMessageRole, AgentChatMessageStatus, AgentChatSessionStatus, AgentRunStatus,
 };
 
@@ -71,12 +71,12 @@ pub(super) fn mark_runner_offline_statement(runner_id: Uuid) -> UpdateMany<runne
     runner::Entity::update_many()
         .col_expr(
             runner::Column::Status,
-            Expr::value(pidash_db::runner_enroll::columns::enums::RUNNER_STATUS_OFFLINE),
+            Expr::value(opendash_db::runner_enroll::columns::enums::RUNNER_STATUS_OFFLINE),
         )
         .filter(runner::Column::Id.eq(runner_id))
         .filter(
             runner::Column::Status
-                .ne(pidash_db::runner_enroll::columns::enums::RUNNER_STATUS_REVOKED),
+                .ne(opendash_db::runner_enroll::columns::enums::RUNNER_STATUS_REVOKED),
         )
 }
 
@@ -971,7 +971,7 @@ mod tests {
         .execute(&mut *tx).await.expect("seed chat message");
 
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             // Hello update writes the planned SET clauses.
             let hello = hello_update_statement(
                 &[SetClause {
@@ -1133,7 +1133,7 @@ mod tests {
                 1
             );
             let plan = FailTurnPlan {
-                finalize: pidash_services::runner_runs::chat::FinalizePlan {
+                finalize: opendash_services::runner_runs::chat::FinalizePlan {
                     updates: Vec::new(),
                     returned_message_id: None,
                 },

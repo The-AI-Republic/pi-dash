@@ -7,7 +7,7 @@
 //! SeaORM conversion (READ-1): entity reads, decode by name, preserving
 //! Django default-manager scopes.
 
-use pidash_db::entity::{projects, workspaces};
+use opendash_db::entity::{projects, workspaces};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -26,7 +26,7 @@ fn workspace_row_query(slug: &str) -> sea_orm::Select<workspaces::Entity> {
 }
 
 pub async fn workspace_row(pool: &PgPool, slug: &str) -> Result<(Uuid, String), Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspace_row_query(slug)
         .into_tuple::<(Uuid, String)>()
         .one(&db)
@@ -46,7 +46,7 @@ pub async fn workspace_slug(
     let Some(id) = workspace_id else {
         return Ok(None);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let slug: Option<String> = workspaces::Entity::find_by_id(id)
         .select_only()
         .column(workspaces::Column::Slug)
@@ -71,7 +71,7 @@ fn workspace_of_query(project_id: Uuid) -> sea_orm::Select<projects::Entity> {
 }
 
 pub async fn workspace_of(pool: &PgPool, project_id: &Uuid) -> Result<Uuid, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = workspace_of_query(*project_id)
         .into_tuple::<Uuid>()
         .one(&db)

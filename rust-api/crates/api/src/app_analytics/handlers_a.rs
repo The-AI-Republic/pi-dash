@@ -24,7 +24,7 @@
 //!   and repeated-last-wins all flow through [`validate_base_axes`] exactly
 //!   like `base.py:41-57`.
 //! - `filters = issue_filters(request.GET, "GET")` compiles through the
-//!   F-04 `pidash_db::issue_filters` kernels; the SQL text below only
+//!   F-04 `opendash_db::issue_filters` kernels; the SQL text below only
 //!   re-points the predicate columns at this scope's quoted table refs
 //!   (the pilot `app_issues` compiler uses short aliases that do not exist
 //!   here). Relation joins are Django `filter()` joins: INNER when a value
@@ -32,7 +32,7 @@
 //!   Joined tables carry no soft-delete guard — `filter()` never applies a
 //!   related manager across a join (same split as the pilot).
 //! - The base scope is the `IssueManager` spelling pinned by
-//!   [`pidash_services::app_analytics::queries::ISSUE_OBJECTS_SCOPE`];
+//!   [`opendash_services::app_analytics::queries::ISSUE_OBJECTS_SCOPE`];
 //!   the label-details branch reads through plain `objects`
 //!   (`base.py:83`, ported bug — no manager exclusions there).
 //! - `build_graph_plot` regroups by `str(dimension)` over rows already
@@ -85,13 +85,13 @@ use super::gates::{
     decide_gate, deny_body, gate_for, tenant_context, Gate, GateOutcome, ANON_BODY, FORBIDDEN_BODY,
     NOT_FOUND_BODY, VIEWSET_FORBIDDEN_BODY,
 };
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::entity::{analytic_views, workspace_members, workspaces};
-use pidash_services::app_analytics::queries;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_db::entity::{analytic_views, workspace_members, workspaces};
+use opendash_services::app_analytics::queries;
+use opendash_types::WorkspaceId;
 use sea_orm::{
     sea_query::{Alias, Order},
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, JoinType, QueryFilter,
@@ -291,7 +291,7 @@ async fn workspace_role(
     user_id: &Uuid,
     slug: &str,
 ) -> Result<Option<i32>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Option<i16>> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Role)
@@ -375,10 +375,10 @@ async fn gated_actor(
 // Query params + issue_filters(GET) SQL
 // ---------------------------------------------------------------------------
 
-use pidash_compat::filter::{isnull_column, strings_in_column, uuid_in_column};
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+use opendash_compat::filter::{isnull_column, strings_in_column, uuid_in_column};
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
-/// Flat last-wins map for the F-04 `pidash_db::issue_filters` kernels
+/// Flat last-wins map for the F-04 `opendash_db::issue_filters` kernels
 /// (their `params.get(key)` is Django's `.get`).
 pub fn flat_params(query: &QueryMap) -> HashMap<String, String> {
     query
@@ -532,10 +532,10 @@ fn day_comparison(name: &str, timezone: &chrono_tz::Tz) -> Option<(String, &'sta
 pub fn filter_sql(
     binds: &mut Binds,
     name: &str,
-    value: &pidash_db::issue_filters::FilterValue,
+    value: &opendash_db::issue_filters::FilterValue,
     timezone: &chrono_tz::Tz,
 ) -> Result<String, Denial> {
-    use pidash_db::issue_filters::FilterValue;
+    use opendash_db::issue_filters::FilterValue;
     if let Some(path) = name.strip_suffix("__isnull") {
         let column = isnull_column(path).ok_or(Denial::ServerError)?;
         let flag = match value {
@@ -716,7 +716,7 @@ pub fn scope_and_filters(
 ) -> Result<(String, Binds), Denial> {
     let flat = flat_params(query);
     let today = chrono::Utc::now().date_naive();
-    let compiled = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let compiled = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut binds = Binds::default();
     let mut parts: Vec<String> = Vec::new();
@@ -1287,7 +1287,7 @@ async fn fetch_module_details(
 // (base.py:177-189, Q-02a)
 // ---------------------------------------------------------------------------
 
-/// One analytic-view row in `pidash_db::app_analytics::models` column
+/// One analytic-view row in `opendash_db::app_analytics::models` column
 /// order: `id, created_at, updated_at, created_by_id, updated_by_id,
 /// deleted_at, workspace_id, name, description, query, query_dict`.
 #[derive(Debug, Clone)]
@@ -1396,7 +1396,7 @@ fn view_columns_stmt(slug: &str, pk: Option<&Uuid>) -> sea_orm::sea_query::Selec
 #[allow(clippy::result_large_err)]
 async fn fetch_view_list(pool: &sqlx::PgPool, slug: &str) -> Result<Vec<ViewRow>, Denial> {
     let stmt = view_columns_stmt(slug, None);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&stmt))
         .await
@@ -1416,7 +1416,7 @@ async fn fetch_view_list(pool: &sqlx::PgPool, slug: &str) -> Result<Vec<ViewRow>
 #[allow(clippy::result_large_err)]
 async fn fetch_view_detail(pool: &sqlx::PgPool, slug: &str, pk: &Uuid) -> Result<ViewRow, Denial> {
     let stmt = view_columns_stmt(slug, Some(pk));
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&stmt))
         .await
@@ -1489,7 +1489,7 @@ const DEFAULTED_POST_KEYS: &[&str] = &["type", "sub_issue", "start_target_date"]
 /// `dict`), matching Python exactly.
 const DATE_POST_KEYS: &[&str] = &["created_at", "updated_at", "completed_at"];
 
-/// Bridge one `query_dict` entry to a `pidash_db::issue_filters::PostVal`.
+/// Bridge one `query_dict` entry to a `opendash_db::issue_filters::PostVal`.
 /// Returns `Ok(None)` when Python would not see the key (falsy values), and
 /// `Err` when Python would crash (`len()` of a truthy number/bool →
 /// `TypeError`, a 500). Truthy objects and mixed arrays have no `PostVal`
@@ -1500,8 +1500,8 @@ const DATE_POST_KEYS: &[&str] = &["created_at", "updated_at", "completed_at"];
 fn bridge_post_value(
     key: &str,
     value: &Value,
-) -> Result<Option<pidash_db::issue_filters::PostVal>, Denial> {
-    use pidash_db::issue_filters::PostVal;
+) -> Result<Option<opendash_db::issue_filters::PostVal>, Denial> {
+    use opendash_db::issue_filters::PostVal;
     match value {
         Value::Null => Ok(None),
         // `True == "backlog"` is False: the branch default applies, which
@@ -1563,14 +1563,14 @@ fn bridge_post_value(
 /// crash on `in` (500). Only truthy objects take the kernel path.
 #[allow(clippy::result_large_err)]
 pub fn stored_create_query(query_dict: Option<&Value>, today: NaiveDate) -> Result<Value, Denial> {
-    use pidash_services::app_analytics::shape::{empty_query, is_truthy_json};
+    use opendash_services::app_analytics::shape::{empty_query, is_truthy_json};
     let query_dict = query_dict.unwrap_or(&Value::Null);
     if !is_truthy_json(query_dict) {
         return Ok(empty_query());
     }
     match query_dict {
         Value::String(text) => {
-            let crash = pidash_db::issue_filters::ISSUE_FILTER_KEYS
+            let crash = opendash_db::issue_filters::ISSUE_FILTER_KEYS
                 .iter()
                 .any(|key| text.contains(*key));
             if crash {
@@ -1580,7 +1580,7 @@ pub fn stored_create_query(query_dict: Option<&Value>, today: NaiveDate) -> Resu
         }
         Value::Array(items) => {
             let crash = items.iter().any(|item| match item {
-                Value::String(text) => pidash_db::issue_filters::ISSUE_FILTER_KEYS
+                Value::String(text) => opendash_db::issue_filters::ISSUE_FILTER_KEYS
                     .iter()
                     .any(|key| *key == text),
                 _ => false,
@@ -1600,7 +1600,7 @@ pub fn stored_create_query(query_dict: Option<&Value>, today: NaiveDate) -> Resu
             params.insert(key.clone(), post);
         }
     }
-    let compiled = pidash_db::issue_filters::issue_filters_post(&params, "", today)
+    let compiled = opendash_db::issue_filters::issue_filters_post(&params, "", today)
         .map_err(|_| Denial::ServerError)?;
     Ok(stored_query_value(&compiled))
 }
@@ -1610,8 +1610,8 @@ pub fn stored_create_query(query_dict: Option<&Value>, today: NaiveDate) -> Resu
 /// to bool, days to ISO dates (Django's JSON encoder renders dates as
 /// `"YYYY-MM-DD"`), `Null` to null. Predicate order is the kernel's
 /// `ISSUE_FILTER_KEYS` order.
-fn stored_query_value(compiled: &pidash_db::issue_filters::IssueFilter) -> Value {
-    use pidash_db::issue_filters::FilterValue;
+fn stored_query_value(compiled: &opendash_db::issue_filters::IssueFilter) -> Value {
+    use opendash_db::issue_filters::FilterValue;
     let mut out = Map::new();
     for (name, value) in compiled.predicates() {
         let json = match value {
@@ -1950,7 +1950,7 @@ async fn create_view(
     // the gate needs a membership row on the same workspace; kept for
     // parity.) Note this lookup carries no soft-delete guard (the
     // Django `Workspace.objects.get(slug=...)` does not filter either).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let workspace: Option<Uuid> = workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -2097,7 +2097,7 @@ async fn patch_view(
     row.updated_at = chrono::Utc::now();
     {
         use sea_orm::{ActiveModelTrait, Set};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let active = analytic_views::ActiveModel {
             id: Set(row.id),
             name: Set(row.name.clone()),
@@ -2121,11 +2121,11 @@ async fn patch_view(
 /// call sends it with `using=None`. Fires on every instance `.delete()`
 /// in these views (`AnalyticView` lives in the `db` app,
 /// `db/models/analytic.py:11`).
-pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -2139,12 +2139,12 @@ pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::
 /// the response still stands.
 pub(crate) async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, pk: &uuid::Uuid) {
     let message = soft_delete_message(model, pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -2202,7 +2202,7 @@ async fn destroy_view(
     let now = chrono::Utc::now();
     {
         use sea_orm::{ActiveModelTrait, Set};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let active = analytic_views::ActiveModel {
             id: Set(*id),
             deleted_at: Set(Some(chrono::DateTime::<chrono::FixedOffset>::from(now))),
@@ -2482,7 +2482,7 @@ mod tests {
 
     #[test]
     fn filter_predicates_compile_with_slug_first_binds() {
-        use pidash_db::issue_filters::FilterValue;
+        use opendash_db::issue_filters::FilterValue;
         let mut binds = Binds::default();
         let sql = filter_sql(
             &mut binds,

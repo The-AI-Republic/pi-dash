@@ -54,29 +54,29 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Utc};
 use http_body_util::BodyExt as _;
-use pidash_db::orm_tx::{is_integrity_violation, TxConn};
+use opendash_db::orm_tx::{is_integrity_violation, TxConn};
 use sea_orm::DbErr;
 use serde_json::{Map, Value};
 use sqlx::postgres::Postgres;
 use sqlx::{Connection as _, Transaction};
 use uuid::Uuid;
 
-use pidash_db::runner_enroll::columns::enums;
-use pidash_services::domain::pidash_agent_credential as engine_cred;
-use pidash_services::domain::tokens::cli_token::deactivate_api_token;
-use pidash_services::runner_enroll::pidash_agent_naming;
-use pidash_services::runner_enroll::queries::enroll_reads as enroll_sql;
-use pidash_services::runner_enroll::serializers::shapes as enroll_shapes;
-use pidash_services::runner_enroll::tokens as enroll_tokens;
+use opendash_db::runner_enroll::columns::enums;
+use opendash_services::domain::pidash_agent_credential as engine_cred;
+use opendash_services::domain::tokens::cli_token::deactivate_api_token;
+use opendash_services::runner_enroll::pidash_agent_naming;
+use opendash_services::runner_enroll::queries::enroll_reads as enroll_sql;
+use opendash_services::runner_enroll::serializers::shapes as enroll_shapes;
+use opendash_services::runner_enroll::tokens as enroll_tokens;
 
 use super::auth as enroll_auth;
 use super::throttle as enroll_throttle;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-pub use pidash_compat::datetime::render_isoformat;
-use pidash_compat::db::is_integrity_error;
-use pidash_compat::py::py_strip;
-pub use pidash_compat::response::{error_body, json_response, server_error, SERVER_ERROR_BODY};
+pub use opendash_compat::datetime::render_isoformat;
+use opendash_compat::db::is_integrity_error;
+use opendash_compat::py::py_strip;
+pub use opendash_compat::response::{error_body, json_response, server_error, SERVER_ERROR_BODY};
 
 // ---------------------------------------------------------------------------
 // Wire consts (`enrollment.py`, `register.py`)
@@ -106,7 +106,7 @@ pub const TICKET_KEY_PREFIX: &str = "machine_token_ticket:";
 /// exactly `(ModelBackend,)` (`settings/common.py:125`).
 const MODEL_BACKEND: &str = "django.contrib.auth.backends.ModelBackend";
 
-use pidash_compat::http::verify_session_hash;
+use opendash_compat::http::verify_session_hash;
 
 // ---------------------------------------------------------------------------
 // Shared responses (the `runner_runs` shape, restated: no cross-domain dep)
@@ -410,7 +410,7 @@ pub async fn session_user_id(
     let Ok(user_id) = user_id_raw.parse::<Uuid>() else {
         return Ok(None);
     };
-    let row = enroll_sql::session_user(&pidash_db::pool::sea_orm_connection(pool), user_id)
+    let row = enroll_sql::session_user(&opendash_db::pool::sea_orm_connection(pool), user_id)
         .await
         .map_err(|_| server_error())?;
     let Some((id, password, is_active)) = row else {
@@ -503,7 +503,7 @@ pub fn ticket_redis_client(state: &AppState) -> Option<redis::Client> {
         .url
         .as_deref()
         .filter(|url| !url.is_empty())
-        .and_then(|url| pidash_db::redis::open_client(url).ok())
+        .and_then(|url| opendash_db::redis::open_client(url).ok())
 }
 
 /// Consume a ticket blob (`:876-884`): atomic `GETDEL`, falling back to
@@ -552,7 +552,7 @@ pub async fn workspace_member_exists(
     user_id: Uuid,
 ) -> Result<bool, Response> {
     enroll_sql::is_active_member(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         workspace_id,
         user_id,
     )
@@ -700,7 +700,7 @@ async fn insert_dev_machine(
     owner_id: Uuid,
     host_label: &str,
 ) -> Result<(), DbErr> {
-    pidash_services::runner_enroll::queries::catalog_reads::insert_dev_machine(
+    opendash_services::runner_enroll::queries::catalog_reads::insert_dev_machine(
         &TxConn::new(conn),
         id,
         owner_id,
@@ -855,9 +855,9 @@ async fn insert_machine_token(
     host_label: &str,
     minted: &enroll_tokens::MintedToken,
 ) -> Result<(), sqlx::Error> {
-    pidash_services::domain::tokens::insert_machine_token(
-        &pidash_db::orm_tx::TxConn::new(conn),
-        &pidash_services::domain::tokens::NewMachineToken {
+    opendash_services::domain::tokens::insert_machine_token(
+        &opendash_db::orm_tx::TxConn::new(conn),
+        &opendash_services::domain::tokens::NewMachineToken {
             id: Uuid::new_v4(),
             user_id,
             dev_machine_id,
@@ -941,8 +941,8 @@ pub async fn rotate_machine_token(
 ) -> Result<enroll_tokens::MintedToken, RotateOutcome> {
     let with_machine = dev_machine_id.is_some();
     if with_machine {
-        pidash_services::domain::tokens::revoke_tokens_for_machine_in_workspace(
-            &pidash_db::orm_tx::TxConn::new(tx),
+        opendash_services::domain::tokens::revoke_tokens_for_machine_in_workspace(
+            &opendash_db::orm_tx::TxConn::new(tx),
             dev_machine_id.expect("checked is_some"),
             workspace_id,
             Utc::now(),
@@ -950,8 +950,8 @@ pub async fn rotate_machine_token(
         .await
         .map_err(|_| RotateOutcome::Server)?;
     } else {
-        pidash_services::domain::tokens::revoke_tokens_legacy_host(
-            &pidash_db::orm_tx::TxConn::new(tx),
+        opendash_services::domain::tokens::revoke_tokens_legacy_host(
+            &opendash_db::orm_tx::TxConn::new(tx),
             host_label,
             user_id,
             workspace_id,
@@ -986,7 +986,7 @@ pub async fn workspace_by_slug(
     pool: &sqlx::PgPool,
     slug: &str,
 ) -> Result<Option<WorkspaceHit>, Response> {
-    let row = enroll_sql::workspace_by_slug(&pidash_db::pool::sea_orm_connection(pool), slug)
+    let row = enroll_sql::workspace_by_slug(&opendash_db::pool::sea_orm_connection(pool), slug)
         .await
         .map_err(|_| server_error())?;
     Ok(row.map(WorkspaceHit::from))
@@ -998,10 +998,12 @@ pub async fn memberships_for_inference(
     pool: &sqlx::PgPool,
     user_id: Uuid,
 ) -> Result<Vec<WorkspaceHit>, Response> {
-    let rows =
-        enroll_sql::memberships_for_inference(&pidash_db::pool::sea_orm_connection(pool), user_id)
-            .await
-            .map_err(|_| server_error())?;
+    let rows = enroll_sql::memberships_for_inference(
+        &opendash_db::pool::sea_orm_connection(pool),
+        user_id,
+    )
+    .await
+    .map_err(|_| server_error())?;
     Ok(rows.into_iter().map(WorkspaceHit::from).collect())
 }
 
@@ -1012,7 +1014,7 @@ pub async fn project_by_workspace_identifier(
     identifier: &str,
 ) -> Result<Option<ProjectHit>, Response> {
     let row = enroll_sql::project_by_workspace_identifier(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         workspace_id,
         identifier,
     )
@@ -1028,9 +1030,13 @@ pub async fn pod_by_name(
     project_id: Uuid,
     name: &str,
 ) -> Result<Option<PodHit>, Response> {
-    let row = enroll_sql::pod_by_name(&pidash_db::pool::sea_orm_connection(pool), project_id, name)
-        .await
-        .map_err(|_| server_error())?;
+    let row = enroll_sql::pod_by_name(
+        &opendash_db::pool::sea_orm_connection(pool),
+        project_id,
+        name,
+    )
+    .await
+    .map_err(|_| server_error())?;
     Ok(row.map(PodHit::from))
 }
 
@@ -1039,17 +1045,19 @@ pub async fn default_pod_for_project(
     pool: &sqlx::PgPool,
     project_id: Uuid,
 ) -> Result<Option<PodHit>, Response> {
-    let row =
-        enroll_sql::default_pod_for_project(&pidash_db::pool::sea_orm_connection(pool), project_id)
-            .await
-            .map_err(|_| server_error())?;
+    let row = enroll_sql::default_pod_for_project(
+        &opendash_db::pool::sea_orm_connection(pool),
+        project_id,
+    )
+    .await
+    .map_err(|_| server_error())?;
     Ok(row.map(PodHit::from))
 }
 
 /// `_next_auto_runner_name` count (`:790-796`): ALL runners in the pod,
 /// revoked included. Django `.count()` rendering.
 pub async fn count_pod_runners(pool: &sqlx::PgPool, pod_id: Uuid) -> Result<i64, Response> {
-    let count = enroll_sql::count_pod_runners(&pidash_db::pool::sea_orm_connection(pool), pod_id)
+    let count = enroll_sql::count_pod_runners(&opendash_db::pool::sea_orm_connection(pool), pod_id)
         .await
         .map_err(|_| server_error())?;
     i64::try_from(count).map_err(|_| server_error())
@@ -1358,7 +1366,7 @@ async fn enroll_runner_inner(
         Err(errors) => return json_response(StatusCode::BAD_REQUEST, errors.to_string()),
     };
     let machine_fingerprint =
-        match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
+        match opendash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
             data.as_object()
                 .and_then(|obj| obj.get("machine_fingerprint")),
         ) {
@@ -1371,7 +1379,8 @@ async fn enroll_runner_inner(
             }
         };
 
-    let token_hash = pidash_auth::token::hash_token(&validated.enrollment_token, secret.as_bytes());
+    let token_hash =
+        opendash_auth::token::hash_token(&validated.enrollment_token, secret.as_bytes());
     let dev_machine_id = match validated.dev_machine_id {
         Some(ref raw) => match raw.parse::<Uuid>() {
             Ok(id) => Some(id),
@@ -1384,7 +1393,7 @@ async fn enroll_runner_inner(
     let host_label = enroll_sql::slice_host_label(&validated.host_label);
     let body_name = enroll_sql::normalize_body_name(&validated.name);
 
-    let system_actor = match pidash_services::domain::identity::agent_system_user_id(pool).await {
+    let system_actor = match opendash_services::domain::identity::agent_system_user_id(pool).await {
         Ok(actor) => actor,
         Err(_) => return server_error(),
     };
@@ -1433,7 +1442,7 @@ async fn enroll_runner_inner(
         Err(_) => return server_error(),
     };
     let (dev_machine_id_resolved, merge_outcomes) = {
-        use pidash_services::runner_enroll::machine_identity::{
+        use opendash_services::runner_enroll::machine_identity::{
             resolve_dev_machine, ResolveError, ResolveMachineInput,
         };
         match resolve_dev_machine(
@@ -1555,7 +1564,7 @@ enum Attempt {
     Collision(bool),
     Refusal(
         Response,
-        Vec<pidash_services::runner_enroll::machine_merge::MergeOutcome>,
+        Vec<opendash_services::runner_enroll::machine_merge::MergeOutcome>,
     ),
     Ownership,
     Server,
@@ -1574,7 +1583,7 @@ struct AttemptDone {
     pod_dispatch: String,
     created: bool,
     dev_machine_id: Option<Uuid>,
-    merge_outcomes: Vec<pidash_services::runner_enroll::machine_merge::MergeOutcome>,
+    merge_outcomes: Vec<opendash_services::runner_enroll::machine_merge::MergeOutcome>,
 }
 
 /// Refuse native-agent enrollment when the installed edition cannot serve
@@ -1584,7 +1593,7 @@ struct AttemptDone {
 /// the edition seam, neither of which may happen while `tx` holds one.
 fn engine_refusal_for_profile(
     enabled: bool,
-    profile: &pidash_services::extensions::PidashAgentProfile,
+    profile: &opendash_services::extensions::PidashAgentProfile,
 ) -> Option<Response> {
     let (available, pause_reason) = engine_cred::pidash_agent_profile_for_user(enabled, profile);
     if available {
@@ -1606,12 +1615,12 @@ fn engine_refusal_for_profile(
 /// attach, engine/manual branch, live-engine dedupe, runner insert,
 /// APIToken-path rotate + `deactivate_api_token`.
 async fn create_attempt(
-    engine_profile: Option<&pidash_services::extensions::PidashAgentProfile>,
+    engine_profile: Option<&opendash_services::extensions::PidashAgentProfile>,
     tx: &mut Transaction<'_, Postgres>,
     params: &CreateAttempt<'_>,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
 ) -> Attempt {
-    use pidash_services::runner_enroll::machine_identity::{
+    use opendash_services::runner_enroll::machine_identity::{
         resolve_dev_machine, ResolveError, ResolveMachineInput,
     };
     let (dev_machine, merge_outcomes) = match resolve_dev_machine(
@@ -1693,7 +1702,7 @@ async fn create_attempt(
         }
         // At most one live engine runner per (machine, project).
         match enroll_sql::live_pidash_agent_runner_for(
-            &pidash_db::orm_tx::TxConn::new(&mut *tx),
+            &opendash_db::orm_tx::TxConn::new(&mut *tx),
             machine_id,
             params.project_id,
         )
@@ -1707,7 +1716,7 @@ async fn create_attempt(
                         return Attempt::Server;
                     };
                     let taken = match enroll_sql::taken_names(
-                        &pidash_db::orm_tx::TxConn::new(&mut *tx),
+                        &opendash_db::orm_tx::TxConn::new(&mut *tx),
                         machine_id,
                         hit.pod_id,
                         Some(hit.id),
@@ -1727,17 +1736,17 @@ async fn create_attempt(
                     );
                     runner_name = enroll_sql::engine_runner_name_from_base(&base, &taken);
                     if runner_name != hit.name
-                        && pidash_db::entity::runner::Entity::update_many()
+                        && opendash_db::entity::runner::Entity::update_many()
                             .col_expr(
-                                pidash_db::entity::runner::Column::Name,
+                                opendash_db::entity::runner::Column::Name,
                                 sea_orm::sea_query::Expr::value(runner_name.clone()),
                             )
                             .col_expr(
-                                pidash_db::entity::runner::Column::UpdatedAt,
+                                opendash_db::entity::runner::Column::UpdatedAt,
                                 sea_orm::sea_query::Expr::value(Utc::now()),
                             )
-                            .filter(pidash_db::entity::runner::Column::Id.eq(hit.id))
-                            .exec(&pidash_db::orm_tx::TxConn::new(&mut *tx))
+                            .filter(opendash_db::entity::runner::Column::Id.eq(hit.id))
+                            .exec(&opendash_db::orm_tx::TxConn::new(&mut *tx))
                             .await
                             .is_err()
                     {
@@ -1784,7 +1793,7 @@ async fn create_attempt(
                 params.project_identifier,
             );
             let taken = match enroll_sql::taken_names(
-                &pidash_db::orm_tx::TxConn::new(&mut *tx),
+                &opendash_db::orm_tx::TxConn::new(&mut *tx),
                 machine_id,
                 params.pod_id,
                 None,
@@ -1807,7 +1816,7 @@ async fn create_attempt(
         params.body_name.to_owned()
     } else {
         match enroll_sql::count_pod_runners(
-            &pidash_db::orm_tx::TxConn::new(&mut *tx),
+            &opendash_db::orm_tx::TxConn::new(&mut *tx),
             params.pod_id,
         )
         .await
@@ -1854,7 +1863,7 @@ async fn create_attempt(
             Err(RotateOutcome::Server) => return Attempt::Server,
         }
         if deactivate_api_token(
-            &pidash_db::orm_tx::TxConn::new(tx),
+            &opendash_db::orm_tx::TxConn::new(tx),
             Some(params.auth_token),
             true,
             Utc::now(),
@@ -1882,10 +1891,10 @@ async fn create_attempt(
 async fn fetch_dev_machine_full(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
-) -> Option<pidash_db::entity::dev_machine::Model> {
+) -> Option<opendash_db::entity::dev_machine::Model> {
     use sea_orm::EntityTrait;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
-    pidash_db::entity::dev_machine::Entity::find_by_id(id)
+    let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
+    opendash_db::entity::dev_machine::Entity::find_by_id(id)
         .one(&conn)
         .await
         .ok()
@@ -1894,10 +1903,10 @@ async fn fetch_dev_machine_full(
 
 async fn fetch_runner_pod_dispatch(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Option<String> {
     use sea_orm::{EntityTrait, QuerySelect};
-    let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
-    pidash_db::entity::runner::Entity::find_by_id(id)
+    let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
+    opendash_db::entity::runner::Entity::find_by_id(id)
         .select_only()
-        .column(pidash_db::entity::runner::Column::PodDispatch)
+        .column(opendash_db::entity::runner::Column::PodDispatch)
         .into_tuple::<String>()
         .one(&conn)
         .await
@@ -1908,7 +1917,7 @@ async fn fetch_runner_pod_dispatch(tx: &mut Transaction<'_, Postgres>, id: Uuid)
 async fn has_live_credential(
     tx: &mut Transaction<'_, Postgres>,
     machine_id: Uuid,
-    _settings: &pidash_db::config::Settings,
+    _settings: &opendash_db::config::Settings,
 ) -> bool {
     let Some(machine) = fetch_dev_machine_full(tx, machine_id).await else {
         return false;
@@ -1986,7 +1995,7 @@ async fn create_runner_inner(
         Err(response) => return response,
     };
     let machine_fingerprint =
-        match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
+        match opendash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
             data.as_object()
                 .and_then(|obj| obj.get("machine_fingerprint")),
         ) {
@@ -2007,7 +2016,7 @@ async fn create_runner_inner(
         let picked = ["agent_kind", "agent"]
             .into_iter()
             .find_map(|key| data.get(key).filter(|v| py_truthy(v)));
-        let rendered = picked.map(pidash_compat::py::py_str).unwrap_or_default();
+        let rendered = picked.map(opendash_compat::py::py_str).unwrap_or_default();
         py_strip(&rendered).to_lowercase()
     };
 
@@ -2036,9 +2045,9 @@ async fn create_runner_inner(
         workspace_slug = token_slug.to_owned();
         if let Some(bound) = token.dev_machine_id {
             if let Some(id) = dev_machine_id.filter(|id| *id != bound) {
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 let merged_into_bound =
-                    pidash_services::runner_enroll::machine_identity::merged_survivor_id(&db, id)
+                    opendash_services::runner_enroll::machine_identity::merged_survivor_id(&db, id)
                         .await
                         .ok()
                         .flatten()
@@ -2151,7 +2160,7 @@ async fn create_runner_inner(
     } else {
         None
     };
-    let system_actor = match pidash_services::domain::identity::agent_system_user_id(pool).await {
+    let system_actor = match opendash_services::domain::identity::agent_system_user_id(pool).await {
         Ok(actor) => actor,
         Err(_) => return server_error(),
     };
@@ -2466,7 +2475,7 @@ async fn machine_token_redeem_inner(
         Ok(workspace_id) => workspace_id,
         Err(response) => return response,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user_exists = match enroll_sql::user_exists(&db, user_id).await {
         Ok(found) => found,
         Err(_) => return server_error(),
@@ -2685,7 +2694,7 @@ mod tests {
 
     #[tokio::test]
     async fn agent_enrollment_uses_installed_profile_and_kill_switch() {
-        let mut profile = pidash_services::extensions::PidashAgentProfile {
+        let mut profile = opendash_services::extensions::PidashAgentProfile {
             available: true,
             lane: "openhub".into(),
             base_url: "https://gateway.example.test/v1".into(),

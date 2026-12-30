@@ -14,13 +14,13 @@ use axum::response::Response;
 use sea_orm::sea_query::{Asterisk, Expr, Func};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 
-use pidash_db::entity as orm;
-use pidash_db::pool::sea_orm_connection;
-use pidash_types::runner_runs::{AgentRunStatus, ApprovalStatus};
+use opendash_db::entity as orm;
+use opendash_db::pool::sea_orm_connection;
+use opendash_types::runner_runs::{AgentRunStatus, ApprovalStatus};
 
 use super::{pool_of, view_response, ALLOW_RUNNER_METRICS};
 use crate::state::AppState;
-use pidash_compat::response::server_error;
+use opendash_compat::response::server_error;
 
 /// Exact content type (`metrics.py:105`): scrapers require it.
 pub const METRICS_CONTENT_TYPE: &str = "text/plain; version=0.0.4";
@@ -252,7 +252,7 @@ async fn metrics_inner(State(state): State<AppState>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::runner_runs::AgentRunStatus;
+    use opendash_types::runner_runs::AgentRunStatus;
     use serde_json::Value;
 
     fn fx08() -> Value {

@@ -32,7 +32,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use pidash_db::entity::{page_logs, pages, project_members, project_pages, user_favorites};
+use opendash_db::entity::{page_logs, pages, project_members, project_pages, user_favorites};
 
 use super::error::DomainError;
 use super::txn::WriteTxn;

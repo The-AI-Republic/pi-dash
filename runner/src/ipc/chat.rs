@@ -2376,7 +2376,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_turn_guard_refuses_while_managed_run_in_flight() {
-        use pidash_ipc::protocol::CurrentRunSummary;
+        use opendash_ipc::protocol::CurrentRunSummary;
         let inst = offline_instance();
         inst.state
             .set_current_run(Some(CurrentRunSummary {

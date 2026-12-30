@@ -7,17 +7,17 @@
 //!
 //! The body is a pure pipeline over shared kernels, never re-implemented
 //! here: `issue_filters(data, "POST")` compiles through
-//! [`pidash_db::issue_filters::issue_filters_post`]; the `WHERE` fragment
+//! [`opendash_db::issue_filters::issue_filters_post`]; the `WHERE` fragment
 //! compiles through [`filter_sql`] (a jobs-side mirror of the GET
 //! handler's `handlers_a::filter_sql` — jobs cannot depend on the api
 //! crate — with the POST-only shapes: `Strings` under UUID columns parse
 //! or fail, like Django's `UUIDField.get_prep_value`); the plot and
 //! detail statements come from the `app_analytics::queries` builders (the
 //! same builders the verified GET chart path executes); rows regroup
-//! through [`pidash_services::tasks_cleanup::exports`] (
-//! [`sort_data_keys`](pidash_services::app_analytics::queries::sort_data_keys),
+//! through [`opendash_services::tasks_cleanup::exports`] (
+//! [`sort_data_keys`](opendash_services::app_analytics::queries::sort_data_keys),
 //! `generate_segmented_rows` / `generate_non_segmented_rows`,
-//! [`write_csv_rows`](pidash_services::tasks_cleanup::exports::write_csv_rows));
+//! [`write_csv_rows`](opendash_services::tasks_cleanup::exports::write_csv_rows));
 //! the mail goes through the live
 //! [`mail_send`](crate::tasks_mail::mail_send) pipeline with the embedded
 //! `emails/exports/analytics.html` template.
@@ -40,11 +40,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use pidash_compat::filter::{isnull_column, strings_in_column, uuid_in_column};
-use pidash_db::issue_filters::{issue_filters_post, FilterValue, IssueFilter, PostVal};
-use pidash_services::app_analytics::queries as q;
-use pidash_services::tasks_cleanup::exports as ex;
-use pidash_types::tasks_cleanup::exports_dto::{self, CsvCell};
+use opendash_compat::filter::{isnull_column, strings_in_column, uuid_in_column};
+use opendash_db::issue_filters::{issue_filters_post, FilterValue, IssueFilter, PostVal};
+use opendash_services::app_analytics::queries as q;
+use opendash_services::tasks_cleanup::exports as ex;
+use opendash_types::tasks_cleanup::exports_dto::{self, CsvCell};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 
@@ -171,7 +171,7 @@ pub fn post_params(data: &Value) -> Result<HashMap<String, PostVal>, String> {
         Value::Object(map) => map.iter().map(|(k, v)| (k.as_str(), v)).collect(),
         Value::Array(items) => {
             let names: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
-            if pidash_db::issue_filters::ISSUE_FILTER_KEYS
+            if opendash_db::issue_filters::ISSUE_FILTER_KEYS
                 .iter()
                 .any(|key| names.contains(key))
             {
@@ -180,7 +180,7 @@ pub fn post_params(data: &Value) -> Result<HashMap<String, PostVal>, String> {
             return Ok(HashMap::new());
         }
         Value::String(text) => {
-            if pidash_db::issue_filters::ISSUE_FILTER_KEYS
+            if opendash_db::issue_filters::ISSUE_FILTER_KEYS
                 .iter()
                 .any(|key| text.contains(key))
             {
@@ -194,7 +194,7 @@ pub fn post_params(data: &Value) -> Result<HashMap<String, PostVal>, String> {
     };
     let mut params: HashMap<String, PostVal> = HashMap::new();
     for (key, value) in entries {
-        if !pidash_db::issue_filters::ISSUE_FILTER_KEYS.contains(&key) {
+        if !opendash_db::issue_filters::ISSUE_FILTER_KEYS.contains(&key) {
             continue;
         }
         if STRINGIFIED.contains(&key) {
@@ -661,7 +661,7 @@ pub fn plot_statement(
 /// Build one scoped detail statement (`manager` selects the plain
 /// soft-delete scope for the label bug branch).
 pub fn detail_statement(axis: &str, fragment: &str, manager: bool) -> Result<String, String> {
-    use pidash_types::tasks_cleanup::exports_dto::{
+    use opendash_types::tasks_cleanup::exports_dto::{
         ASSIGNEE_ID, CYCLE_ID, LABEL_ID, MODULE_ID, STATE_ID,
     };
     let built = if axis == STATE_ID {

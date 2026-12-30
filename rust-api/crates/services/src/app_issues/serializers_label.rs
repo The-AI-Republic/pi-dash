@@ -78,7 +78,7 @@
 //! is case-sensitive where the serializer is `iexact` — asymmetry kept),
 //! and the generic field errors (required / max-length / bad-UUID).
 
-use pidash_db::entity::labels;
+use opendash_db::entity::labels;
 use sea_orm::sea_query::{Expr, Func};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect, QueryTrait,
@@ -410,7 +410,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let probe = |project_id, name: &'static str, exclude| {
             let db = db.clone();
             async move {

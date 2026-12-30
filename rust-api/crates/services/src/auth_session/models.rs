@@ -18,7 +18,7 @@
 //! * `set_password` / `check_password` are Django `AbstractBaseUser` PBKDF2
 //!   behaviour owned by F-05. Only the recorded algorithm name is pinned
 //!   here ([`PASSWORD_HASH_ALGORITHM`]); the iteration count lives with
-//!   F-05 (`pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS`), the single
+//!   F-05 (`opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS`), the single
 //!   source of truth — no hash is computed in this module.
 //! * `User.save()` email lower-casing / token rotation / display-name
 //!   backfill (`user.py:169-187`) and `get_display_name` (`:189-197`) are
@@ -961,7 +961,7 @@ mod tests {
                 .expect("iterations recorded as string")
                 .parse::<u32>()
                 .expect("iterations numeric"),
-            pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS
+            opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS
         );
         assert_eq!(fx["password"]["check_true"], json!(true));
         assert_eq!(fx["password"]["check_false"], json!(false));

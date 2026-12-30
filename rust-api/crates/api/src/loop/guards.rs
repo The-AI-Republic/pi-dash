@@ -56,7 +56,7 @@ use serde_json::{json, Map, Value};
 
 use crate::permissions::DefaultPermissionDenied;
 
-pub use pidash_auth::permissions::instance::{decide_instance_admin, INSTANCE_ADMIN_MIN_ROLE};
+pub use opendash_auth::permissions::instance::{decide_instance_admin, INSTANCE_ADMIN_MIN_ROLE};
 
 // ---------------------------------------------------------------------------
 // error bodies (exact bytes; `error` before `detail` in insertion order)
@@ -299,7 +299,7 @@ fn coerce_min_role(value: &Value) -> MinRoleCoerce {
 /// (`admin_views.py:92`), so the validator stamps `now(utc)` itself
 /// (`_rrule.py:238`).
 pub fn validate_rrule_string(rrule_str: &str) -> Result<(), String> {
-    pidash_jobs::tasks_ticker::rrule::validate_rrule_string(rrule_str, Utc::now())
+    opendash_jobs::tasks_ticker::rrule::validate_rrule_string(rrule_str, Utc::now())
         .map_err(|error| error.message().to_owned())
 }
 

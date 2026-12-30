@@ -155,7 +155,7 @@ use serde_json::{Map, Value};
 
 use super::shape_issue::{field_errors_body, BASE_EXPANSION_NAMES};
 use super::{filter_fields, FieldSpec, FilterError};
-use pidash_compat::py::py_float_repr;
+use opendash_compat::py::py_float_repr;
 
 /// `IssueLinkCreateSerializer.Meta.fields` (`issue.py:588-590`): the
 /// declared field order (combined field errors follow it).

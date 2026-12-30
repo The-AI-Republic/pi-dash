@@ -29,12 +29,12 @@
 //! the view classes and therefore the handlers).
 //!
 //! Layering (all foundation use is read-only): shapes in
-//! `pidash_services::v1_work_items::shape_links` / `shape_social`,
+//! `opendash_services::v1_work_items::shape_links` / `shape_social`,
 //! representative SQL in `queries_sub`, POST validation in the shapes,
 //! task kwargs in `tasks`, gates in [`super::perms`] over the F-06 kernel
-//! (`pidash_auth::permissions`), request bodies through
+//! (`opendash_auth::permissions`), request bodies through
 //! `crate::v1_cycles_modules::{body, json}`, pagination through
-//! `crate::paginator`, task fan-out through `pidash_jobs::queue`. This
+//! `crate::paginator`, task fan-out through `opendash_jobs::queue`. This
 //! module owns the HTTP shell: API-key auth, the slug→UUID rewrite,
 //! permission wiring, the write statements, the read-shape rendering and
 //! the paginated envelope.
@@ -108,39 +108,39 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::project;
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity::{
+use opendash_auth::permissions::project;
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity::{
     file_assets, issue_assignees, issue_comments, issue_labels, issue_links, issue_relations,
     issues, project_members, projects, states, users, workspaces,
 };
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::orm_tx::into_sqlx;
 use std::sync::Arc;
 
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::issue_links as link_domain;
-use pidash_services::domain::scope::{ScopeError, ScopedIssue};
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
-use pidash_services::operations;
-use pidash_services::read;
-use pidash_services::v1_work_items::shape_issue::BASE_EXPANSION_NAMES;
-use pidash_services::v1_work_items::shape_links::{
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::issue_links as link_domain;
+use opendash_services::domain::scope::{ScopeError, ScopedIssue};
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{WriteActor, WriteCtx, WriteScope};
+use opendash_services::operations;
+use opendash_services::read;
+use opendash_services::v1_work_items::shape_issue::BASE_EXPANSION_NAMES;
+use opendash_services::v1_work_items::shape_links::{
     render_link, validate_link_create, LinkRow, LinkShowInput, LinkWriteError,
 };
-use pidash_services::v1_work_items::shape_social::{
+use opendash_services::v1_work_items::shape_social::{
     render_comment, CommentRepresentationInput, CommentRow,
 };
-use pidash_services::v1_work_items::tasks as work_tasks;
-use pidash_services::v1_work_items::{filter_fields, python_number_str, FieldSpec};
+use opendash_services::v1_work_items::tasks as work_tasks;
+use opendash_services::v1_work_items::{filter_fields, python_number_str, FieldSpec};
 
 use crate::domain_hooks::AppTaskEnqueueHook;
 use crate::issue_transition::AppTransitionHook;
 use crate::state::AppState;
 
 use super::perms::{decide, gate_for, V1WorkItemsRoute};
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Responses
@@ -259,7 +259,7 @@ fn json_string(value: &str) -> String {
 /// post-pass escapes U+2028/U+2029 (`rest_framework/renderers.py`); the
 /// `app_project` `escape_u2028` precedent, applied to every JSON body here.
 fn json_response(status: StatusCode, body: String) -> Response {
-    pidash_compat::response::json_response(status, pidash_compat::response::escape_u2028(&body))
+    opendash_compat::response::json_response(status, opendash_compat::response::escape_u2028(&body))
 }
 
 /// Render a 201 JSON response with exact bytes.
@@ -342,13 +342,13 @@ async fn enqueue_best_effort(
     args: Vec<Value>,
     kwargs: Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, args, kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }
@@ -422,7 +422,7 @@ pub fn owned_comment_detail(
 // Query params
 // ---------------------------------------------------------------------------
 
-pub use pidash_compat::http::{fields_param, query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{fields_param, query_last, OneOrMany, QueryMap};
 
 // ---------------------------------------------------------------------------
 // Authentication
@@ -442,16 +442,16 @@ pub struct Actor {
 /// returns `None`); the permission layer then 401s before any view code.
 pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Result<Actor, Denial> {
     let raw = headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if raw.is_empty() {
         return Err(Denial::Unauthorized);
     }
-    let user_id = match pidash_auth::token::classify_token(raw) {
+    let user_id = match opendash_auth::token::classify_token(raw) {
         None => return Err(Denial::Unauthorized),
-        Some(pidash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
-        Some(pidash_auth::token::TokenKind::Machine) => {
+        Some(opendash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
+        Some(opendash_auth::token::TokenKind::Machine) => {
             resolve_machine_token(pool, raw, secret_key).await?
         }
     };
@@ -459,9 +459,9 @@ pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Res
     // `api_tokens.last_used` is stamped on every validated call
     // (`api_authentication.py:41-44`); machine tokens stamp `last_used_at`.
     // Best-effort: a failed stamp must not fail the request.
-    if !raw.starts_with(pidash_auth::token::MACHINE_TOKEN_PREFIX) {
-        let _ = pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-            &pidash_db::pool::sea_orm_connection(pool),
+    if !raw.starts_with(opendash_auth::token::MACHINE_TOKEN_PREFIX) {
+        let _ = opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+            &opendash_db::pool::sea_orm_connection(pool),
             raw,
         )
         .await;
@@ -481,7 +481,7 @@ pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Res
 /// rows, so a soft-deleted token 403s instead of authenticating.
 async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid, Denial> {
     let row =
-        super::auth_reads::live_api_token(&pidash_db::pool::sea_orm_connection(pool), presented)
+        super::auth_reads::live_api_token(&opendash_db::pool::sea_orm_connection(pool), presented)
             .await
             .map_err(|error| db_error(error, "api-token-lookup"))?;
     let Some(super::auth_reads::ApiTokenLookup {
@@ -494,14 +494,14 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
         return Err(Denial::InvalidToken);
     };
     let now_unix = chrono::Utc::now().timestamp();
-    let row = pidash_auth::token::ApiTokenRow {
+    let row = opendash_auth::token::ApiTokenRow {
         token,
         is_active,
         expired_at_unix: expired_at.map(|dt| dt.timestamp()),
     };
-    pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
+    opendash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -518,9 +518,9 @@ async fn resolve_machine_token(
     presented: &str,
     secret_key: &[u8],
 ) -> Result<uuid::Uuid, Denial> {
-    let presented_hash = pidash_auth::token::hash_token(presented, secret_key);
+    let presented_hash = opendash_auth::token::hash_token(presented, secret_key);
     let row = super::auth_reads::machine_token_with_device(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await
@@ -537,7 +537,7 @@ async fn resolve_machine_token(
     else {
         return Err(Denial::InvalidToken);
     };
-    let static_row = pidash_auth::token::MachineTokenRow {
+    let static_row = opendash_auth::token::MachineTokenRow {
         token_hash,
         revoked_at_unix: revoked_at.map(|dt| dt.timestamp()),
         dev_machine_revoked: dev_revoked.unwrap_or(false),
@@ -545,13 +545,13 @@ async fn resolve_machine_token(
     };
     // Hash match is implied by the lookup; the kernel still checks the
     // revocation and expiry arms.
-    pidash_auth::token::validate_machine_token_static(
+    opendash_auth::token::validate_machine_token_static(
         Some(&static_row),
         &presented_hash,
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -560,7 +560,7 @@ async fn resolve_machine_token(
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = super::auth_reads::is_active_workspace_member(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         workspace_id,
         user_id,
     )
@@ -569,15 +569,15 @@ async fn resolve_machine_token(
     if !member {
         // `revoke()` stamps `revoked_at` only (`runner/models.py:865-869`);
         // `last_used_at` is stamped on success only.
-        let _ = pidash_services::domain::tokens::revoke_machine_token_by_hash(
-            &pidash_db::pool::sea_orm_connection(pool),
+        let _ = opendash_services::domain::tokens::revoke_machine_token_by_hash(
+            &opendash_db::pool::sea_orm_connection(pool),
             &presented_hash,
         )
         .await;
         return Err(Denial::InvalidToken);
     }
-    let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_hash(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let _ = opendash_services::domain::tokens::touch_machine_token_last_used_by_hash(
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await;
@@ -588,7 +588,7 @@ async fn resolve_machine_token(
 /// name, loaded but NOT parsed — parsing happens after the gate in
 /// [`activate_timezone`].
 async fn load_timezone_name(pool: &PgPool, user_id: &uuid::Uuid) -> Result<Option<String>, Denial> {
-    super::auth_reads::user_timezone(&pidash_db::pool::sea_orm_connection(pool), *user_id)
+    super::auth_reads::user_timezone(&opendash_db::pool::sea_orm_connection(pool), *user_id)
         .await
         .map_err(|error| db_error(error, "request-timezone"))
 }
@@ -631,7 +631,7 @@ pub async fn preamble(
     // Anonymous callers 401 before any pool or database access
     // (`APIKeyAuthentication.authenticate` returns `None` without a key).
     if headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .is_empty()
@@ -640,10 +640,12 @@ pub async fn preamble(
     }
     let pool = pool_of(state)?;
     let actor = actor(&pool, headers, state.settings().secret_key.as_bytes()).await?;
-    let workspace_id =
-        super::auth_reads::workspace_id_by_slug(&pidash_db::pool::sea_orm_connection(&pool), slug)
-            .await
-            .map_err(|error| db_error(error, "preamble-workspace"))?;
+    let workspace_id = super::auth_reads::workspace_id_by_slug(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        slug,
+    )
+    .await
+    .map_err(|error| db_error(error, "preamble-workspace"))?;
     Ok(Preamble {
         pool,
         actor,
@@ -663,8 +665,8 @@ pub async fn rewrite_project_id(
     workspace_slug: &str,
     raw: &str,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
+    use opendash_db::v1_projects::queries_projmem as q;
     let scope = q::TenantScope {
         workspace_slug,
         actor_id: uuid::Uuid::nil(),
@@ -672,7 +674,7 @@ pub async fn rewrite_project_id(
     match classify_lookup(raw) {
         ProjectLookup::Pk(id) => Ok(id),
         ProjectLookup::Identifier(_) => {
-            q::fetch_project_id(&pidash_db::pool::sea_orm_connection(pool), &scope, raw)
+            q::fetch_project_id(&opendash_db::pool::sea_orm_connection(pool), &scope, raw)
                 .await
                 .map_err(|error| db_error(error, "rewrite-project"))?
                 .ok_or(Denial::ProjectNotFound)
@@ -695,7 +697,7 @@ async fn entity_facts(
     // decode, so read `i16` and compare as integers. `deleted_at IS NULL`
     // is the `SoftDeletionManager` scope (`db/mixins.py:56-58`).
     let roles = super::auth_reads::project_member_roles(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *workspace_id,
         *user_id,
         *project_id,
@@ -703,8 +705,8 @@ async fn entity_facts(
     .await
     .map_err(|error| db_error(error, "entity-roles"))?;
     Ok(project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
-        project_id: pidash_types::ProjectId::from(project_id.to_string()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        project_id: opendash_types::ProjectId::from(project_id.to_string()),
         authenticated: true,
         is_workspace_member: false,
         has_workspace_admin_or_member: false,
@@ -731,7 +733,7 @@ async fn require_gate(
 ) -> Result<(), Denial> {
     let gate = gate_for(route, method);
     let facts = entity_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     if !decide(gate, method, &scope, &facts) {
         return Err(Denial::Forbidden);
     }
@@ -752,7 +754,7 @@ async fn require_gate(
 
 /// A SeaORM connection over the request pool (no I/O).
 fn orm(pool: &PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// `(SELECT "id" FROM "workspaces" WHERE "slug" = $slug)`: the scalar
@@ -1387,7 +1389,7 @@ async fn expand_actor(pool: &PgPool, user_id: &Uuid) -> Result<Value, Denial> {
         Some(id) => file_asset_url(pool, &id).await?,
         None => None,
     };
-    let avatar_url = pidash_services::v1_projects::ser_collab::resolve_avatar_url(
+    let avatar_url = opendash_services::v1_projects::ser_collab::resolve_avatar_url(
         avatar_asset.is_some(),
         avatar_url.as_deref(),
         &avatar,
@@ -1401,7 +1403,7 @@ async fn expand_actor(pool: &PgPool, user_id: &Uuid) -> Result<Value, Denial> {
         .map_err(|error| db_error(error, "expand-actor-name"))?;
     let id = user_id.to_string();
     let display_name = display_name.unwrap_or_default();
-    let row = pidash_services::v1_projects::ser_collab::UserLiteRow {
+    let row = opendash_services::v1_projects::ser_collab::UserLiteRow {
         id: &id,
         first_name: &first_name,
         last_name: &last_name,
@@ -1410,7 +1412,7 @@ async fn expand_actor(pool: &PgPool, user_id: &Uuid) -> Result<Value, Denial> {
         avatar_url,
         display_name: &display_name,
     };
-    let view = pidash_services::v1_projects::ser_collab::user_lite_to_representation(&row);
+    let view = opendash_services::v1_projects::ser_collab::user_lite_to_representation(&row);
     serde_json::to_value(&view).map_err(|_| Denial::ServerError)
 }
 
@@ -1524,14 +1526,14 @@ async fn expand_issue(
     tz: &Tz,
     web_base_url: Option<&str>,
 ) -> Result<Value, Denial> {
-    use pidash_services::v1_work_items::shape_issue as shape;
+    use opendash_services::v1_work_items::shape_issue as shape;
     // Unscoped: `select_related("issue")` joins the issue row without the
     // soft-deletion scope, so a soft-deleted issue still renders (with its
     // `deleted_at`) instead of collapsing to null (PIDASHCONV-789#4,
     // live-probed).
     // The state's name and group come from the same statement (a LEFT JOIN),
     // so an expanded page adds no `states` query per row.
-    let found = pidash_services::read::fetch_issue_with_state_detail(&orm(pool), *issue_id)
+    let found = opendash_services::read::fetch_issue_with_state_detail(&orm(pool), *issue_id)
         .await
         .map_err(|error| db_error(error, "expand-issue"))?;
     let Some((row, state_detail)) = found else {
@@ -1570,7 +1572,7 @@ async fn expand_issue(
     let assigned_pod = row.assigned_pod_id.map(|id| id.to_string());
     let assigned_runner = row.assigned_runner_id.map(|id| id.to_string());
     let assigned_runner_detail = crate::app_issues::access::fetch_assigned_runner_detail(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         row.assigned_runner_id,
     )
     .await
@@ -3216,7 +3218,7 @@ fn field_selection(query: &QueryMap, available: &[&str]) -> Result<FieldSelectio
 // ---------------------------------------------------------------------------
 
 async fn read_body(body: axum::body::Body) -> Result<Vec<u8>, Denial> {
-    pidash_compat::http::read_body(body)
+    opendash_compat::http::read_body(body)
         .await
         .map_err(|error| db_error(error, "read-body"))
 }
@@ -3265,7 +3267,7 @@ async fn link_list_inner(
     issue_id: &Uuid,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
-    use pidash_services::v1_work_items::shape_links::LINK_SHOW_FIELDS;
+    use opendash_services::v1_work_items::shape_links::LINK_SHOW_FIELDS;
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
@@ -3292,7 +3294,7 @@ async fn link_list_inner(
     let (page_rows, has_more) = window_rows(&rows, per_page, &cursor)?;
     let (field_specs, kept, expand) = field_selection(query, LINK_SHOW_FIELDS)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -3446,7 +3448,7 @@ async fn link_post_inner(
         Map::new(),
     )
     .await;
-    let requested = pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+    let requested = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
         &link_create_data(title.as_deref(), &validated.url, &issue_id.to_string()),
     );
     // `actor_id=str(link.created_by_id)` — `"None"` when the override
@@ -3567,7 +3569,7 @@ async fn link_detail_inner(
     pk: &Uuid,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
-    use pidash_services::v1_work_items::shape_links::LINK_SHOW_FIELDS;
+    use opendash_services::v1_work_items::shape_links::LINK_SHOW_FIELDS;
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
@@ -3589,7 +3591,7 @@ async fn link_detail_inner(
     };
     let (field_specs, kept, expand) = field_selection(query, LINK_SHOW_FIELDS)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -3665,12 +3667,9 @@ async fn link_patch_inner(
     let parsed = parse_write_body(headers, raw_body)?;
     let requested = operations::requested_data_text(&parsed.value, parsed.from_form);
     let before_decoded = decode_link(&before, &tz);
-    let current = pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&render_link_value(
-        &before_decoded,
-        None,
-        &[],
-        &[],
-    )?);
+    let current = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+        &render_link_value(&before_decoded, None, &[], &[])?,
+    );
     let Some(map) = parsed.value.as_object() else {
         return Err(Denial::FieldErrors(patch_not_a_dict_body(&parsed.value)));
     };
@@ -3799,17 +3798,15 @@ async fn link_delete_inner(
         return Err(Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned()));
     };
     let before_decoded = decode_link(&before, &tz);
-    let current = pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&render_link_value(
-        &before_decoded,
-        None,
-        &[],
-        &[],
-    )?);
+    let current = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+        &render_link_value(&before_decoded, None, &[], &[])?,
+    );
     // The activity fans out BEFORE the write (`:1783-1792`).
     let mut requested_map = Map::with_capacity(1);
     requested_map.insert("link_id".to_owned(), Value::String(pk.to_string()));
-    let requested =
-        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(requested_map));
+    let requested = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+        requested_map,
+    ));
     let kwargs = work_tasks::issue_activity_kwargs(
         work_tasks::ACTIVITY_LINK_DELETED,
         Some(&requested),
@@ -3855,7 +3852,7 @@ async fn link_delete_inner(
 /// `base_host(request, is_app=True)` (`utils/host.py:17-60`): the app base
 /// URL when set, else the web origin; a missing pair raises
 /// `ImproperlyConfigured` into the 500.
-fn app_origin(urls: &pidash_db::config::UrlSettings) -> Result<String, Denial> {
+fn app_origin(urls: &opendash_db::config::UrlSettings) -> Result<String, Denial> {
     if let Some(url) = urls.app_base_url.as_deref().filter(|s| !s.is_empty()) {
         return Ok(url.to_owned());
     }
@@ -3891,7 +3888,7 @@ async fn comment_list_inner(
     issue_id: &Uuid,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
-    use pidash_services::v1_work_items::shape_social::COMMENT_READ_FIELDS;
+    use opendash_services::v1_work_items::shape_social::COMMENT_READ_FIELDS;
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
@@ -3916,7 +3913,7 @@ async fn comment_list_inner(
     let (page_rows, has_more) = window_rows(&rows, per_page, &cursor)?;
     let (field_specs, kept, expand) = field_selection(query, COMMENT_READ_FIELDS)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -3985,7 +3982,7 @@ async fn comment_detail_inner(
     pk: &Uuid,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
-    use pidash_services::v1_work_items::shape_social::COMMENT_READ_FIELDS;
+    use opendash_services::v1_work_items::shape_social::COMMENT_READ_FIELDS;
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
@@ -4007,7 +4004,7 @@ async fn comment_detail_inner(
     };
     let (field_specs, kept, expand) = field_selection(query, COMMENT_READ_FIELDS)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -4108,7 +4105,7 @@ pub(super) async fn comment_post_inner(
         body: &parsed_body.value,
         from_form: parsed_body.from_form,
         origin: app_origin(&state.settings().urls).ok(),
-        web_base: pidash_services::v1_work_items::shape_issue::web_base_url(
+        web_base: opendash_services::v1_work_items::shape_issue::web_base_url(
             state.settings().urls.web_url.as_deref(),
             state.settings().urls.app_base_url.as_deref(),
         ),
@@ -4294,7 +4291,7 @@ async fn comment_patch_inner(
         body: &parsed_body.value,
         from_form: parsed_body.from_form,
         origin: app_origin(&state.settings().urls).ok(),
-        web_base: pidash_services::v1_work_items::shape_issue::web_base_url(
+        web_base: opendash_services::v1_work_items::shape_issue::web_base_url(
             state.settings().urls.web_url.as_deref(),
             state.settings().urls.app_base_url.as_deref(),
         ),
@@ -4367,7 +4364,7 @@ async fn comment_delete_inner(
         return Err(Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned()));
     };
     let before_decoded = decode_comment(&before, &tz)?;
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -4379,7 +4376,7 @@ async fn comment_delete_inner(
         web_base.as_deref(),
     )
     .await?;
-    let current = pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
+    let current = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(
         &render_comment_value(&before_decoded, before_url, None, &[], &[])?,
     );
     // `SoftDeleteModel.delete()`: `deleted_at` + full `save()` (so
@@ -4390,7 +4387,7 @@ async fn comment_delete_inner(
     let deleted_at = now_utc();
     let updated_at = now_utc();
     comment_domain::soft_delete_v1_comment(
-        &pidash_db::pool::sea_orm_connection(&pre.pool),
+        &opendash_db::pool::sea_orm_connection(&pre.pool),
         *pk,
         pre.actor.id,
         deleted_at,
@@ -4404,8 +4401,9 @@ async fn comment_delete_inner(
     enqueue_best_effort(&pre.pool, SOFT_DELETE_TASK, sweep_args, sweep_kwargs).await;
     let mut requested_map = Map::with_capacity(1);
     requested_map.insert("comment_id".to_owned(), Value::String(pk.to_string()));
-    let requested =
-        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(requested_map));
+    let requested = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+        requested_map,
+    ));
     let kwargs = work_tasks::issue_activity_kwargs(
         work_tasks::ACTIVITY_COMMENT_DELETED,
         Some(&requested),
@@ -4694,7 +4692,7 @@ mod tests {
             body.get("issue").and_then(Value::as_str).expect("issue"),
         );
         assert_eq!(
-            pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&data),
+            opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&data),
             format!(
                 "{{\"title\": {}, \"url\": {}, \"issue_id\": {}}}",
                 serde_json::to_string(body.get("title").expect("title")).expect("json"),
@@ -5977,7 +5975,7 @@ mod tests {
         headers.insert("content-length", raw.len().to_string().parse().unwrap());
         let parsed = parse_write_body(&headers, raw).expect("form parses");
         assert!(parsed.from_form);
-        let dumped = pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&parsed.value);
+        let dumped = opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&parsed.value);
         assert_eq!(
             dumped,
             r#"{"url": "https://example.com/x", "title": "hello"}"#
@@ -6045,7 +6043,7 @@ mod tests {
         // this crate, so the literals keep their spelling here (the
         // services crate parses them to `f64`-backed numbers and cannot
         // tell the difference) — live-probed against DRF `IntegerField`.
-        use pidash_services::v1_work_items::shape_social::{
+        use opendash_services::v1_work_items::shape_social::{
             validate_upload_write, UploadWriteInput,
         };
         fn upload_size(body: &Value) -> Result<i64, String> {

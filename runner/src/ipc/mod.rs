@@ -9,4 +9,4 @@ pub mod server;
 // transport client; the IPC *server* (still in the runner) needs the
 // identical derivation, so re-export it under its original path.
 #[cfg(windows)]
-pub(crate) use pidash_ipc::windows_pipe_name;
+pub(crate) use opendash_ipc::windows_pipe_name;

@@ -65,17 +65,17 @@
 //! via `resolve_gate`, following the `app_issues` `Gate` precedent); the
 //! favorites `@allow_permission([ADMIN, MEMBER])` project-role gate is ported
 //! inline here (it performs no page lookup, unlike the class); field
-//! validation mirrors `pidash_services::app_pages::shape` (binary decode,
+//! validation mirrors `opendash_services::app_pages::shape` (binary decode,
 //! HTML substitution rule, DRF error bodies); the HTML cleaner comes from
 //! `crate::space::sanitize` (`ammonia`, the same crate `nh3` binds). The
 //! `description_stripped` recompute is NOT `crate::space::sanitize::strip_tags`
 //! (that ports Django's `django.utils.html.strip_tags`, which keeps entities
 //! verbatim): `Page.save()` uses `pi_dash.utils.html_processor.strip_tags`
 //! (an `MLStripper` with `convert_charrefs=True`), ported as
-//! `pidash_db::app_pages::strip::sync_description_stripped`. Every write
+//! `opendash_db::app_pages::strip::sync_description_stripped`. Every write
 //! below that recomputes the column goes through that helper. Publishes use
 //! the merged
-//! `pidash_jobs::app_pages` constructors and enqueue best-effort post-commit
+//! `opendash_jobs::app_pages` constructors and enqueue best-effort post-commit
 //! like the D-02 intake handlers.
 //!
 //! Gate order (preserved, not redesigned): URL resolution (`<uuid:page_id>`
@@ -126,7 +126,7 @@
 //!   normally gates first).
 //!
 //! Task delivery: `serve` carries no AMQP publisher (only the worker does),
-//! so `.delay()` calls enqueue a [`pidash_jobs::queue::NewJob`] into
+//! so `.delay()` calls enqueue a [`opendash_jobs::queue::NewJob`] into
 //! `rust_job_queue`; the worker forwards Python-owned names to the broker.
 //! Enqueue is best-effort after commit: a missing queue table must not turn
 //! user-visible writes into 500s, so failures are traced and the response
@@ -150,12 +150,12 @@ use std::convert::Infallible;
 
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::py::{py_is_space, py_strip};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_services::domain::{self, pages as page_domain, WriteActor, WriteCtx};
+use opendash_compat::py::{py_is_space, py_strip};
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_services::domain::{self, pages as page_domain, WriteActor, WriteCtx};
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     labels, page_labels, page_logs, pages, project_members, project_pages, projects,
     user_favorites, user_recent_visits, users, workspaces,
 };
@@ -166,7 +166,7 @@ use sea_orm::{
 
 /// SeaORM connection over the request's sqlx pool (no I/O).
 fn orm(pool: &PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ pub const ACCESS_OWNER_BODY: &str =
 /// `archived_at` is a `DateField` (`db/models/page.py:47`), so the stamp
 /// binds as a date (Django truncates its `datetime.now()` on write).
 /// Same statement as
-/// [`pidash_services::app_pages::queries::archive_cte_sql`] with sqlx
+/// [`opendash_services::app_pages::queries::archive_cte_sql`] with sqlx
 /// positional placeholders; the unit test pins them equivalent.
 pub const STATE_CTE_SQL: &str = "WITH RECURSIVE descendants AS (SELECT id FROM pages WHERE id = $1 UNION ALL SELECT pages.id FROM pages, descendants WHERE pages.parent_id = descendants.id) UPDATE pages SET archived_at = $2 WHERE id IN (SELECT id FROM descendants)";
 
@@ -577,7 +577,7 @@ async fn favorite_gate(
         .one(&orm(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
     // The gate is the membership decision alone (`@allow_permission` never
     // reads the project): an unknown/cross-workspace UUID project 403s here
     // BEFORE any project-row read, exactly like Django. Only once the role
@@ -587,17 +587,17 @@ async fn favorite_gate(
     let allowed = match role.map(i32::from) {
         Some(ROLE_ADMIN) | Some(ROLE_MEMBER) => true,
         Some(_) => {
-            let admin: Option<i16> = pidash_db::entity::workspace_members::Entity::find()
+            let admin: Option<i16> = opendash_db::entity::workspace_members::Entity::find()
                 .select_only()
-                .column(pidash_db::entity::workspace_members::Column::Role)
+                .column(opendash_db::entity::workspace_members::Column::Role)
                 .join(
                     JoinType::InnerJoin,
-                    pidash_db::entity::workspace_members::Relation::Workspaces.def(),
+                    opendash_db::entity::workspace_members::Relation::Workspaces.def(),
                 )
-                .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
+                .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
                 .filter(workspaces::Column::Slug.eq(slug))
-                .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-                .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
+                .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+                .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
                 .into_tuple()
                 .one(&orm(pool))
                 .await
@@ -631,8 +631,8 @@ async fn favorite_gate(
 
 /// Best-effort post-commit task enqueue (the D-02 intake pattern): without
 /// a queue table the response still stands.
-async fn enqueue_best_effort(pool: &PgPool, job: &pidash_jobs::queue::NewJob) {
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, job).await {
+async fn enqueue_best_effort(pool: &PgPool, job: &opendash_jobs::queue::NewJob) {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, job).await {
         tracing::warn!(%error, task = job.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1640,7 +1640,7 @@ pub async fn retrieve_page(
     out.push_str("]}");
     // `track_visit` (`base.py:205,236-243`): default `"true"`, best-effort
     // post-fetch enqueue — the response stands when the queue is missing.
-    if let Some(job) = pidash_jobs::app_pages::recent_visited_job(
+    if let Some(job) = opendash_jobs::app_pages::recent_visited_job(
         query.get("track_visit").map(String::as_str),
         &slug,
         &page_id.to_string(),
@@ -1801,7 +1801,7 @@ pub async fn favorite_create(
             // `handle_exception`'s `IntegrityError` branch (`app/views/base.py`):
             // duplicate (entity_type, entity_identifier, user) rows — and
             // impossible FK writes — answer 400, never 409.
-            if pidash_db::orm_tx::is_integrity_violation(&error) {
+            if opendash_db::orm_tx::is_integrity_violation(&error) {
                 Denial::BadError("The payload is not valid".to_owned()).into_response()
             } else {
                 Denial::ServerError.into_response()
@@ -2088,13 +2088,13 @@ fn access_int_str(raw: &str) -> Option<i32> {
 /// `Page.save()`'s `description_stripped` recompute
 /// (`db/models/page.py:70-77`): `None` when the stored HTML is empty,
 /// else `pi_dash.utils.html_processor.strip_tags` — the `MLStripper` port
-/// ([`pidash_db::app_pages::strip::sync_description_stripped`]), which
+/// ([`opendash_db::app_pages::strip::sync_description_stripped`]), which
 /// DECODES entities (`&amp;` -> `&`). Every state-op write below is a plain
 /// `save()`, so it rewrites the column with the recomputed value (a no-op
 /// here — the HTML is untouched — but ported so the statement writes what
 /// Django writes).
 fn stripped_of(html: &str) -> Option<String> {
-    pidash_db::app_pages::strip::sync_description_stripped(Some(html))
+    opendash_db::app_pages::strip::sync_description_stripped(Some(html))
 }
 
 /// `request.data` for the access endpoint (`base.py:272`): empty bodies
@@ -2548,7 +2548,7 @@ pub async fn access_page(
         .exec(&orm(pool))
         .await;
     if let Err(error) = updated {
-        return db_write_denial(&pidash_db::orm_tx::into_sqlx(error));
+        return db_write_denial(&opendash_db::orm_tx::into_sqlx(error));
     }
     StatusCode::NO_CONTENT.into_response()
 }
@@ -2793,7 +2793,9 @@ fn char_internal(value: &Value) -> Result<String, &'static str> {
 /// `crate::space::sanitize` (`ammonia`, the crate `nh3` binds), and any
 /// cleaner failure is `"Failed to sanitize HTML"` (`:242-247`).
 fn sanitize_page_html(trimmed: &str) -> Result<String, String> {
-    use pidash_services::app_pages::shape::{HTML_SANITIZE_FAILED_MESSAGE, HTML_TOO_LARGE_MESSAGE};
+    use opendash_services::app_pages::shape::{
+        HTML_SANITIZE_FAILED_MESSAGE, HTML_TOO_LARGE_MESSAGE,
+    };
     if trimmed.len() > crate::space::sanitize::MAX_HTML_BYTES {
         return Err(HTML_TOO_LARGE_MESSAGE.to_owned());
     }
@@ -2822,8 +2824,8 @@ fn json_datatype(value: &Value) -> &'static str {
 /// independently with all field errors collected (DRF accumulates, never
 /// fail-fast).
 pub fn validate_patch_body(body: &Value) -> Result<ValidPatch, PatchRejection> {
-    use pidash_services::app_pages::shape::validate_description_binary;
-    use pidash_services::app_pages::shape::BinaryFieldOutcome;
+    use opendash_services::app_pages::shape::validate_description_binary;
+    use opendash_services::app_pages::shape::BinaryFieldOutcome;
     let object = match body.as_object() {
         Some(map) => map,
         None => return Err(PatchRejection::NonDict(json_datatype(body).to_owned())),
@@ -2939,19 +2941,19 @@ pub fn description_page_txn_job(
     page_id: &str,
     old_html: Option<&str>,
     raw: Option<&Value>,
-) -> Option<pidash_jobs::queue::NewJob> {
+) -> Option<opendash_jobs::queue::NewJob> {
     let raw = raw?;
     if !python_truthy(raw) {
         return None;
     }
     if let Some(text) = raw.as_str() {
-        return pidash_jobs::app_pages::page_transaction_save_job(page_id, old_html, Some(text));
+        return opendash_jobs::app_pages::page_transaction_save_job(page_id, old_html, Some(text));
     }
     let template =
-        pidash_jobs::app_pages::page_transaction_save_message(page_id, old_html, Some("x"))?;
+        opendash_jobs::app_pages::page_transaction_save_message(page_id, old_html, Some("x"))?;
     let mut kwargs = template.kwargs;
     kwargs.insert("new_description_html".to_owned(), raw.clone());
-    Some(pidash_jobs::queue::NewJob::new(
+    Some(opendash_jobs::queue::NewJob::new(
         template.task,
         Value::Array(Vec::new()),
         Value::Object(kwargs),
@@ -3039,7 +3041,8 @@ pub async fn description_partial_update(
     // The old snapshot and its JSON dump precede validation
     // (`base.py:549-552`).
     let old_html = page.description_html.clone();
-    let existing_instance = pidash_jobs::app_pages::existing_instance_json(Some(old_html.as_str()));
+    let existing_instance =
+        opendash_jobs::app_pages::existing_instance_json(Some(old_html.as_str()));
     // `request.data` (`base.py:554`): empty bodies validate as `{}`.
     let (_parts, body) = req.into_parts();
     let bytes = match body.collect().await {
@@ -3098,7 +3101,7 @@ pub async fn description_partial_update(
     );
     if !no_op {
         let final_stripped: Option<String> =
-            pidash_db::app_pages::strip::sync_description_stripped(Some(final_html.as_str()));
+            opendash_db::app_pages::strip::sync_description_stripped(Some(final_html.as_str()));
         let desc_now = chrono::Utc::now();
         // Django's `save()` writes every column, so the UPDATE carries every
         // value, static with computed values (as observed). `update_many`
@@ -3149,7 +3152,7 @@ pub async fn description_partial_update(
     }
     enqueue_best_effort(
         pool,
-        &pidash_jobs::app_pages::track_page_version_job(
+        &opendash_jobs::app_pages::track_page_version_job(
             &page_id_text,
             &existing_instance,
             &gate.user_id.to_string(),
@@ -4475,7 +4478,7 @@ pub async fn page_create(
         Html::Text(text) => text.clone(),
     };
     let stored_stripped: Option<String> =
-        pidash_db::app_pages::strip::sync_description_stripped(Some(stored_html.as_str()));
+        opendash_db::app_pages::strip::sync_description_stripped(Some(stored_html.as_str()));
     let page_id = uuid::Uuid::new_v4();
     // `auto_now_add` / `auto_now` are two Python `now()` calls (the
     // response usually shows `created_at != updated_at` microseconds
@@ -4492,7 +4495,7 @@ pub async fn page_create(
     };
     // Same transaction, SeaORM through `TxConn` (a SeaORM transaction
     // cannot adopt an sqlx one and vice versa — see orm-migration §3.5).
-    let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+    let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
     let stored_view = valid.view_props.clone().unwrap_or_else(default_view_props);
     let stored_logo = valid
         .logo_props
@@ -4531,7 +4534,7 @@ pub async fn page_create(
     .await;
     if let Err(error) = inserted {
         let _ = tx.rollback().await;
-        return db_write_denial(&pidash_db::orm_tx::into_sqlx(error));
+        return db_write_denial(&opendash_db::orm_tx::into_sqlx(error));
     }
     let bridge_now = chrono::Utc::now();
     let bridge = project_pages::Entity::insert(project_pages::ActiveModel {
@@ -4584,7 +4587,7 @@ pub async fn page_create(
     // `as_str` projection is exact.
     enqueue_best_effort(
         pool,
-        &pidash_jobs::app_pages::page_transaction_create_job(
+        &opendash_jobs::app_pages::page_transaction_create_job(
             &page_id.to_string(),
             body.get("description_html").and_then(Value::as_str),
         ),
@@ -4731,7 +4734,7 @@ async fn check_parent(
     parent_id: &uuid::Uuid,
     page_id: Option<uuid::Uuid>,
 ) -> Result<(), Denial> {
-    use pidash_services::v1_work_items::queries_search::ValidateParentError;
+    use opendash_services::v1_work_items::queries_search::ValidateParentError;
     let reject = |error: ValidateParentError| {
         Denial::BadError(
             match error {
@@ -4934,7 +4937,7 @@ pub async fn page_partial_update(
         .clone()
         .unwrap_or(page.description_html);
     let final_stripped: Option<String> =
-        pidash_db::app_pages::strip::sync_description_stripped(Some(final_html.as_str()));
+        opendash_db::app_pages::strip::sync_description_stripped(Some(final_html.as_str()));
     // The old dynamic `UPDATE pages SET <provided columns>,
     // updated_at = now(), updated_by_id = ?` — only provided columns
     // move (`update()` restricted to validated data); an `ActiveModel`
@@ -4978,7 +4981,7 @@ pub async fn page_partial_update(
         patch.description_html = Set(final_html.clone());
     }
     if let Err(error) = pages::Entity::update(patch).exec(&orm(pool)).await {
-        return db_write_denial(&pidash_db::orm_tx::into_sqlx(error));
+        return db_write_denial(&opendash_db::orm_tx::into_sqlx(error));
     }
     // The conditional `page_transaction` (`:187-192`): only when the RAW
     // `description_html` is truthy, with the pre-save snapshot as old and
@@ -5029,11 +5032,11 @@ pub async fn page_partial_update(
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(page_id: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(page_id: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("page".to_owned()),
@@ -5167,7 +5170,7 @@ pub async fn page_destroy(
     let sweep = soft_delete_message(&page_id);
     enqueue_best_effort(
         pool,
-        &pidash_jobs::queue::NewJob::new(
+        &opendash_jobs::queue::NewJob::new(
             sweep.task.clone(),
             Value::Array(sweep.args.clone()),
             Value::Object(sweep.kwargs.clone()),
@@ -5477,7 +5480,7 @@ pub async fn page_move(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::app_pages::shape::{
+    use opendash_services::app_pages::shape::{
         DECODE_FAILED_MESSAGE, HTML_SANITIZE_FAILED_MESSAGE, HTML_TOO_LARGE_MESSAGE,
         INVALID_BINARY_PREFIX,
     };
@@ -5488,7 +5491,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,
@@ -5922,7 +5925,7 @@ mod tests {
         assert_eq!(int_job.task, job.task);
         // The version publish input is the `:552` dump.
         assert_eq!(
-            pidash_jobs::app_pages::existing_instance_json(Some("<p>old</p>")),
+            opendash_jobs::app_pages::existing_instance_json(Some("<p>old</p>")),
             r#"{"description_html": "<p>old</p>"}"#
         );
     }
@@ -6001,7 +6004,7 @@ mod tests {
     /// `base.py:59-72`), modulo Django `%s` vs sqlx `$n` placeholders.
     #[test]
     fn state_cte_matches_f30_08_verbatim() {
-        let verbatim = pidash_services::app_pages::queries::archive_cte_sql().replace("%s", "{}");
+        let verbatim = opendash_services::app_pages::queries::archive_cte_sql().replace("%s", "{}");
         let executable = STATE_CTE_SQL.replace("$1", "{}").replace("$2", "{}");
         let squeeze = |sql: &str| sql.split_whitespace().collect::<Vec<_>>().join(" ");
         assert_eq!(squeeze(&executable), squeeze(&verbatim));
@@ -6475,12 +6478,13 @@ mod tests {
             .expect("source")
             .contains("base.py:187-192")));
         // Create: unconditional; absent HTML defaults, present passes raw.
-        let job = pidash_jobs::app_pages::page_transaction_create_job("new-id", None);
+        let job = opendash_jobs::app_pages::page_transaction_create_job("new-id", None);
         assert_eq!(
             job.kwargs["new_description_html"],
             serde_json::json!("<p></p>")
         );
-        let job = pidash_jobs::app_pages::page_transaction_create_job("new-id", Some("<p>Hi</p>"));
+        let job =
+            opendash_jobs::app_pages::page_transaction_create_job("new-id", Some("<p>Hi</p>"));
         assert_eq!(
             job.kwargs["new_description_html"],
             serde_json::json!("<p>Hi</p>")
@@ -6872,7 +6876,7 @@ mod read_tests {
     /// `labels` (`serializers/page.py:27-31,38-58`).
     #[test]
     fn list_row_order_matches_serializer_fields() {
-        use pidash_services::app_pages::shape::PAGE_SERIALIZER_FIELDS;
+        use opendash_services::app_pages::shape::PAGE_SERIALIZER_FIELDS;
         let expected: Vec<&str> = PAGE_SERIALIZER_FIELDS
             .iter()
             .filter(|field| **field != "labels")
@@ -6885,8 +6889,8 @@ mod read_tests {
     /// read-only `description_json` snapshot (main `page.py:138,141`).
     #[test]
     fn detail_row_order_extends_list() {
-        use pidash_services::app_pages::shape::page_detail_fields;
-        use pidash_services::app_pages::shape::PAGE_SERIALIZER_FIELDS;
+        use opendash_services::app_pages::shape::page_detail_fields;
+        use opendash_services::app_pages::shape::PAGE_SERIALIZER_FIELDS;
         let mut expected = LIST_ROW_ORDER.to_vec();
         expected.push("description_html");
         expected.push("description_json");
@@ -6907,7 +6911,7 @@ mod read_tests {
     #[test]
     fn summary_keys_match_queries_layer() {
         assert_eq!(
-            pidash_services::app_pages::queries::SUMMARY_RESPONSE_KEYS,
+            opendash_services::app_pages::queries::SUMMARY_RESPONSE_KEYS,
             &["public_pages", "private_pages", "archived_pages"]
         );
     }

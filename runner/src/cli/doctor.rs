@@ -25,7 +25,7 @@ pub struct Args {
 // (PDASHOSS01-158) because the IPC `Response::Doctor` variant carries a
 // `Report`. Re-exported here so `cli::doctor::{Report, Check}` call sites are
 // unchanged.
-pub use pidash_ipc::dto::{Check, Report};
+pub use opendash_ipc::dto::{Check, Report};
 
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     // Agent auth depends on the environment the agent is spawned from, which

@@ -2,7 +2,7 @@
 //!
 //! The non-HTTP half of `assistant/views/llm_config.py:41-78` (the
 //! `UserLLMConfigEndpoint` GET/PUT/DELETE), moved out of
-//! `pidash_api::assistant::llm_config` so the cloud overlay's config
+//! `opendash_api::assistant::llm_config` so the cloud overlay's config
 //! twin (`rust-cloud/.../assistant/config.rs`, which copied the row
 //! read, the partial-update merge, the SSRF gate and the encrypt+save)
 //! calls it instead.
@@ -16,7 +16,7 @@
 //! and the SSRF resolver arrive injected (the caller owns network
 //! handles), and validation stays with the HTTP shell —
 //! `put_config` takes the already-validated [`ValidatedPut`] that
-//! `pidash_api::assistant::llm_config::validate_put` returns. (That
+//! `opendash_api::assistant::llm_config::validate_put` returns. (That
 //! function moves here once OVL-04's compat crate lands: its field
 //! mechanics are OVL-04's named unit.)
 
@@ -24,7 +24,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::assistant::models::user_llm_config;
+use opendash_db::assistant::models::user_llm_config;
 
 use crate::assistant::crypto::{self, CryptoConfig, CryptoError, KmsTransport};
 use crate::assistant::ssrf::{self, HostResolver};
@@ -123,11 +123,11 @@ pub async fn fetch_llm_config_full_conn(
     user_id: Uuid,
 ) -> Result<Option<LlmConfigFullRow>, sqlx::Error> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let row = pidash_db::entity::assistant_user_llm_config::Entity::find()
-        .filter(pidash_db::entity::assistant_user_llm_config::Column::UserId.eq(user_id))
+    let row = opendash_db::entity::assistant_user_llm_config::Entity::find()
+        .filter(opendash_db::entity::assistant_user_llm_config::Column::UserId.eq(user_id))
         .one(db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(row.map(|row| LlmConfigFullRow {
         id: row.id,
         user_id: row.user_id,
@@ -200,7 +200,7 @@ where
 /// [`fetch_llm_config_full`], projected to the narrow row the HTTP
 /// shell renders.
 pub async fn get_config(pool: &PgPool, user_id: Uuid) -> Result<Option<LlmConfigRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(fetch_llm_config_full_conn(&db, user_id)
         .await?
         .map(|full| LlmConfigRow {
@@ -255,7 +255,7 @@ pub async fn put_config(
         .unwrap_or_else(|| user_llm_config::DEFAULT_PROVIDER_KIND.as_str().to_owned());
     let model_name = validated.model_name.or(stored_model).unwrap_or_default();
     domain::save_llm_config(
-        &pidash_db::pool::sea_orm_connection(deps.pool),
+        &opendash_db::pool::sea_orm_connection(deps.pool),
         &domain::LlmConfigSave {
             user_id,
             provider_kind: &provider_kind,
@@ -278,7 +278,7 @@ pub async fn put_config(
 
 /// `DELETE users/me/ai-assistant/config/` (`llm_config.py:76-78`).
 pub async fn delete_config(pool: &PgPool, user_id: Uuid) -> Result<(), sqlx::Error> {
-    domain::delete_llm_config(&pidash_db::pool::sea_orm_connection(pool), user_id).await
+    domain::delete_llm_config(&opendash_db::pool::sea_orm_connection(pool), user_id).await
 }
 
 #[cfg(test)]
@@ -286,9 +286,10 @@ mod tests_assistant_orm {
     #[test]
     fn fetch_config_seaorm_shape_pins_user_filter() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryTrait};
-        let sql = pidash_db::entity::assistant_user_llm_config::Entity::find()
+        let sql = opendash_db::entity::assistant_user_llm_config::Entity::find()
             .filter(
-                pidash_db::entity::assistant_user_llm_config::Column::UserId.eq(uuid::Uuid::nil()),
+                opendash_db::entity::assistant_user_llm_config::Column::UserId
+                    .eq(uuid::Uuid::nil()),
             )
             .build(sea_orm::DbBackend::Postgres)
             .to_string();

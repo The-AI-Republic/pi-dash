@@ -18,13 +18,13 @@
 //! A task-level failure parks the row (`Fail`); broker-forward retries
 //! stay the worker's business, not the handler's.
 
-use pidash_db::tasks_cleanup::cutoff_for;
-use pidash_db::{Pools, RequestContext};
-use pidash_services::tasks_cleanup::{
+use opendash_db::tasks_cleanup::cutoff_for;
+use opendash_db::{Pools, RequestContext};
+use opendash_services::tasks_cleanup::{
     hard_delete as run_hard_delete, parse_soft_delete_call,
     soft_delete_related_objects as run_soft_delete, DeletionError, SoftDeleteOutcome,
 };
-use pidash_types::WorkspaceId;
+use opendash_types::WorkspaceId;
 
 use crate::worker::{Handler, Registry, Verdict};
 

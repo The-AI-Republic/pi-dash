@@ -20,7 +20,7 @@
 //! Oracle: `contract-tests/app_analytics/test_exporter.py` (PIDASHCONV-93).
 //!
 //! Layering: the query builders live in
-//! `pidash_services::app_analytics::queries` (provider gate, fallback
+//! `opendash_services::app_analytics::queries` (provider gate, fallback
 //! select, list select) and the gate matrix in [`super::gates`]; row
 //! fetching (the `WorkspaceMember.exists()` check, the workspace lookup,
 //! the history page) stays here, per the gates module's split. Datetime
@@ -71,8 +71,8 @@ use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
 use super::gates::{FORBIDDEN_BODY, NOT_FOUND_BODY};
-use pidash_compat::response::json_response;
-use pidash_db::entity::{project_members, projects, users, workspace_members, workspaces};
+use opendash_compat::response::json_response;
+use opendash_db::entity::{project_members, projects, users, workspace_members, workspaces};
 use sea_orm::{
     sea_query::{Alias, Asterisk},
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, JoinType, QueryFilter,
@@ -84,14 +84,14 @@ pub const UNAUTHENTICATED_BODY: &str = super::gates::ANON_BODY;
 /// `BasePaginator.paginate` without `per_page` + `cursor`
 /// (`exporter/base.py:81-84`).
 pub const PAGINATION_REQUIRED_BODY: &str =
-    pidash_services::app_analytics::queries::EXPORTER_PAGINATION_REQUIRED_BODY;
+    opendash_services::app_analytics::queries::EXPORTER_PAGINATION_REQUIRED_BODY;
 /// POST-accepted message (`exporter/base.py:57-60`).
-const ACCEPTED_MESSAGE: &str = pidash_services::app_analytics::queries::EXPORT_ACCEPTED_MESSAGE;
+const ACCEPTED_MESSAGE: &str = opendash_services::app_analytics::queries::EXPORT_ACCEPTED_MESSAGE;
 /// Row type written and filtered on (`exporter/base.py:46`).
-const EXPORT_TYPE: &str = pidash_services::app_analytics::queries::EXPORTER_DEFAULT_TYPE;
+const EXPORT_TYPE: &str = opendash_services::app_analytics::queries::EXPORTER_DEFAULT_TYPE;
 /// Default list ordering (`exporter/base.py:75` paginate default, the
 /// model `Meta.ordering` per FX-A-MOD-02).
-const DEFAULT_ORDER: &str = pidash_services::app_analytics::queries::EXPORTER_DEFAULT_ORDER;
+const DEFAULT_ORDER: &str = opendash_services::app_analytics::queries::EXPORTER_DEFAULT_ORDER;
 
 /// Register the export-issues GET + POST. Nothing else: sibling paths and
 /// sibling methods stay unmatched and proxy to Django.
@@ -193,7 +193,7 @@ async fn allow_workspace(
     slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<(), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Option<i16>> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Role)
@@ -218,7 +218,7 @@ async fn allow_workspace(
 
 /// `Workspace.objects.get(slug=slug)` → 404 `ObjectDoesNotExist` branch.
 async fn workspace_by_slug(pool: &sqlx::PgPool, slug: &str) -> Result<uuid::Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -410,7 +410,7 @@ fn exporter_total_count_stmt(slug: &str) -> sea_orm::sea_query::SelectStatement 
             Func::count::<SimpleExpr>(Expr::col(Asterisk).into()),
             Alias::new("count"),
         )
-        .from_as(pidash_db::entity::exporters::Entity, Alias::new("e"))
+        .from_as(opendash_db::entity::exporters::Entity, Alias::new("e"))
         .and_where(col("e", "workspace_id").in_subquery(sub))
         .and_where(col("e", "type").eq(EXPORT_TYPE))
         .and_where(col("e", "deleted_at").is_null())
@@ -419,7 +419,7 @@ fn exporter_total_count_stmt(slug: &str) -> sea_orm::sea_query::SelectStatement 
 
 async fn exporter_total_count(pool: &sqlx::PgPool, slug: &str) -> Result<i64, Denial> {
     let stmt = exporter_total_count_stmt(slug);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&stmt))
         .await
@@ -498,7 +498,7 @@ fn exporter_page_stmt(
         )
         .expr_as(col("u", "is_bot"), Alias::new("user_is_bot"))
         .expr_as(col("u", "display_name"), Alias::new("user_display_name"))
-        .from_as(pidash_db::entity::exporters::Entity, Alias::new("e"))
+        .from_as(opendash_db::entity::exporters::Entity, Alias::new("e"))
         .join_as(
             JoinType::LeftJoin,
             users::Entity,
@@ -522,7 +522,7 @@ async fn fetch_exporter_page(
     limit: i64,
 ) -> Result<Vec<ExportRow>, Denial> {
     let stmt = exporter_page_stmt(slug, order, offset, limit);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&stmt))
         .await
@@ -704,7 +704,7 @@ async fn create_inner(
     body: &Value,
     resolved: &crate::license::Actor,
 ) -> Result<Response, Denial> {
-    use pidash_services::app_analytics::queries::{provider_not_found_body, EXPORT_PROVIDERS};
+    use opendash_services::app_analytics::queries::{provider_not_found_body, EXPORT_PROVIDERS};
     let pool = pool_of(state)?.clone();
     // Decorator before body, like GET.
     allow_workspace(&pool, slug, &resolved.id).await?;
@@ -755,8 +755,8 @@ async fn create_inner(
     // `updated_by` stays null; `status` defaults to `queued`.
     {
         use sea_orm::{ActiveModelTrait, ActiveValue, Set};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
-        let active = pidash_db::entity::exporters::ActiveModel {
+        let db = opendash_db::pool::sea_orm_connection(&pool);
+        let active = opendash_db::entity::exporters::ActiveModel {
             id: Set(row_id),
             created_at: Set(chrono::DateTime::<chrono::FixedOffset>::from(now)),
             updated_at: Set(chrono::DateTime::<chrono::FixedOffset>::from(now)),
@@ -799,8 +799,8 @@ async fn create_inner(
     kwargs.insert("token_id".to_owned(), Value::String(token));
     kwargs.insert("multiple".to_owned(), Value::Bool(multiple));
     kwargs.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    let message = pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_export::ISSUE_EXPORT_TASK,
+    let message = opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_export::ISSUE_EXPORT_TASK,
         Vec::new(),
         kwargs,
     );
@@ -859,7 +859,7 @@ async fn exporter_project_fallback(
     user_id: &uuid::Uuid,
 ) -> Result<Vec<String>, Denial> {
     let stmt = exporter_project_fallback_stmt(slug, user_id);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&stmt))
         .await
@@ -876,8 +876,8 @@ async fn exporter_project_fallback(
 /// Best-effort deferred publish (the D-02 intake precedent): without the
 /// queue the 200 still stands.
 async fn enqueue_best_effort(pool: &sqlx::PgPool, task: &str, args: Value, kwargs: Value) {
-    let job = pidash_jobs::queue::NewJob::new(task.to_owned(), args, kwargs);
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    let job = opendash_jobs::queue::NewJob::new(task.to_owned(), args, kwargs);
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }

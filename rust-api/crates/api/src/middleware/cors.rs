@@ -93,7 +93,7 @@ impl CorsConfig {
     /// Build from the F-03 `Settings` overlay. The allow-all flag is read
     /// from settings (which F-03 derives as `origins.is_empty()`, like
     /// `common.py`) rather than recomputed.
-    pub fn from_settings(settings: &pidash_db::config::Settings) -> Self {
+    pub fn from_settings(settings: &opendash_db::config::Settings) -> Self {
         let mut config = Self::deployment(settings.cors_allowed_origins.clone());
         config.allow_all_origins = settings.cors_allow_all_origins;
         config

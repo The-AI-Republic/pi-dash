@@ -104,7 +104,7 @@
 //! * `Session` — D-16 owns (`db/models/session.py:17-30`).
 //! * `CLIDeviceCode` (`api.py:63-94`) — D-22 owns.
 //! * `APIActivityLog` (`api.py:97-122`) — written by bgtasks only (D-08/D-09).
-//! * `Sticky` — reuse `pidash_db::v1_assets::model::sticky::Sticky`
+//! * `Sticky` — reuse `opendash_db::v1_assets::model::sticky::Sticky`
 //!   (D-21, merged), the single source of truth; not re-ported here.
 //! * `ChangePassword`/`ResetPasswordSerializer` (`app/serializers/user.py:173-199`)
 //!   have no view usage — excluded per F-W24-04, noted in TRACE.md.

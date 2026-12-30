@@ -26,11 +26,11 @@
 //! `issue_activity_to_representation` (PIDASHCONV-642, merged).
 //!
 //! Layering: SQL builders live in
-//! [`pidash_services::app_workspace::queries_profile`] (QRY-C,
+//! [`opendash_services::app_workspace::queries_profile`] (QRY-C,
 //! PIDASHCONV-610); gates in [`super::gates`] (PIDASHCONV-613) over the
 //! F-06 kernel; the issues pipeline composes the shared kernels —
-//! `pidash_db::{filter, filterset, issue_filters}`, the D-26
-//! `crate::app_issues` list helpers, `pidash_services::app_issues`
+//! `opendash_db::{filter, filterset, issue_filters}`, the D-26
+//! `crate::app_issues` list helpers, `opendash_services::app_issues`
 //! ordering/params/shape, and `crate::paginator`. Endpoint-specific SQL
 //! (scope preamble, join selection, annotation/group glue) lives here
 //! because it names this endpoint's scope; the merged helpers are
@@ -113,26 +113,26 @@ use crate::app_issues::{
 };
 use crate::app_workspace::gates;
 use crate::state::AppState;
-use pidash_compat::response::json_response;
-use pidash_db::entity::{
+use opendash_compat::response::json_response;
+use opendash_db::entity::{
     cycle_issues, cycles, file_assets, intake_issues, issue_activities, issue_assignees,
     issue_labels, issues, labels, modules, project_members, projects, states, users,
     workspace_members, workspaces,
 };
-use pidash_db::issue_filters::FilterValue;
-use pidash_services::app_issues::params::{ListParams, ParseOptions};
-use pidash_services::app_issues::shape::{envelope, on_results_fields};
-use pidash_services::app_issues::{
+use opendash_db::issue_filters::FilterValue;
+use opendash_services::app_issues::params::{ListParams, ParseOptions};
+use opendash_services::app_issues::shape::{envelope, on_results_fields};
+use opendash_services::app_issues::{
     app_issue_flat_to_representation, issue_activity_to_representation, AppIssueFlatRow,
     IssueActivityRow,
 };
-use pidash_services::app_project::ser_member::{
+use opendash_services::app_project::ser_member::{
     project_lite_to_representation, resolve_project_cover_image_url, resolve_workspace_logo_url,
     workspace_lite_to_representation, ProjectLiteRow, WorkspaceLiteRow,
 };
-use pidash_services::app_project::ser_shared::{user_lite_to_representation, UserLiteRow};
-use pidash_services::app_workspace::models_user::user as user_model;
-use pidash_services::app_workspace::queries_profile as qp;
+use opendash_services::app_project::ser_shared::{user_lite_to_representation, UserLiteRow};
+use opendash_services::app_workspace::models_user::user as user_model;
+use opendash_services::app_workspace::queries_profile as qp;
 use sea_orm::sea_query::extension::postgres::PgExpr;
 use sea_orm::sea_query::{
     Alias, Asterisk, BinOper, CaseStatement, Condition, Expr, ExprTrait, Func, IntoIden, JoinType,
@@ -209,7 +209,7 @@ pub(crate) async fn p_fetch_rows(
     struct JsonRow {
         __row: String,
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = p_query_built::<JsonRow>(&db, &wrapper).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
@@ -228,7 +228,7 @@ struct PCountRow {
 
 /// A single `n` count.
 pub(crate) async fn p_fetch_n(pool: &sqlx::PgPool, stmt: &SelectStatement) -> Result<i64, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = p_query_built::<PCountRow>(&db, stmt).await?;
     rows.into_iter()
         .next()
@@ -370,7 +370,7 @@ async fn actor_timezone(
     pool: &sqlx::PgPool,
     user_id: &uuid::Uuid,
 ) -> Result<chrono_tz::Tz, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let name = crate::app_issues::access::user_timezone(&db, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?
@@ -386,7 +386,7 @@ async fn fetch_workspace_role(
     slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<Option<i16>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     crate::app_issues::access::workspace_role(&db, slug, *user_id)
         .await
         .map_err(|_| Denial::ServerError)
@@ -405,8 +405,8 @@ async fn check_class_gate(
     slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<Option<Response>, Denial> {
-    use pidash_auth::permissions::workspace::WorkspaceFacts;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+    use opendash_auth::permissions::workspace::WorkspaceFacts;
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
     let deny = || {
         Response::builder()
             .status(StatusCode::FORBIDDEN)
@@ -416,7 +416,7 @@ async fn check_class_gate(
     };
     let role = fetch_workspace_role(pool, slug, user_id).await?;
     let facts = WorkspaceFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         has_admin_or_member_role: role
             .map(|role| i32::from(role) == ROLE_ADMIN || i32::from(role) == ROLE_MEMBER)
@@ -641,7 +641,7 @@ async fn user_profile(
     let pool = pool_of(&state)?;
     let viewer = actor_user_id(extension)?;
     // `User.objects.get(pk=user_id)` (`:283`): miss → 404.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let profile_row: Option<users::Model> = users::Entity::find_by_id(user_id)
         .one(&db)
         .await
@@ -779,23 +779,23 @@ fn profile_module_ids() -> SimpleExpr {
     let mut stmt = SeaQuery::select();
     stmt.expr(profile_id_array(p_col(
         "mi",
-        pidash_db::entity::module_issues::Column::ModuleId,
+        opendash_db::entity::module_issues::Column::ModuleId,
     )))
-    .from_as(pidash_db::entity::module_issues::Entity, p_a("mi"))
+    .from_as(opendash_db::entity::module_issues::Entity, p_a("mi"))
     .join_as(
         JoinType::InnerJoin,
         modules::Entity,
         p_a("m"),
         p_col("m", modules::Column::Id).equals((
             p_a("mi"),
-            pidash_db::entity::module_issues::Column::ModuleId,
+            opendash_db::entity::module_issues::Column::ModuleId,
         )),
     )
     .and_where(
-        p_col("mi", pidash_db::entity::module_issues::Column::IssueId)
+        p_col("mi", opendash_db::entity::module_issues::Column::IssueId)
             .equals((p_a("issue"), issues::Column::Id)),
     )
-    .and_where(p_col("mi", pidash_db::entity::module_issues::Column::DeletedAt).is_null())
+    .and_where(p_col("mi", opendash_db::entity::module_issues::Column::DeletedAt).is_null())
     .and_where(p_col("m", modules::Column::ArchivedAt).is_null());
     p_sub(stmt)
 }
@@ -908,7 +908,7 @@ fn p_group_member(stmt: &mut SelectStatement, group_by: &str) {
             stmt.expr_as(
                 p_col(
                     "issue_module",
-                    pidash_db::entity::module_issues::Column::ModuleId,
+                    opendash_db::entity::module_issues::Column::ModuleId,
                 ),
                 p_a("issue_module__module_id"),
             );
@@ -973,7 +973,7 @@ fn legacy_referenced_aliases(query: &QueryMap) -> std::collections::BTreeSet<&'s
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let Ok(legacy) = pidash_db::issue_filters::issue_filters_get(&flat, "", today) else {
+    let Ok(legacy) = opendash_db::issue_filters::issue_filters_get(&flat, "", today) else {
         return std::collections::BTreeSet::new();
     };
     let mut out = std::collections::BTreeSet::new();
@@ -1086,7 +1086,7 @@ fn group_expression(field: &str) -> Result<SimpleExpr, Denial> {
         }
         "issue_module__module_id" => Expr::col((
             p_a("issue_module"),
-            pidash_db::entity::module_issues::Column::ModuleId,
+            opendash_db::entity::module_issues::Column::ModuleId,
         ))
         .into(),
         "state_id" => p_issue(issues::Column::StateId).into(),
@@ -1158,10 +1158,13 @@ fn profile_id_exists(user_id: uuid::Uuid, slug: &str) -> SimpleExpr {
     )
     .join_as(
         JoinType::LeftJoin,
-        pidash_db::entity::issue_subscribers::Entity,
+        opendash_db::entity::issue_subscribers::Entity,
         p_a("sub"),
-        p_col("sub", pidash_db::entity::issue_subscribers::Column::IssueId)
-            .equals((p_a("i2"), issues::Column::Id)),
+        p_col(
+            "sub",
+            opendash_db::entity::issue_subscribers::Column::IssueId,
+        )
+        .equals((p_a("i2"), issues::Column::Id)),
     )
     .and_where(p_col("i2", issues::Column::Id).equals((p_a("issue"), issues::Column::Id)))
     .and_where(
@@ -1171,7 +1174,7 @@ fn profile_id_exists(user_id: uuid::Uuid, slug: &str) -> SimpleExpr {
             .add(
                 p_col(
                     "sub",
-                    pidash_db::entity::issue_subscribers::Column::SubscriberId,
+                    opendash_db::entity::issue_subscribers::Column::SubscriberId,
                 )
                 .eq(user_id),
             )
@@ -1195,14 +1198,14 @@ fn profile_id_exists(user_id: uuid::Uuid, slug: &str) -> SimpleExpr {
 fn p_rich_condition(
     query: &QueryMap,
     tz: &chrono_tz::Tz,
-) -> Result<Option<pidash_db::filterset::CompiledTree>, Denial> {
-    use pidash_db::filter::FilterTree;
+) -> Result<Option<opendash_db::filterset::CompiledTree>, Denial> {
+    use opendash_db::filter::FilterTree;
     let raw = query_last(query, "filters").unwrap_or_default();
     if raw.is_empty() {
         return Ok(None);
     }
     match FilterTree::parse_param_opt(&raw).map_err(crate::app_issues::filter_denial)? {
-        Some(tree) => pidash_db::filterset::compile_tree(&tree, tz)
+        Some(tree) => opendash_db::filterset::compile_tree(&tree, tz)
             .map(Some)
             .map_err(crate::app_issues::filter_denial),
         None => Ok(None),
@@ -1225,7 +1228,7 @@ fn p_legacy_condition(
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut cond = Condition::all();
     let mut any = false;
@@ -1446,22 +1449,22 @@ fn p_add_relation_join(
         "module_issues" => {
             stmt.join_as(
                 kind,
-                pidash_db::entity::module_issues::Entity,
+                opendash_db::entity::module_issues::Entity,
                 p_a(alias),
                 on(p_col(
                     alias,
-                    pidash_db::entity::module_issues::Column::IssueId,
+                    opendash_db::entity::module_issues::Column::IssueId,
                 )),
             );
         }
         "issue_mentions" => {
             stmt.join_as(
                 kind,
-                pidash_db::entity::issue_mentions::Entity,
+                opendash_db::entity::issue_mentions::Entity,
                 p_a(alias),
                 on(p_col(
                     alias,
-                    pidash_db::entity::issue_mentions::Column::IssueId,
+                    opendash_db::entity::issue_mentions::Column::IssueId,
                 )),
             );
         }
@@ -1476,11 +1479,11 @@ fn p_add_relation_join(
         "issue_subscribers" => {
             stmt.join_as(
                 kind,
-                pidash_db::entity::issue_subscribers::Entity,
+                opendash_db::entity::issue_subscribers::Entity,
                 p_a(alias),
                 on(p_col(
                     alias,
-                    pidash_db::entity::issue_subscribers::Column::IssueId,
+                    opendash_db::entity::issue_subscribers::Column::IssueId,
                 )),
             );
         }
@@ -1739,7 +1742,7 @@ async fn profile_group_total_pairs(
     group_by: &str,
 ) -> Result<Vec<(String, i64)>, Denial> {
     let stmt = profile_group_totals(filtered, group_by)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(p_query_built::<PTotalRow>(&db, &stmt)
         .await?
         .into_iter()
@@ -1755,7 +1758,7 @@ async fn profile_sub_total_pairs(
     sub_group_by: &str,
 ) -> Result<Vec<(String, String, i64)>, Denial> {
     let stmt = profile_sub_totals(filtered, group_by, sub_group_by)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(p_query_built::<PSubTotalRow>(&db, &stmt)
         .await?
         .into_iter()
@@ -1993,7 +1996,7 @@ async fn profile_group_values_for(
     filtered: &ProfileSet,
 ) -> Result<Vec<String>, Denial> {
     use sea_orm::QueryOrder;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut out: Vec<String> = match field {
         "state_id" => states::Entity::find()
             .select_only()
@@ -2158,18 +2161,18 @@ fn s_isnull_column_i(path: &str) -> Option<Expr> {
         "issue_cycle__cycle_id" => p_col("issue_cycle", cycle_issues::Column::CycleId),
         "issue_module__module_id" => p_col(
             "issue_module",
-            pidash_db::entity::module_issues::Column::ModuleId,
+            opendash_db::entity::module_issues::Column::ModuleId,
         ),
         "label_issue__deleted_at" => p_col("label_issue", issue_labels::Column::DeletedAt),
         "issue_assignee__deleted_at" => p_col("ia", issue_assignees::Column::DeletedAt),
         "issue_cycle__deleted_at" => p_col("issue_cycle", cycle_issues::Column::DeletedAt),
         "issue_module__deleted_at" => p_col(
             "issue_module",
-            pidash_db::entity::module_issues::Column::DeletedAt,
+            opendash_db::entity::module_issues::Column::DeletedAt,
         ),
         "issue_subscribers__deleted_at" => p_col(
             "issue_subscribers",
-            pidash_db::entity::issue_subscribers::Column::DeletedAt,
+            opendash_db::entity::issue_subscribers::Column::DeletedAt,
         ),
         "target_date" => p_col("i", issues::Column::TargetDate),
         "start_date" => p_col("i", issues::Column::StartDate),
@@ -2185,18 +2188,18 @@ fn s_uuid_in_column_i(name: &str) -> Option<Expr> {
         "assignees__in" => p_col("ia", issue_assignees::Column::AssigneeId),
         "issue_mention__mention__id__in" => p_col(
             "issue_mention",
-            pidash_db::entity::issue_mentions::Column::MentionId,
+            opendash_db::entity::issue_mentions::Column::MentionId,
         ),
         "created_by__in" => p_col("i", issues::Column::CreatedById),
         "project__in" => p_col("i", issues::Column::ProjectId),
         "issue_cycle__cycle_id__in" => p_col("issue_cycle", cycle_issues::Column::CycleId),
         "issue_module__module_id__in" => p_col(
             "issue_module",
-            pidash_db::entity::module_issues::Column::ModuleId,
+            opendash_db::entity::module_issues::Column::ModuleId,
         ),
         "issue_subscribers__subscriber_id__in" => p_col(
             "issue_subscribers",
-            pidash_db::entity::issue_subscribers::Column::SubscriberId,
+            opendash_db::entity::issue_subscribers::Column::SubscriberId,
         ),
         _ => return None,
     })
@@ -2335,7 +2338,7 @@ fn s_legacy_expr_i(name: &str, value: &FilterValue) -> Result<SimpleExpr, Denial
 /// The priority `CASE` over the `i` alias (`urgent=0 .. none=4`, else 5).
 fn s_priority_case_i() -> SimpleExpr {
     let mut case = CaseStatement::new();
-    for (index, priority) in pidash_services::app_issues::ordering::PRIORITY_ORDER
+    for (index, priority) in opendash_services::app_issues::ordering::PRIORITY_ORDER
         .iter()
         .enumerate()
     {
@@ -2417,33 +2420,33 @@ fn p_add_stats_leg(stmt: &mut SelectStatement, table: &str, alias: &'static str,
         "module_issues" => {
             stmt.join_as(
                 kind,
-                pidash_db::entity::module_issues::Entity,
+                opendash_db::entity::module_issues::Entity,
                 p_a(alias),
                 on(p_col(
                     alias,
-                    pidash_db::entity::module_issues::Column::IssueId,
+                    opendash_db::entity::module_issues::Column::IssueId,
                 )),
             );
         }
         "issue_mentions" => {
             stmt.join_as(
                 kind,
-                pidash_db::entity::issue_mentions::Entity,
+                opendash_db::entity::issue_mentions::Entity,
                 p_a(alias),
                 on(p_col(
                     alias,
-                    pidash_db::entity::issue_mentions::Column::IssueId,
+                    opendash_db::entity::issue_mentions::Column::IssueId,
                 )),
             );
         }
         "issue_subscribers" => {
             stmt.join_as(
                 kind,
-                pidash_db::entity::issue_subscribers::Entity,
+                opendash_db::entity::issue_subscribers::Entity,
                 p_a(alias),
                 on(p_col(
                     alias,
-                    pidash_db::entity::issue_subscribers::Column::IssueId,
+                    opendash_db::entity::issue_subscribers::Column::IssueId,
                 )),
             );
         }
@@ -2510,13 +2513,13 @@ fn subscriber_legacy_expr(name: &str, value: &FilterValue) -> Result<SimpleExpr,
         return Ok(if flag {
             p_col(
                 "sub",
-                pidash_db::entity::issue_subscribers::Column::CreatedById,
+                opendash_db::entity::issue_subscribers::Column::CreatedById,
             )
             .is_null()
         } else {
             p_col(
                 "sub",
-                pidash_db::entity::issue_subscribers::Column::CreatedById,
+                opendash_db::entity::issue_subscribers::Column::CreatedById,
             )
             .is_not_null()
         });
@@ -2526,11 +2529,11 @@ fn subscriber_legacy_expr(name: &str, value: &FilterValue) -> Result<SimpleExpr,
             let column = match name {
                 "created_by__in" => p_col(
                     "sub",
-                    pidash_db::entity::issue_subscribers::Column::CreatedById,
+                    opendash_db::entity::issue_subscribers::Column::CreatedById,
                 ),
                 "project__in" => p_col(
                     "sub",
-                    pidash_db::entity::issue_subscribers::Column::ProjectId,
+                    opendash_db::entity::issue_subscribers::Column::ProjectId,
                 ),
                 _ => return Err(Denial::ServerError),
             };
@@ -2545,8 +2548,8 @@ fn subscriber_legacy_expr(name: &str, value: &FilterValue) -> Result<SimpleExpr,
                 return Err(Denial::ServerError);
             };
             let column = match term {
-                "created_at__date" => pidash_db::entity::issue_subscribers::Column::CreatedAt,
-                "updated_at__date" => pidash_db::entity::issue_subscribers::Column::UpdatedAt,
+                "created_at__date" => opendash_db::entity::issue_subscribers::Column::CreatedAt,
+                "updated_at__date" => opendash_db::entity::issue_subscribers::Column::UpdatedAt,
                 _ => return Err(Denial::ServerError),
             };
             match operator {
@@ -2576,8 +2579,8 @@ fn subscriber_legacy_expr(name: &str, value: &FilterValue) -> Result<SimpleExpr,
                 return Err(Denial::ServerError);
             };
             let column = match term {
-                "created_at__date" => pidash_db::entity::issue_subscribers::Column::CreatedAt,
-                "updated_at__date" => pidash_db::entity::issue_subscribers::Column::UpdatedAt,
+                "created_at__date" => opendash_db::entity::issue_subscribers::Column::CreatedAt,
+                "updated_at__date" => opendash_db::entity::issue_subscribers::Column::UpdatedAt,
                 _ => return Err(Denial::ServerError),
             };
             let operator = match operator {
@@ -2599,7 +2602,7 @@ fn subscriber_legacy_expr(name: &str, value: &FilterValue) -> Result<SimpleExpr,
             }
             Ok(p_col(
                 "sub",
-                pidash_db::entity::issue_subscribers::Column::CreatedById,
+                opendash_db::entity::issue_subscribers::Column::CreatedById,
             )
             .is_null())
         }
@@ -2617,7 +2620,7 @@ fn compile_stats_legacy(
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut issue_cond = Condition::all();
     let mut sub_cond = Condition::all();
@@ -2839,7 +2842,7 @@ fn stats_subscribed_select(
     viewer: uuid::Uuid,
     legacy: &Option<Condition>,
 ) -> SelectStatement {
-    use pidash_db::entity::issue_subscribers;
+    use opendash_db::entity::issue_subscribers;
     let mut stmt = SeaQuery::select();
     stmt.expr_as(Func::count(Expr::col(Asterisk)), p_a("n"))
         .from_as(issue_subscribers::Entity, p_a("sub"))
@@ -3030,7 +3033,7 @@ async fn user_profile_stats(
     // No permission_classes (`:397`): any authenticated caller runs the
     // bundle; the queries scope by requester.
     let (legacy, sub_legacy) = compile_stats_legacy(&query)?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let state_stmt = stats_state_select(user_id, &slug, viewer, &legacy);
     let state_rows = p_query_built::<SStateRow>(&db, &state_stmt).await?;
     let mut state_distribution = String::from("[");
@@ -3378,7 +3381,7 @@ async fn fetch_asset_entities(
     if asset_ids.is_empty() {
         return Ok(out);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(uuid::Uuid, Option<String>)> = file_assets::Entity::find()
         .select_only()
         .columns([file_assets::Column::Id, file_assets::Column::EntityType])
@@ -3772,7 +3775,7 @@ async fn me_activities(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::app_issues::ISSUE_ACTIVITY_ALL_FIELDS;
+    use opendash_services::app_issues::ISSUE_ACTIVITY_ALL_FIELDS;
 
     #[test]
     fn paths_match_the_url_conf() {
@@ -4799,7 +4802,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("assignee seed");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let stmt = profile_projects_select(user, "acme", viewer);
         let rows = p_query_built::<ProfileProjectRow>(&db, &stmt)
             .await

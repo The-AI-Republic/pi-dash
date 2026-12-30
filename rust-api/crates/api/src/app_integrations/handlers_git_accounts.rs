@@ -8,7 +8,7 @@
 //!   (`registry.py:45-53`; github `51-53`, gitlab `185-187`).
 //! * `GitProviderAccountListCreateEndpoint.get` (`:57-67`): ADMIN/MEMBER,
 //!   `filter(workspace).order_by("provider","host_url","display_name")`
-//!   via [`pidash_db::app_integrations::queries_git`], 200
+//!   via [`opendash_db::app_integrations::queries_git`], 200
 //!   `{"accounts": [...]}`.
 //! * `post` (`:69-94`): ADMIN-only; `provider` allowlist then `token`
 //!   presence (both view-inline 400s); `auth_type` defaults to `"pat"`;
@@ -26,7 +26,7 @@
 //!   200 `{"connected":false}`.
 //! * `GitProviderAccountReposEndpoint.get` (`:117-130`): ADMIN/MEMBER,
 //!   the shared `max(1, int(page or "1"))` rule with `ValueError -> 1`
-//!   ([`pidash_db::app_integrations::queries_git::parse_page_param`]),
+//!   ([`opendash_db::app_integrations::queries_git::parse_page_param`]),
 //!   then `list_account_repositories` (`services.py:381-389`); 200
 //!   `{"repos","page","has_next_page"}`.
 //!
@@ -65,15 +65,15 @@ use axum::response::Response;
 use axum::Router;
 use chrono::Utc;
 
-use pidash_db::app_integrations::queries_git;
-use pidash_db::config::encryption::Keyring;
-use pidash_db::integrations::git_models::git_provider_account::GitProviderAccount;
+use opendash_db::app_integrations::queries_git;
+use opendash_db::config::encryption::Keyring;
+use opendash_db::integrations::git_models::git_provider_account::GitProviderAccount;
 
 use super::gates::{decide_gate, tenant_context, Gate, GateOutcome};
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 /// Exact bytes of the providers payload (`registry.py:45-53`).
 pub const PROVIDERS_BODY: &str = r#"{"providers":[{"key":"github","display_name":"GitHub","code_review_term":"pull request"},{"key":"gitlab","display_name":"GitLab","code_review_term":"merge request"}]}"#;
@@ -239,9 +239,9 @@ async fn resolve_workspace_gate(
     let scope = tenant_context(slug);
     // The gate read needs the role row inside a live workspace (the
     // decorator's `workspace__slug` traversal): both tables live.
-    use pidash_db::entity::{workspace_members, workspaces};
+    use opendash_db::entity::{workspace_members, workspaces};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<i16> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Role)
@@ -259,8 +259,8 @@ async fn resolve_workspace_gate(
         .await
         .map_err(|_| Denial::ServerError)?;
     let role = row.map(|role| role as i32);
-    let facts = pidash_auth::permissions::allow::AllowFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+    let facts = opendash_auth::permissions::allow::AllowFacts {
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: role.is_some(),
         has_allowed_workspace_role: role.map(|role| allowed.contains(&role)).unwrap_or(false),
@@ -268,7 +268,7 @@ async fn resolve_workspace_gate(
         has_allowed_project_role: false,
         is_project_member: false,
         is_workspace_admin: role
-            .map(|role| role == pidash_auth::permissions::ROLE_ADMIN)
+            .map(|role| role == opendash_auth::permissions::ROLE_ADMIN)
             .unwrap_or(false),
     };
     match decide_gate(gate, &scope, &facts) {
@@ -282,8 +282,8 @@ async fn resolve_workspace_gate(
 /// 404. Runs after the gate (decorator order), so reachable only when a
 /// membership row already proved the workspace exists.
 async fn workspace_id(pool: &sqlx::PgPool, slug: &str) -> Result<uuid::Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::WorkspaceNotFound)
@@ -363,7 +363,7 @@ fn serialize_provider_account(account: &GitProviderAccount) -> serde_json::Value
 /// `serialize_remote_repository` (`services.py:250-262`): the 11 keys in
 /// source order, with the caller's `host_url` (the account's).
 fn serialize_remote_repository(
-    repo: &pidash_types::integrations::RemoteRepository,
+    repo: &opendash_types::integrations::RemoteRepository,
     host_url: &str,
 ) -> serde_json::Value {
     let mut body = serde_json::Map::with_capacity(11);
@@ -529,7 +529,9 @@ fn account_identity(identity: &serde_json::Value, display_name: &str) -> (String
 }
 
 /// GitHub `_remote_repo` (`adapters/github.py:125-143`).
-fn github_remote_repo(payload: &serde_json::Value) -> pidash_types::integrations::RemoteRepository {
+fn github_remote_repo(
+    payload: &serde_json::Value,
+) -> opendash_types::integrations::RemoteRepository {
     let owner_value = payload.get("owner");
     let owner_login = owner_value
         .and_then(|o| o.as_object())
@@ -563,7 +565,7 @@ fn github_remote_repo(payload: &serde_json::Value) -> pidash_types::integrations
             .unwrap_or("")
             .to_owned()
     };
-    pidash_types::integrations::RemoteRepository {
+    opendash_types::integrations::RemoteRepository {
         provider: "github".to_owned(),
         external_id: py_str(payload.get("id")),
         namespace,
@@ -599,7 +601,9 @@ fn split_full_path(path: &str) -> Option<(String, String)> {
 }
 
 /// GitLab `_remote_repo` (`adapters/gitlab.py:295-310`).
-fn gitlab_remote_repo(payload: &serde_json::Value) -> pidash_types::integrations::RemoteRepository {
+fn gitlab_remote_repo(
+    payload: &serde_json::Value,
+) -> opendash_types::integrations::RemoteRepository {
     let str_field = |key: &str| {
         payload
             .get(key)
@@ -617,7 +621,7 @@ fn gitlab_remote_repo(payload: &serde_json::Value) -> pidash_types::integrations
     };
     let (namespace, name) =
         split_full_path(&full_name).unwrap_or_else(|| (String::new(), str_field("path")));
-    pidash_types::integrations::RemoteRepository {
+    opendash_types::integrations::RemoteRepository {
         provider: "gitlab".to_owned(),
         external_id: py_str(payload.get("id")),
         namespace,
@@ -827,7 +831,7 @@ async fn gitlab_verify(
 async fn github_list_repos(
     token: &str,
     page: i64,
-) -> Result<(Vec<pidash_types::integrations::RemoteRepository>, bool), UpstreamError> {
+) -> Result<(Vec<opendash_types::integrations::RemoteRepository>, bool), UpstreamError> {
     let client = upstream_client()?;
     let url = format!(
         "{GITHUB_API_BASE}/user/repos?affiliation=owner%2Ccollaborator%2Corganization_member&per_page=100&sort=updated&page={page}"
@@ -870,7 +874,7 @@ async fn gitlab_list_repos(
     host_url: &str,
     allowed_hosts: &[String],
     page: i64,
-) -> Result<(Vec<pidash_types::integrations::RemoteRepository>, bool), UpstreamError> {
+) -> Result<(Vec<opendash_types::integrations::RemoteRepository>, bool), UpstreamError> {
     let normalized = gitlab_normalize_host(host_url);
     if url_scheme(&normalized) != "https" {
         return Err(UpstreamError::Permission(
@@ -1013,7 +1017,7 @@ async fn list_accounts(
         Ok(id) => id,
         Err(denial) => return denial_response(denial),
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let accounts = match queries_git::fetch_provider_account_list(&db, workspace).await {
         Ok(accounts) => accounts,
         Err(_) => return denial_response(Denial::ServerError),
@@ -1146,9 +1150,9 @@ async fn create_account(
     metadata.insert("identity".to_owned(), identity);
     // `RETURNING` is mapped through the db layer's row reader (the row
     // struct carries no `FromRow`; same as `queries_git`).
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ActiveModelTrait, Set};
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let stamped: sea_orm::prelude::DateTimeWithTimeZone = now.into();
     let inserted = git_provider_accounts::ActiveModel {
         id: Set(account_id),
@@ -1207,7 +1211,7 @@ async fn detail_or_proxy(
         }
     };
     let pool = pool_of(state).map_err(denial_response)?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     match queries_git::fetch_provider_account_detail(&db, account_uuid, slug).await {
         Ok(Some(account)) => Ok(account),
         Ok(None) => Err(denial_response(Denial::AccountNotFound)),
@@ -1274,9 +1278,9 @@ async fn revoke_account(
         Err(response) => return response,
     };
     let revoked: Result<(), sea_orm::DbErr> = async {
-        use pidash_db::entity::{git_provider_accounts, git_repository_bindings};
+        use opendash_db::entity::{git_provider_accounts, git_repository_bindings};
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         // `COALESCE(credential_config, '{}') || '{"token": ""}'`: shallow
         // JSONB merge with the token wiped; the merge runs in Rust over
         // the fetched config so the statement stays an entity update.

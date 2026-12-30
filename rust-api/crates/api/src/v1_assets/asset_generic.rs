@@ -11,11 +11,11 @@
 //! (`fx-h-asset-generic`; trace: `rust-api/fixtures/v1_assets/TRACE.md`).
 //! The `#[cfg(test)]` suite replays every golden body below, so any drift
 //! fails the build. Consumed layers (all merged, read-only here):
-//! serializers (`pidash_types::v1_assets::asset`), models
-//! (`pidash_db::v1_assets::model::file_asset`), queries
-//! (`pidash_db::v1_assets::asset_queries`), gates
+//! serializers (`opendash_types::v1_assets::asset`), models
+//! (`opendash_db::v1_assets::model::file_asset`), queries
+//! (`opendash_db::v1_assets::asset_queries`), gates
 //! (`super::permissions`), tasks
-//! (`pidash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing}`).
+//! (`opendash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing}`).
 //!
 //! Shape of the port (translate, don't redesign):
 //!
@@ -28,7 +28,7 @@
 //!   touch `overlay.rs` / `routes.rs`.
 //! * Authentication is `APIKeyAuthentication`
 //!   (`api/middleware/api_authentication.py`): the `X-Api-Key` header only,
-//!   via the [`pidash_auth::token`] kernel (exact match, `is_active`,
+//!   via the [`opendash_auth::token`] kernel (exact match, `is_active`,
 //!   `expired_at` null or strictly future, `last_used` bump; `mt_` prefix
 //!   takes the machine-token path with its revoke-then-deny). Missing/empty
 //!   header answers 401; any other failure answers 403 `Given API token is
@@ -45,7 +45,7 @@
 //!   `ParseError` bytes stay exact; a well-formed non-object body answers
 //!   the generic 500, matching the `AttributeError` the view's `.get`
 //!   raises on a list/scalar.
-//! * Reads reuse `pidash_db::v1_assets::asset_queries`
+//! * Reads reuse `opendash_db::v1_assets::asset_queries`
 //!   (`generic_detail_select`, `external_dedupe_select`); the
 //!   workspace-first lookup order is handler-owned (a missing workspace
 //!   answers `Workspace not found` before the asset lookup runs).
@@ -62,7 +62,7 @@
 //!   `storage.py` order with CPython `json.dumps` separators.
 //! * The PATCH metadata publish (`get_asset_object_metadata.delay`, the
 //!   `asset_id=str(asset_id)` kwarg form at `asset.py:614-615`) enqueues
-//!   through [`pidash_jobs::v1_assets::tasks::metadata_job`]. Best-effort:
+//!   through [`opendash_jobs::v1_assets::tasks::metadata_job`]. Best-effort:
 //!   a failed enqueue warns and the 204 stands (the merged D-31
 //!   `handlers_v2_user_workspace::publish_metadata` precedent; the proxy
 //!   contract tests never run a worker).
@@ -115,14 +115,14 @@ use uuid::Uuid;
 use crate::license::form_body::{select_body_kind, BodyKind};
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_auth::token as auth_token;
-use pidash_compat::py::py_json_string;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_compat::response::{json_response as raw, json_value as json_body, no_content};
-use pidash_db::entity::{
+use opendash_auth::token as auth_token;
+use opendash_compat::py::py_json_string;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::{json_response as raw, json_value as json_body, no_content};
+use opendash_db::entity::{
     api_tokens, dev_machine, file_assets, machine_token, users, workspace_members, workspaces,
 };
-use pidash_db::v1_assets::asset_queries;
+use opendash_db::v1_assets::asset_queries;
 
 // ---------------------------------------------------------------------------
 // Exact bodies (fx-h-asset-generic `error_bodies`, byte-exact)
@@ -280,7 +280,7 @@ fn get_server_error(error: impl std::fmt::Display) -> Response {
 /// `handle_exception` generic 500 (`base.py:166-171`).
 fn server_error(error: impl std::fmt::Display) -> Response {
     tracing::warn!(%error, "generic asset handler failed");
-    pidash_compat::response::server_error()
+    opendash_compat::response::server_error()
 }
 
 fn pool(state: &AppState) -> Option<&sqlx::PgPool> {
@@ -379,7 +379,7 @@ pub async fn authenticate(
 /// name, loaded but NOT parsed — parsing happens after authentication in
 /// [`activate_timezone`].
 async fn load_timezone_name(pool: &sqlx::PgPool, user_id: &Uuid) -> Result<Option<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let zone: Option<String> = users::Entity::find()
         .select_only()
         .column(users::Column::UserTimezone)
@@ -425,7 +425,7 @@ async fn live_api_token(
     pool: &sqlx::PgPool,
     presented: &str,
 ) -> Result<Option<ApiTokenLookup>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     api_tokens::Entity::find()
         .select_only()
         .columns([
@@ -461,15 +461,15 @@ async fn authenticate_api_token(pool: &sqlx::PgPool, presented: &str) -> Result<
     // predicate — strictly greater, null never expires.
     auth_token::validate_api_token(Some(&kernel_row), presented, now.timestamp())
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
         return Err(Denial::InvalidToken);
     }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
-    pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+        &opendash_db::pool::sea_orm_connection(pool),
         presented,
     )
     .await
@@ -484,7 +484,7 @@ async fn machine_token_with_device(
     pool: &sqlx::PgPool,
     token_hash: &str,
 ) -> Result<Option<MachineTokenLookup>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     machine_token::Entity::find()
         .select_only()
         .columns([
@@ -520,7 +520,7 @@ async fn is_active_workspace_member(
     workspace_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit: Option<Uuid> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Id)
@@ -558,7 +558,7 @@ async fn authenticate_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, row.user_id)
+    if !opendash_services::read::is_user_active(pool, row.user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
@@ -568,16 +568,16 @@ async fn authenticate_machine_token(
     // first, then denied — exactly like Python.
     let member = is_active_workspace_member(pool, row.workspace_id, row.user_id).await?;
     if !member {
-        pidash_services::domain::tokens::revoke_machine_token_by_id_now(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_id_now(
+            &opendash_db::pool::sea_orm_connection(pool),
             row.id,
         )
         .await
         .map_err(|_| Denial::ServerError)?;
         return Err(Denial::InvalidToken);
     }
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id_now(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id_now(
+        &opendash_db::pool::sea_orm_connection(pool),
         row.id,
     )
     .await
@@ -897,7 +897,7 @@ fn patch_project_id(value: Option<&Value>) -> ProjectOutcome {
 /// read scopes live rows, so a soft-deleted workspace reads as missing —
 /// exactly what both units need. Returns the workspace id.
 async fn workspace_id(pool: &sqlx::PgPool, slug: &str) -> Result<Option<Uuid>, sea_orm::DbErr> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -1006,8 +1006,8 @@ fn file_asset_url(
 /// Best-effort: a failed enqueue warns and the response stands (the
 /// merged D-31 precedent).
 async fn publish_metadata(pool: &sqlx::PgPool, asset_id: &Uuid) {
-    let job = pidash_jobs::v1_assets::tasks::metadata_job(&asset_id.to_string());
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    let job = opendash_jobs::v1_assets::tasks::metadata_job(&asset_id.to_string());
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata", "task enqueue failed; response stands");
     }
 }
@@ -1060,7 +1060,7 @@ async fn generic_get(
     };
     let _ = workspace;
     // `asset = FileAsset.objects.get(id, workspace_id, is_deleted=False)`.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = match asset_queries::fetch_generic_detail(&db, asset_id, &slug).await {
         Ok(model) => model,
         Err(error) => return get_server_error(error),
@@ -1104,7 +1104,7 @@ async fn generic_get(
         return get_server_error("missing Host");
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return get_server_error("s3 storage misconfigured"),
         };
@@ -1202,7 +1202,7 @@ async fn generic_post(
     if is_truthy(data.get("external_id")) && is_truthy(data.get("external_source")) {
         let external_id = python_str(data.get("external_id").expect("truthy"));
         let external_source = python_str(data.get("external_source").expect("truthy"));
-        let dedupe_db = pidash_db::pool::sea_orm_connection(pool);
+        let dedupe_db = opendash_db::pool::sea_orm_connection(pool);
         let existing = match asset_queries::fetch_external_dedupe(
             &dedupe_db,
             &external_id,
@@ -1272,14 +1272,14 @@ async fn generic_post(
         ..Default::default()
     };
     let inserted = record
-        .insert(&pidash_db::pool::sea_orm_connection(pool))
+        .insert(&opendash_db::pool::sea_orm_connection(pool))
         .await;
     if let Err(error) = inserted {
         // `handle_exception` (`base.py:142-146`): Django raises
         // `IntegrityError` for SQLSTATE class 23 (unknown-UUID FKs,
         // NOT NULL, check violations) → 400; every other column error
         // (class 22 casts, overlong keys, connection loss) → generic 500.
-        if pidash_db::orm_tx::is_integrity_violation(&error) {
+        if opendash_db::orm_tx::is_integrity_violation(&error) {
             return Denial::BadPayload.into_response();
         }
         return server_error(error);
@@ -1288,7 +1288,7 @@ async fn generic_post(
         return server_error("missing Host");
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error("s3 storage misconfigured"),
         };
@@ -1360,7 +1360,7 @@ async fn generic_patch(
     // The lookup runs BEFORE `request.data` is touched (DRF parses
     // lazily): a missing asset 404s even with a malformed body.
     // `FileAsset.objects.get(id, workspace__slug, is_deleted=False)`.
-    let patch_db = pidash_db::pool::sea_orm_connection(pool);
+    let patch_db = opendash_db::pool::sea_orm_connection(pool);
     let model = match asset_queries::fetch_generic_detail(&patch_db, asset_id, &slug).await {
         Ok(model) => model,
         Err(error) => return server_error(error),
@@ -1397,7 +1397,7 @@ async fn generic_patch(
     // `if not asset.storage_metadata: delay` — before the save, exactly
     // like Python (`asset.py:614-617`).
     let storage_metadata = asset.storage_metadata.unwrap_or(Value::Null);
-    if pidash_jobs::v1_assets::tasks::storage_metadata_missing(&storage_metadata) {
+    if opendash_jobs::v1_assets::tasks::storage_metadata_missing(&storage_metadata) {
         publish_metadata(pool, &asset_id).await;
     }
     // `asset.save(update_fields=["is_uploaded"])` (asset.py:617) writes
@@ -1534,12 +1534,12 @@ impl std::error::Error for InvalidEndpoint {}
 /// (`use_global_endpoint`, `botocore/signers.py:859`); header auth
 /// keeps the regional host.
 fn endpoint_parts(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     presign: bool,
 ) -> Result<(String, String), InvalidEndpoint> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(InvalidEndpoint);
     }
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
@@ -1584,7 +1584,7 @@ fn endpoint_parts(
 /// `filename=None` mints a fresh uuid4 hex per call
 /// (`_get_content_disposition(disposition, None)`).
 fn presigned_get_url(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1684,7 +1684,7 @@ fn uri_encode_path(path: &str) -> String {
 /// (`storage.py`): `{"url","fields"}` with botocore's field order and
 /// the `storage.py` condition order.
 fn presigned_post(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1795,8 +1795,8 @@ fn base64_encode(input: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::StorageSettings;
-    use pidash_db::v1_assets::model::file_asset;
+    use opendash_db::config::StorageSettings;
+    use opendash_db::v1_assets::model::file_asset;
 
     #[test]
     fn activate_timezone_empty_zone_500s() {
@@ -2276,7 +2276,7 @@ mod tests {
     // The metadata guard + wire shape come from the merged tasks layer.
     #[test]
     fn metadata_guard_and_wire_match_fixture() {
-        use pidash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing};
+        use opendash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing};
         assert!(storage_metadata_missing(&Value::Null));
         assert!(storage_metadata_missing(&serde_json::json!({})));
         assert!(storage_metadata_missing(&serde_json::json!("")));

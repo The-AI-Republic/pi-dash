@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use super::email_notification::py_str;
 use super::mention_ids_in_html;
-use pidash_compat::datetime::django_str_datetime;
-use pidash_db::entity::{
+use opendash_compat::datetime::django_str_datetime;
+use opendash_db::entity::{
     email_notification_logs as logs_entity, issue_activities as issue_activities_entity,
     issue_assignees as assignees_entity, issue_comments as comments_entity,
     issue_mentions as mentions_entity, issue_subscribers as subscribers_entity,
@@ -97,7 +97,7 @@ pub async fn update_mentions_for_issue(
     now: DateTime<Utc>,
 ) -> Result<Vec<NewIssueMention>, sea_orm::DbErr> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
     let mut inserted = Vec::with_capacity(new_mentions.len());
     for chunk in new_mentions.chunks(BULK_BATCH_SIZE) {
@@ -190,7 +190,7 @@ pub async fn extract_mentions_as_subscribers(
     mentions: &[Uuid],
 ) -> Result<Vec<NewIssueSubscriber>, sea_orm::DbErr> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let mut subscribers = Vec::new();
     for mention_id in mentions {
         let subscribed = subscribers_entity::Entity::find()
@@ -878,7 +878,7 @@ async fn active_member_ids(
     project_id: Uuid,
 ) -> Result<Vec<Uuid>, TaskSwallow> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let rows = project_members_entity::Entity::find()
         .filter(project_members_entity::Column::DeletedAt.is_null())
         .filter(project_members_entity::Column::ProjectId.eq(project_id))
@@ -893,7 +893,7 @@ async fn fetch_preference(
     user_id: Uuid,
 ) -> Result<Preference, TaskSwallow> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let model = pref_entity::Entity::find()
         .filter(pref_entity::Column::DeletedAt.is_null())
         .filter(pref_entity::Column::UserId.eq(user_id))
@@ -979,7 +979,7 @@ async fn fetch_issue_shape(
         pub w_slug: String,
     }
 
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let row = issue_shape_select(issue_id)
         .into_model::<IssueShapeRowSea>()
         .one(&db)
@@ -1018,7 +1018,7 @@ async fn fetch_last_activity(
     issue_id: Uuid,
 ) -> Result<Option<LastActivity>, TaskSwallow> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let model = issue_activities_entity::Entity::find()
         .filter(issue_activities_entity::Column::DeletedAt.is_null())
         .filter(issue_activities_entity::Column::IssueId.eq(Some(issue_id)))
@@ -1064,7 +1064,7 @@ async fn insert_notification_chunk(
             "notifications: null value in column \"title\" violates not-null constraint",
         ));
     }
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
     let models: Vec<notifications_entity::ActiveModel> = rows
         .iter()
@@ -1110,7 +1110,7 @@ async fn insert_email_log_chunk(
     if rows.is_empty() {
         return Ok(());
     }
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
     let models: Vec<logs_entity::ActiveModel> = rows
         .iter()
@@ -1171,7 +1171,7 @@ async fn insert_mention_subscribers(
 ) -> Result<(), TaskSwallow> {
     use sea_orm::sea_query::OnConflict;
     use sea_orm::EntityTrait;
-    let db = pidash_db::pool::sea_orm_connection(db_pool);
+    let db = opendash_db::pool::sea_orm_connection(db_pool);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
     for chunk in rows.chunks(BULK_BATCH_SIZE) {
         if chunk.is_empty() {
@@ -1314,7 +1314,7 @@ pub async fn run_notifications(
     exclusions.push(input.actor_id);
     let subscriber_ids: Vec<Uuid> = {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(db);
+        let db = opendash_db::pool::sea_orm_connection(db);
         subscribers_entity::Entity::find()
             .filter(subscribers_entity::Column::DeletedAt.is_null())
             .filter(subscribers_entity::Column::ProjectId.eq(input.project_id))
@@ -1338,7 +1338,7 @@ pub async fn run_notifications(
         // `get_or_create` inside `try/except: pass` (`:293-299`).
         let exists = {
             use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-            let db = pidash_db::pool::sea_orm_connection(db);
+            let db = opendash_db::pool::sea_orm_connection(db);
             subscribers_entity::Entity::find()
                 .filter(subscribers_entity::Column::DeletedAt.is_null())
                 .filter(subscribers_entity::Column::ProjectId.eq(input.project_id))
@@ -1351,7 +1351,7 @@ pub async fn run_notifications(
         if !exists {
             let _ = async {
                 use sea_orm::EntityTrait;
-                let db = pidash_db::pool::sea_orm_connection(db);
+                let db = opendash_db::pool::sea_orm_connection(db);
                 let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
                 let _ = subscribers_entity::Entity::insert(subscribers_entity::ActiveModel {
                     id: sea_orm::ActiveValue::Set(Uuid::new_v4()),
@@ -1380,7 +1380,7 @@ pub async fn run_notifications(
 
     let assignees: Vec<Uuid> = {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(db);
+        let db = opendash_db::pool::sea_orm_connection(db);
         assignees_entity::Entity::find()
             .filter(assignees_entity::Column::DeletedAt.is_null())
             .filter(assignees_entity::Column::IssueId.eq(input.issue_id))
@@ -1431,7 +1431,7 @@ pub async fn run_notifications(
                         Some(Value::String(raw)) => match Uuid::parse_str(raw) {
                             Ok(identifier) => {
                                 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                                let db = pidash_db::pool::sea_orm_connection(db);
+                                let db = opendash_db::pool::sea_orm_connection(db);
                                 states_entity::Entity::find()
                                     .filter(states_entity::Column::DeletedAt.is_null())
                                     .filter(states_entity::Column::ProjectId.eq(input.project_id))
@@ -1464,7 +1464,7 @@ pub async fn run_notifications(
                     let comment_id = parse_uuid_field(Some(value), "issue_comment")?;
                     let stripped: Option<String> = {
                         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                        let db = pidash_db::pool::sea_orm_connection(db);
+                        let db = opendash_db::pool::sea_orm_connection(db);
                         comments_entity::Entity::find()
                             .filter(comments_entity::Column::DeletedAt.is_null())
                             .filter(comments_entity::Column::Id.eq(comment_id))
@@ -1554,7 +1554,7 @@ pub async fn run_notifications(
     let last_activity = fetch_last_activity(db, input.issue_id).await?;
     let actor_name: String = {
         use sea_orm::EntityTrait;
-        let db = pidash_db::pool::sea_orm_connection(db);
+        let db = opendash_db::pool::sea_orm_connection(db);
         users_entity::Entity::find_by_id(input.actor_id)
             .one(&db)
             .await?

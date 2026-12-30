@@ -65,10 +65,10 @@
 //!
 //! Out of scope here (owned elsewhere, referenced so handlers can find them):
 //!
-//! * `is_workspace_member` — kernel membership fact (`pidash_auth`,
+//! * `is_workspace_member` — kernel membership fact (`opendash_auth`,
 //!   consumed by handlers, never re-ported).
 //! * `can_view_dev_machine` / `can_view_runner` / `can_manage_runner`
-//!   — kernel-blessed in `pidash_auth::permissions::runner`: all three
+//!   — kernel-blessed in `opendash_auth::permissions::runner`: all three
 //!   reduce to "private and owned by the requester"; anonymous matches
 //!   nothing. Pure-Python in the source, pure-Rust in the kernel; the
 //!   SQL here carries only the `owner_id`/`visibility` conjuncts and
@@ -167,12 +167,12 @@
 //! applies (Porting guide semantic traps — no truncation in this unit,
 //! only `strip()` parity in [`request_workspace_id`]).
 
-use pidash_compat::py::py_strip;
-use pidash_db::entity::{
+use opendash_compat::py::py_strip;
+use opendash_db::entity::{
     agent_run, dev_machine, machine_session, machine_token, pod, projects, runner,
     runner_live_state, workspace_members, workspaces,
 };
-use pidash_db::runner_enroll::columns::{dev_machine as dm_cols, pod as pod_cols};
+use opendash_db::runner_enroll::columns::{dev_machine as dm_cols, pod as pod_cols};
 use sea_orm::sea_query::{Expr, Func, Query};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, JoinType,
@@ -1193,8 +1193,8 @@ pub async fn live_machine_runner_ids(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::app_project::models::project as project_cols;
-    use pidash_db::runner_enroll::columns::{machine_token as mt_cols, runner as r_cols};
+    use opendash_db::app_project::models::project as project_cols;
+    use opendash_db::runner_enroll::columns::{machine_token as mt_cols, runner as r_cols};
 
     const FIXTURE_SQL: &str =
         include_str!("../../../../../fixtures/runner_enroll/queries/machines_runners.sql");
@@ -1617,7 +1617,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&mut *tx).await.expect("seed");
         }
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let gate = runner_gate(&conn, runner_id)
             .await
             .expect("read")
@@ -1746,7 +1746,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&mut *tx).await.expect("seed");
         }
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let cutoff = chrono::Utc::now() - chrono::Duration::seconds(CONTROL_PRESENCE_WINDOW_SECS);
         let machines = machine_list(&conn, me, ws, 0, cutoff).await.expect("M3");
         // m3 has no runner and no token in the workspace; m2 (NULL
@@ -1907,7 +1907,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&mut *tx).await.expect("seed");
         }
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let locked = lock_machine(&conn, machine)
             .await
             .expect("M6")
@@ -2123,7 +2123,7 @@ mod tests {
             .expect("runner");
         }
 
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let cutoff = chrono::Utc::now() - chrono::Duration::seconds(CONTROL_PRESENCE_WINDOW_SECS);
         let rows = machine_list(&conn, me, ws, 0, cutoff).await.expect("list");
         let by_id: std::collections::HashMap<Uuid, MachineListRow> =

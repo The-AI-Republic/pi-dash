@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 #[cfg(windows)]
-use pidash_ipc::windows_pipe::create_owner_only_pipe;
+use opendash_ipc::windows_pipe::create_owner_only_pipe;
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -379,7 +379,7 @@ impl IpcServer {
                         true,
                     )
                     .await;
-                    entries.push(pidash_ipc::dto::RunnerReadiness {
+                    entries.push(opendash_ipc::dto::RunnerReadiness {
                         name: inst.name.clone(),
                         readiness,
                     });
@@ -767,14 +767,14 @@ impl IpcServer {
     /// Live queue snapshot for IPC + Status. No coordinator means the
     /// store is blocked/unavailable: report `storage_blocked` mode with
     /// the persisted limit so the TUI never falsely claims "enforced".
-    async fn queue_snapshot(&self) -> pidash_ipc::RunQueueSnapshot {
+    async fn queue_snapshot(&self) -> opendash_ipc::RunQueueSnapshot {
         if let Some(coord) = self.coordinator() {
             coord.snapshot()
         } else {
             let limit = crate::config::file::load_config(&self.paths)
                 .map(|c| c.daemon.max_concurrent_agent_runs)
                 .unwrap_or(3);
-            pidash_ipc::RunQueueSnapshot {
+            opendash_ipc::RunQueueSnapshot {
                 mode: "storage_blocked".to_string(),
                 limit,
                 active: 0,
@@ -1492,7 +1492,7 @@ done
 
     #[tokio::test]
     async fn engine_chat_is_not_blocked_by_a_running_run() {
-        use pidash_ipc::protocol::CurrentRunSummary;
+        use opendash_ipc::protocol::CurrentRunSummary;
         let d = chat_daemon(&["web"]).await;
         d.insts[0]
             .state
@@ -1946,7 +1946,7 @@ done
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "box");
         let readiness = &entries[0].readiness;
-        assert_eq!(readiness.state, pidash_ipc::dto::ReadinessState::Unready);
+        assert_eq!(readiness.state, opendash_ipc::dto::ReadinessState::Unready);
         assert!(readiness.problems.iter().any(|p| p.name == "claude"));
 
         let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
@@ -1955,7 +1955,7 @@ done
         match client.call(Request::StatusGet).await.unwrap() {
             Response::Status(snap) => {
                 let r = snap.runners[0].readiness.as_ref().expect("readiness");
-                assert_eq!(r.state, pidash_ipc::dto::ReadinessState::Unready);
+                assert_eq!(r.state, opendash_ipc::dto::ReadinessState::Unready);
             }
             other => panic!("unexpected: {other:?}"),
         }

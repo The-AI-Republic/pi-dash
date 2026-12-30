@@ -4,7 +4,7 @@
 //! `apps/api/pi_dash/bgtasks/storage_metadata_task.py` and
 //! `apps/api/pi_dash/bgtasks/copy_s3_object.py`. The pure domain logic
 //! (entity map, tag walk, key building, SQL text) lives in
-//! [`pidash_services::tasks_cleanup::assets`]; this module owns the task
+//! [`opendash_services::tasks_cleanup::assets`]; this module owns the task
 //! names, argument binding, the store traits and [`register_assets`].
 //!
 //! Celery names, exactly as beat and `.delay()` call them:
@@ -25,7 +25,7 @@
 //!
 //! S3 goes through [`ObjectStore`] and the live-document conversion
 //! through [`LiveConvert`]. [`LiveS3ObjectStore`] executes real SigV4
-//! HEAD and PUT-copy requests (the shared [`pidash_storage`] signer for
+//! HEAD and PUT-copy requests (the shared [`opendash_storage`] signer for
 //! HEAD, a local signer mirroring the duplicate-path `copy_auth_headers`
 //! for the copy); [`NoopLiveConvert`] degrades like an unset `LIVE_URL`
 //! (the duplicate is still created; the binary regenerates on first
@@ -43,11 +43,11 @@ use serde_json::{Map, Value};
 use sha2::Sha256;
 use uuid::Uuid;
 
-use pidash_db::config::{Settings, StorageSettings};
-use pidash_db::entity::{file_assets, issues, pages};
-use pidash_db::orm_tx::into_sqlx;
-use pidash_services::tasks_cleanup::assets as logic;
-use pidash_services::tasks_cleanup::assets::{AssetIdPair, CopyEntity, HeadMeta};
+use opendash_db::config::{Settings, StorageSettings};
+use opendash_db::entity::{file_assets, issues, pages};
+use opendash_db::orm_tx::into_sqlx;
+use opendash_services::tasks_cleanup::assets as logic;
+use opendash_services::tasks_cleanup::assets::{AssetIdPair, CopyEntity, HeadMeta};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
 };
@@ -331,16 +331,16 @@ impl LiveS3ObjectStore {
         key: &str,
         amz_date: &str,
         date_stamp: &str,
-    ) -> Result<pidash_storage::SignedRequest, String> {
+    ) -> Result<opendash_storage::SignedRequest, String> {
         let storage = self.signing_storage();
-        let creds = pidash_storage::resolve_storage_credentials(&storage)
+        let creds = opendash_storage::resolve_storage_credentials(&storage)
             .await
             .map_err(|error| format!("s3 misconfigured: {error}"))?;
         let mut resolved = storage.clone();
         resolved.access_key_id = creds.access_key.clone();
         resolved.secret_access_key = creds.secret_key.clone();
         resolved.session_token = creds.session_token.clone();
-        pidash_storage::sign_head(&resolved, "", "", key, amz_date, date_stamp)
+        opendash_storage::sign_head(&resolved, "", "", key, amz_date, date_stamp)
             .map_err(|error| format!("s3 head {key}: {error}"))
     }
 
@@ -356,7 +356,7 @@ impl LiveS3ObjectStore {
         date_stamp: &str,
     ) -> Result<SignedCopyRequest, String> {
         let storage = self.signing_storage();
-        let creds = pidash_storage::resolve_storage_credentials(&storage)
+        let creds = opendash_storage::resolve_storage_credentials(&storage)
             .await
             .map_err(|error| format!("s3 misconfigured: {error}"))?;
         let mut resolved = storage.clone();
@@ -605,7 +605,7 @@ impl ObjectStore for LiveS3ObjectStore {
         // (`ValueError: Invalid endpoint`) — against a custom endpoint
         // botocore signs the empty scope verbatim.
         let storage = self.signing_storage();
-        if !pidash_db::config::is_valid_region_name(&storage.region) {
+        if !opendash_db::config::is_valid_region_name(&storage.region) {
             return Err(format!(
                 "s3 misconfigured: region {:?} is not a valid host label",
                 storage.region
@@ -719,7 +719,7 @@ struct SignedCopyRequest {
 /// Pure SigV4 for the copy PUT, mirroring the duplicate-path
 /// `copy_auth_headers` (`handlers_v2_project.rs:2355-2410`): the
 /// endpoint arms ride the shared
-/// [`pidash_storage::resolve_server_endpoint`], the canonical request is
+/// [`opendash_storage::resolve_server_endpoint`], the canonical request is
 /// the empty-body PUT with `x-amz-copy-source`, and the HMAC chain is
 /// byte-identical to the shared signer. `S3Storage()` with no request
 /// never takes the request-host arm, so MinIO mode always rides the
@@ -730,18 +730,18 @@ fn sign_copy_request(
     dst_key: &str,
     amz_datetime: &str,
     date_stamp: &str,
-) -> Result<SignedCopyRequest, pidash_storage::StorageError> {
+) -> Result<SignedCopyRequest, opendash_storage::StorageError> {
     let mut storage = storage.clone();
     storage.use_minio = false;
     let storage = storage;
-    let endpoint = pidash_storage::resolve_server_endpoint(&storage, "", "")?;
+    let endpoint = opendash_storage::resolve_server_endpoint(&storage, "", "")?;
     let dst_path = if endpoint.path_style {
         format!("/{}/{}", storage.bucket_name, uri_encode_path(dst_key))
     } else {
         format!("/{}", uri_encode_path(dst_key))
     };
     let copy_source = format!("/{}/{}", storage.bucket_name, uri_encode_path(src_key));
-    let payload_hash = pidash_storage::sha256_hex(&[]);
+    let payload_hash = opendash_storage::sha256_hex(&[]);
     let has_token = !storage.session_token.is_empty();
     let (signed_headers, canonical) = if has_token {
         let signed = "host;x-amz-content-sha256;x-amz-copy-source;x-amz-date;x-amz-security-token";
@@ -762,7 +762,7 @@ fn sign_copy_request(
     let scope = format!("{date_stamp}/{}/s3/aws4_request", storage.region);
     let string_to_sign = format!(
         "AWS4-HMAC-SHA256\n{amz_datetime}\n{scope}\n{}",
-        pidash_storage::sha256_hex(canonical.as_bytes())
+        opendash_storage::sha256_hex(canonical.as_bytes())
     );
     let signature = hex(&hmac_sha256(
         &signing_key(&storage.secret_access_key, date_stamp, &storage.region),
@@ -1178,7 +1178,7 @@ impl AssetStore for PgAssetStore {
         cutoff: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<u64, String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         let result = file_assets::Entity::update_many()
             .col_expr(
                 file_assets::Column::DeletedAt,
@@ -1194,7 +1194,7 @@ impl AssetStore for PgAssetStore {
     }
 
     async fn asset_key(&self, asset_id: Uuid) -> Result<Option<String>, String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = file_assets::Entity::find_by_id(asset_id)
             .filter(file_assets::Column::DeletedAt.is_null())
             .select_only()
@@ -1211,7 +1211,7 @@ impl AssetStore for PgAssetStore {
         asset_id: Uuid,
         metadata: Option<Value>,
     ) -> Result<(), String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         file_assets::Entity::update_many()
             .col_expr(
                 file_assets::Column::StorageMetadata,
@@ -1225,7 +1225,7 @@ impl AssetStore for PgAssetStore {
     }
 
     async fn entity(&self, entity: CopyEntity, id: Uuid) -> Result<Option<EntityRow>, String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         let row: Option<(Uuid, Uuid, String)> = match entity {
             CopyEntity::Page => pages::Entity::find_by_id(id)
                 .filter(pages::Column::DeletedAt.is_null())
@@ -1265,7 +1265,7 @@ impl AssetStore for PgAssetStore {
         project_id: Option<Uuid>,
         ids: Vec<Uuid>,
     ) -> Result<Vec<OriginalAsset>, String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         let mut query = file_assets::Entity::find()
             .filter(file_assets::Column::DeletedAt.is_null())
             .filter(file_assets::Column::WorkspaceId.eq(workspace_id))
@@ -1305,7 +1305,7 @@ impl AssetStore for PgAssetStore {
 
     async fn insert_duplicate(&self, asset: NewAsset, now: DateTime<Utc>) -> Result<Uuid, String> {
         let id = Uuid::new_v4();
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         let model = file_assets::ActiveModel {
             id: Set(id),
             created_at: Set(now.into()),
@@ -1340,7 +1340,7 @@ impl AssetStore for PgAssetStore {
     }
 
     async fn mark_uploaded(&self, ids: Vec<Uuid>) -> Result<(), String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         file_assets::Entity::update_many()
             .col_expr(
                 file_assets::Column::IsUploaded,
@@ -1361,7 +1361,7 @@ impl AssetStore for PgAssetStore {
         html: &str,
         now: DateTime<Utc>,
     ) -> Result<(), String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         // Dynamic-table sea-query statement (same pattern as the
         // version/deletion builders): the table is the runtime `entity`
         // value, not a compile-time entity. `issues` is write-guard
@@ -1401,7 +1401,7 @@ impl AssetStore for PgAssetStore {
         description_binary: Option<Vec<u8>>,
         now: DateTime<Utc>,
     ) -> Result<(), String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         let mut stmt = sea_orm::sea_query::Query::update();
         stmt.table(sea_orm::sea_query::Alias::new(entity.table().to_owned()));
         stmt.value(

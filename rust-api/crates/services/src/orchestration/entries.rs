@@ -31,9 +31,9 @@
 //! verbatim lives in the adjacent `*_SQL` consts.
 //!
 //! Read seams (reused, never re-ported): L1 ticking registry / events /
-//! decisions / outcomes (`pidash_types::orchestration`), L5 [`reconcile`](super::clock::reconcile)
+//! decisions / outcomes (`opendash_types::orchestration`), L5 [`reconcile`](super::clock::reconcile)
 //! (pure — the drivers lock, call, and save around it), L6 builders /
-//! parenting / resolvers, the F-06 [`check_project_role`](pidash_auth::permissions::membership::check_project_role)
+//! parenting / resolvers, the F-06 [`check_project_role`](opendash_auth::permissions::membership::check_project_role)
 //! kernel over L2 role-fact SQL, D-11 L3
 //! [`user_has_llm_config`](crate::run_creation::executor_policy::user_has_llm_config), and
 //! the merged prompting scheduler composer. `run_config` for scheduler runs
@@ -86,15 +86,15 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::domain::identity::AgentUserCollisionError;
-use pidash_auth::permissions::membership::check_project_role;
-pub use pidash_auth::permissions::membership::ProjectRoleFacts;
-use pidash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
-use pidash_db::app_project::models::state::StateGroup;
-use pidash_db::orchestration::querysets::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_db::orchestration::runs::ACTIVE_STATUSES;
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::orchestration::{
+use opendash_auth::permissions::membership::check_project_role;
+pub use opendash_auth::permissions::membership::ProjectRoleFacts;
+use opendash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
+use opendash_db::app_project::models::state::StateGroup;
+use opendash_db::orchestration::querysets::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_db::orchestration::runs::ACTIVE_STATUSES;
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::orchestration::{
     phase_config_for, stage_runs_automatically, ContinuationOutcome, StageSwitches, StateRef,
     TickerDecision, TickerEvent, TransitionOutcome, CONTINUATION_ELIGIBLE_GROUPS,
 };
@@ -113,8 +113,8 @@ use super::creation::{
     ExecutionRequest, FinalizeAgentRunSeam, PodView, ProjectView, RenderedTurn, RunView, StateView,
     ERROR_CODE_PROMPT_BUILD_FAILED, RUN_VIEW_COLUMNS,
 };
-use pidash_compat::py::py_uuid_or_none;
-use pidash_db::tasks_ticker::TickerDisarmReason;
+use opendash_compat::py::py_uuid_or_none;
+use opendash_db::tasks_ticker::TickerDisarmReason;
 
 // ---------------------------------------------------------------------------
 // Reasons, error strings, signal attributes (all verbatim)
@@ -269,7 +269,7 @@ pub async fn clock_policy(
     db: &impl sea_orm::ConnectionTrait,
     project_id: uuid::Uuid,
 ) -> Result<Option<(bool, i32, i32, i32, i32, serde_json::Value)>, sea_orm::DbErr> {
-    use pidash_db::entity::projects;
+    use opendash_db::entity::projects;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     projects::Entity::find()
         .select_only()
@@ -1590,11 +1590,11 @@ mod tests {
     use uuid::Uuid;
 
     use crate::domain::identity::AgentUserCollisionError;
-    use pidash_auth::permissions::membership::ProjectRoleFacts;
-    use pidash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
-    use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-    use pidash_types::agent_runs::AgentExecutorKind;
-    use pidash_types::orchestration::StateRef;
+    use opendash_auth::permissions::membership::ProjectRoleFacts;
+    use opendash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
+    use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+    use opendash_types::agent_runs::AgentExecutorKind;
+    use opendash_types::orchestration::StateRef;
 
     use super::*;
     use crate::orchestration::clock::{ClockWrite, ProjectClockPolicy};
@@ -2228,7 +2228,7 @@ mod tests {
                 .push((run_id, error_code.to_owned(), error.to_owned()));
             let run = self.runs.get_mut(&run_id).expect("run exists");
             run.status = AgentRunStatus::Failed;
-            run.error_details = pidash_db::runner_runs::agent_run::merge_error_details(
+            run.error_details = opendash_db::runner_runs::agent_run::merge_error_details(
                 &run.error_details,
                 &[
                     ("error_code", Value::String(error_code.to_owned())),
@@ -5224,7 +5224,7 @@ mod tests {
         let key = transition_advisory_lock_key(id);
         assert_eq!(key, transition_advisory_lock_key(id));
         assert_ne!(key, transition_advisory_lock_key(uid(0x02)));
-        assert_ne!(key, pidash_db::ops::repair::convert_uuid_to_integer(&id));
+        assert_ne!(key, opendash_db::ops::repair::convert_uuid_to_integer(&id));
         assert_eq!(
             TRANSITION_ADVISORY_LOCK_SQL,
             "SELECT pg_advisory_xact_lock($1)"

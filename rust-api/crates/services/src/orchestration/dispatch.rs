@@ -12,7 +12,7 @@
 //! the single-transaction grant+dispatch with rollback). The jobs-side
 //! `fire_tick_seam` module implements the seam over live SQL plus the
 //! `tasks_ticker::FireTickSeam` shim; this module never names
-//! `pidash_jobs` (jobs → services exists — it would cycle).
+//! `opendash_jobs` (jobs → services exists — it would cycle).
 //!
 //! Reuse, never fork: guards and builders come from
 //! [`creation`][crate::orchestration::creation] (`active_run_for`,
@@ -27,7 +27,7 @@
 //! [`LlmProfile`][crate::run_creation::LlmProfile],
 //! [`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL`][crate::run_creation::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL])
 //! and the role verdict from
-//! [`check_project_role`][pidash_auth::permissions::membership::check_project_role].
+//! [`check_project_role`][opendash_auth::permissions::membership::check_project_role].
 //!
 //! Signal side-effects (the state saves below) become explicit
 //! [`clock::reconcile`] calls — a bounce / deferred-pause move is
@@ -69,19 +69,19 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::domain::identity::AgentUserCollisionError;
-use pidash_auth::permissions::membership::{check_project_role, ProjectRoleFacts};
-use pidash_db::entity::comment_hooks::comment_stripped_for;
-use pidash_db::tasks_ticker::models::issue_agent_ticker::{
+use opendash_auth::permissions::membership::{check_project_role, ProjectRoleFacts};
+use opendash_db::entity::comment_hooks::comment_stripped_for;
+use opendash_db::tasks_ticker::models::issue_agent_ticker::{
     IssueAgentTicker, COLUMNS as TICKER_COLUMNS,
 };
-use pidash_db::tasks_ticker::{pool_size_or_default, TickerDisarmReason};
-use pidash_types::orchestration::{
+use opendash_db::tasks_ticker::{pool_size_or_default, TickerDisarmReason};
+use opendash_types::orchestration::{
     auto_pauses_on_cap, phase_config_for, stage_runs_automatically, ticking_state_names_by_group,
     StageSwitches, MACHINE_TRIGGERS, RUN_AI_ACTIVE_RUN_EXISTS, RUN_AI_NO_ELIGIBLE_RUNNER,
     RUN_AI_NO_ELIGIBLE_RUNNER_IN_POD, RUN_AI_NO_POD, TRIGGER_RUN_AI, WAIT_CAP_REACHED,
     WAIT_GRANTED, WAIT_INFINITE_POOL, WAIT_NO_TICKER, WAIT_REARMABLE_DISARMS,
 };
-use pidash_types::orchestration::{StateRef, TickerEvent};
+use opendash_types::orchestration::{StateRef, TickerEvent};
 
 use super::clock::{self, ClockIssue, ClockOutcome, ClockWrite, ProjectClockPolicy};
 use super::creation::{
@@ -906,7 +906,7 @@ pub async fn resolve_creator_for_trigger<S: DispatchSeam>(
     let effective = effective_executor(seam, &issue).await?;
     // Every machine executor (including a stale `managed_runner`
     // value, the legacy spelling of one) takes the machine branch.
-    if pidash_types::agent_runs::MACHINE_EXECUTORS
+    if opendash_types::agent_runs::MACHINE_EXECUTORS
         .iter()
         .any(|kind| kind.value() == effective)
     {
@@ -1814,7 +1814,7 @@ pub async fn wait_ticker<S: DispatchSeam>(
         .map_err(DispatchError::Store)?;
     let (state, policy) = clock_inputs(seam, &issue).await?;
     let pool = pool_size_or_default(policy.agent_default_max_ticks);
-    if pool == pidash_db::tasks_ticker::INFINITE_MAX_TICKS {
+    if pool == opendash_db::tasks_ticker::INFINITE_MAX_TICKS {
         return Ok(WaitOutcome {
             applied: false,
             reason: WAIT_INFINITE_POOL.to_owned(),
@@ -2027,13 +2027,15 @@ pub async fn maybe_apply_deferred_pause<S: DispatchSeam>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::agent_runs::AgentExecutorKind;
+    use opendash_types::agent_runs::AgentExecutorKind;
     use serde_json::{json, Value};
     use std::cell::RefCell;
     use std::collections::HashMap;
 
-    use pidash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
-    use pidash_types::orchestration::{TRIGGER_COMMENT_AND_RUN, TRIGGER_TICK, WAIT_ACTIVITY_FIELD};
+    use opendash_db::agent_runs::status::{AgentRunStatus, AgentRunTrigger};
+    use opendash_types::orchestration::{
+        TRIGGER_COMMENT_AND_RUN, TRIGGER_TICK, WAIT_ACTIVITY_FIELD,
+    };
 
     use super::super::creation::{
         ExecutionError, ExecutionFields, ExecutionRequest, LockedIssue, NewAgentRun,

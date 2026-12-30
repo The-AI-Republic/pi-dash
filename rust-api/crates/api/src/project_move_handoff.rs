@@ -4,7 +4,7 @@
 //! post-commit positions: `Runner.revoke` (`models.py:653-674`), the
 //! session reaper's `_drain_after_commit` (`session_service.py:277-290`)
 //! and the run-lifecycle endpoints. The executor lives in jobs
-//! ([`pidash_jobs::orchestration::handoff`], OVL-06 PIDASHCONV-1544);
+//! ([`opendash_jobs::orchestration::handoff`], OVL-06 PIDASHCONV-1544);
 //! this module only adapts the request state to its explicit deps.
 //!
 //! [`complete_project_move_handoff`] is the one callable entry.
@@ -13,13 +13,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::state::AppState;
-use pidash_db::redis::client_from_settings;
+use opendash_db::redis::client_from_settings;
 
 // (P4: `RedisAdmissionCache` died with the cache family.)
 
 /// `complete_project_move_handoff(run_id)` (`service.py:644-732`):
 /// thin caller of the public jobs executor (OVL-06), which owns the
-/// transaction over the moved [`HandoffStore`](pidash_jobs::orchestration::HandoffStore)
+/// transaction over the moved [`HandoffStore`](opendash_jobs::orchestration::HandoffStore)
 /// and the post-commit terminal pairs + pod drains. Isolated (the
 /// terminal transition already committed): failures are `Err(())`
 /// for the caller to log.
@@ -30,14 +30,14 @@ pub(crate) async fn complete_project_move_handoff(
     terminal_created_by: Option<Uuid>,
 ) -> Result<Option<Uuid>, ()> {
     let settings = state.settings();
-    let deps = pidash_jobs::orchestration::HandoffInlineDeps {
+    let deps = opendash_jobs::orchestration::HandoffInlineDeps {
         managed: settings.pidash_agent.clone(),
         redis: client_from_settings(state.settings()),
         runner: settings.runner.clone(),
         assistant_seam: state.assistant_seam().clone(),
     };
     let ports = crate::runner_runs::LivePorts::new(pool.clone(), state);
-    pidash_jobs::orchestration::complete_project_move_handoff_inline(
+    opendash_jobs::orchestration::complete_project_move_handoff_inline(
         pool,
         &deps,
         run_id,

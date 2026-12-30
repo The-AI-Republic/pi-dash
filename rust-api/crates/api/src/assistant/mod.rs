@@ -65,7 +65,7 @@ pub mod transcribe;
 use axum::Router;
 
 use crate::state::AppState;
-pub use pidash_compat::response::{json_value as error_response, json_value as json_body};
+pub use opendash_compat::response::{json_value as error_response, json_value as json_body};
 
 /// Owned D-06 assistant routes (cutover granularity: registered paths
 /// serve from Rust, everything else keeps proxying). Sibling handler
@@ -170,7 +170,7 @@ pub async fn request_actor(
 /// (`except AssistantError as exc → (exc.code, exc.detail,
 /// exc.http_status)`).
 pub fn assistant_error_response(
-    error: &pidash_types::assistant::errors::AssistantError,
+    error: &opendash_types::assistant::errors::AssistantError,
 ) -> Response {
     let status = StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::OK);
     json_body(

@@ -12,7 +12,7 @@
 //!   `archive`, `unarchive`, `set_workpad`) run the row write on the
 //!   caller's [`WriteTxn`]
 //!   through `ActiveModel::insert` / `update`, so the `Issue.save()` hooks
-//!   fire ([`pidash_db::entity::issue_hooks`]). The post-commit effects run
+//!   fire ([`opendash_db::entity::issue_hooks`]). The post-commit effects run
 //!   as ONE queued chain step, in the handlers' exact order, because the
 //!   handlers short-circuit with `?`: a transition-driver failure skips the
 //!   m2m legs on create, a visit-delete failure skips the deleted activity
@@ -45,11 +45,11 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, NaiveDate, Timelike, Utc};
-use pidash_db::entity::{
+use opendash_db::entity::{
     issue_assignees, issue_labels, issue_sequences, issues, project_members, projects, states,
     user_recent_visits, workspaces,
 };
-use pidash_db::orm_tx::{into_sqlx, is_integrity_violation};
+use opendash_db::orm_tx::{into_sqlx, is_integrity_violation};
 use sea_orm::sea_query::{Alias, Expr, LockType, OnConflict, Query, SelectStatement};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect,
@@ -907,7 +907,7 @@ pub(crate) async fn run_chain(
     chain: Vec<ChainEffect>,
     outcome: &ChainOutcome,
 ) {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     for effect in chain {
         match effect {
             // `github_signals.trigger_completion_comment`
@@ -1501,7 +1501,7 @@ async fn update_driver(
         created_by_id: m2m_audit.0,
         updated_by_id: m2m_audit.1,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     if let Some(ids) = &assignees {
         update_m2m_leg(&db, M2mTable::Assignees, ids, scope).await?;
     }
@@ -1896,7 +1896,7 @@ fn workpad_save_update(
 /// and [`update_workpad`], the agent-tool `QuerySet.update` shape —
 /// this is the orchestration `save(update_fields)` shape. Runs on any
 /// SeaORM connection. Moved from
-/// `pidash_db::orchestration::workpad::set_workpad` (PIDASHCONV-1630).
+/// `opendash_db::orchestration::workpad::set_workpad` (PIDASHCONV-1630).
 pub async fn update_workpad_save(
     db: &impl ConnectionTrait,
     issue_id: Uuid,
@@ -3072,7 +3072,7 @@ pub async fn insert_bulk_assignees(
     db: &impl ConnectionTrait,
     union: &BulkAssigneeUnion<'_>,
 ) -> Result<u64, DbErr> {
-    use pidash_db::entity::issue_assignees;
+    use opendash_db::entity::issue_assignees;
     use sea_orm::sea_query::OnConflict;
     use sea_orm::EntityTrait;
     let mut written = 0;
@@ -3322,7 +3322,7 @@ pub async fn bulk_archive_update(
     if ids.is_empty() {
         return Ok(());
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issues::Entity::update_many()
         .col_expr(issues::Column::ArchivedAt, Expr::value(today))
         .filter(issues::Column::Id.is_in(ids.iter().copied()))
@@ -3345,7 +3345,7 @@ pub async fn bulk_soft_delete_issues(
     if ids.is_empty() {
         return Ok(());
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     bulk_soft_delete_update(ids, *project_id, slug, now_micros())
         .exec(&db)
         .await
@@ -4306,7 +4306,7 @@ mod tests {
         let Some(pool) = live_pool().await else {
             return;
         };
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let actor = Uuid::new_v4();
         let assignee = Uuid::new_v4();
         let workspace_id = Uuid::new_v4();
@@ -4824,7 +4824,7 @@ mod tests {
         let Some(pool) = live_pool().await else {
             return;
         };
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let actor = Uuid::new_v4();
         let old_link = Uuid::new_v4();
         let new_link = Uuid::new_v4();
@@ -5086,7 +5086,7 @@ mod tests {
         let Some(pool) = live_pool().await else {
             return;
         };
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let actor = Uuid::new_v4();
         let workspace_id = Uuid::new_v4();
         let slug = format!("wp-{workspace_id}");
@@ -5425,7 +5425,7 @@ mod tests {
         let t0 = now_micros();
         let issue_id = Uuid::new_v4();
         let rows = insert_mirror_issue(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &MirrorIssueInsert {
                 issue_id,
                 now: t0,
@@ -5481,7 +5481,7 @@ mod tests {
         assert_eq!(stamps, (t0, t0));
 
         let rows = insert_issue_sequence(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &MirrorIssueSequence {
                 project_id,
                 workspace_id,
@@ -5506,7 +5506,7 @@ mod tests {
         // Github arm: render triple + completed + auto_now; state kept.
         let t1 = now_micros();
         let rows = update_github_mirror_issue(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &GithubMirrorIssueUpdate {
                 issue_id,
                 name: "gh-name".to_owned(),
@@ -5543,7 +5543,7 @@ mod tests {
         // Git arm: absolute values, stripped passed through, state kept.
         let t2 = now_micros();
         let rows = update_git_mirror_issue(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &GitMirrorIssueUpdate {
                 issue_id,
                 name: "git-name".to_owned(),
@@ -5581,7 +5581,7 @@ mod tests {
         // Ticker move: state + `updated_at` only; audit untouched.
         let t3 = now_micros();
         let rows = update_issue_state_no_audit(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             issue_id,
             backlog_id,
             t3,
@@ -5600,7 +5600,7 @@ mod tests {
         // Automation bulks: one column each, NULL close included.
         let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).expect("bulk day");
         let rows = bulk_set_archived_at(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &[issue_id],
             day,
         )
@@ -5608,7 +5608,7 @@ mod tests {
         .expect("bulk archive");
         assert_eq!(rows, 1);
         let rows = bulk_set_state(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &[issue_id],
             None,
         )
@@ -5687,11 +5687,11 @@ mod tests {
 
     /// `workpad.golden.json` replay: fresh issue reads `""`, set /
     /// overwrite / clear round-trip, `None` and `NULL` read as `""`.
-    /// Moved with the write from `pidash_db::orchestration::workpad`
+    /// Moved with the write from `opendash_db::orchestration::workpad`
     /// (PIDASHCONV-1630); the read leg still lives there.
     #[tokio::test]
     async fn live_workpad_roundtrip_replays_fixture() {
-        use pidash_db::orchestration::fetch_workpad;
+        use opendash_db::orchestration::fetch_workpad;
         use sqlx::Row;
 
         let Some(pool) = live_pool().await else {
@@ -5712,14 +5712,14 @@ mod tests {
             .await
             .expect("seed issue");
         assert_eq!(
-            fetch_workpad(&pidash_db::orm_tx::TxConn::new(&mut tx), issue)
+            fetch_workpad(&opendash_db::orm_tx::TxConn::new(&mut tx), issue)
                 .await
                 .expect("get fresh"),
             ""
         );
         let now: chrono::DateTime<chrono::Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
         update_workpad_save(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             issue,
             Some("## Agent Workpad\n\n- implementing\n"),
             now,
@@ -5727,7 +5727,7 @@ mod tests {
         .await
         .expect("set");
         assert_eq!(
-            fetch_workpad(&pidash_db::orm_tx::TxConn::new(&mut tx), issue)
+            fetch_workpad(&opendash_db::orm_tx::TxConn::new(&mut tx), issue)
                 .await
                 .expect("get set"),
             "## Agent Workpad\n\n- implementing\n"
@@ -5742,7 +5742,7 @@ mod tests {
                 .expect("updated_at");
         assert_eq!(stamp, now);
         update_workpad_save(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             issue,
             Some("second"),
             now,
@@ -5750,13 +5750,13 @@ mod tests {
         .await
         .expect("overwrite");
         assert_eq!(
-            fetch_workpad(&pidash_db::orm_tx::TxConn::new(&mut tx), issue)
+            fetch_workpad(&opendash_db::orm_tx::TxConn::new(&mut tx), issue)
                 .await
                 .expect("get overwrite"),
             "second"
         );
         update_workpad_save(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             issue,
             Some(""),
             now,
@@ -5764,16 +5764,16 @@ mod tests {
         .await
         .expect("clear");
         assert_eq!(
-            fetch_workpad(&pidash_db::orm_tx::TxConn::new(&mut tx), issue)
+            fetch_workpad(&opendash_db::orm_tx::TxConn::new(&mut tx), issue)
                 .await
                 .expect("get cleared"),
             ""
         );
-        update_workpad_save(&pidash_db::orm_tx::TxConn::new(&mut tx), issue, None, now)
+        update_workpad_save(&opendash_db::orm_tx::TxConn::new(&mut tx), issue, None, now)
             .await
             .expect("set none");
         assert_eq!(
-            fetch_workpad(&pidash_db::orm_tx::TxConn::new(&mut tx), issue)
+            fetch_workpad(&opendash_db::orm_tx::TxConn::new(&mut tx), issue)
                 .await
                 .expect("get none"),
             ""
@@ -5786,14 +5786,14 @@ mod tests {
             .await
             .expect("null out");
         assert_eq!(
-            fetch_workpad(&pidash_db::orm_tx::TxConn::new(&mut tx), issue)
+            fetch_workpad(&opendash_db::orm_tx::TxConn::new(&mut tx), issue)
                 .await
                 .expect("get null"),
             ""
         );
         assert!(matches!(
             fetch_workpad(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 live_workpad_uuid("000000009999")
             )
             .await,
@@ -5846,7 +5846,7 @@ mod tests {
         let Some(pool) = temp_table_pool().await else {
             return;
         };
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let (ws, project, actor, state) = (uid(901), uid(902), uid(903), uid(904));
         sqlx::query("INSERT INTO workspaces (id, slug) VALUES ($1, 'live-ws'), ($2, 'other-ws')")
             .bind(ws)
@@ -6388,7 +6388,7 @@ mod tests {
         let Some(pool) = temp_table_pool().await else {
             return;
         };
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         sqlx::query("CREATE UNIQUE INDEX ON issue_labels (issue_id, label_id)")
             .execute(&pool)
             .await

@@ -37,7 +37,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use chrono::Utc;
-use pidash_db::assistant::event_queries::{serialize_event_json, EventParts};
+use opendash_db::assistant::event_queries::{serialize_event_json, EventParts};
 use uuid::Uuid;
 
 use super::common::{
@@ -323,11 +323,11 @@ async fn assistant_event_stream(
     // (`events.py:44`), not the turn.
     let frames = {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-        let db = pidash_db::pool::sea_orm_connection(pool);
-        let rows = pidash_db::entity::assistant_event::Entity::find()
-            .filter(pidash_db::entity::assistant_event::Column::ThreadId.eq(thread_id))
-            .filter(pidash_db::entity::assistant_event::Column::Seq.gt(after))
-            .order_by_asc(pidash_db::entity::assistant_event::Column::Seq)
+        let db = opendash_db::pool::sea_orm_connection(pool);
+        let rows = opendash_db::entity::assistant_event::Entity::find()
+            .filter(opendash_db::entity::assistant_event::Column::ThreadId.eq(thread_id))
+            .filter(opendash_db::entity::assistant_event::Column::Seq.gt(after))
+            .order_by_asc(opendash_db::entity::assistant_event::Column::Seq)
             .limit(1000)
             .all(&db)
             .await

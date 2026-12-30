@@ -10,7 +10,7 @@
 //!
 //! SeaORM conversion (READ-1): entity query, decode by name.
 
-use pidash_db::entity::issue_relations;
+use opendash_db::entity::issue_relations;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -66,7 +66,7 @@ pub async fn fetch_live_relation_ids(
     canonical_type: &str,
     symmetric: bool,
 ) -> Result<Vec<Uuid>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let ids: Vec<Uuid> = live_relation_query(
         stored_issue_id,
         stored_related_id,

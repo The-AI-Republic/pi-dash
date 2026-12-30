@@ -28,7 +28,7 @@
 //!   jobs crate, on which services must not depend).
 //! - `db/models/scheduler.py:107-251` — tables, defaults, constraints
 //!   (structs already ported at
-//!   `pidash_db::tasks_ticker::models`, reused here, never re-ported).
+//!   `opendash_db::tasks_ticker::models`, reused here, never re-ported).
 //! - `runner/models.py:52-122,872-1040` — `pod` / `agent_run` columns
 //!   (F36-06; table-level reads only via local row structs).
 //!
@@ -74,7 +74,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use pidash_db::tasks_ticker::models::{scheduler, scheduler_binding};
+use opendash_db::tasks_ticker::models::{scheduler, scheduler_binding};
 
 // ---------------------------------------------------------------------------
 // Shared vocabulary

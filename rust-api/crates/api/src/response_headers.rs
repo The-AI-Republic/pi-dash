@@ -42,9 +42,9 @@ pub fn header_value(value: &str) -> Option<HeaderValue> {
     mime_header_str(value).and_then(|word| HeaderValue::from_str(&word).ok())
 }
 
-/// Canonical `iri_to_uri`, moved to `pidash_compat::http`
+/// Canonical `iri_to_uri`, moved to `opendash_compat::http`
 /// (PIDASHCONV-1623); this re-export keeps the old path working.
-pub use pidash_compat::http::iri_to_uri;
+pub use opendash_compat::http::iri_to_uri;
 
 /// `str.splitlines` boundaries other than `\r`/`\n` (rejected before the
 /// MIME path): `Header.encode` splits on these even with a huge
@@ -235,7 +235,7 @@ mod tests {
         assert!(header_value("").expect("empty").as_bytes().is_empty());
     }
 
-    // `iri_to_uri_matches_django_vectors` moved to `pidash_compat::http`
+    // `iri_to_uri_matches_django_vectors` moved to `opendash_compat::http`
     // with `iri_to_uri` (PIDASHCONV-1623).
 
     #[test]

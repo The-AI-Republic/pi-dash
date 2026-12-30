@@ -27,11 +27,11 @@ use sea_orm::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity as orm;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::runner_runs::ApprovalRequest;
-use pidash_services::runner_runs::shape;
-use pidash_types::runner_runs::{ApprovalKind, ApprovalStatus};
+use opendash_db::entity as orm;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::runner_runs::ApprovalRequest;
+use opendash_services::runner_runs::shape;
+use opendash_types::runner_runs::{ApprovalKind, ApprovalStatus};
 
 use super::runs::RowError;
 use super::{
@@ -41,7 +41,7 @@ use super::{
 use crate::license::{query_last, resolve_actor, QueryMap, UNAUTHENTICATED_BODY};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::response::server_error;
+use opendash_compat::response::server_error;
 
 /// Approval list (`approvals.py:31-40`): creator-routed PENDING rows,
 /// `-requested_at`, `LIMIT 200`. `project_scope` is the raw
@@ -302,7 +302,7 @@ mod tests {
         );
         assert_eq!(
             keys.as_slice(),
-            pidash_services::runner_runs::shape::APPROVAL_WIRE_FIELDS
+            opendash_services::runner_runs::shape::APPROVAL_WIRE_FIELDS
         );
     }
 }

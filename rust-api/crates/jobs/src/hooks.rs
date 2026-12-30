@@ -2,8 +2,8 @@
 
 //! Public domain-write hooks: OSS's own side effects for any caller (OVL-16, PIDASHCONV-1660).
 //!
-//! The domain writes (`pidash_services::domain::*`) and the serializer-step
-//! operations (`pidash_services::operations::*`) take their side effects as
+//! The domain writes (`opendash_services::domain::*`) and the serializer-step
+//! operations (`opendash_services::operations::*`) take their side effects as
 //! caller-supplied hooks ([`IssueTransitionHook`], [`TaskEnqueueHook`],
 //! [`MovePostCommitHook`]). OSS's own implementations lived private to the
 //! api crate (`AppTransitionHook` in `api/src/issue_transition.rs`,
@@ -25,21 +25,21 @@
 //! [`HookDeps`] is the one bundle: build it once from the binary's pieces,
 //! then [`HookDeps::transition_hook`], [`HookDeps::enqueue_hook`],
 //! [`HookDeps::move_hook`] and [`HookDeps::operation_deps`] hand out the
-//! hook implementations and the [`operations::Deps`][pidash_services::operations::Deps]
+//! hook implementations and the [`operations::Deps`][opendash_services::operations::Deps]
 //! that installs the first two. A caller of `operations::*` gets exactly
 //! the side effects the v1 endpoint gets with no hook code of its own:
 //!
 //! ```rust,ignore
-//! let deps = pidash_sdk::hooks::HookDeps {
+//! let deps = opendash_sdk::hooks::HookDeps {
 //!     pool, managed, redis, runner,
 //!     assistant_seam,
-//!     publish: std::sync::Arc::new(pidash_sdk::hooks::QueuePublishDrain::new(&pool)),
-//!     pods: std::sync::Arc::new(pidash_sdk::hooks::LivePodDrain::new(&pool, redis.clone(), runner.clone())),
-//!     terminal: std::sync::Arc::new(pidash_sdk::hooks::QueueTerminalEffectsDrain::new(&pool)),
-//!     queue: std::sync::Arc::new(pidash_sdk::hooks::OutboxTaskSink),
+//!     publish: std::sync::Arc::new(opendash_sdk::hooks::QueuePublishDrain::new(&pool)),
+//!     pods: std::sync::Arc::new(opendash_sdk::hooks::LivePodDrain::new(&pool, redis.clone(), runner.clone())),
+//!     terminal: std::sync::Arc::new(opendash_sdk::hooks::QueueTerminalEffectsDrain::new(&pool)),
+//!     queue: std::sync::Arc::new(opendash_sdk::hooks::OutboxTaskSink),
 //! };
 //! let op_deps = deps.operation_deps(orm);
-//! let outcome = pidash_sdk::operations::issues::create(&op_deps, &ctx, &write, options).await?;
+//! let outcome = opendash_sdk::operations::issues::create(&op_deps, &ctx, &write, options).await?;
 //! ```
 //!
 //! Behaviours that genuinely differ per caller stay explicit parameters,
@@ -62,23 +62,23 @@
 //!   `updated_by` stamp, no handoff) is already
 //!   `MoveOptions` (PIDASHCONV-1657) — no new option was needed here.
 //!
-//! [`IssueTransitionHook`]: pidash_services::domain::transition::IssueTransitionHook
-//! [`TaskEnqueueHook`]: pidash_services::domain::activity::TaskEnqueueHook
-//! [`MovePostCommitHook`]: pidash_services::domain::issues_move::MovePostCommitHook
+//! [`IssueTransitionHook`]: opendash_services::domain::transition::IssueTransitionHook
+//! [`TaskEnqueueHook`]: opendash_services::domain::activity::TaskEnqueueHook
+//! [`MovePostCommitHook`]: opendash_services::domain::issues_move::MovePostCommitHook
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues_move::{
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues_move::{
     CreationDeps, MoveCreationOutboxes, MoveDrainError, MovePostCommitHook,
 };
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::orchestration::entries::{FireOutcome, FireRequest};
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::orchestration::entries::{FireOutcome, FireRequest};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -160,9 +160,9 @@ impl QueuePublishDrain {
 impl PublishEffectsDrain for QueuePublishDrain {
     fn drain(
         &self,
-        effects: Vec<pidash_services::runner_runs::LifecycleEffect>,
+        effects: Vec<opendash_services::runner_runs::LifecycleEffect>,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
-        use pidash_services::runner_runs::LifecycleEffect;
+        use opendash_services::runner_runs::LifecycleEffect;
         let pool = self.pool.clone();
         Box::pin(async move {
             for effect in effects {
@@ -212,7 +212,7 @@ impl PodDrain for LivePodDrain {
         let redis = self.redis.clone();
         let runner = self.runner.clone();
         Box::pin(async move {
-            pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+            opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                 &pool,
                 redis.as_ref(),
                 &runner,
@@ -280,7 +280,7 @@ impl TerminalEffectsDrain for QueueTerminalEffectsDrain {
 /// executor settings, the admission cache, the pubsub inputs, the
 /// installed seams, and the three drains plus the queue sink. Build it
 /// once from the binary's pieces; the hook constructors and the
-/// [`operations::Deps`][pidash_services::operations::Deps] wiring below
+/// [`operations::Deps`][opendash_services::operations::Deps] wiring below
 /// clone what they need (pools, clients and seams are `Arc` handles).
 #[derive(Clone)]
 pub struct HookDeps {
@@ -325,14 +325,14 @@ impl HookDeps {
 
     /// The shared operation dependencies with the OSS hooks installed:
     /// `transition` + `enqueue` over these deps, through
-    /// [`Deps::live`][pidash_services::operations::Deps::live]. A caller
+    /// [`Deps::live`][opendash_services::operations::Deps::live]. A caller
     /// of `operations::*` gets exactly the side effects the v1 endpoint
     /// gets with no hook code of its own.
     pub fn operation_deps(
         &self,
         orm: sea_orm::DatabaseConnection,
-    ) -> pidash_services::operations::Deps {
-        pidash_services::operations::Deps::live(
+    ) -> opendash_services::operations::Deps {
+        opendash_services::operations::Deps::live(
             self.pool.clone(),
             orm,
             Arc::new(self.transition_hook()),
@@ -342,7 +342,7 @@ impl HookDeps {
 
     /// The move's handoff-creation runtime facts over these deps, for
     /// the `creation` parameter of
-    /// [`move_to_project`][pidash_services::operations::issues::move_to_project].
+    /// [`move_to_project`][opendash_services::operations::issues::move_to_project].
     pub fn creation_deps(&self, _now_unix_secs: i64) -> CreationDeps {
         CreationDeps {
             pool: self.pool.clone(),
@@ -584,13 +584,13 @@ impl MovePostCommitHook for MoveHook {
     ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         let this = self.clone();
         Box::pin(async move {
-            let store = pidash_services::runner_sessions::live_drains::PoolPubsubStore::new(
+            let store = opendash_services::runner_sessions::live_drains::PoolPubsubStore::new(
                 this.pool.clone(),
                 this.redis.clone(),
                 this.runner.clone(),
             );
             let outcome =
-                pidash_services::app_issues::send_project_move_cancel(&store, runner_id, run_id)
+                opendash_services::app_issues::send_project_move_cancel(&store, runner_id, run_id)
                     .await;
             for warning in outcome.warnings {
                 tracing::warn!("{warning}");
@@ -601,7 +601,7 @@ impl MovePostCommitHook for MoveHook {
 
 #[cfg(test)]
 mod tests {
-    use pidash_services::extensions::{SeamFuture, TitleError, TitleRequest};
+    use opendash_services::extensions::{SeamFuture, TitleError, TitleRequest};
 
     use super::*;
 
@@ -620,7 +620,7 @@ mod tests {
     fn test_deps() -> HookDeps {
         let pool =
             PgPool::connect_lazy("postgres://localhost/pidash_hooks_test").expect("lazy pool");
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         HookDeps {
             pool: pool.clone(),
             managed: settings.pidash_agent.clone(),
@@ -642,7 +642,7 @@ mod tests {
     #[tokio::test]
     async fn hook_deps_wires_hooks_and_operation_deps() {
         let deps = test_deps();
-        let mut registry = pidash_services::domain::HookRegistry::new();
+        let mut registry = opendash_services::domain::HookRegistry::new();
         registry.register(Arc::new(deps.transition_hook()) as Arc<dyn IssueTransitionHook>);
         registry.register(Arc::new(deps.enqueue_hook()) as Arc<dyn TaskEnqueueHook>);
         registry.register(Arc::new(deps.move_hook()) as Arc<dyn MovePostCommitHook>);
@@ -651,7 +651,7 @@ mod tests {
         assert!(registry.get::<dyn MovePostCommitHook>().is_some());
         let orm = sea_orm::SqlxPostgresConnector::from_sqlx_postgres_pool(deps.pool.clone());
         let op_deps = deps.operation_deps(orm);
-        let mut op_registry = pidash_services::domain::HookRegistry::new();
+        let mut op_registry = opendash_services::domain::HookRegistry::new();
         op_registry.register(op_deps.transition);
         op_registry.register(op_deps.enqueue);
         assert!(op_registry.get::<dyn IssueTransitionHook>().is_some());

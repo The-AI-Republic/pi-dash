@@ -46,7 +46,7 @@
 //!   denies by default.
 //! - `request_is_desktop` treats a broken session store as "not desktop".
 
-use pidash_types::WorkspaceId;
+use opendash_types::WorkspaceId;
 
 use crate::scope::TenantScope;
 

@@ -9,7 +9,7 @@
 //!
 //! Shape of the port, following the [`crate::app_pages`] `gate.rs`
 //! precedent: the decision kernel lives in the read-only F-06
-//! foundation (`pidash_auth::permissions::allow::{decide_allow, ...}`);
+//! foundation (`opendash_auth::permissions::allow::{decide_allow, ...}`);
 //! [`gate`] pins which gate each route carries, adds the async tenant
 //! row fetching (handlers call into it — no handler takes an unscoped
 //! database handle for these routes), and owns the byte-exact denial
@@ -36,13 +36,13 @@ pub mod handlers_sched;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Extension, Router};
-use pidash_db::entity::{projects, workspaces};
+use opendash_db::entity::{projects, workspaces};
 use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
 use sqlx::PgPool;
 
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::response::json_response as json_body;
+use opendash_compat::response::json_response as json_body;
 
 /// `Project.resolve` miss (`db/models/project.py:213-217`): verbatim
 /// `Http404` args through DRF's handler (no trailing period). Shared by
@@ -50,8 +50,8 @@ use pidash_compat::response::json_response as json_body;
 pub const PROJECT_NOT_FOUND_BODY: &str = r#"{"detail":"Project not found"}"#;
 
 /// Render a JSON success/error body with the DRF content type.
-/// Canonical `pidash_compat::response::json_response` (OVL-04).
-pub use pidash_compat::response::json_response;
+/// Canonical `opendash_compat::response::json_response` (OVL-04).
+pub use opendash_compat::response::json_response;
 
 /// The request pool, or the `handle_exception` 500 when the server runs
 /// pool-less (unreachable in `serve`, which fail-fasts at boot).
@@ -113,7 +113,7 @@ pub async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = resolve_project_id_select(slug, &upper)
         .into_tuple::<uuid::Uuid>()
         .one(&db)

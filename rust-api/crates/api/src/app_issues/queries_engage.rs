@@ -114,7 +114,7 @@ use super::queries_core::{
     select_fields, workspace_slug, ISSUE_FIELDS, PROJECT_FIELDS, STATE_FIELDS,
 };
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     comment_reactions, git_issue_syncs, intake_issues, issue_activities, issue_agent_ticker,
     issue_comments, issue_types, issues, project_members, projects, states, users, workspaces,
 };

@@ -11,13 +11,13 @@
 //! * `DELETE .../code-reviews/<pk>/`
 //!
 //! Layering (all foundation use is read-only): row shapes in
-//! `pidash_services::v1_work_items::shape_links` (S3, PIDASHCONV-662),
+//! `opendash_services::v1_work_items::shape_links` (S3, PIDASHCONV-662),
 //! queryset semantics in `queries_sub` (Q2, PIDASHCONV-669 — the
 //! representative SQL carries `:named` placeholders, so this module binds
 //! the executable `$n` form), gate decisions in [`super::perms`] over the
 //! F-06 kernel (P1, PIDASHCONV-671), attach/detach verbs in the merged
-//! `pidash_services::app_issues::pr_links` (D-26) and
-//! `pidash_services::integrations::code_reviews` (D-05) kernels. This
+//! `opendash_services::app_issues::pr_links` (D-26) and
+//! `opendash_services::integrations::code_reviews` (D-05) kernels. This
 //! module owns the HTTP shell (API-key auth, the slug→UUID rewrite,
 //! permission wiring, body parsing, the paginated envelope) plus the two
 //! sqlx store implementations the kernels are seamed over — the same
@@ -69,7 +69,7 @@ use chrono_tz::Tz;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_auth::scope::TenantScope;
+use opendash_auth::scope::TenantScope;
 
 use crate::domain_hooks::AppTaskEnqueueHook;
 use crate::issue_transition::AppTransitionHook;
@@ -78,13 +78,13 @@ use crate::state::AppState;
 use crate::v1_projects::handlers_project::{
     envelope, preamble, project_base_facts, query_last, rewrite_project_id, Preamble, QueryMap,
 };
-use pidash_compat::db::{is_integrity_error, is_unique_violation};
-use pidash_compat::response::{json_created, json_ok, no_content};
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
-use pidash_services::operations;
-use pidash_services::read;
+use opendash_compat::db::{is_integrity_error, is_unique_violation};
+use opendash_compat::response::{json_created, json_ok, no_content};
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{WriteActor, WriteCtx, WriteScope};
+use opendash_services::operations;
+use opendash_services::read;
 
 // ---------------------------------------------------------------------------
 // Responses
@@ -408,7 +408,7 @@ async fn require_entity_gate(
     method: &str,
 ) -> Result<(), Denial> {
     let facts = project_base_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     let gate = super::perms::gate_for(route, method);
     if !super::perms::decide(gate, method, &scope, &facts) {
         return Err(Denial::Forbidden);
@@ -443,7 +443,7 @@ fn parse_json_body(raw: &[u8]) -> Result<Map<String, Value>, Denial> {
 // ---------------------------------------------------------------------------
 // List / detail SQL (Q2 semantics, executable `$n` binds)
 // ---------------------------------------------------------------------------
-// (The PR-link list/detail SQL moved to `pidash_services::read::pr_links`
+// (The PR-link list/detail SQL moved to `opendash_services::read::pr_links`
 // with their fetchers, PIDASHCONV-1661; the review-link SQL stays here.)
 
 /// Review-link list rows (`git_code_review.py:32-44`, fixture
@@ -461,7 +461,7 @@ const REVIEW_DETAIL_SQL: &str = r#"SELECT "git_code_review_links"."created_at", 
 
 /// Render one review-link row through `GitCodeReviewLinkSerializer` (S3).
 fn render_review_row(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<Value, Denial> {
-    use pidash_services::v1_work_items::shape_links as shape;
+    use opendash_services::v1_work_items::shape_links as shape;
     use sqlx::Row as _;
     let dt = |key: &str| -> Result<String, Denial> {
         row.try_get::<chrono::DateTime<chrono::Utc>, _>(key)
@@ -560,14 +560,14 @@ fn render_review_row(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<Value, Deni
 // Stores: the `pr_links` + `code_reviews` seams over sqlx
 // ---------------------------------------------------------------------------
 
-use pidash_services::integrations::accounts::{
+use opendash_services::integrations::accounts::{
     GitStore, NewProviderAccount, StoreError as GitStoreError,
 };
-use pidash_services::integrations::code_reviews::{
+use opendash_services::integrations::code_reviews::{
     AdapterSource, AttachRequest, CodeReviewError, CodeReviewStore, NewCodeReviewLink,
     ReviewAdapter, ReviewParser,
 };
-use pidash_services::integrations::repositories::{NewRepository, RepositoryDefaults};
+use opendash_services::integrations::repositories::{NewRepository, RepositoryDefaults};
 
 /// Marker prefix for the same class on the review-link writes
 /// (`insert_code_review_link` non-unique integrity,
@@ -580,10 +580,10 @@ const REVIEW_PAYLOAD_INVALID: &str = "pr-links: review payload not valid";
 /// error, so the message carries the marker).
 const REVIEW_RACE_MISS: &str = "link insert conflicted but the row vanished on reread";
 
-use pidash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
-use pidash_db::integrations::git_models::git_provider_account::GitProviderAccount;
-use pidash_db::integrations::git_models::git_repository::GitRepository;
-use pidash_services::integrations::code_reviews::LinkWriteError;
+use opendash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
+use opendash_db::integrations::git_models::git_provider_account::GitProviderAccount;
+use opendash_db::integrations::git_models::git_repository::GitRepository;
+use opendash_services::integrations::code_reviews::LinkWriteError;
 
 /// Map a sqlx failure into the integrations store error.
 fn git_store_error(context: &str, error: sqlx::Error) -> GitStoreError {
@@ -726,7 +726,7 @@ impl CodeReviewStore for ReviewStore {
         workspace_slug: &str,
     ) -> Result<bool, GitStoreError> {
         let row: Option<(i32,)> =
-            sqlx::query_as(pidash_services::integrations::code_reviews::ISSUE_EXISTS_SQL)
+            sqlx::query_as(opendash_services::integrations::code_reviews::ISSUE_EXISTS_SQL)
                 .bind(issue_id)
                 .bind(project_id)
                 .bind(workspace_slug)
@@ -745,7 +745,7 @@ impl CodeReviewStore for ReviewStore {
         external_iid: &str,
     ) -> Result<Option<GitCodeReviewLink>, GitStoreError> {
         let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::code_reviews::PATH_REVIEW_LINK_FIND_SQL)
+            sqlx::query(opendash_services::integrations::code_reviews::PATH_REVIEW_LINK_FIND_SQL)
                 .bind(provider)
                 .bind(host_url)
                 .bind(namespace_lower)
@@ -765,7 +765,7 @@ impl CodeReviewStore for ReviewStore {
         repo_external_id: &str,
     ) -> Result<Option<GitCodeReviewLink>, GitStoreError> {
         let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::code_reviews::REPO_SCOPE_LINK_FIND_SQL)
+            sqlx::query(opendash_services::integrations::code_reviews::REPO_SCOPE_LINK_FIND_SQL)
                 .bind(provider)
                 .bind(host_url)
                 .bind(external_iid)
@@ -784,16 +784,17 @@ impl CodeReviewStore for ReviewStore {
         namespace_lower: &str,
         repo_name_lower: &str,
     ) -> Result<Option<GitCodeReviewLink>, GitStoreError> {
-        let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::code_reviews::PATH_EMPTY_REPO_LINK_FIND_SQL)
-                .bind(provider)
-                .bind(host_url)
-                .bind(external_iid)
-                .bind(namespace_lower)
-                .bind(repo_name_lower)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|error| git_store_error("path empty repo link find", error))?;
+        let row: Option<sqlx::postgres::PgRow> = sqlx::query(
+            opendash_services::integrations::code_reviews::PATH_EMPTY_REPO_LINK_FIND_SQL,
+        )
+        .bind(provider)
+        .bind(host_url)
+        .bind(external_iid)
+        .bind(namespace_lower)
+        .bind(repo_name_lower)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| git_store_error("path empty repo link find", error))?;
         row.map(|row| review_link_from_row(&row)).transpose()
     }
 
@@ -811,7 +812,7 @@ impl CodeReviewStore for ReviewStore {
         // by position (past the 20 account columns, in table order —
         // pinned against `information_schema`).
         let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::code_reviews::BINDING_FOR_REVIEW_SQL)
+            sqlx::query(opendash_services::integrations::code_reviews::BINDING_FOR_REVIEW_SQL)
                 .bind(workspace_slug)
                 .bind(project_id)
                 .bind(provider)
@@ -867,13 +868,14 @@ impl CodeReviewStore for ReviewStore {
         project_id: Uuid,
         workspace_slug: &str,
     ) -> Result<Option<Uuid>, GitStoreError> {
-        let row: Option<(Uuid,)> =
-            sqlx::query_as(pidash_services::integrations::code_reviews::REVIEW_ISSUE_WORKSPACE_SQL)
-                .bind(project_id)
-                .bind(workspace_slug)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(|error| git_store_error("review issue workspace", error))?;
+        let row: Option<(Uuid,)> = sqlx::query_as(
+            opendash_services::integrations::code_reviews::REVIEW_ISSUE_WORKSPACE_SQL,
+        )
+        .bind(project_id)
+        .bind(workspace_slug)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| git_store_error("review issue workspace", error))?;
         Ok(row.map(|row| row.0))
     }
 
@@ -885,7 +887,7 @@ impl CodeReviewStore for ReviewStore {
         repo_name: &str,
     ) -> Result<Option<GitRepository>, GitStoreError> {
         let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::code_reviews::REVIEW_REPOSITORY_FIND_SQL)
+            sqlx::query(opendash_services::integrations::code_reviews::REVIEW_REPOSITORY_FIND_SQL)
                 .bind(provider)
                 .bind(host_url)
                 .bind(namespace)
@@ -901,7 +903,7 @@ impl CodeReviewStore for ReviewStore {
         project_id: Uuid,
     ) -> Result<Option<Uuid>, GitStoreError> {
         let row: Option<(Uuid,)> = sqlx::query_as(
-            pidash_services::integrations::code_reviews::REVIEW_PROJECT_WORKSPACE_SQL,
+            opendash_services::integrations::code_reviews::REVIEW_PROJECT_WORKSPACE_SQL,
         )
         .bind(project_id)
         .fetch_optional(&self.pool)
@@ -915,7 +917,7 @@ impl CodeReviewStore for ReviewStore {
         row: NewCodeReviewLink,
     ) -> Result<GitCodeReviewLink, LinkWriteError> {
         let outcome =
-            sqlx::query(pidash_services::integrations::code_reviews::CODE_REVIEW_LINK_INSERT_SQL)
+            sqlx::query(opendash_services::integrations::code_reviews::CODE_REVIEW_LINK_INSERT_SQL)
                 .bind(row.id)
                 .bind(row.created_at)
                 .bind(row.updated_at)
@@ -1001,7 +1003,7 @@ impl GitStore for ReviewStore {
         host_url: &str,
     ) -> Result<Vec<GitProviderAccount>, GitStoreError> {
         let rows: Vec<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::accounts::PROVIDER_ACCOUNT_LIST_SQL)
+            sqlx::query(opendash_services::integrations::accounts::PROVIDER_ACCOUNT_LIST_SQL)
                 .bind(workspace_id)
                 .bind(provider)
                 .bind(host_url)
@@ -1019,7 +1021,7 @@ impl GitStore for ReviewStore {
         account_id: Uuid,
     ) -> Result<Option<GitProviderAccount>, GitStoreError> {
         let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::accounts::PROVIDER_ACCOUNT_GET_SQL)
+            sqlx::query(opendash_services::integrations::accounts::PROVIDER_ACCOUNT_GET_SQL)
                 .bind(workspace_id)
                 .bind(provider)
                 .bind(host_url)
@@ -1034,7 +1036,7 @@ impl GitStore for ReviewStore {
         &self,
         row: NewProviderAccount,
     ) -> Result<GitProviderAccount, GitStoreError> {
-        sqlx::query(pidash_services::integrations::accounts::PROVIDER_ACCOUNT_INSERT_SQL)
+        sqlx::query(opendash_services::integrations::accounts::PROVIDER_ACCOUNT_INSERT_SQL)
             .bind(row.id)
             .bind(row.created_at)
             .bind(row.updated_at)
@@ -1088,7 +1090,7 @@ impl GitStore for ReviewStore {
         external_id: &str,
     ) -> Result<Option<GitRepository>, GitStoreError> {
         let row: Option<sqlx::postgres::PgRow> = sqlx::query(
-            pidash_services::integrations::repositories::REPOSITORY_FIND_BY_EXTERNAL_SQL,
+            opendash_services::integrations::repositories::REPOSITORY_FIND_BY_EXTERNAL_SQL,
         )
         .bind(provider)
         .bind(host_url)
@@ -1106,7 +1108,7 @@ impl GitStore for ReviewStore {
         full_name: &str,
     ) -> Result<Option<GitRepository>, GitStoreError> {
         let row: Option<sqlx::postgres::PgRow> = sqlx::query(
-            pidash_services::integrations::repositories::REPOSITORY_FIND_BY_FULL_NAME_SQL,
+            opendash_services::integrations::repositories::REPOSITORY_FIND_BY_FULL_NAME_SQL,
         )
         .bind(provider)
         .bind(host_url)
@@ -1123,7 +1125,7 @@ impl GitStore for ReviewStore {
         defaults: RepositoryDefaults,
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<GitRepository, GitStoreError> {
-        sqlx::query(pidash_services::integrations::repositories::REPOSITORY_UPDATE_SQL)
+        sqlx::query(opendash_services::integrations::repositories::REPOSITORY_UPDATE_SQL)
             .bind(id)
             .bind(&defaults.external_id)
             .bind(&defaults.namespace)
@@ -1155,7 +1157,7 @@ impl GitStore for ReviewStore {
     }
 
     async fn insert_repository(&self, row: NewRepository) -> Result<GitRepository, GitStoreError> {
-        sqlx::query(pidash_services::integrations::repositories::REPOSITORY_INSERT_SQL)
+        sqlx::query(opendash_services::integrations::repositories::REPOSITORY_INSERT_SQL)
             .bind(row.id)
             .bind(row.created_at)
             .bind(row.updated_at)
@@ -1198,7 +1200,7 @@ impl GitStore for ReviewStore {
 
     async fn find_workspace_id(&self, slug: &str) -> Result<Option<Uuid>, GitStoreError> {
         let row: Option<(Uuid,)> =
-            sqlx::query_as(pidash_services::integrations::repositories::WORKSPACE_ID_SQL)
+            sqlx::query_as(opendash_services::integrations::repositories::WORKSPACE_ID_SQL)
                 .bind(slug)
                 .fetch_optional(&self.pool)
                 .await
@@ -1210,17 +1212,17 @@ impl GitStore for ReviewStore {
         &self,
         workspace_id: Uuid,
         project_id: Uuid,
-    ) -> Result<Option<pidash_services::integrations::repositories::ProjectRef>, GitStoreError>
+    ) -> Result<Option<opendash_services::integrations::repositories::ProjectRef>, GitStoreError>
     {
         let row: Option<(Uuid, Uuid, String, String)> =
-            sqlx::query_as(pidash_services::integrations::repositories::PROJECT_GET_SQL)
+            sqlx::query_as(opendash_services::integrations::repositories::PROJECT_GET_SQL)
                 .bind(project_id)
                 .bind(workspace_id)
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(|error| git_store_error("project get", error))?;
         Ok(row.map(|(id, workspace_id, repo_url, base_branch)| {
-            pidash_services::integrations::repositories::ProjectRef {
+            opendash_services::integrations::repositories::ProjectRef {
                 id,
                 workspace_id,
                 repo_url,
@@ -1231,9 +1233,9 @@ impl GitStore for ReviewStore {
 
     async fn apply_bind(
         &self,
-        plan: pidash_services::integrations::repositories::BindPlan,
+        plan: opendash_services::integrations::repositories::BindPlan,
     ) -> Result<
-        pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+        opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
         GitStoreError,
     > {
         let mut tx = self
@@ -1241,7 +1243,7 @@ impl GitStore for ReviewStore {
             .begin()
             .await
             .map_err(|error| git_store_error("bind tx", error))?;
-        sqlx::query(pidash_services::integrations::repositories::BINDING_DELETE_SQL)
+        sqlx::query(opendash_services::integrations::repositories::BINDING_DELETE_SQL)
             .bind(plan.project_id)
             .execute(&mut *tx)
             .await
@@ -1249,7 +1251,7 @@ impl GitStore for ReviewStore {
         let id = Uuid::new_v4();
         let mut metadata = Map::new();
         metadata.insert("raw_url".to_owned(), Value::String(plan.raw_url.clone()));
-        sqlx::query(pidash_services::integrations::repositories::BINDING_INSERT_SQL)
+        sqlx::query(opendash_services::integrations::repositories::BINDING_INSERT_SQL)
             .bind(id)
             .bind(plan.now)
             .bind(plan.now)
@@ -1268,8 +1270,8 @@ impl GitStore for ReviewStore {
             .map_err(|error| git_store_error("bind insert", error))?;
         // `project.save(update_fields=...)`: only the changed columns
         // plus `updated_at` (`services.py:341-348`).
-        pidash_services::domain::projects::save_bind_project_update(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::projects::save_bind_project_update(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             plan.project_id,
             plan.repo_url_update.as_deref(),
             plan.base_branch_update.as_deref(),
@@ -1281,7 +1283,7 @@ impl GitStore for ReviewStore {
             .await
             .map_err(|error| git_store_error("bind commit", error))?;
         Ok(
-            pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
+            opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
                 id,
                 created_at: plan.now,
                 updated_at: plan.now,
@@ -1306,10 +1308,10 @@ impl GitStore for ReviewStore {
         &self,
         project_id: Uuid,
         workspace_slug: &str,
-    ) -> Result<Option<pidash_services::integrations::repositories::BindingView>, GitStoreError>
+    ) -> Result<Option<opendash_services::integrations::repositories::BindingView>, GitStoreError>
     {
         let row: Option<sqlx::postgres::PgRow> =
-            sqlx::query(pidash_services::integrations::repositories::BINDING_GET_SQL)
+            sqlx::query(opendash_services::integrations::repositories::BINDING_GET_SQL)
                 .bind(project_id)
                 .bind(workspace_slug)
                 .fetch_optional(&self.pool)
@@ -1326,7 +1328,7 @@ impl GitStore for ReviewStore {
             };
         }
         let binding =
-            pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
+            opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
                 id: req!("b_id", Uuid)?,
                 created_at: req!("b_created_at", chrono::DateTime<chrono::Utc>)?,
                 updated_at: req!("b_updated_at", chrono::DateTime<chrono::Utc>)?,
@@ -1389,7 +1391,7 @@ impl GitStore for ReviewStore {
             metadata: req!("a_metadata", Value)?,
         };
         Ok(Some(
-            pidash_services::integrations::repositories::BindingView {
+            opendash_services::integrations::repositories::BindingView {
                 binding,
                 repository,
                 account,
@@ -1403,10 +1405,10 @@ impl GitStore for ReviewStore {
         enabled: bool,
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<
-        pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+        opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
         GitStoreError,
     > {
-        sqlx::query(pidash_services::integrations::repositories::BINDING_SET_SYNC_SQL)
+        sqlx::query(opendash_services::integrations::repositories::BINDING_SET_SYNC_SQL)
             .bind(binding_id)
             .bind(enabled)
             .bind(now)
@@ -1434,7 +1436,7 @@ impl GitStore for ReviewStore {
             };
         }
         Ok(
-            pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
+            opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
                 id: req!("id", Uuid)?,
                 created_at: req!("created_at", chrono::DateTime<chrono::Utc>)?,
                 updated_at: req!("updated_at", chrono::DateTime<chrono::Utc>)?,
@@ -1456,7 +1458,7 @@ impl GitStore for ReviewStore {
     }
 
     async fn delete_binding(&self, binding_id: Uuid) -> Result<(), GitStoreError> {
-        sqlx::query(pidash_services::integrations::repositories::BINDING_DELETE_ONE_SQL)
+        sqlx::query(opendash_services::integrations::repositories::BINDING_DELETE_ONE_SQL)
             .bind(binding_id)
             .execute(&self.pool)
             .await
@@ -1471,13 +1473,13 @@ impl GitStore for ReviewStore {
 
 /// Best-effort publish of a Celery message: without a queue table the
 /// response still stands (the D-19/D-26 precedent).
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1488,8 +1490,8 @@ async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage)
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, pk: &uuid::Uuid) {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    let message = pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    let message = opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -1502,27 +1504,27 @@ async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, pk: &uuid::Uuid) 
 
 // ---------------------------------------------------------------------------
 // Transports: production `GitLabTransport` (the GitHub twin moved to
-// pidash_services::integrations::github_client)
+// opendash_services::integrations::github_client)
 // ---------------------------------------------------------------------------
 
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::config::encryption::Keyring;
-use pidash_services::integrations::adapters_github::GitHubAdapter;
-use pidash_services::integrations::adapters_gitlab::{
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_db::config::encryption::Keyring;
+use opendash_services::integrations::adapters_github::GitHubAdapter;
+use opendash_services::integrations::adapters_gitlab::{
     GitLabAdapter, GitLabConfig, GitLabRequest, GitLabResponse, GitLabTransport,
 };
-use pidash_services::integrations::github_client::{
+use opendash_services::integrations::github_client::{
     pr_link_row_from, LiveGithubClient, PoolPrStore, PrLinksSurface, TransportContext,
     TransportGuard,
 };
-use pidash_types::integrations::registry::UnknownProvider;
-use pidash_types::integrations::GitProviderError;
+use opendash_types::integrations::registry::UnknownProvider;
+use opendash_types::integrations::GitProviderError;
 
 /// Run an async future to completion from the sync `GitLabTransport`
 /// seam: a fresh current-thread runtime on a spawned thread. The seam
 /// is sync because Python's `requests` is blocking; this keeps the
 /// async executor unblocked without new Cargo features. (The GitHub
-/// twin moved to `pidash_services::integrations::github_client` with
+/// twin moved to `opendash_services::integrations::github_client` with
 /// its own copy; OVL-04 canonicalizes the pair.)
 fn run_sync<F>(future: F) -> F::Output
 where
@@ -1644,7 +1646,7 @@ impl<'t> V1Adapters<'t> {
 
 impl AdapterSource for V1Adapters<'_> {
     fn adapter_for(&self, provider: &str) -> Result<&dyn ReviewAdapter, UnknownProvider> {
-        let key = pidash_types::integrations::registry::resolve_adapter_key(provider)?;
+        let key = opendash_types::integrations::registry::resolve_adapter_key(provider)?;
         // `PROVIDERS` is exactly github + gitlab, so the key is one of
         // the two (Python's `KeyError` arm is the `Err` above).
         match key {
@@ -2102,7 +2104,7 @@ pub async fn pr_destroy_inner(
     let store = PoolPrStore::new(pre.pool.clone(), PrLinksSurface::PrLinks);
     let link = pr_link_row_from(&row).map_err(|_| Denial::ServerError)?;
     let now = chrono::Utc::now();
-    let outcome = match pidash_services::app_issues::pr_links::detach_pull_request_link(
+    let outcome = match opendash_services::app_issues::pr_links::detach_pull_request_link(
         &store,
         &link,
         &now,
@@ -2115,7 +2117,7 @@ pub async fn pr_destroy_inner(
     };
     // The recorded fan-out, verbatim and in Python order.
     for task in outcome.enqueues {
-        let message = pidash_jobs::TaskMessage::new(task.task, task.args, task.kwargs);
+        let message = opendash_jobs::TaskMessage::new(task.task, task.args, task.kwargs);
         enqueue_message(&pre.pool, message).await;
     }
     Ok(no_content())
@@ -2164,7 +2166,7 @@ pub async fn review_create_inner(
         tokio::runtime::Handle::current().block_on(async {
             let adapters = V1Adapters::new(&transport, keyring, allowed_hosts);
             let parsers: Vec<&dyn ReviewParser> = vec![&adapters.github, &adapters.gitlab];
-            pidash_services::integrations::code_reviews::attach_code_review(
+            opendash_services::integrations::code_reviews::attach_code_review(
                 &store,
                 &parsers,
                 &adapters,
@@ -2191,7 +2193,7 @@ pub async fn review_create_inner(
         Err(CodeReviewError::IssueNotFound) => return Err(Denial::WorkItemNotFound),
         Err(CodeReviewError::AlreadyLinked { issue_id }) => {
             return Err(Denial::Conflict(
-                pidash_services::integrations::code_reviews::already_linked_message(&issue_id),
+                opendash_services::integrations::code_reviews::already_linked_message(&issue_id),
             ))
         }
         Err(CodeReviewError::ProviderNotFound(_)) => {
@@ -2268,7 +2270,7 @@ pub async fn review_destroy_inner(
     };
     let store = ReviewStore::new(pre.pool.clone(), pre.actor.id);
     let link = review_link_from_row(&row).map_err(|_| Denial::ServerError)?;
-    if pidash_services::integrations::code_reviews::detach_code_review_link(&store, &link)
+    if opendash_services::integrations::code_reviews::detach_code_review_link(&store, &link)
         .await
         .is_err()
     {

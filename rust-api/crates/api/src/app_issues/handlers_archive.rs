@@ -79,27 +79,27 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use chrono_tz::Tz;
-use pidash_db::entity::{issues, projects, states, workspaces};
-use pidash_services::app_issues::serializers_engage;
+use opendash_db::entity::{issues, projects, states, workspaces};
+use opendash_services::app_issues::serializers_engage;
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect,
     RelationTrait,
 };
 use serde_json::{Map, Value};
 
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
-use pidash_services::app_issues::{
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_services::app_issues::agent_runs::{self, RenderedAgentRun};
+use opendash_services::app_issues::{
     issue_detail_base_to_representation, issue_detail_to_representation, issue_is_actively_synced,
     on_results_fields, order_sql, raw_group_mismatch, serialize_drf_datetime, AgentTickerInput,
     IssueDetailBaseRow, IssueDetailRow, ListParams, ParseOptions,
 };
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
-use pidash_services::orchestration::clock::ProjectClockPolicy;
-use pidash_types::orchestration::StateRef;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use opendash_services::orchestration::clock::ProjectClockPolicy;
+use opendash_types::orchestration::StateRef;
 
 use super::queries_core::archive_retrieve_select;
 use super::{
@@ -113,7 +113,7 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_bytes_spans, JObject, JStr, JVal, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::response::{empty_response, json_response as status_response};
+use opendash_compat::response::{empty_response, json_response as status_response};
 
 /// Archived collection path in `app/urls/issue.py:247-249` form.
 pub const ARCHIVED_ISSUES_PATH: &str =
@@ -125,8 +125,8 @@ pub const ISSUE_ARCHIVE_PATH: &str =
 pub const BULK_ARCHIVE_PATH: &str =
     "/api/workspaces/{slug}/projects/{project_id}/bulk-archive-issues/";
 
-/// Re-export of the canonical [`pidash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
-pub use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+/// Re-export of the canonical [`opendash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
+pub use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// `archive()` state-gate body (`archive.py:262`).
 const ARCHIVE_STATE_MESSAGE: &str = "Can only archive completed or cancelled state group issue";
@@ -202,7 +202,7 @@ async fn scoped_guest(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = super::access::project_role(&db, slug, *project_id, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -287,7 +287,7 @@ pub(crate) async fn archive_allow(
     user_id: &uuid::Uuid,
 ) -> Result<(), Denial> {
     let allows = super::access::allows(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         *project_id,
         *user_id,
@@ -312,7 +312,7 @@ pub(crate) async fn entity_allowed(
     user_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
     let role = super::access::project_role(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         *project_id,
         *user_id,
@@ -325,7 +325,7 @@ pub(crate) async fn entity_allowed(
 /// The actor's render timezone (`TimezoneMixin` activation; a bad zone or
 /// a missing user row is a 500).
 async fn user_timezone(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<Tz, Denial> {
-    let name = super::access::user_timezone(&pidash_db::pool::sea_orm_connection(pool), *user_id)
+    let name = super::access::user_timezone(&opendash_db::pool::sea_orm_connection(pool), *user_id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)?;
@@ -340,7 +340,7 @@ async fn workspace_id(pool: &sqlx::PgPool, slug: &str) -> Result<uuid::Uuid, Den
         .column(workspaces::Column::Id)
         .filter(workspaces::Column::Slug.eq(slug))
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     id.ok_or(Denial::ServerError)
@@ -607,7 +607,7 @@ async fn fetch_archived_runner_detail(
         return Ok(None);
     };
     let id = raw.parse::<uuid::Uuid>().map_err(|_| Denial::ServerError)?;
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     super::access::fetch_assigned_runner_detail(&orm, Some(id))
         .await
         .map_err(|_| Denial::ServerError)
@@ -653,7 +653,7 @@ struct DetailOwned {
     active_run: Option<RenderedAgentRun>,
     run_count: i64,
     run_total_tokens: i64,
-    blockers: pidash_services::orchestration::blockers::RelationsSummary,
+    blockers: opendash_services::orchestration::blockers::RelationsSummary,
 }
 
 impl DetailOwned {
@@ -808,7 +808,7 @@ async fn fetch_is_epic(pool: &sqlx::PgPool, type_id: Option<String>) -> Result<b
         return Ok(false);
     };
     let id = raw.parse::<uuid::Uuid>().map_err(|_| Denial::ServerError)?;
-    super::access::issue_type_is_epic(&pidash_db::pool::sea_orm_connection(pool), id)
+    super::access::issue_type_is_epic(&opendash_db::pool::sea_orm_connection(pool), id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)
@@ -825,7 +825,7 @@ async fn fetch_is_synced(
     if source.is_empty() {
         return Ok(false);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let git_hit = serializers_engage::git_issue_synced(&db, issue_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -839,8 +839,8 @@ async fn fetch_ticker(
     pool: &sqlx::PgPool,
     issue_id: uuid::Uuid,
 ) -> Result<Option<IssueAgentTicker>, Denial> {
-    let mut rows = pidash_db::tasks_ticker::models::issue_agent_ticker::tickers_for_issue(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let mut rows = opendash_db::tasks_ticker::models::issue_agent_ticker::tickers_for_issue(
+        &opendash_db::pool::sea_orm_connection(pool),
         issue_id,
     )
     .await
@@ -859,8 +859,8 @@ async fn fetch_clock_policy(
     pool: &sqlx::PgPool,
     project_id: uuid::Uuid,
 ) -> Result<ProjectClockPolicy, Denial> {
-    let row = pidash_services::orchestration::entries::clock_policy(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let row = opendash_services::orchestration::entries::clock_policy(
+        &opendash_db::pool::sea_orm_connection(pool),
         project_id,
     )
     .await
@@ -884,8 +884,8 @@ async fn fetch_state(
     pool: &sqlx::PgPool,
     state_id: uuid::Uuid,
 ) -> Result<Option<(String, String)>, Denial> {
-    pidash_services::orchestration::creation::state_name_group(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::orchestration::creation::state_name_group(
+        &opendash_db::pool::sea_orm_connection(pool),
         state_id,
     )
     .await
@@ -897,9 +897,9 @@ async fn fetch_state(
 async fn fetch_blockers(
     pool: &sqlx::PgPool,
     issue_id: uuid::Uuid,
-) -> Result<pidash_services::orchestration::blockers::RelationsSummary, Denial> {
-    pidash_services::orchestration::blockers::fetch_relations_summary(
-        &pidash_db::pool::sea_orm_connection(pool),
+) -> Result<opendash_services::orchestration::blockers::RelationsSummary, Denial> {
+    opendash_services::orchestration::blockers::fetch_relations_summary(
+        &opendash_db::pool::sea_orm_connection(pool),
         issue_id,
     )
     .await
@@ -1140,7 +1140,7 @@ async fn fetch_archive_issue(
         .filter(projects::Column::ArchivedAt.is_null())
         .filter(issues::Column::IsDraft.eq(false))
         .filter(issues::Column::Id.eq(*issue_id))
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     row.map(write_row).ok_or(Denial::NotFound)
@@ -1158,7 +1158,7 @@ async fn fetch_unarchive_issue(
     let row = issue_with_state(slug, *project_id)
         .filter(issues::Column::ArchivedAt.is_not_null())
         .filter(issues::Column::Id.eq(*issue_id))
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     row.map(write_row).ok_or(Denial::NotFound)
@@ -1548,7 +1548,7 @@ async fn fetch_bulk_issues(
     let rows = issue_with_state(slug, *project_id)
         .filter(issues::Column::Id.is_in(ids.iter().copied()))
         .order_by_desc(issues::Column::CreatedAt)
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(rows.into_iter().map(write_row).collect())
@@ -1562,8 +1562,8 @@ async fn fetch_bulk_issues(
 mod tests {
     use super::*;
     use crate::v1_cycles_modules::json::parse_request_bytes;
-    use pidash_services::app_issues::{ISSUE_DETAIL_ARCHIVE_FIELDS, ISSUE_DETAIL_BASE_FIELDS};
-    use pidash_services::orchestration::entries::{
+    use opendash_services::app_issues::{ISSUE_DETAIL_ARCHIVE_FIELDS, ISSUE_DETAIL_BASE_FIELDS};
+    use opendash_services::orchestration::entries::{
         fire_state_transition, FireOutcome, FireRequest,
     };
 
@@ -1715,7 +1715,7 @@ mod tests {
 
     #[test]
     fn archive_detail_is_30_keys() {
-        use pidash_services::orchestration::blockers::{RelationDirections, RelationsSummary};
+        use opendash_services::orchestration::blockers::{RelationDirections, RelationsSummary};
         let blockers = RelationsSummary {
             relations_summary: RelationDirections {
                 blocked_by: Vec::new(),

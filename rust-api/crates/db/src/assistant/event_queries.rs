@@ -199,7 +199,7 @@ pub fn lock_thread_sql() -> String {
 }
 
 // (`insert_event_sql`/`insert_message_sql` moved to
-// `pidash_services::domain::assistant::append_event`/`create_message_row`.)
+// `opendash_services::domain::assistant::append_event`/`create_message_row`.)
 
 /// Inputs to [`message_envelope_json`]; same pre-rendered convention as
 /// [`EventParts`], except `payload_json` arrives rendered with the *DRF*
@@ -523,7 +523,7 @@ mod tests {
     fn lock_shape() {
         // Thread-row lock under the seq allocation (`events.py:92-93`).
         // (The `append_event`/`create_message` pins moved to
-        // `pidash_services::domain::assistant` with their SQL.)
+        // `opendash_services::domain::assistant` with their SQL.)
         let lock = lock_thread_sql();
         assert!(lock.starts_with("SELECT \"assistant_thread\"."));
         assert!(lock.contains("WHERE \"assistant_thread\".\"id\" = $1"));
@@ -712,7 +712,7 @@ mod tests {
     }
 
     // (live_inserts_round_trip moved to
-    // `pidash_services::domain::assistant`, which the db crate cannot
+    // `opendash_services::domain::assistant`, which the db crate cannot
     // depend on; its roundtrip covers both shapes.)
 
     #[tokio::test]

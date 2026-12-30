@@ -235,9 +235,9 @@ impl Coordinator {
         }
     }
 
-    pub fn snapshot(&self) -> pidash_ipc::RunQueueSnapshot {
+    pub fn snapshot(&self) -> opendash_ipc::RunQueueSnapshot {
         let s = self.counts();
-        pidash_ipc::RunQueueSnapshot {
+        opendash_ipc::RunQueueSnapshot {
             mode: "enabled".to_string(),
             limit: s.limit,
             active: s.active,

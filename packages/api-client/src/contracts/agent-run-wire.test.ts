@@ -443,7 +443,7 @@ function rustDispatchWaitWired(shapeSource: string, handlerSource: string): void
   const start = handlerSource.indexOf("async fn extras_for(");
   if (start < 0) throw new Error("extras_for not found");
   const extrasFor = handlerSource.slice(start, handlerSource.indexOf("\n}\n", start));
-  if (!/\n\s+let dispatch_wait =\s+pidash_services::domain::issue_assignment::build_dispatch_wait\(/.test(extrasFor))
+  if (!/\n\s+let dispatch_wait =\s+opendash_services::domain::issue_assignment::build_dispatch_wait\(/.test(extrasFor))
     throw new Error("extras_for does not build dispatch_wait with build_dispatch_wait");
   if (!/Ok\(shape::AgentRunExtras \{[^}]*\n\s+dispatch_wait,\n\s*\}\)/.test(extrasFor))
     throw new Error("extras_for does not return the built dispatch_wait");

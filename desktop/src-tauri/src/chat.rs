@@ -7,7 +7,7 @@
 //! This is the desktop-host half of the direct local-chat feature: the webview
 //! talks to the bundled engine through the Tauri host and the daemon's IPC
 //! socket, and never through the Open Dash cloud chat relay. It builds directly on
-//! the slice-1a wire protocol (`pidash_ipc::protocol::Chat*`) and the slice-1b
+//! the slice-1a wire protocol (`opendash_ipc::protocol::Chat*`) and the slice-1b
 //! daemon handler (`runner/src/ipc/chat.rs`), which drives the Open Dash Agent
 //! and streams `Response::Chat*` frames back on the same connection.
 //!
@@ -33,8 +33,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pidash_ipc::protocol::{Request, Response};
-use pidash_ipc::{ApprovalDecision, ApprovalMode, Client};
+use opendash_ipc::protocol::{Request, Response};
+use opendash_ipc::{ApprovalDecision, ApprovalMode, Client};
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -443,7 +443,7 @@ pub async fn chat_decide(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use pidash_ipc::protocol::RpcError;
+    use opendash_ipc::protocol::RpcError;
     use std::sync::Mutex as StdMutex;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixListener;

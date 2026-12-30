@@ -1153,7 +1153,7 @@ pub fn build_context(input: &IssueContextInput) -> Value {
 
 /// Name of the terminal state an agent's path ends at (NEWPIDASH-305): the
 /// project state with exactly this name in the `completed` group.
-pub const FINAL_STATE_NAME: &str = pidash_types::orchestration::AI_COMPLETED_STATE_NAME;
+pub const FINAL_STATE_NAME: &str = opendash_types::orchestration::AI_COMPLETED_STATE_NAME;
 
 /// The `stages` context value (lean workflow design §9.3):
 /// `{agent_decides, review, test, path, current_runs_automatically,
@@ -1168,7 +1168,7 @@ pub const FINAL_STATE_NAME: &str = pidash_types::orchestration::AI_COMPLETED_STA
 /// * `final_state` — [`FINAL_STATE_NAME`] when the project has it, else
 ///   null (the prompt then tells the agent to stay and wait on a person).
 /// * `current_runs_automatically` —
-///   [`stage_runs_automatically`](pidash_types::orchestration::stage_runs_automatically)
+///   [`stage_runs_automatically`](opendash_types::orchestration::stage_runs_automatically)
 ///   for the issue's current state: false for a manual run in a disabled
 ///   stage (or outside the registered stages).
 /// * `current_stage_switched_off` — true only when the current state is
@@ -1183,7 +1183,7 @@ pub fn stages_context(
     state_name: Option<&str>,
     state_group: Option<&str>,
 ) -> Value {
-    use pidash_types::orchestration::{
+    use opendash_types::orchestration::{
         phase_config_for, stage_runs_automatically, StageSwitches, StateRef, PHASES,
     };
     let switches = StageSwitches {

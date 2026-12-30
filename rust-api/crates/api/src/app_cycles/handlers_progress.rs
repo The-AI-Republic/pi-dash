@@ -71,8 +71,8 @@ use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
 use super::gates::{decide_gate, gate_for, tenant_context, GateOutcome, ANON_BODY, FORBIDDEN_BODY};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -214,7 +214,7 @@ fn normalize_resolve_identifier(raw: &str) -> String {
 /// The shared SeaORM connection over an sqlx pool (no I/O — it wraps the
 /// pool).
 fn sea_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// `_rewrite_project_kwarg` (`app/views/base.py:49-80`): authenticated
@@ -230,8 +230,8 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    use pidash_db::entity::projects as proj_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::projects as proj_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     let row: Option<uuid::Uuid> = proj_entity::Entity::find()
         .join(JoinType::InnerJoin, proj_entity::Relation::Workspaces.def())
@@ -256,9 +256,9 @@ async fn membership(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<(Option<i32>, Option<i32>), Denial> {
-    use pidash_db::entity::project_members as pm_entity;
-    use pidash_db::entity::workspace_members as wm_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::project_members as pm_entity;
+    use opendash_db::entity::workspace_members as wm_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     // `w.deleted_at IS NULL` in the raw join `ON` clause is the same
     // predicate on an inner join as a `WHERE` filter on the joined
@@ -334,7 +334,7 @@ fn progress_scope_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{cycle_issues, issues, projects, states, workspaces};
+    use opendash_db::entity::{cycle_issues, issues, projects, states, workspaces};
     use sea_orm::sea_query::{Alias, Condition, Expr, JoinType, Query};
     let a = Alias::new;
     let mut stmt = Query::select();
@@ -395,7 +395,7 @@ fn estimates_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{estimate_points, estimates, issues, states};
+    use opendash_db::entity::{estimate_points, estimates, issues, states};
     use sea_orm::sea_query::{Alias, CaseStatement, Condition, Expr, Func, JoinType, SimpleExpr};
     let a = Alias::new;
     let mut stmt = progress_scope_stmt(slug, project_id, cycle_id);
@@ -451,7 +451,7 @@ fn live_counts_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::states;
+    use opendash_db::entity::states;
     use sea_orm::sea_query::{Alias, Asterisk, CaseStatement, Expr, Func, SimpleExpr};
     let a = Alias::new;
     let mut stmt = progress_scope_stmt(slug, project_id, cycle_id);
@@ -594,8 +594,8 @@ async fn progress_get(
     // a soft-deleted cycle reads as missing: `.first()` returns None and the
     // view answers 404 (`base.py:661-663`). `NULL` snapshot decodes as `None`
     // and reads falsy, like Python.
-    use pidash_db::entity::cycles as c_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::cycles as c_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     #[derive(Debug, Clone, sea_orm::FromQueryResult)]
     #[allow(dead_code)]
@@ -698,11 +698,11 @@ fn gate_facts(
     workspace_role: Option<i32>,
     project_role: Option<i32>,
     _user_id: uuid::Uuid,
-) -> pidash_auth::permissions::allow::AllowFacts {
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-    use pidash_types::WorkspaceId;
+) -> opendash_auth::permissions::allow::AllowFacts {
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+    use opendash_types::WorkspaceId;
     let allowed = [ROLE_ADMIN, ROLE_MEMBER, ROLE_GUEST];
-    pidash_auth::permissions::allow::AllowFacts {
+    opendash_auth::permissions::allow::AllowFacts {
         workspace: WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: workspace_role.is_some(),
@@ -806,13 +806,13 @@ mod tests {
 
     #[test]
     fn progress_gate_is_guest_and_denies_by_default() {
-        use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+        use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
         let row = gate_for("GET", PROGRESS_PATH).expect("progress route must have a gate");
         let scope = tenant_context("acme");
         let allow = |role: Option<i32>| {
             let allowed = [ROLE_ADMIN, ROLE_MEMBER, ROLE_GUEST];
-            let facts = pidash_auth::permissions::allow::AllowFacts {
-                workspace: pidash_types::WorkspaceId::from("acme"),
+            let facts = opendash_auth::permissions::allow::AllowFacts {
+                workspace: opendash_types::WorkspaceId::from("acme"),
                 authenticated: role.is_some(),
                 is_workspace_member: role.is_some(),
                 has_allowed_workspace_role: role.is_some_and(|r| allowed.contains(&r)),

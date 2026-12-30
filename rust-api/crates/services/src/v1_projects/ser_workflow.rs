@@ -294,8 +294,8 @@ pub fn state_to_representation<'a>(row: &'a StateRow<'a>) -> StateView<'a> {
 /// model definition order" (foundation, PIDASHCONV-351). The order below is
 /// what Django actually emits; [`state_base_map`] follows the wire, not the doc.
 ///
-/// Moved verbatim from `pidash_api::v1_projects::handlers_state_estimate` by
-/// OVL-10 (PIDASHCONV-1656) so the v1 handlers and `pidash_sdk::read` share one
+/// Moved verbatim from `opendash_api::v1_projects::handlers_state_estimate` by
+/// OVL-10 (PIDASHCONV-1656) so the v1 handlers and `opendash_sdk::read` share one
 /// `__all__` renderer.
 pub const STATE_FIELDS: &[&str] = &[
     "id",
@@ -321,9 +321,9 @@ pub const STATE_FIELDS: &[&str] = &[
 
 /// One rendered state object as an ordered map, before `fields`/`expand`.
 ///
-/// Moved verbatim from `pidash_api::v1_projects::handlers_state_estimate` by
+/// Moved verbatim from `opendash_api::v1_projects::handlers_state_estimate` by
 /// OVL-10 (PIDASHCONV-1656); the v1 handlers call it through `ser::` and the
-/// cloud overlay (MCP `list_states`) through `pidash_sdk::read`.
+/// cloud overlay (MCP `list_states`) through `opendash_sdk::read`.
 #[allow(clippy::too_many_arguments)]
 pub fn state_base_map(
     id: &str,
@@ -844,7 +844,7 @@ mod tests {
     #[test]
     fn state_base_map_pins_all_key_order() {
         // OVL-10 (PIDASHCONV-1656): the `__all__` wire renderer MCP
-        // `list_states` calls through `pidash_sdk::read` — 19 keys in
+        // `list_states` calls through `opendash_sdk::read` — 19 keys in
         // live-DRF order (`STATE_FIELDS`), null FKs as null.
         let map = state_base_map(
             "11111111-1111-1111-1111-111111111111",

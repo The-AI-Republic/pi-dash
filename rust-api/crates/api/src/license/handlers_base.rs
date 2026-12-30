@@ -28,7 +28,7 @@
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-pub use pidash_compat::response::{json_response, SERVER_ERROR_BODY};
+pub use opendash_compat::response::{json_response, SERVER_ERROR_BODY};
 
 // ---------------------------------------------------------------------------
 // BaseAPIView defaults (base.py:42-51)

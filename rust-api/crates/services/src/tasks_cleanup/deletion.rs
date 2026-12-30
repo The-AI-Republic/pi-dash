@@ -39,20 +39,20 @@
 //!   Python would spin until `RecursionError`.
 //!
 //! Write scoping follows the Porting guide: every function takes an
-//! explicit [`RequestContext`][pidash_db::RequestContext]. Discovery reads
+//! explicit [`RequestContext`][opendash_db::RequestContext]. Discovery reads
 //! honor `use_read_replica`; every write runs on the primary pool. These
 //! maintenance writes set no audit FK columns, mirroring the Python task
 //! (which never touches `created_by`/`updated_by` on these paths).
 
 use std::collections::HashSet;
 
-use pidash_db::tasks_cleanup::{
+use opendash_db::tasks_cleanup::{
     classify_delete_edges, entry_table_for, fetch_live_to_many, fetch_one_to_one, fetch_row,
     load_fk_details, load_schema_info, now_stamp, null_bulk, null_one_to_one, parse_pk,
     reverse_relations, run_model_hard_delete, stamp_row, sweep_tables_in_django_order, LookupError,
     ModelDeleteError, RowState, HARD_DELETE_NAMED_TABLES,
 };
-use pidash_db::{Pools, RequestContext};
+use opendash_db::{Pools, RequestContext};
 use serde_json::Value;
 
 /// What `soft_delete_related_objects` may fail with.

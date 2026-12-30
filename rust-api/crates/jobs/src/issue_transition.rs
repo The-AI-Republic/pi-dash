@@ -14,7 +14,7 @@
 //! The api module keeps a same-signature wrapper that builds those from
 //! its state; a `WriteTxn` after-commit step in a jobs context calls this
 //! core directly, and a services-side step calls it through the
-//! [`IssueTransitionHook`][pidash_services::domain::transition::IssueTransitionHook]
+//! [`IssueTransitionHook`][opendash_services::domain::transition::IssueTransitionHook]
 //! the binary registered.
 //!
 //! The ticker/clock split is load-bearing (kept verbatim from the api
@@ -39,29 +39,29 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_db::tx::Transaction;
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::clock::apply_clock_write;
-use pidash_services::domain::identity::AgentUserCollisionError;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
-use pidash_services::orchestration::creation::{
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_db::tx::Transaction;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::clock::apply_clock_write;
+use opendash_services::domain::identity::AgentUserCollisionError;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
+use opendash_services::orchestration::creation::{
     CreationError, CreationSeam, DedicatedPinArgs, ExecutionError, ExecutionFields,
     ExecutionRequest, FinalizeAgentRunSeam, IssueView, LockedIssue, NewAgentRun, NewSystemComment,
     PinOutcome, PodView, ProjectView, RenderBundle, RenderedTurn, RunView, RunnerView, StateView,
 };
-use pidash_services::orchestration::dispatch::PodRunnerMatcher;
-use pidash_services::orchestration::entries::{
+use opendash_services::orchestration::dispatch::PodRunnerMatcher;
+use opendash_services::orchestration::entries::{
     fire_state_transition, BindingView, EntriesSeam, FireOutcome, FireRequest, NewSchedulerRun,
     PreflightSeam, ProjectRoleFacts, SchedulerView, WorkspaceView,
 };
-use pidash_services::prompting::composer::{OverrideIndex, OverrideRow};
-use pidash_services::run_creation::executor_policy::UserFlags;
-use pidash_services::run_creation::LlmProfile;
-use pidash_services::runner_runs::LifecycleEffect;
+use opendash_services::prompting::composer::{OverrideIndex, OverrideRow};
+use opendash_services::run_creation::executor_policy::UserFlags;
+use opendash_services::run_creation::LlmProfile;
+use opendash_services::runner_runs::LifecycleEffect;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
@@ -168,7 +168,7 @@ where
     if !terminal_effects.is_empty() {
         let mut pairs = Vec::with_capacity(terminal_effects.len() * 2);
         for id in terminal_effects {
-            pairs.extend(pidash_services::runner_runs::finalization::plan_publish_effects(id));
+            pairs.extend(opendash_services::runner_runs::finalization::plan_publish_effects(id));
         }
         publish_drain.drain(pairs).await;
     }
@@ -359,13 +359,13 @@ where
         pod_id: Uuid,
     ) -> Result<Option<String>, CreationError> {
         use sea_orm::EntityTrait;
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
-        let issue = pidash_db::entity::issues::Entity::find_by_id(issue_id)
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
+        let issue = opendash_db::entity::issues::Entity::find_by_id(issue_id)
             .one(&conn)
             .await
             .map_err(|error| CreationError::Db(error.to_string()))?
             .ok_or_else(|| CreationError::Db("issue not found".to_owned()))?;
-        if let Some(code) = pidash_services::domain::issue_assignment::pod_once_auth_code(
+        if let Some(code) = opendash_services::domain::issue_assignment::pod_once_auth_code(
             &conn,
             &issue,
             Some(creator_id),
@@ -407,8 +407,8 @@ struct PriorStateRow {
     state_id: Option<Uuid>,
 }
 
-fn prior_state_select(issue_id: Uuid) -> sea_orm::Select<pidash_db::entity::issues::Entity> {
-    use pidash_db::entity::issues;
+fn prior_state_select(issue_id: Uuid) -> sea_orm::Select<opendash_db::entity::issues::Entity> {
+    use opendash_db::entity::issues;
     issues::Entity::find_by_id(issue_id)
         .select_only()
         .columns([issues::Column::Id, issues::Column::StateId])
@@ -419,8 +419,8 @@ fn prior_state_select(issue_id: Uuid) -> sea_orm::Select<pidash_db::entity::issu
 /// FOR UPDATE` over the full 20-column ticker shape.
 fn lock_ticker_select(
     issue_id: Uuid,
-) -> sea_orm::Select<pidash_db::entity::issue_agent_ticker::Entity> {
-    use pidash_db::entity::issue_agent_ticker;
+) -> sea_orm::Select<opendash_db::entity::issue_agent_ticker::Entity> {
+    use opendash_db::entity::issue_agent_ticker;
     issue_agent_ticker::Entity::find()
         .filter(issue_agent_ticker::Column::IssueId.eq(issue_id))
         .filter(issue_agent_ticker::Column::DeletedAt.is_null())
@@ -463,8 +463,8 @@ impl From<ClockPolicyRow> for ProjectClockPolicy {
     }
 }
 
-fn clock_policy_select(project_id: Uuid) -> sea_orm::Select<pidash_db::entity::projects::Entity> {
-    use pidash_db::entity::projects;
+fn clock_policy_select(project_id: Uuid) -> sea_orm::Select<opendash_db::entity::projects::Entity> {
+    use opendash_db::entity::projects;
     projects::Entity::find()
         .filter(projects::Column::Id.eq(project_id))
         .select_only()
@@ -650,7 +650,7 @@ where
     P: Fn(Option<Uuid>) -> LlmProfile + Clone + Send + Sync,
 {
     async fn prior_state_id(&mut self, issue_id: Uuid) -> Result<Option<Uuid>, CreationError> {
-        let db = pidash_db::pool::sea_orm_connection(self.pool);
+        let db = opendash_db::pool::sea_orm_connection(self.pool);
         let row = prior_state_select(issue_id)
             .into_model::<PriorStateRow>()
             .one(&db)
@@ -674,7 +674,7 @@ where
         &mut self,
         issue_id: Uuid,
     ) -> Result<Option<IssueAgentTicker>, CreationError> {
-        let db = pidash_db::pool::sea_orm_connection(self.pool);
+        let db = opendash_db::pool::sea_orm_connection(self.pool);
         let row = lock_ticker_select(issue_id)
             .one(&db)
             .await
@@ -690,7 +690,7 @@ where
         // `updated_at` is now-at-write: Python's `save()` stamps
         // `auto_now` at write time (the pre-consolidation bind).
         apply_clock_write(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+            &opendash_db::pool::sea_orm_connection(self.pool),
             &write,
             row,
             chrono::Utc::now(),
@@ -707,7 +707,7 @@ where
         &mut self,
         project_id: Uuid,
     ) -> Result<ProjectClockPolicy, CreationError> {
-        let db = pidash_db::pool::sea_orm_connection(self.pool);
+        let db = opendash_db::pool::sea_orm_connection(self.pool);
         let row = clock_policy_select(project_id)
             .into_model::<ClockPolicyRow>()
             .one(&db)
@@ -861,7 +861,7 @@ impl IssueTransitionHook for WorkerTransitionHook {
 /// [`hooks::EnqueueHook`][crate::hooks::EnqueueHook] over the outbox
 /// sink. Worker drivers that drive domain writes (the cloud-agent
 /// tools, PIDASHCONV-1596) register one on the
-/// [`WriteTxn`][pidash_services::domain::WriteTxn] hook registry next
+/// [`WriteTxn`][opendash_services::domain::WriteTxn] hook registry next
 /// to the [`WorkerTransitionHook`]. Enqueue failures log and the save
 /// stands.
 pub struct WorkerTaskEnqueueHook {
@@ -969,8 +969,8 @@ pub(crate) mod test_support {
     use std::pin::Pin;
     use std::sync::Mutex;
 
-    use pidash_services::domain::transition::IssueTransitionHook;
-    use pidash_services::orchestration::entries::{FireOutcome, FireRequest};
+    use opendash_services::domain::transition::IssueTransitionHook;
+    use opendash_services::orchestration::entries::{FireOutcome, FireRequest};
     use uuid::Uuid;
 
     /// One recorded fire: the actor plus the request's signal fields.
@@ -1148,7 +1148,7 @@ mod ticker_orch_orm_tests {
         let statement = sea_orm::DbBackend::Postgres.build(&stmt);
 
         let mut tx1 = Transaction::begin(&pool).await.expect("begin tx1");
-        pidash_db::orm_tx::TxConn::new(tx1.inner())
+        opendash_db::orm_tx::TxConn::new(tx1.inner())
             .execute(statement.clone())
             .await
             .expect("tx1 acquires advisory lock");
@@ -1162,7 +1162,7 @@ mod ticker_orch_orm_tests {
         let waiter = tokio::spawn(async move {
             let mut tx2 = Transaction::begin(&pool_bg).await.expect("begin tx2");
             waiter_started_bg.notify_one();
-            pidash_db::orm_tx::TxConn::new(tx2.inner())
+            opendash_db::orm_tx::TxConn::new(tx2.inner())
                 .execute(statement)
                 .await
                 .expect("tx2 acquires advisory lock after tx1 commits");
@@ -1173,7 +1173,7 @@ mod ticker_orch_orm_tests {
         waiter_started.notified().await;
         // Confirm tx2 is actually waiting on our advisory lock in pg_locks
         // (deterministic DB state check — no sleep).
-        let key = pidash_services::orchestration::entries::transition_advisory_lock_key(issue_id);
+        let key = opendash_services::orchestration::entries::transition_advisory_lock_key(issue_id);
         loop {
             // raw-sql: pg_locks catalog probe in live test
             let waiting: bool = sqlx::query_scalar(

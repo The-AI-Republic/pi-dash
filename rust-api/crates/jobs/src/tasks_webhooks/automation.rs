@@ -87,12 +87,12 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues, cycles, intake_issues, issues, module_issues, modules, projects, states,
 };
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::Pools;
-use pidash_services::domain::issues as domain_issues;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::Pools;
+use opendash_services::domain::issues as domain_issues;
 
 use crate::queue::{enqueue, NewJob};
 use crate::tasks_webhooks::activity_dispatch::{django_dumps, ISSUE_ACTIVITY_TASK};
@@ -430,7 +430,7 @@ async fn candidate_issue_ids(
     cycle_bound: DateTime<Utc>,
     module_bound: NaiveDate,
 ) -> Result<Vec<Uuid>, AutomationError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stmt =
         candidate_issues_statement(project_id, state_groups, cutoff, cycle_bound, module_bound);
     let rows = db
@@ -468,7 +468,7 @@ async fn bulk_update_in_chunks(
         let outcome = match write {
             BulkIssueWrite::Archive(archived_at) => {
                 domain_issues::bulk_set_archived_at(
-                    &pidash_db::pool::sea_orm_connection(pool),
+                    &opendash_db::pool::sea_orm_connection(pool),
                     chunk,
                     *archived_at,
                 )
@@ -476,7 +476,7 @@ async fn bulk_update_in_chunks(
             }
             BulkIssueWrite::Close(state_id) => {
                 domain_issues::bulk_set_state(
-                    &pidash_db::pool::sea_orm_connection(pool),
+                    &opendash_db::pool::sea_orm_connection(pool),
                     chunk,
                     *state_id,
                 )
@@ -493,7 +493,7 @@ async fn bulk_update_in_chunks(
 /// and enqueue one `issue_activity.delay` per issue. Any exception aborts
 /// this phase into log-and-return (`:86-88`); the close phase still runs.
 async fn run_archive(pool: &PgPool) -> Result<(), AutomationError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let projects: Vec<ArchiveProject> = archive_projects_query()
         .into_model::<ArchiveProject>()
         .all(&db)
@@ -555,7 +555,7 @@ async fn resolve_close_state(
     if let Some(state_id) = project.default_state_id {
         return Ok(Some(state_id));
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let id: Option<Uuid> = cancelled_state_query()
         .into_tuple::<Uuid>()
         .one(&db)
@@ -571,7 +571,7 @@ async fn resolve_close_state(
 /// `issue_activity.delay` per issue. Any exception aborts this phase into
 /// log-and-return (`:148-150`).
 async fn run_close(pool: &PgPool) -> Result<(), AutomationError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let projects: Vec<CloseProject> = close_projects_query()
         .into_model::<CloseProject>()
         .all(&db)

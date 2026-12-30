@@ -30,13 +30,13 @@
 //! #[derive(clap::Subcommand)]
 //! enum CloudOps {
 //!     #[command(flatten)]
-//!     Oss(pidash_ops::OpsCommand),
+//!     Oss(opendash_ops::OpsCommand),
 //!     CloudGrantAdmin(cloud_args::CloudGrantAdminArgs),
 //! }
 //!
 //! async fn run_cloud(command: CloudOps) -> Result<(), Box<dyn std::error::Error>> {
 //!     match command {
-//!         CloudOps::Oss(oss) => pidash_ops::run(oss).await,
+//!         CloudOps::Oss(oss) => opendash_ops::run(oss).await,
 //!         CloudOps::CloudGrantAdmin(args) => cloud_commands::run_grant_admin(args).await,
 //!     }
 //! }
@@ -54,7 +54,7 @@ pub mod repair;
 pub mod users;
 
 use clap::Subcommand;
-use pidash_services::ops::storage;
+use opendash_services::ops::storage;
 use std::time::Duration;
 
 /// An ops failure: the one-line stderr message for paths where Python
@@ -107,8 +107,8 @@ pub fn instance_failure_text(error: &InstanceFailure, styled: bool) -> String {
     }
 }
 
-impl From<pidash_jobs::license::commands::CommandError> for InstanceFailure {
-    fn from(error: pidash_jobs::license::commands::CommandError) -> Self {
+impl From<opendash_jobs::license::commands::CommandError> for InstanceFailure {
+    fn from(error: opendash_jobs::license::commands::CommandError) -> Self {
         Self::Command(error.to_string())
     }
 }
@@ -116,9 +116,9 @@ impl From<pidash_jobs::license::commands::CommandError> for InstanceFailure {
 /// Connect the primary pool from `DATABASE_URL`, like `serve` (missing
 /// or unreachable database is a boot error, never per-command output).
 pub async fn connect_primary() -> Result<sqlx::PgPool, InstanceFailure> {
-    let db = pidash_db::DbConfig::from_env()
+    let db = opendash_db::DbConfig::from_env()
         .map_err(|error| InstanceFailure::Fatal(error.to_string()))?;
-    let pools = pidash_db::Pools::connect(&db, None)
+    let pools = opendash_db::Pools::connect(&db, None)
         .await
         .map_err(|error| InstanceFailure::Fatal(error.to_string()))?;
     Ok(pools.primary().clone())
@@ -384,14 +384,14 @@ pub struct OpsIo<'a> {
 /// emits tracing events (the ops contract suite pins the exact
 /// bytes).
 async fn run_users(command: OpsCommand) -> Result<(), Box<dyn std::error::Error>> {
-    let db = match pidash_db::DbConfig::from_env() {
+    let db = match opendash_db::DbConfig::from_env() {
         Ok(db) => db,
         Err(error) => {
             eprintln!("CommandError: {error}");
             std::process::exit(1);
         }
     };
-    let pools = match pidash_db::Pools::connect(&db, None).await {
+    let pools = match opendash_db::Pools::connect(&db, None).await {
         Ok(pools) => pools,
         Err(error) => {
             eprintln!("CommandError: {error}");

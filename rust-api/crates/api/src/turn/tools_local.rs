@@ -25,9 +25,9 @@ use uuid::Uuid;
 use super::tool_args;
 use super::tool_schemas;
 use super::tools_local_store::{IssueRow, PrFetch, StoreError, ToolEnv, ToolStore};
-use pidash_services::assistant::agent::AssistantDeps;
-use pidash_services::assistant::tools_issues::ToolError;
-use pidash_services::assistant::tools_scoping::ToolScopeError;
+use opendash_services::assistant::agent::AssistantDeps;
+use opendash_services::assistant::tools_issues::ToolError;
+use opendash_services::assistant::tools_scoping::ToolScopeError;
 
 // ---------------------------------------------------------------------------
 // Failures
@@ -147,7 +147,7 @@ pub enum IssueRef {
 }
 
 pub fn classify_issue_ref(raw: &str) -> IssueRef {
-    use pidash_services::assistant::tools_issues::py_strip;
+    use opendash_services::assistant::tools_issues::py_strip;
     let reference = py_strip(raw);
     if reference.is_empty() {
         return IssueRef::Unresolved;
@@ -470,7 +470,7 @@ async fn executor_actor<S: ToolStore>(
 
 /// `issue_link` for one row (`_results.issue_link`).
 fn row_link(deps: &AssistantDeps, row: &IssueRow) -> Value {
-    pidash_services::assistant::tools_results::issue_link(
+    opendash_services::assistant::tools_results::issue_link(
         &deps.workspace_slug,
         &row.project_id.to_string(),
         &row.id.to_string(),
@@ -479,7 +479,7 @@ fn row_link(deps: &AssistantDeps, row: &IssueRow) -> Value {
 
 /// Brief shape for one row (`issues._brief`).
 fn row_brief(row: &IssueRow) -> Value {
-    use pidash_services::assistant::tools_issues::{brief_row, BriefRow};
+    use opendash_services::assistant::tools_issues::{brief_row, BriefRow};
     let id = row.id.to_string();
     let project_id = row.project_id.to_string();
     let parent_id = row.parent_id.map(|id| id.to_string());
@@ -503,7 +503,7 @@ fn row_brief(row: &IssueRow) -> Value {
 /// Paginated `{"results", "has_more", "next_offset"}` over a lookahead
 /// window (`issues.py:74-80,124-130,146-152`).
 fn page_result(rows: Vec<IssueRow>, limit: i64, offset: i64) -> Value {
-    use pidash_services::assistant::tools_issues::page_window;
+    use opendash_services::assistant::tools_issues::page_window;
     let (has_more, next_offset) = page_window(rows.len(), limit, offset);
     let issues: Vec<Value> = rows.iter().take(limit as usize).map(row_brief).collect();
     json!({
@@ -563,7 +563,7 @@ async fn executor_resolve_ref<S: ToolStore>(
     deps: &AssistantDeps,
     raw: &str,
 ) -> Result<IssueRow, ToolFailure> {
-    use pidash_services::assistant::tools_issues::py_strip;
+    use opendash_services::assistant::tools_issues::py_strip;
     let reference = py_strip(raw).to_owned();
     let found = match classify_issue_ref(&reference) {
         IssueRef::Id(id) => store.scoped_issue(deps, &id).await?,
@@ -586,7 +586,7 @@ async fn executor_resolve_ref<S: ToolStore>(
             reference.as_str()
         };
         ToolFailure::retry(
-            pidash_services::assistant::tools_issues::unresolved_refs_message(&[shown]),
+            opendash_services::assistant::tools_issues::unresolved_refs_message(&[shown]),
         )
     })
 }
@@ -602,7 +602,7 @@ pub async fn execute_search_issues<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::SearchIssuesArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::{clamp_limit, clamp_offset};
+    use opendash_services::assistant::tools_issues::{clamp_limit, clamp_offset};
     // `scoped_issues` → `user_for` is the first statement
     // (`issues.py:62`, `_scoping.py:65`): a missing user fails the
     // turn internal before the project scope check.
@@ -628,7 +628,7 @@ fn resolve_state_tokens(
     tokens: &[String],
     states: &[super::tools_local_store::StateRow],
 ) -> Result<Vec<String>, ToolFailure> {
-    use pidash_services::assistant::tools_issues::valid_name_list;
+    use opendash_services::assistant::tools_issues::valid_name_list;
     let mut ids = Vec::new();
     let mut unknown = Vec::new();
     for token in tokens {
@@ -677,7 +677,7 @@ fn resolve_label_tokens(
     project_labels: &[super::tools_local_store::LabelRow],
     workspace_labels: &[super::tools_local_store::LabelRow],
 ) -> Result<Vec<String>, ToolFailure> {
-    use pidash_services::assistant::tools_issues::valid_name_list;
+    use opendash_services::assistant::tools_issues::valid_name_list;
     let mut ids = Vec::new();
     let mut unknown = Vec::new();
     for token in tokens {
@@ -770,7 +770,7 @@ pub async fn execute_list_issues<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::ListIssuesArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         clamp_limit, clamp_offset, normalize_list_filters, split_tokens, ListFilterInput,
     };
     let project = executor_get_project(store, deps, &args.project_id).await?;
@@ -835,7 +835,7 @@ pub async fn execute_list_my_issues<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::ListMyIssuesArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::{clamp_limit, clamp_offset};
+    use opendash_services::assistant::tools_issues::{clamp_limit, clamp_offset};
     // `my_issues` → `user_for` (`issues.py:141`, `_scoping.py:68`):
     // the scope fallback below is infallible, so this check first
     // matches Python's order exactly.
@@ -858,7 +858,7 @@ pub async fn execute_get_issue<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::GetIssueArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         comment_author, detail_comment_row, detail_shape, truncate, COMMENT_CAP, DESC_CAP,
     };
     // `get_issue` → `scoped_issues` → `user_for` runs before the
@@ -915,7 +915,7 @@ pub async fn execute_list_projects<S: ToolStore>(
     deps: &AssistantDeps,
     _env: &ToolEnv,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_projects::project_row;
+    use opendash_services::assistant::tools_projects::project_row;
     let projects = store.member_projects(deps).await?;
     Ok(Value::Array(
         projects
@@ -932,7 +932,7 @@ pub async fn execute_list_states<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::ProjectIdArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_projects::state_row;
+    use opendash_services::assistant::tools_projects::state_row;
     let project = executor_get_project(store, deps, &args.project_id).await?;
     let states = store.project_states(deps, &project.id).await?;
     let mut states = states;
@@ -959,7 +959,7 @@ pub async fn execute_list_labels<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::ProjectIdArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_projects::label_row;
+    use opendash_services::assistant::tools_projects::label_row;
     let project = executor_get_project(store, deps, &args.project_id).await?;
     let labels = store.project_labels(deps, &project.id).await?;
     Ok(Value::Array(
@@ -978,7 +978,7 @@ pub async fn execute_list_project_members<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::ProjectIdArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_projects::{member_display_name, member_row};
+    use opendash_services::assistant::tools_projects::{member_display_name, member_row};
     let project = executor_get_project(store, deps, &args.project_id).await?;
     let members = store.project_members(deps, &project.id).await?;
     Ok(Value::Array(
@@ -1018,7 +1018,7 @@ pub async fn execute_get_run_status<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::IssueIdArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_runs::{run_row, run_status_result};
+    use opendash_services::assistant::tools_runs::{run_row, run_status_result};
     // `get_issue` → `scoped_issues` → `user_for` runs before the
     // malformed-id translation (`runs.py:21`, `_scoping.py:73-81`).
     executor_actor(store, deps).await?;
@@ -1060,7 +1060,7 @@ async fn executor_resolve_parent<S: ToolStore>(
     parent_issue_id: &str,
     child_id: Option<&Uuid>,
 ) -> Result<IssueRow, ToolFailure> {
-    use pidash_services::assistant::tools_issues::check_parent_link;
+    use opendash_services::assistant::tools_issues::check_parent_link;
     let parent = executor_get_issue(store, deps, parent_issue_id).await?;
     if parent.project_id != *project_id {
         return Err(ToolFailure::retry(
@@ -1106,7 +1106,7 @@ async fn executor_resolve_execution_target<S: ToolStore>(
     runner_ref: Option<&str>,
     pod_ref: Option<&str>,
 ) -> Result<(Option<Uuid>, Option<Uuid>), ToolFailure> {
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         classify_execution_ref, match_pod_name, match_runner_name, ExecutionRef,
     };
     let runner_id = match runner_ref {
@@ -1188,7 +1188,7 @@ async fn executor_validate_execution_target<S: ToolStore>(
     runner_id: Option<Uuid>,
     actor_id: &Uuid,
 ) -> Result<(), ToolFailure> {
-    use pidash_services::domain::issue_assignment::ExecutionTargetWrite;
+    use opendash_services::domain::issue_assignment::ExecutionTargetWrite;
     store
         .validate_execution_target_write(&ExecutionTargetWrite {
             project_id: Some(*project_id),
@@ -1213,7 +1213,7 @@ pub async fn execute_create_issue<S: ToolStore>(
     args: &tool_args::CreateIssueArgs,
 ) -> Result<Value, ToolFailure> {
     use super::tools_local_store::NewIssueInput;
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         create_description_html, created_summary, tool_identifier, validate_create_name,
         validate_priority,
     };
@@ -1294,7 +1294,7 @@ pub async fn execute_create_issue<S: ToolStore>(
         store
             .drive_create_transition(
                 &row.id,
-                pidash_services::orchestration::creation::StateView {
+                opendash_services::orchestration::creation::StateView {
                     id: state_id,
                     name: row.state_name.clone().unwrap_or_default(),
                     group: row.state_group.clone().unwrap_or_default(),
@@ -1358,7 +1358,7 @@ pub async fn execute_update_issue<S: ToolStore>(
     args: &tool_args::UpdateIssueArgs,
 ) -> Result<Value, ToolFailure> {
     use super::tools_local_store::IssuePatch;
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         create_description_html, py_strip, tool_identifier, updated_summary,
         validate_update_priority,
     };
@@ -1487,7 +1487,7 @@ pub async fn execute_update_issue<S: ToolStore>(
     // transaction (`issues.py:334-381`, one atomic).
     let to_view =
         to_state.as_ref().map(
-            |state| pidash_services::orchestration::creation::StateView {
+            |state| opendash_services::orchestration::creation::StateView {
                 id: state.id,
                 name: state.name.clone(),
                 group: state.group.clone(),
@@ -1542,7 +1542,7 @@ async fn relation_write_prefix<S: ToolStore>(
     issue: &str,
     related_issues: &[String],
 ) -> Result<(IssueRow, Vec<IssueRow>), ToolFailure> {
-    use pidash_services::assistant::tools_issues::EMPTY_RELATED_MESSAGE;
+    use opendash_services::assistant::tools_issues::EMPTY_RELATED_MESSAGE;
     // `_resolve_issue_refs` → `scoped_issues` → `user_for` runs before
     // source resolution (`issues.py:394-398`): a missing user fails
     // internal even when the source ref is unresolvable. (The actor is
@@ -1564,7 +1564,7 @@ async fn relation_write_prefix<S: ToolStore>(
             // as "not found" (item 21). Each miss reports
             // stripped-or-raw (`ref or str(raw)`, `relations.py:160`).
             Err(ToolFailure::Retry { .. }) => {
-                let stripped = pidash_services::assistant::tools_issues::py_strip(raw);
+                let stripped = opendash_services::assistant::tools_issues::py_strip(raw);
                 unresolved.push(if stripped.is_empty() {
                     raw.as_str()
                 } else {
@@ -1576,7 +1576,7 @@ async fn relation_write_prefix<S: ToolStore>(
     }
     if !unresolved.is_empty() {
         return Err(ToolFailure::retry(
-            pidash_services::assistant::tools_issues::unresolved_refs_message(&unresolved),
+            opendash_services::assistant::tools_issues::unresolved_refs_message(&unresolved),
         ));
     }
     Ok((source, targets))
@@ -1588,7 +1588,7 @@ fn current_relations(
     pairs: &[super::tools_local_store::PairRow],
     viewpoint_id: &Uuid,
 ) -> std::collections::BTreeSet<String> {
-    use pidash_services::assistant::tools_issues::{type_from_viewpoint, RelationRow};
+    use opendash_services::assistant::tools_issues::{type_from_viewpoint, RelationRow};
     let viewpoint = viewpoint_id.to_string();
     pairs
         .iter()
@@ -1614,7 +1614,7 @@ pub async fn execute_relate_issues<S: ToolStore>(
     args: &tool_args::RelateIssuesArgs,
 ) -> Result<Value, ToolFailure> {
     use super::tools_local_store::RelationActivity;
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         check_relation_targets, relate_result, relation_identifier, relation_write_summary,
         stored_edge, tool_identifier, validate_relation_type, RelationEndpoint,
         RELATION_CREATED_ACTIVITY,
@@ -1710,7 +1710,7 @@ pub async fn execute_relate_issues<S: ToolStore>(
             .enqueue_relation_activity(&RelationActivity {
                 activity_type: RELATION_CREATED_ACTIVITY.to_owned(),
                 requested_data: Some(
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                    opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
                         requested,
                     )),
                 ),
@@ -1754,7 +1754,7 @@ pub async fn execute_unrelate_issues<S: ToolStore>(
     args: &tool_args::RelateIssuesArgs,
 ) -> Result<Value, ToolFailure> {
     use super::tools_local_store::RelationActivity;
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         check_relation_targets, relation_identifier, relation_write_summary, tool_identifier,
         type_from_viewpoint, unrelate_result, validate_relation_type, RelationEndpoint,
         RelationRow, RELATION_DELETED_ACTIVITY,
@@ -1835,7 +1835,7 @@ pub async fn execute_unrelate_issues<S: ToolStore>(
             .enqueue_relation_activity(&RelationActivity {
                 activity_type: RELATION_DELETED_ACTIVITY.to_owned(),
                 requested_data: Some(
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                    opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
                         requested,
                     )),
                 ),
@@ -1843,7 +1843,7 @@ pub async fn execute_unrelate_issues<S: ToolStore>(
                 issue_id: source.id,
                 project_id: source.project_id,
                 current_instance: Some(
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
+                    opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&Value::Object(
                         current,
                     )),
                 ),
@@ -1884,7 +1884,7 @@ async fn relations_view<S: ToolStore>(
     deps: &AssistantDeps,
     source: &IssueRow,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::{
+    use opendash_services::assistant::tools_issues::{
         relation_identifier, relation_item, relation_sort_key, type_from_viewpoint, RelationRow,
         GROUP_LIMIT, RELATION_TYPES,
     };
@@ -1959,7 +1959,7 @@ pub async fn execute_list_issue_relations<S: ToolStore>(
     _env: &ToolEnv,
     args: &tool_args::IssueRefArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_issues::tool_identifier;
+    use opendash_services::assistant::tools_issues::tool_identifier;
     // `_resolve_issue_refs` → `scoped_issues` → `user_for`
     // (`issues.py:402-406`): same missing-user-internal as the other
     // read paths (item 7 also covers this path).
@@ -1983,7 +1983,7 @@ pub async fn execute_create_comment<S: ToolStore>(
     args: &tool_args::CreateCommentArgs,
 ) -> Result<Value, ToolFailure> {
     use super::tools_local_store::NewCommentInput;
-    use pidash_services::assistant::tools_comments::{
+    use opendash_services::assistant::tools_comments::{
         comment_result, comment_summary, guest_denial, guest_may_comment, validate_body,
     };
     // `_scoping.get_issue` → `scoped_issues` → `user_for` is the first
@@ -2018,7 +2018,7 @@ pub async fn execute_create_comment<S: ToolStore>(
                 project_id: issue.project_id,
                 workspace_id: issue.workspace_id,
                 actor_id: actor,
-                html: pidash_services::assistant::markdown::to_safe_html(Some(body)),
+                html: opendash_services::assistant::markdown::to_safe_html(Some(body)),
                 fold: args.fold,
             },
             &env.now,
@@ -2046,7 +2046,7 @@ pub async fn execute_dispatch_coding_run<S: ToolStore>(
     env: &ToolEnv,
     args: &tool_args::DispatchRunArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_runs::{
+    use opendash_services::assistant::tools_runs::{
         already_in_state_result, dispatch_success_result, dispatch_summary, invalid_state_error,
         no_delegation_state_result, non_ticking_state_error, stage_off_error,
         stage_runs_automatically, validate_pin, PHASES,
@@ -2085,7 +2085,7 @@ pub async fn execute_dispatch_coding_run<S: ToolStore>(
                 let registered = stage_runs_automatically(
                     Some(&target.group),
                     Some(&target.name),
-                    pidash_types::orchestration::StageSwitches::ALL,
+                    opendash_types::orchestration::StageSwitches::ALL,
                 );
                 if registered {
                     return Err(stage_off_error(&target.name).into());
@@ -2111,18 +2111,19 @@ pub async fn execute_dispatch_coding_run<S: ToolStore>(
     if issue.state_id.is_some_and(|id| id == target.id) {
         return Ok(already_in_state_result(&target.name));
     }
-    let from_view = issue
-        .state_id
-        .map(|id| pidash_services::orchestration::creation::StateView {
-            id,
-            name: issue.state_name.clone().unwrap_or_default(),
-            group: issue.state_group.clone().unwrap_or_default(),
-        });
+    let from_view =
+        issue
+            .state_id
+            .map(|id| opendash_services::orchestration::creation::StateView {
+                id,
+                name: issue.state_name.clone().unwrap_or_default(),
+                group: issue.state_group.clone().unwrap_or_default(),
+            });
     let outcome = store
         .drive_transition(
             &issue.id,
             from_view,
-            pidash_services::orchestration::creation::StateView {
+            opendash_services::orchestration::creation::StateView {
                 id: target.id,
                 name: target.name.clone(),
                 group: target.group.clone(),
@@ -2183,7 +2184,7 @@ pub async fn execute_get_pull_request_status<S: ToolStore>(
     env: &ToolEnv,
     args: &tool_args::PrStatusArgs,
 ) -> Result<Value, ToolFailure> {
-    use pidash_services::assistant::tools_github::{
+    use opendash_services::assistant::tools_github::{
         check_pr_budget, parse_code_review_url, review_api_url, review_headers, status_reason,
         unknown_state,
     };
@@ -2200,7 +2201,7 @@ pub async fn execute_get_pull_request_status<S: ToolStore>(
         // Unreachable: the registry only yields github/gitlab providers.
         return Ok(unknown_state("unsupported_url"));
     };
-    if pidash_services::assistant::ssrf::is_blocked(
+    if opendash_services::assistant::ssrf::is_blocked(
         &api_url,
         env.block_private_urls,
         &*env.ssrf_resolver,
@@ -2264,7 +2265,7 @@ mod tests {
     use super::super::tools_local_store::*;
     use super::*;
     use chrono::DateTime;
-    use pidash_types::orchestration::StageSwitches;
+    use opendash_types::orchestration::StageSwitches;
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -2650,7 +2651,7 @@ mod tests {
                 thread_id: uid(700),
                 turn_id: uid(701),
                 mode: "chat".to_owned(),
-                budget: pidash_services::assistant::agent::RunBudget { pr_lookups: 0 },
+                budget: opendash_services::assistant::agent::RunBudget { pr_lookups: 0 },
             }
         }
 
@@ -2788,7 +2789,7 @@ mod tests {
             &self,
             _deps: &AssistantDeps,
             project_id: &Uuid,
-            filters: &pidash_services::assistant::tools_issues::ListFilterPredicates,
+            filters: &opendash_services::assistant::tools_issues::ListFilterPredicates,
             limit: i64,
             offset: i64,
         ) -> Result<Vec<IssueRow>, StoreError> {
@@ -3133,7 +3134,7 @@ mod tests {
             &self,
             patch: &IssuePatch,
             issue_id: &Uuid,
-            to_state: Option<pidash_services::orchestration::creation::StateView>,
+            to_state: Option<opendash_services::orchestration::creation::StateView>,
             _actor_id: &Uuid,
             now: &DateTime<chrono::Utc>,
         ) -> Result<(IssueRow, Option<TransitionOutcome>), StoreError> {
@@ -3226,8 +3227,8 @@ mod tests {
         async fn drive_transition(
             &self,
             issue_id: &Uuid,
-            from_state: Option<pidash_services::orchestration::creation::StateView>,
-            _to_state: pidash_services::orchestration::creation::StateView,
+            from_state: Option<opendash_services::orchestration::creation::StateView>,
+            _to_state: opendash_services::orchestration::creation::StateView,
             _actor_id: &Uuid,
             _created_by: Option<Uuid>,
             _now: &DateTime<chrono::Utc>,
@@ -3293,7 +3294,7 @@ mod tests {
 
         async fn validate_execution_target_write(
             &self,
-            _write: &pidash_services::domain::issue_assignment::ExecutionTargetWrite,
+            _write: &opendash_services::domain::issue_assignment::ExecutionTargetWrite,
         ) -> Result<(), StoreError> {
             match &self.validate_refusal {
                 Some(message) => Err(StoreError::Transition(message.clone())),
@@ -3360,7 +3361,7 @@ mod tests {
         async fn drive_create_transition(
             &self,
             issue_id: &Uuid,
-            to_state: pidash_services::orchestration::creation::StateView,
+            to_state: opendash_services::orchestration::creation::StateView,
             _actor_id: &Uuid,
             _now: &DateTime<chrono::Utc>,
         ) -> Result<Option<TransitionOutcome>, StoreError> {
@@ -4869,15 +4870,15 @@ mod tests {
         addresses: HashMap<String, Vec<String>>,
     }
 
-    impl pidash_services::assistant::ssrf::HostResolver for FakeResolver {
+    impl opendash_services::assistant::ssrf::HostResolver for FakeResolver {
         fn resolve(
             &self,
             host: &str,
-        ) -> Result<Vec<String>, pidash_services::assistant::ssrf::ResolveError> {
+        ) -> Result<Vec<String>, opendash_services::assistant::ssrf::ResolveError> {
             self.addresses
                 .get(host)
                 .cloned()
-                .ok_or(pidash_services::assistant::ssrf::ResolveError)
+                .ok_or(opendash_services::assistant::ssrf::ResolveError)
         }
     }
 

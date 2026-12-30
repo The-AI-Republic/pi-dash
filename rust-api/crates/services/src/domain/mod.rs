@@ -8,8 +8,8 @@
 //! is the one public surface for writes to the covered tables (design §4):
 //!
 //! ```rust,no_run
-//! use pidash_db::sea_orm_connection;
-//! use pidash_services::domain::{self, WriteCtx};
+//! use opendash_db::sea_orm_connection;
+//! use opendash_services::domain::{self, WriteCtx};
 //! # async fn demo(pool: &sqlx::PgPool, ctx: &WriteCtx) -> Result<(), domain::DomainError> {
 //! let db = sea_orm_connection(pool);
 //! domain::run(ctx, &db, |txn| {
@@ -35,7 +35,7 @@
 //! in sqlx transactions.
 //!
 //! After-commit queue: [`txn::CommitQueue`] keeps the
-//! [`pidash_db::tx::AfterCommit`] semantics (steps run in order,
+//! [`opendash_db::tx::AfterCommit`] semantics (steps run in order,
 //! exactly once, after a successful commit; errors roll back and drop the
 //! queue) with one difference — steps are async, because they call async
 //! transition and enqueue functions. Today's handlers await the post-save

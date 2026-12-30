@@ -6,8 +6,8 @@
 //! and `.delay()`/`apply_async(countdown=…)` message constructors live here
 //! next to the async flows so the contract suite's wire/options/ETA vectors
 //! replay without a database; SQL text lives in
-//! [`pidash_db::tasks_cleanup::version_queries`], decisions in
-//! [`pidash_services::tasks_cleanup::versions`].
+//! [`opendash_db::tasks_cleanup::version_queries`], decisions in
+//! [`opendash_services::tasks_cleanup::versions`].
 //!
 //! # Ported semantics (translate, don't redesign)
 //!
@@ -27,7 +27,7 @@
 //! * The chain re-fires with `countdown`: `visible_at = now + countdown`
 //!   ([`NewJob::delayed`]), the queue-side half of
 //!   `apply_async(…, countdown=countdown)`.
-//! * Writes take an explicit [`RequestContext`][pidash_db::context::RequestContext]
+//! * Writes take an explicit [`RequestContext`][opendash_db::context::RequestContext]
 //!   per the Porting guide. The Python task plane has no tenant gate —
 //!   batches routinely span workspaces inside one `atomic()` block — so the
 //!   context is threaded (one per affected row) but asserts nothing new;
@@ -64,11 +64,11 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_db::context::RequestContext;
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::tasks_cleanup::version_queries as q;
-use pidash_services::tasks_cleanup::versions as v;
-use pidash_types::ids::{UserId, WorkspaceId};
+use opendash_db::context::RequestContext;
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::tasks_cleanup::version_queries as q;
+use opendash_services::tasks_cleanup::versions as v;
+use opendash_types::ids::{UserId, WorkspaceId};
 use sea_orm::{ConnectionTrait, DbBackend, QueryResult};
 use sea_query::{Expr, SimpleExpr};
 
@@ -95,8 +95,8 @@ pub const TASK_SCHEDULE_DESCRIPTION_VERSION: &str =
 /// `issue_description_version_task.py:44`.
 pub const TASK_DESCRIPTION_TASK: &str =
     "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task";
-/// Re-export of the canonical [`pidash_services::domain::activity::TRACK_PAGE_VERSION_TASK`].
-pub use pidash_services::domain::activity::TRACK_PAGE_VERSION_TASK as TASK_TRACK_PAGE_VERSION;
+/// Re-export of the canonical [`opendash_services::domain::activity::TRACK_PAGE_VERSION_TASK`].
+pub use opendash_services::domain::activity::TRACK_PAGE_VERSION_TASK as TASK_TRACK_PAGE_VERSION;
 
 /// Every task name this module owns (registration + contract-suite parity).
 pub const ALL_VERSION_TASKS: [&str; 7] = [
@@ -1227,7 +1227,7 @@ async fn update_issue_version(
     }
     values.push(Expr::value(now));
     let stmt = q::update_fields_stmt("issue_versions", &refs, values, version_id);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     db.execute(DbBackend::Postgres.build(&stmt))
         .await
         .map_err(|e| e.to_string())?;
@@ -1591,7 +1591,7 @@ pub async fn run_track_page_version(
             .await
             .map_err(|e| e.to_string())?;
     }
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let count_row = orm
         .query_one(DbBackend::Postgres.build(&q::page_version_count_stmt(page_id)))
         .await

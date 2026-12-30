@@ -17,7 +17,7 @@
 //!
 //! [`build_app`] is the composition point: the OSS binary and a private
 //! overlay crate's own `main.rs` both call it with an [`AppState`] built
-//! from their resolved [`Settings`](pidash_db::config::Settings) plus
+//! from their resolved [`Settings`](opendash_db::config::Settings) plus
 //! their extra routes. Named route-group replacement lives in [`overlay`];
 //! `extra` stays the additive-only path.
 
@@ -106,12 +106,12 @@ pub use state::AppState;
 /// uses deterministic `test_defaults` so it runs hermetically):
 ///
 /// ```
-/// # fn private_routes() -> axum::Router<pidash_api::AppState> {
+/// # fn private_routes() -> axum::Router<opendash_api::AppState> {
 /// #     axum::Router::new()
 /// # }
-/// let settings = pidash_db::config::Settings::test_defaults();
-/// let state = pidash_api::AppState::with_settings("0.1.0", settings);
-/// let _app: axum::Router = pidash_api::build_app(state, Some(private_routes()));
+/// let settings = opendash_db::config::Settings::test_defaults();
+/// let state = opendash_api::AppState::with_settings("0.1.0", settings);
+/// let _app: axum::Router = opendash_api::build_app(state, Some(private_routes()));
 /// ```
 pub fn build_app(state: AppState, extra: Option<axum::Router<AppState>>) -> axum::Router {
     build_app_with_layers(state, extra, Vec::new())
@@ -165,7 +165,7 @@ mod tests {
     /// same builder. Guards the F-03 seam F-10 builds on.
     #[tokio::test]
     async fn private_style_composition_serves_overlay_routes() {
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         let state = AppState::with_settings("overlay-1", settings);
         assert_eq!(state.version(), "overlay-1");
         assert!(!state.settings().debug);

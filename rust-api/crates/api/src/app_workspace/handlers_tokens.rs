@@ -93,7 +93,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pidash_services::app_workspace::ser_account_token;
+use opendash_services::app_workspace::ser_account_token;
 
 use super::gates;
 use crate::app_issues::Denial;
@@ -102,9 +102,9 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_data, JObject, JStr, JVal, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::db::is_unique_violation;
-use pidash_compat::response::{empty_response_no_content_type as empty_response, json_response};
-use pidash_db::entity::{api_tokens, users};
+use opendash_compat::db::is_unique_violation;
+use opendash_compat::response::{empty_response_no_content_type as empty_response, json_response};
+use opendash_db::entity::{api_tokens, users};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 /// Collection path (`app/urls/api.py:10-14`).
@@ -217,7 +217,7 @@ async fn actor_facts(
     pool: &sqlx::PgPool,
     user_id: &uuid::Uuid,
 ) -> Result<(Tz, bool, String), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find_by_id(*user_id)
         .select_only()
         .columns([users::Column::UserTimezone, users::Column::IsBot])
@@ -469,11 +469,11 @@ enum DataValue<'a> {
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), serde_json::Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             serde_json::Value::String("db".to_owned()),
             serde_json::Value::String("apitoken".to_owned()),
@@ -486,12 +486,12 @@ fn soft_delete_message(pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
 /// Best-effort post-delete sweep: without it the response still stands.
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, pk: &uuid::Uuid) {
     let message = soft_delete_message(pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, "soft-delete sweep enqueue failed; response stands");
     }
 }
@@ -1505,7 +1505,7 @@ async fn token_list(
         Ok(facts) => facts,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let rows = match api_tokens::Entity::find()
         .filter(api_tokens::Column::UserId.eq(user_id))
         .filter(api_tokens::Column::IsService.eq(false))
@@ -1553,7 +1553,7 @@ async fn token_detail(
         Ok(facts) => facts,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let row = match api_tokens::Entity::find()
         .filter(api_tokens::Column::UserId.eq(user_id))
         .filter(api_tokens::Column::Id.eq(pk))
@@ -1599,7 +1599,7 @@ async fn token_delete(
     if let Err(denial) = actor_facts(&pool, &user_id).await {
         return denial.into_response();
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let found = match api_tokens::Entity::find()
         .filter(api_tokens::Column::UserId.eq(user_id))
         .filter(api_tokens::Column::Id.eq(pk))
@@ -1617,8 +1617,8 @@ async fn token_delete(
     // `delete()` saves the instance, so `BaseModel.save` stamps
     // `updated_by` too (second statement inside the domain pair — same
     // handler sequencing as the PATCH save).
-    if pidash_services::domain::tokens::soft_delete_token(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    if opendash_services::domain::tokens::soft_delete_token(
+        &opendash_db::pool::sea_orm_connection(&pool),
         pk,
         user_id,
     )
@@ -1731,9 +1731,9 @@ async fn token_create(
         return Denial::BadError("The payload is not valid".to_owned()).into_response();
     }
     let user_type: i16 = if is_bot { 1 } else { 0 };
-    let issued = match pidash_services::domain::tokens::issue_token(
-        &pidash_db::pool::sea_orm_connection(&pool),
-        &pidash_services::domain::tokens::NewApiToken {
+    let issued = match opendash_services::domain::tokens::issue_token(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        &opendash_services::domain::tokens::NewApiToken {
             label: label.clone(),
             description: description.clone(),
             user_id,
@@ -1823,7 +1823,7 @@ async fn token_patch(
         Ok(facts) => facts,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let row = match api_tokens::Entity::find()
         .filter(api_tokens::Column::UserId.eq(user_id))
         .filter(api_tokens::Column::Id.eq(pk))
@@ -2035,12 +2035,12 @@ async fn token_patch(
     // carried). The stamp rides a second statement inside the domain
     // pair.
     let now = Utc::now();
-    if pidash_services::domain::tokens::update_token(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    if opendash_services::domain::tokens::update_token(
+        &opendash_db::pool::sea_orm_connection(&pool),
         pk,
         user_id,
         now,
-        &pidash_services::domain::tokens::ApiTokenPatch {
+        &opendash_services::domain::tokens::ApiTokenPatch {
             label: label.clone(),
             description: description.clone(),
             is_service,
@@ -2069,7 +2069,7 @@ async fn token_patch(
 /// `User.objects.get(pk=...)` existence half (the queryset uses the
 /// default manager — no soft-delete filter).
 async fn user_exists(pool: &sqlx::PgPool, id: &uuid::Uuid) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     users::Entity::find_by_id(*id)
         .select_only()
         .column(users::Column::Id)
@@ -2178,20 +2178,20 @@ async fn timezone_throttle(
         return Ok(());
     };
     let spec = gates::AUTHENTICATION_THROTTLE;
-    let key = pidash_services::auth_session::throttle_cache_key(spec.scope, &ident);
+    let key = opendash_services::auth_session::throttle_cache_key(spec.scope, &ident);
     let history: Vec<f64> = match redis.get_string(&key).await {
         Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_default(),
         _ => Vec::new(),
     };
     let now = now_float();
-    let decision = pidash_services::auth_session::allow_request(
+    let decision = opendash_services::auth_session::allow_request(
         &history,
         spec.requests,
         spec.window_secs,
         now,
     );
     if !decision.allowed {
-        return Err(pidash_services::auth_session::throttle_wait(
+        return Err(opendash_services::auth_session::throttle_wait(
             &decision.history,
             spec.requests,
             spec.window_secs,
@@ -2398,7 +2398,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,
@@ -3197,7 +3197,7 @@ mod tests {
     }
 
     // (The write-builder vector pins moved with the statements to
-    // `pidash_services::domain::tokens`, whose `bind_placeholders_vectors`
+    // `opendash_services::domain::tokens`, whose `bind_placeholders_vectors`
     // test asserts the same three renderings.)
 
     #[test]

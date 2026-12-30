@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use sea_orm::{ConnectionTrait, EntityTrait, Set};
 use uuid::Uuid;
 
-use pidash_db::entity::issue_links;
+use opendash_db::entity::issue_links;
 
 use super::scope::ScopedIssue;
 

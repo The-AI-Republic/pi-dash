@@ -339,7 +339,7 @@ pub async fn fetch_entity_user(
 }
 
 // NOTE: the `entity_user_save_sql` builder lived here; it moved to
-// `pidash_services::domain::identity` (PIDASHCONV-1631), whose tests
+// `opendash_services::domain::identity` (PIDASHCONV-1631), whose tests
 // carry the pin. `USER_COLUMNS` stays: the select builder and the
 // relocated save builder share it.
 

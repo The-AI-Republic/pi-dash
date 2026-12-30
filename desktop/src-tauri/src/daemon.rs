@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use pidash_ipc::protocol::{
+use opendash_ipc::protocol::{
     EngineRunnerInfo, EngineSettings, EngineStatusInfo, HelloAccount, HelloInfo, Request, Response,
     RunnerChanges, StatusSnapshot,
 };
@@ -41,7 +41,7 @@ use uuid::Uuid;
 /// (`EngineStatus`, `EngineRunnerAdd`, `EngineSettings*`) the app relies on.
 pub const MIN_DAEMON_IPC: u32 = 6;
 /// Newest daemon protocol this build understands.
-pub const MAX_DAEMON_IPC: u32 = pidash_ipc::IPC_VERSION;
+pub const MAX_DAEMON_IPC: u32 = opendash_ipc::IPC_VERSION;
 
 /// How long a `Hello` may take before the daemon counts as not answering.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -192,7 +192,7 @@ pub async fn call_at(
     req: Request,
     timeout: Duration,
 ) -> Result<Response, CallError> {
-    let mut client = pidash_ipc::Client::connect(socket)
+    let mut client = opendash_ipc::Client::connect(socket)
         .await
         .map_err(classify_connect_error)?;
     match tokio::time::timeout(timeout, client.call(req)).await {
@@ -844,7 +844,7 @@ fn unexpected(resp: &Response) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_ipc::protocol::{EngineSignInState, EngineState, HelloWorkspace};
+    use opendash_ipc::protocol::{EngineSignInState, EngineState, HelloWorkspace};
 
     fn app() -> AppIdentity {
         AppIdentity {

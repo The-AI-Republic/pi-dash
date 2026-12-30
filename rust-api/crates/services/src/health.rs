@@ -1,8 +1,8 @@
 //! Liveness logic: the computation behind `GET /healthz`.
 
-use pidash_auth::TenantScope;
-use pidash_db::DbConfig;
-use pidash_types::HealthStatus;
+use opendash_auth::TenantScope;
+use opendash_db::DbConfig;
+use opendash_types::HealthStatus;
 
 /// Build the liveness report. The version is the serving binary's version.
 pub fn health_report(version: impl Into<String>) -> HealthStatus {
@@ -23,7 +23,7 @@ pub fn db_summary(_scope: &TenantScope, config: &DbConfig) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::WorkspaceId;
+    use opendash_types::WorkspaceId;
 
     fn scope() -> TenantScope {
         TenantScope::new(WorkspaceId::from("ws-1"))

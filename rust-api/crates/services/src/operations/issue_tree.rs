@@ -31,7 +31,9 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{agent_run, issue_assignees, issues, projects, states, users, workspaces};
+use opendash_db::entity::{
+    agent_run, issue_assignees, issues, projects, states, users, workspaces,
+};
 
 use crate::app_issues::serializers_create::ACTIVE_RUN_STATUSES;
 
@@ -141,7 +143,7 @@ pub fn rollup<'a>(groups: impl IntoIterator<Item = Option<&'a str>>) -> Map<Stri
 /// (the 400).
 pub fn parse_recursive(raw: Option<&str>) -> Option<bool> {
     let raw = raw.filter(|text| !text.is_empty()).unwrap_or("false");
-    match pidash_compat::py::py_strip(raw).to_lowercase().as_str() {
+    match opendash_compat::py::py_strip(raw).to_lowercase().as_str() {
         "true" | "1" => Some(true),
         "false" | "0" => Some(false),
         _ => None,
@@ -182,7 +184,7 @@ pub async fn issue_tree(
     issue_id: &Uuid,
     recursive: bool,
 ) -> Result<Map<String, Value>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let source = fetch_header(&db, slug, project_id, issue_id).await?;
 
     let (rows, truncated) = fetch_descendants(&db, slug, user_id, source.id, recursive).await?;

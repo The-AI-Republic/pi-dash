@@ -6,9 +6,9 @@
 //!
 //! Ports the `get_workpad` half of `orchestration/workpad.py`. The
 //! agent system user half (`get_agent_system_user`, `:44-71`) moved to
-//! `pidash_services::domain::identity` (PIDASHCONV-1525), and the
+//! `opendash_services::domain::identity` (PIDASHCONV-1525), and the
 //! `set_workpad` write (`:79-84`, `@transaction.atomic`) moved to
-//! `pidash_services::domain::issues::update_workpad_save`
+//! `opendash_services::domain::issues::update_workpad_save`
 //! (PIDASHCONV-1630): covered tables write only from domain/ per
 //! design D7.
 //!
@@ -63,10 +63,10 @@ pub async fn fetch_workpad(
 
 // NOTE: the agent system user flow (`get_agent_system_user` +
 // helpers, plus the own-transaction `agent_system_user_id` wrapper)
-// moved to `pidash_services::domain::identity` (PIDASHCONV-1525;
+// moved to `opendash_services::domain::identity` (PIDASHCONV-1525;
 // the wrapper is OVL-06 PIDASHCONV-1544); the `users` write belongs
 // to the identity domain. The `set_workpad` write moved to
-// `pidash_services::domain::issues::update_workpad_save`
+// `opendash_services::domain::issues::update_workpad_save`
 // (PIDASHCONV-1630). This module keeps the workpad read only.
 
 #[cfg(test)]

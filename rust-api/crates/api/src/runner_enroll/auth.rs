@@ -31,8 +31,8 @@
 //! * [`resolve_runner_for_run`] — the `design.md` §7.5 per-run predicate
 //!   (`authentication.py:243-254`).
 //!
-//! Kernel reuse (all read-only): [`pidash_auth::token`] (classify, hash,
-//! validators) and [`pidash_auth::jwt`] (decode + `KeyRing`). Row fetching
+//! Kernel reuse (all read-only): [`opendash_auth::token`] (classify, hash,
+//! validators) and [`opendash_auth::jwt`] (decode + `KeyRing`). Row fetching
 //! is this module's own SQL. The membership predicate is inlined as
 //! `role.is_some()` — the exact body of the
 //! `auth/src/permissions/membership.rs` kernel, which exists but is not
@@ -78,9 +78,9 @@
 use crate::runner_runs::runs::parse_py_uuid;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::Response;
-use pidash_auth::jwt::KeyRing;
-pub use pidash_compat::response::server_error;
-use pidash_db::entity::{
+use opendash_auth::jwt::KeyRing;
+pub use opendash_compat::response::server_error;
+use opendash_db::entity::{
     api_tokens, dev_machine, machine_token, runner, runner_force_refresh, workspace_members,
     workspaces,
 };
@@ -410,7 +410,7 @@ pub struct MachineTokenPayload {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthTokenPayload {
     Machine(MachineTokenPayload),
-    Jwt(pidash_auth::jwt::AccessClaims),
+    Jwt(opendash_auth::jwt::AccessClaims),
 }
 
 /// A verified `RunnerAccessTokenAuthentication` credential:
@@ -542,7 +542,7 @@ async fn fetch_machine_token(
         )
         .filter(machine_token::Column::TokenHash.eq(token_hash))
         .into_model::<MachineTokenAuthRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
 }
 
@@ -578,7 +578,7 @@ async fn fetch_runner_for_auth(
         )
         .filter(runner::Column::Id.eq(runner_id))
         .into_model::<RunnerAuthRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
 }
 
@@ -590,7 +590,7 @@ async fn force_refresh_min_rtg(pool: &PgPool, runner_id: Uuid) -> Result<Option<
         .column(runner_force_refresh::Column::MinRtg)
         .filter(runner_force_refresh::Column::RunnerId.eq(runner_id))
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
 }
 
@@ -609,7 +609,7 @@ async fn live_api_token(pool: &PgPool, presented: &str) -> Result<Option<ApiToke
         .filter(api_tokens::Column::Token.eq(presented))
         .filter(api_tokens::Column::DeletedAt.is_null())
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
 }
 
@@ -630,7 +630,7 @@ async fn workspace_member_role(
         .filter(workspace_members::Column::IsActive.eq(true))
         .filter(workspace_members::Column::DeletedAt.is_null())
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await?;
     Ok(role.map(i32::from))
 }
@@ -640,8 +640,8 @@ async fn workspace_member_role(
 /// rows (revoked is denied earlier), so the `is not None` early return never
 /// fires here.
 async fn revoke_machine_token(pool: &PgPool, token_id: Uuid) -> Result<(), sqlx::Error> {
-    pidash_services::domain::tokens::revoke_machine_token_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::revoke_machine_token_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         token_id,
         chrono::Utc::now(),
     )
@@ -651,8 +651,8 @@ async fn revoke_machine_token(pool: &PgPool, token_id: Uuid) -> Result<(), sqlx:
 /// `MachineToken.objects.filter(pk=...).update(last_used_at=...)`: no
 /// `updated_at` touch (`QuerySet.update` writes only the named column).
 async fn bump_machine_token_last_used(pool: &PgPool, token_id: Uuid) -> Result<(), sqlx::Error> {
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         token_id,
         chrono::Utc::now(),
     )
@@ -711,7 +711,7 @@ pub async fn authenticate_access_token(
     let Some(raw) = raw else {
         return Ok(None);
     };
-    if raw.starts_with(pidash_auth::token::MACHINE_TOKEN_PREFIX) {
+    if raw.starts_with(opendash_auth::token::MACHINE_TOKEN_PREFIX) {
         return authenticate_access_machine_token(
             pool,
             secret_key,
@@ -736,7 +736,7 @@ async fn authenticate_access_jwt(
     url_runner_id: Option<&str>,
     allow: &str,
 ) -> Result<Option<AccessAuth>, Response> {
-    let payload = match pidash_auth::jwt::decode_access_token(raw, ring) {
+    let payload = match opendash_auth::jwt::decode_access_token(raw, ring) {
         Ok(claims) => claims,
         Err(error) => return Err(bearer_failure_response(error.code(), allow)),
     };
@@ -796,7 +796,7 @@ async fn authenticate_access_machine_token(
     url_runner_id: Option<&str>,
     allow: &str,
 ) -> Result<Option<AccessAuth>, Response> {
-    let token_hash = pidash_auth::token::hash_token(raw, secret_key);
+    let token_hash = opendash_auth::token::hash_token(raw, secret_key);
     let token = fetch_machine_token(pool, &token_hash)
         .await
         .map_err(|_| server_error())?;
@@ -822,7 +822,7 @@ async fn authenticate_access_machine_token(
     // signs out on that code, but retries forever on `machine_token_invalid`.
     // Membership goes first so a self-deactivated account, whose memberships
     // are gone too, keeps its `membership_revoked` answer.
-    if !pidash_services::read::is_user_active(pool, token.user_id)
+    if !opendash_services::read::is_user_active(pool, token.user_id)
         .await
         .map_err(|_| server_error())?
     {
@@ -923,10 +923,10 @@ pub async fn authenticate_machine_token(
     let Some(raw) = raw else {
         return Ok(None);
     };
-    if !raw.starts_with(pidash_auth::token::MACHINE_TOKEN_PREFIX) {
+    if !raw.starts_with(opendash_auth::token::MACHINE_TOKEN_PREFIX) {
         return Ok(None);
     }
-    let token_hash = pidash_auth::token::hash_token(&raw, secret_key);
+    let token_hash = opendash_auth::token::hash_token(&raw, secret_key);
     let token = fetch_machine_token(pool, &token_hash)
         .await
         .map_err(|_| server_error())?;
@@ -952,7 +952,7 @@ pub async fn authenticate_machine_token(
     // signs out on that code, but retries forever on `machine_token_invalid`.
     // Membership goes first so a self-deactivated account, whose memberships
     // are gone too, keeps its `membership_revoked` answer.
-    if !pidash_services::read::is_user_active(pool, token.user_id)
+    if !opendash_services::read::is_user_active(pool, token.user_id)
         .await
         .map_err(|_| server_error())?
     {
@@ -977,7 +977,7 @@ pub async fn authenticate_machine_token(
 /// including undecodable bytes — falls out of the token lookups into the
 /// opaque `Invalid`, never a 500.
 fn api_key_value(headers: &HeaderMap) -> Option<String> {
-    let value = headers.get(pidash_auth::token::API_KEY_HEADER)?;
+    let value = headers.get(opendash_auth::token::API_KEY_HEADER)?;
     let raw = String::from_utf8_lossy(value.as_bytes()).into_owned();
     if raw.is_empty() {
         None
@@ -987,7 +987,7 @@ fn api_key_value(headers: &HeaderMap) -> Option<String> {
 }
 
 /// `APIKeyAuthentication.authenticate` as data (`:66-76`): routes on the
-/// `mt_` prefix (kernel [`pidash_auth::token::classify_token`]) into the
+/// `mt_` prefix (kernel [`opendash_auth::token::classify_token`]) into the
 /// machine branch or the `APIToken` branch. Every rejection collapses to
 /// [`ApiKeyOutcome::Invalid`] — the single opaque `Given API token is not
 /// valid` denial, deliberately indistinguishable across unknown token,
@@ -1004,12 +1004,12 @@ pub async fn authenticate_api_key(
     let Some(raw) = api_key_value(headers) else {
         return Ok(ApiKeyOutcome::Missing);
     };
-    match pidash_auth::token::classify_token(&raw) {
+    match opendash_auth::token::classify_token(&raw) {
         None => Ok(ApiKeyOutcome::Missing),
-        Some(pidash_auth::token::TokenKind::Machine) => {
+        Some(opendash_auth::token::TokenKind::Machine) => {
             authenticate_api_key_machine(pool, secret_key, &raw).await
         }
-        Some(pidash_auth::token::TokenKind::Api) => authenticate_api_key_token(pool, &raw).await,
+        Some(opendash_auth::token::TokenKind::Api) => authenticate_api_key_token(pool, &raw).await,
     }
 }
 
@@ -1023,14 +1023,14 @@ async fn authenticate_api_key_machine(
     secret_key: &[u8],
     raw: &str,
 ) -> Result<ApiKeyOutcome, Response> {
-    let presented_hash = pidash_auth::token::hash_token(raw, secret_key);
+    let presented_hash = opendash_auth::token::hash_token(raw, secret_key);
     let token = fetch_machine_token(pool, &presented_hash)
         .await
         .map_err(|_| server_error())?;
     let Some(token) = token else {
         return Ok(ApiKeyOutcome::Invalid);
     };
-    let static_row = pidash_auth::token::MachineTokenRow {
+    let static_row = opendash_auth::token::MachineTokenRow {
         token_hash: token.token_hash.clone(),
         revoked_at_unix: token.revoked_at.map(|dt| dt.timestamp()),
         dev_machine_revoked: token.dev_machine_id.is_some() && token.dev_machine_revoked,
@@ -1039,7 +1039,7 @@ async fn authenticate_api_key_machine(
     // Hash match is implied by the lookup; the kernel checks the
     // revocation arms (an expired token maps to the one opaque message,
     // like every other arm).
-    if pidash_auth::token::validate_machine_token_static(
+    if opendash_auth::token::validate_machine_token_static(
         Some(&static_row),
         &presented_hash,
         chrono::Utc::now().timestamp(),
@@ -1048,7 +1048,7 @@ async fn authenticate_api_key_machine(
     {
         return Ok(ApiKeyOutcome::Invalid);
     }
-    if !pidash_services::read::is_user_active(pool, token.user_id)
+    if !opendash_services::read::is_user_active(pool, token.user_id)
         .await
         .map_err(|_| server_error())?
     {
@@ -1095,12 +1095,12 @@ async fn authenticate_api_key_token(
     let Some((id, token, is_active, expired_at, user_id)) = row else {
         return Ok(ApiKeyOutcome::Invalid);
     };
-    let kernel_row = pidash_auth::token::ApiTokenRow {
+    let kernel_row = opendash_auth::token::ApiTokenRow {
         token: token.clone(),
         is_active,
         expired_at_unix: expired_at.map(|dt| dt.timestamp()),
     };
-    if pidash_auth::token::validate_api_token(
+    if opendash_auth::token::validate_api_token(
         Some(&kernel_row),
         presented,
         chrono::Utc::now().timestamp(),
@@ -1109,14 +1109,14 @@ async fn authenticate_api_key_token(
     {
         return Ok(ApiKeyOutcome::Invalid);
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| server_error())?
     {
         return Ok(ApiKeyOutcome::Invalid);
     }
-    pidash_services::domain::tokens::touch_api_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         chrono::Utc::now(),
     )
@@ -1575,7 +1575,7 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://127.0.0.1:1/unused").expect("pool");
         let mut empty = HeaderMap::new();
         empty.insert(
-            pidash_auth::token::API_KEY_HEADER,
+            opendash_auth::token::API_KEY_HEADER,
             header::HeaderValue::from_static(""),
         );
         assert!(matches!(

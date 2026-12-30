@@ -528,12 +528,12 @@ impl PasswordOp {
             PasswordOp::Check => (
                 "check_password",
                 PASSWORD_HASH_ALGORITHM,
-                pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+                opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
             ),
             PasswordOp::Set => (
                 "set_password",
                 PASSWORD_HASH_ALGORITHM,
-                pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+                opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
             ),
         }
     }
@@ -763,7 +763,7 @@ mod tests {
                 .expect("iterations recorded as string")
                 .parse::<u32>()
                 .expect("iterations numeric"),
-            pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS
+            opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS
         );
         assert_eq!(fx["password"]["set_check"]["check_true"], json!(true));
         assert_eq!(fx["password"]["set_check"]["check_false"], json!(false));

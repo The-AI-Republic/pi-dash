@@ -42,7 +42,7 @@
 //!   `machine_token`, `estimates` / `file_assets` of `projects`,
 //!   `file_assets` of `users` (two) and of `workspaces`.
 //! * The agent-run read set (`agent_run`, `runner`, `runner_live_state`,
-//!   added for `pidash_services::app_issues::agent_runs`) keeps only the
+//!   added for `opendash_services::app_issues::agent_runs`) keeps only the
 //!   edges that reader joins: `agent_run` -> `runner` (`runner_id`),
 //!   `runner` -> `runner_live_state` and `runner_live_state` -> `runner`.
 //!   Every other edge the

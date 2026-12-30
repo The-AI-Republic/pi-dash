@@ -25,7 +25,7 @@
 //! Pure planners only (SeaORM statement builders with the same
 //! predicates, order and locks as the Django 4.2.30 queries); the
 //! executing driver lives in
-//! `pidash_jobs::runner_runs::unsatisfiable_pins`.
+//! `opendash_jobs::runner_runs::unsatisfiable_pins`.
 //!
 //! # Ported quirks (translate, don't redesign)
 //!
@@ -44,9 +44,9 @@
 //! [`release_runner_if_idle_stmt`]: super::drain::release_runner_if_idle_stmt
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{agent_run as run, runner};
-use pidash_types::agent_runs::{AgentExecutorKind, MACHINE_EXECUTORS};
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_db::entity::{agent_run as run, runner};
+use opendash_types::agent_runs::{AgentExecutorKind, MACHINE_EXECUTORS};
+use opendash_types::runner_runs::AgentRunStatus;
 use sea_orm::sea_query::{Alias, Condition, Expr, LockBehavior, LockType, Query, SimpleExpr};
 use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect};
 use uuid::Uuid;

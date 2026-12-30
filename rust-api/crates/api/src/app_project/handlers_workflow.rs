@@ -10,11 +10,11 @@
 //! Fixture id: FX-APROJ-10 (`rust-api/fixtures/app_project/`).
 //!
 //! Layering: read shapes + validators from
-//! `pidash_services::app_project::ser_workflow` (L3), column consts +
+//! `opendash_services::app_project::ser_workflow` (L3), column consts +
 //! `slugify_name` / `sequence_on_add` / `classify_lookup` from
-//! `pidash_db::app_project::models` (L5), gate rows + key math from
+//! `opendash_db::app_project::models` (L5), gate rows + key math from
 //! `super::gates` (L7), `point_destroy_plan` / `estimate_point_dumps` /
-//! error-body consts from `pidash_services::app_project::tasks` (L8).
+//! error-body consts from `opendash_services::app_project::tasks` (L8).
 //! Auth is the shared `crate::license::resolve_actor` (Django session +
 //! user timezone, the sibling-handler precedent). Like the sibling
 //! handler files this module is self-contained (private `Denial`,
@@ -90,21 +90,21 @@ use chrono::{DateTime, Timelike, Utc};
 use chrono_tz::Tz;
 use serde_json::{Map, Value};
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::project::ProjectFacts;
-use pidash_auth::permissions::project::StateMutationFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_db::app_project::models::project::{classify_lookup, ProjectLookup};
-use pidash_db::app_project::models::state as state_model;
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::project::ProjectFacts;
+use opendash_auth::permissions::project::StateMutationFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_db::app_project::models::project::{classify_lookup, ProjectLookup};
+use opendash_db::app_project::models::state as state_model;
+use opendash_db::entity::{
     estimate_points as ep_entity, estimates as est_entity, issues as issue_entity,
     project_members as pm_entity, projects as proj_entity, states as st_entity,
     workspaces as ws_entity,
 };
-use pidash_services::app_project::ser_workflow as ser;
-use pidash_services::app_project::tasks as t;
-use pidash_services::read::{self, state_row_from, StateRow, StateRowTuple};
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_services::app_project::ser_workflow as ser;
+use opendash_services::app_project::tasks as t;
+use opendash_services::read::{self, state_row_from, StateRow, StateRowTuple};
+use opendash_types::{ProjectId, WorkspaceId};
 use rand::Rng;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder,
@@ -116,8 +116,8 @@ use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
 use super::gates;
-use pidash_compat::datetime::render_datetime_in;
-use pidash_compat::response::{empty_response, json_response};
+use opendash_compat::datetime::render_datetime_in;
+use opendash_compat::response::{empty_response, json_response};
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -341,12 +341,12 @@ fn db_denial(error: sqlx::Error) -> Denial {
 /// The shared SeaORM connection over an sqlx pool (no I/O — it wraps the
 /// pool).
 fn sea_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Map a SeaORM failure like [`db_denial`].
 fn orm_denial(error: sea_orm::DbErr) -> Denial {
-    db_denial(pidash_db::orm_tx::into_sqlx(error))
+    db_denial(opendash_db::orm_tx::into_sqlx(error))
 }
 
 fn json_ok(body: String) -> Response {
@@ -361,7 +361,7 @@ fn no_content() -> Response {
 // Query map (Django QueryDict: repeats legal, .get returns the last)
 // ---------------------------------------------------------------------------
 
-use pidash_compat::http::{query_last, QueryMap};
+use opendash_compat::http::{query_last, QueryMap};
 
 // ---------------------------------------------------------------------------
 // Request context: auth + rewrite + tenant + membership
@@ -1420,9 +1420,9 @@ async fn state_create(
     let group = input.group.expect("validated group");
     let default = input.default.expect("validated default");
     let now = utc_now_micros();
-    let insert = pidash_services::domain::projects::states::create(
-        &pidash_db::pool::sea_orm_connection(&pool),
-        &pidash_services::domain::projects::states::NewState {
+    let insert = opendash_services::domain::projects::states::create(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        &opendash_services::domain::projects::states::NewState {
             project_id,
             workspace_id,
             name: &name,
@@ -1510,7 +1510,7 @@ async fn state_partial_update(
     let description = input.description.unwrap_or(current.description);
     let sequence = input.sequence.unwrap_or(current.sequence);
     let now = utc_now_micros();
-    use pidash_services::domain::projects::states as project_states;
+    use opendash_services::domain::projects::states as project_states;
     let slug = state_model::slugify_name(&name);
     let patch = project_states::StatePatch {
         name: name.as_str(),
@@ -1524,7 +1524,7 @@ async fn state_partial_update(
         updated_by: actor.id,
     };
     let update =
-        project_states::update(&pidash_db::pool::sea_orm_connection(&pool), pk, &patch).await;
+        project_states::update(&opendash_db::pool::sea_orm_connection(&pool), pk, &patch).await;
     if let Err(error) = update {
         if let sqlx::Error::Database(db_error) = &error {
             if db_error.code().as_deref() == Some("23505") {
@@ -1582,16 +1582,16 @@ async fn state_mark_default(
     let pk = parse_uuid_or_invalid(&pk_raw)?;
     // Plain `.update()`s: no `updated_at`/`updated_by` touch (queryset
     // updates bypass `save()`).
-    use pidash_services::domain::projects::states as project_states;
+    use opendash_services::domain::projects::states as project_states;
     project_states::clear_defaults(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         &slug,
         project_id,
     )
     .await
     .map_err(db_denial)?;
     project_states::mark_default(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         &slug,
         project_id,
         pk,
@@ -1668,8 +1668,8 @@ async fn state_destroy(
     // stamps `updated_at`/`updated_by`) + the `soft_delete_related_objects`
     // publish.
     let now = utc_now_micros();
-    pidash_services::domain::projects::states::soft_delete_app(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    opendash_services::domain::projects::states::soft_delete_app(
+        &opendash_db::pool::sea_orm_connection(&pool),
         pk,
         now,
         actor.id,
@@ -2437,7 +2437,7 @@ async fn bulk_create(
     // One transaction for estimate + points (DIFF-23): any insert
     // failure rolls the estimate back too, so a refusal stores nothing.
     let mut tx = pool.begin().await.map_err(|_| Denial::ServerError)?;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+    let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
     est_entity::ActiveModel {
         id: Set(estimate_id),
         project_id: Set(project_id),
@@ -3309,8 +3309,8 @@ async fn point_destroy(
                 Some(Ok(id)) => *id,
                 _ => return Err(Denial::BadValidation),
             };
-            pidash_services::domain::issues::reassign_estimate_point(
-                &pidash_db::pool::sea_orm_connection(&pool),
+            opendash_services::domain::issues::reassign_estimate_point(
+                &opendash_db::pool::sea_orm_connection(&pool),
                 new_uuid,
                 project_id,
                 &slug,
@@ -3439,11 +3439,11 @@ async fn point_destroy(
 /// `.delay("db", model, pk, using=None)` for the soft-delete sweep (the
 /// sticky-handler precedent): three positionals, `using` as a null
 /// kwarg — matching the FX-APROJ-08 capture.
-fn soft_delete_message(model: &str, id: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(model: &str, id: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -3457,12 +3457,12 @@ fn soft_delete_message(model: &str, id: &uuid::Uuid) -> pidash_jobs::TaskMessage
 /// 204 still stands).
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, id: &uuid::Uuid) {
     let message = soft_delete_message(model, id);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -3470,13 +3470,13 @@ async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, id: &uuid::Uuid) 
 /// Enqueue one `issue_activity.delay(…)` emit from point destroy (same
 /// best-effort shape: the emit never changes the response).
 async fn enqueue_issue_activity(pool: &sqlx::PgPool, emit: &t::IssueActivityEmit) {
-    let message = pidash_jobs::TaskMessage::new(emit.task_name(), vec![], emit.kwargs());
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(emit.task_name(), vec![], emit.kwargs());
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }

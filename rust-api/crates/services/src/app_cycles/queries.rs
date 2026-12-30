@@ -274,7 +274,7 @@ pub const ESTIMATE_GROUPS: &[Option<&str>] = &[
 /// Declared `filterset_fields` (`issue.py:49`): the only `IssueFilterSet`
 /// leaves the cycle-issue endpoint exposes next to `ComplexFilterBackend`
 /// (`:43-44`). Leaf resolution itself is the shared F-04
-/// `pidash_db::filterset` kernel (pilot-2 `app_issues` pattern) — this
+/// `opendash_db::filterset` kernel (pilot-2 `app_issues` pattern) — this
 /// const is the parity surface.
 pub const CYCLE_ISSUE_FILTERSET_FIELDS: &[&str] = &["issue__labels__id", "issue__assignees__id"];
 

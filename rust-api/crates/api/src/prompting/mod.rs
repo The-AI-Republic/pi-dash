@@ -53,10 +53,10 @@
 //! * `urls.py:13-37` (the 4 routes) — [`routes`].
 //!
 //! Layering: serializer shapes live in
-//! `pidash_services::prompting::shape`, resolution in
-//! `pidash_services::prompting::composer`, validation in
-//! `pidash_services::prompting::validation`, context assembly in
-//! `pidash_services::prompting::context`. This module owns the HTTP shell
+//! `opendash_services::prompting::shape`, resolution in
+//! `opendash_services::prompting::composer`, validation in
+//! `opendash_services::prompting::validation`, context assembly in
+//! `opendash_services::prompting::context`. This module owns the HTTP shell
 //! (routes, session auth, the workspace-role gates), the SQL text, and
 //! the response rendering.
 //!
@@ -97,9 +97,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pidash_compat::csrf_origin::check_origin_and_referer;
+use opendash_compat::csrf_origin::check_origin_and_referer;
 #[cfg(test)]
-use pidash_compat::csrf_origin::{check_referer, origin_verified};
+use opendash_compat::csrf_origin::{check_referer, origin_verified};
 
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -121,16 +121,16 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_bytes_spans, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::datetime::render_isoformat;
-// use pidash_compat::db::is_unique_violation; // moved to str check
-use pidash_compat::response::json_value as json_response;
-use pidash_db::entity::{
+use opendash_compat::datetime::render_isoformat;
+// use opendash_compat::db::is_unique_violation; // moved to str check
+use opendash_compat::response::json_value as json_response;
+use opendash_db::entity::{
     agent_run, git_repository_bindings, issue_agent_ticker, issue_assignees, issue_comments,
     issue_labels, issues, labels, projects, prompt_section_override, scheduler_bindings,
     schedulers, states, users, workspaces,
 };
-use pidash_services::orchestration::creation;
-use pidash_services::prompting::{composer, context, recipes, registry, validation, work_types};
+use opendash_services::orchestration::creation;
+use opendash_services::prompting::{composer, context, recipes, registry, validation, work_types};
 
 /// `views.py:59`: numeric `WorkspaceMember.role` for the admin role.
 pub const WORKSPACE_ADMIN_ROLE: i32 = 20;
@@ -654,7 +654,7 @@ fn enforce_csrf_cookie(
         return Ok(());
     }
     // `process_view:430-465`: Origin, else (HTTPS only) Referer. The
-    // port lives in `pidash_compat::csrf_origin`, shared with the auth
+    // port lives in `opendash_compat::csrf_origin`, shared with the auth
     // gates (NEWPIDASH-12).
     check_origin_and_referer(headers, secure, settings_trusted_origins, cookie_domain)?;
     csrf_secret_from_headers(headers)?;
@@ -756,7 +756,7 @@ fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
 }
 
 fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 #[allow(dead_code)]
@@ -830,12 +830,14 @@ async fn is_workspace_admin(
         return Ok(true);
     }
     let db = orm(pool);
-    let hit = pidash_db::entity::workspace_members::Entity::find()
-        .filter(pidash_db::entity::workspace_members::Column::WorkspaceId.eq(*workspace_id))
-        .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
-        .filter(pidash_db::entity::workspace_members::Column::Role.eq(WORKSPACE_ADMIN_ROLE as i16))
-        .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-        .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
+    let hit = opendash_db::entity::workspace_members::Entity::find()
+        .filter(opendash_db::entity::workspace_members::Column::WorkspaceId.eq(*workspace_id))
+        .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
+        .filter(
+            opendash_db::entity::workspace_members::Column::Role.eq(WORKSPACE_ADMIN_ROLE as i16),
+        )
+        .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+        .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -853,11 +855,11 @@ async fn is_workspace_member(
         return Ok(true);
     }
     let db = orm(pool);
-    let hit = pidash_db::entity::workspace_members::Entity::find()
-        .filter(pidash_db::entity::workspace_members::Column::WorkspaceId.eq(*workspace_id))
-        .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
-        .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-        .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
+    let hit = opendash_db::entity::workspace_members::Entity::find()
+        .filter(opendash_db::entity::workspace_members::Column::WorkspaceId.eq(*workspace_id))
+        .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
+        .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+        .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -1441,7 +1443,7 @@ async fn try_upsert(
             let id = uuid::Uuid::new_v4();
             let now: chrono::DateTime<chrono::FixedOffset> = chrono::Utc::now().into();
             // Use TxConn to run SeaORM on the existing sqlx transaction
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             use sea_orm::ActiveModelTrait;
             let model = prompt_section_override::ActiveModel {
                 id: sea_orm::Set(id),
@@ -1546,7 +1548,7 @@ async fn select_for_update(
 ) -> Result<Option<OverrideRowTuple>, Denial> {
     use sea_orm::EntityTrait;
     use sea_orm::QueryFilter;
-    let conn = pidash_db::orm_tx::TxConn::new(tx);
+    let conn = opendash_db::orm_tx::TxConn::new(tx);
     let mut q = prompt_section_override::Entity::find()
         .filter(prompt_section_override::Column::WorkspaceId.eq(*workspace_id))
         .filter(prompt_section_override::Column::SectionKey.eq(section_key.to_owned()))
@@ -1587,7 +1589,7 @@ async fn apply_update(
     editor: &uuid::Uuid,
 ) -> Result<OverrideRecord, Denial> {
     use sea_orm::ActiveModelTrait;
-    let conn = pidash_db::orm_tx::TxConn::new(tx);
+    let conn = opendash_db::orm_tx::TxConn::new(tx);
     let now: chrono::DateTime<chrono::FixedOffset> = chrono::Utc::now().into();
     let model = prompt_section_override::ActiveModel {
         id: sea_orm::Set(row.id),
@@ -2510,14 +2512,14 @@ async fn load_relations(
     use sea_orm::sea_query::Condition;
     use sea_orm::{EntityTrait, QueryFilter, QueryOrder};
     let db_rel = orm(pool);
-    let rel_models = pidash_db::entity::issue_relations::Entity::find()
+    let rel_models = opendash_db::entity::issue_relations::Entity::find()
         .filter(
             Condition::any()
-                .add(pidash_db::entity::issue_relations::Column::IssueId.eq(*issue_id))
-                .add(pidash_db::entity::issue_relations::Column::RelatedIssueId.eq(*issue_id)),
+                .add(opendash_db::entity::issue_relations::Column::IssueId.eq(*issue_id))
+                .add(opendash_db::entity::issue_relations::Column::RelatedIssueId.eq(*issue_id)),
         )
-        .filter(pidash_db::entity::issue_relations::Column::DeletedAt.is_null())
-        .order_by_desc(pidash_db::entity::issue_relations::Column::CreatedAt)
+        .filter(opendash_db::entity::issue_relations::Column::DeletedAt.is_null())
+        .order_by_desc(opendash_db::entity::issue_relations::Column::CreatedAt)
         .all(&db_rel)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -2747,10 +2749,10 @@ async fn load_code_reviews(
 ) -> Result<Vec<context::CodeReviewView>, Denial> {
     use sea_orm::{EntityTrait, QueryFilter, QueryOrder};
     let db = orm(pool);
-    let models = pidash_db::entity::git_code_review_links::Entity::find()
-        .filter(pidash_db::entity::git_code_review_links::Column::IssueId.eq(*issue_id))
-        .filter(pidash_db::entity::git_code_review_links::Column::DeletedAt.is_null())
-        .order_by_desc(pidash_db::entity::git_code_review_links::Column::CreatedAt)
+    let models = opendash_db::entity::git_code_review_links::Entity::find()
+        .filter(opendash_db::entity::git_code_review_links::Column::IssueId.eq(*issue_id))
+        .filter(opendash_db::entity::git_code_review_links::Column::DeletedAt.is_null())
+        .order_by_desc(opendash_db::entity::git_code_review_links::Column::CreatedAt)
         .all(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -2781,8 +2783,8 @@ async fn load_repo(
     // (NEWPIDASH-409), never through the columns directly. No actor is
     // at hand here, so the temporary copy cannot trigger; the project
     // serializers still perform it (TEMPORARY, NEWPIDASH-416).
-    let stored = pidash_services::domain::project_repos::repos_from_stored(&project.settings);
-    let merged = pidash_services::domain::project_repos::merged_repos_in_memory(
+    let stored = opendash_services::domain::project_repos::repos_from_stored(&project.settings);
+    let merged = opendash_services::domain::project_repos::merged_repos_in_memory(
         &stored,
         project.repo_url.as_deref().unwrap_or(""),
         project.base_branch.as_deref().unwrap_or(""),
@@ -2790,7 +2792,7 @@ async fn load_repo(
     let project_view = context::ProjectRepoView {
         url: project.repo_url.clone(),
         base_branch: project.base_branch.clone(),
-        repos: pidash_services::domain::project_repos::render_repos(&merged),
+        repos: opendash_services::domain::project_repos::render_repos(&merged),
     };
     let proj_uuid = project
         .id
@@ -2808,15 +2810,15 @@ async fn load_repo(
         let q = git_repository_bindings::Entity::find()
             .select_only()
             .column_as(
-                pidash_db::entity::git_repositories::Column::Provider,
+                opendash_db::entity::git_repositories::Column::Provider,
                 "provider",
             )
             .column_as(
-                pidash_db::entity::git_repositories::Column::HostUrl,
+                opendash_db::entity::git_repositories::Column::HostUrl,
                 "host_url",
             )
             .column_as(
-                pidash_db::entity::git_repositories::Column::FullName,
+                opendash_db::entity::git_repositories::Column::FullName,
                 "full_name",
             )
             .join(
@@ -2825,7 +2827,7 @@ async fn load_repo(
             )
             .filter(git_repository_bindings::Column::ProjectId.eq(proj_uuid))
             .filter(git_repository_bindings::Column::DeletedAt.is_null())
-            .filter(pidash_db::entity::git_repositories::Column::DeletedAt.is_null())
+            .filter(opendash_db::entity::git_repositories::Column::DeletedAt.is_null())
             .order_by_asc(git_repository_bindings::Column::CreatedAt)
             .limit(1);
         let rows: Vec<BindingRow> = q
@@ -3283,7 +3285,7 @@ mod tests {
         // not the CORS list, so a cloud overlay that augments CSRF trust
         // (the desktop triple under wildcard CORS) applies here while
         // CORS semantics stay untouched.
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.cors_allowed_origins = vec!["https://cors-only.example".to_owned()];
         settings.cors_allow_all_origins = true;
         settings.csrf_trusted_origins = vec!["http://tauri.localhost".to_owned()];

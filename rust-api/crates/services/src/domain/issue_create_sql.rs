@@ -72,7 +72,7 @@ pub fn create_save_state_select(
     project_id: Uuid,
     default: bool,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::states;
+    use opendash_db::entity::states;
     use sea_orm::sea_query::{Expr, Order, Query};
     let col = |column: states::Column| Expr::col((states::Entity, column));
     let mut select = Query::select();
@@ -114,7 +114,7 @@ pub const CREATE_SEQ_SCAN_SQL: &str =
 /// SeaORM form of [`CREATE_SEQ_SCAN_SQL`]: the project's live
 /// `MAX(sequence)`, output name `max_sequence`.
 pub fn create_seq_scan_select(project_id: Uuid) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::issue_sequences;
+    use opendash_db::entity::issue_sequences;
     use sea_orm::sea_query::{Alias, Expr, Query};
     Query::select()
         .expr_as(

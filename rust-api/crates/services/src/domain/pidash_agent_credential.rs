@@ -24,8 +24,8 @@
 
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{dev_machine, engine_credential, machine_token, users};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{dev_machine, engine_credential, machine_token, users};
+use opendash_db::orm_tx::into_sqlx;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
@@ -512,8 +512,8 @@ pub async fn issue_pidash_agent_credential(
         id: Set(id),
         user_id: Set(user_id),
         dev_machine_id: Set(machine_id),
-        token_hash: Set(pidash_auth::token::hash_token(&raw, secret_key)),
-        fingerprint: Set(pidash_auth::token::fingerprint(&raw)),
+        token_hash: Set(opendash_auth::token::hash_token(&raw, secret_key)),
+        fingerprint: Set(opendash_auth::token::fingerprint(&raw)),
         created_at: Set(at(now)),
         expires_at: Set(at(expires_at)),
         last_used_at: Set(None),
@@ -711,7 +711,7 @@ pub async fn authenticate_pidash_agent_credential(
     let row = engine_credential::Entity::find()
         .filter(
             engine_credential::Column::TokenHash
-                .eq(pidash_auth::token::hash_token(raw, secret_key)),
+                .eq(opendash_auth::token::hash_token(raw, secret_key)),
         )
         .one(db)
         .await
@@ -791,7 +791,7 @@ pub fn pidash_agent_profile_for_user(
 /// device-flow 409 is the pause reason, which is identical on both
 /// paths, so this needs no has-key lookup.
 pub fn pidash_agent_profile_for_user_available(
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
 ) -> (bool, &'static str) {
     if !settings.pidash_agent.enabled {
         return (false, PAUSE_ENGINE_DISABLED);
@@ -818,14 +818,14 @@ pub fn engine_profile_reason_code() -> &'static str {
 /// CE leg, `model_provider.py:110-113`): the `assistant_user_llm_config`
 /// row exists and its encrypted bytes are non-empty (`has_api_key`).
 pub async fn user_has_byok_key(db: &impl ConnectionTrait, user_id: Uuid) -> Result<bool, DbErr> {
-    use pidash_db::entity::assistant_user_llm_config;
+    use opendash_db::entity::assistant_user_llm_config;
 
     let row = assistant_user_llm_config::Entity::find()
         .filter(assistant_user_llm_config::Column::UserId.eq(user_id))
         .one(db)
         .await?;
     Ok(row
-        .map(|row| pidash_db::assistant::models::has_secret(&row.api_key_encrypted))
+        .map(|row| opendash_db::assistant::models::has_secret(&row.api_key_encrypted))
         .unwrap_or(false))
 }
 

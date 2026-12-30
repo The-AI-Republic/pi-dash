@@ -27,7 +27,7 @@
 //! Either sweep is disabled when its setting is `<= 0`.
 //!
 //! This module is pure planners only: SeaORM statement builders for the
-//! sweep drivers in `pidash_jobs::runner_runs::offline_recovery`, plus
+//! sweep drivers in `opendash_jobs::runner_runs::offline_recovery`, plus
 //! the SQL-text twins the paused-runner release in `api::runner_enroll`
 //! still binds (pinned against Django 4.2.30 output, see
 //! `.probe1063-sql.py` in the issue workspace).
@@ -45,10 +45,10 @@
 //!   existing [`cancel_barrier_update_sql`](super::session_service::cancel_barrier_update_sql).
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{agent_run as run, dev_machine, runner};
-use pidash_db::runner_runs::agent_run;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_db::entity::{agent_run as run, dev_machine, runner};
+use opendash_db::runner_runs::agent_run;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::AgentRunStatus;
 use sea_orm::sea_query::extension::postgres::PgBinOper;
 use sea_orm::sea_query::{Alias, Condition, Expr, LockType, Query};
 use sea_orm::{
@@ -400,7 +400,7 @@ pub fn sweep_cancel_barrier_stamped_sql(
 /// The `$2` patch [`sweep_cancel_barrier_stamped_sql`] merges: the
 /// stamp's `code` key alone.
 pub fn offline_stamp_patch(error_code: &str) -> serde_json::Value {
-    serde_json::json!({ pidash_db::runner_runs::agent_run::ERROR_DETAILS_CODE: error_code })
+    serde_json::json!({ opendash_db::runner_runs::agent_run::ERROR_DETAILS_CODE: error_code })
 }
 
 /// The `error` detail every sweep-failed run finalizes with.

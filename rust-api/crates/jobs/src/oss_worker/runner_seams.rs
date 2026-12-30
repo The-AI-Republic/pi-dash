@@ -34,14 +34,14 @@ use crate::runner_runs::sweeps_chat::{
 use crate::runner_runs::sweeps_runs::{
     InlineTerminalEffects, SendOfflineError, SweepsError, SweepsRunsOutbox,
 };
-use pidash_db::config::{PidashAgentSettings, RunnerSettings, Settings};
-use pidash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
-use pidash_services::domain::identity::get_agent_system_user;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::runner_sessions::live_drains::{
+use opendash_db::config::{PidashAgentSettings, RunnerSettings, Settings};
+use opendash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
+use opendash_services::domain::identity::get_agent_system_user;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::runner_sessions::live_drains::{
     drain_for_runner_by_id, drain_pod_by_id, PoolPubsubStore,
 };
-use pidash_services::runner_sessions::pubsub as pubsub_kernel;
+use opendash_services::runner_sessions::pubsub as pubsub_kernel;
 
 /// Shared live providers for the runner tasks (PIDASHCONV-859, moved
 /// from the binary to this library module in PIDASHCONV-918 so both
@@ -81,7 +81,7 @@ impl RunnerSeams {
 // ---------------------------------------------------------------------------
 // Chat event publish (`services/chat.py:140-147`)
 //
-// Moved verbatim from `pidash_api::runner_runs` (PIDASHCONV-918): the
+// Moved verbatim from `opendash_api::runner_runs` (PIDASHCONV-918): the
 // worker seam below is its second caller, and `pidash-jobs` cannot
 // depend on `pidash-api` (the crate graph is `types` → `db` →
 // `services` → `api`). The API crate re-exports this under its old
@@ -206,7 +206,7 @@ impl RunnerRunsSeams for RunnerSeams {
 
     fn issue_transition_hook(
         &self,
-    ) -> Option<Arc<dyn pidash_services::domain::transition::IssueTransitionHook>> {
+    ) -> Option<Arc<dyn opendash_services::domain::transition::IssueTransitionHook>> {
         Some(Arc::new(
             crate::issue_transition::WorkerTransitionHook::new(
                 self.pool.clone(),

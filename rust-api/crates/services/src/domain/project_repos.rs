@@ -1161,7 +1161,7 @@ mod tests {
     #[test]
     fn repos_key_requires_project_admin() {
         use super::super::project_settings::authorize_and_validate;
-        use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+        use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
 
         let fragment = json!({"repos": []});
         assert!(matches!(

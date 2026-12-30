@@ -67,13 +67,13 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, project_members, projects, scheduler_bindings, schedulers, workspace_members,
     workspaces,
 };
-use pidash_db::orm_tx::TxConn;
-use pidash_db::tasks_ticker::models::scheduler_binding::SchedulerBinding;
-use pidash_services::app_scheduler::queries;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::tasks_ticker::models::scheduler_binding::SchedulerBinding;
+use opendash_services::app_scheduler::queries;
 
 use crate::app_scheduler::handlers_bind::{self as app_bind, BindingPatchTarget, InstallTarget};
 use crate::app_scheduler::handlers_sched as app_sched;
@@ -373,7 +373,7 @@ pub(crate) async fn role_facts(
     let Some(workspace_id) = workspace_id else {
         return Ok(RoleFacts::default());
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = role_facts_stmt(
         *workspace_id,
         *user_id,
@@ -764,7 +764,7 @@ async fn bindings_of_scheduler(
     pool: &PgPool,
     scheduler_id: &Uuid,
 ) -> Result<Vec<AffectedBindingRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let bindings = super::handlers::binding_select()
         .filter(scheduler_bindings::Column::DeletedAt.is_null())
         .filter(scheduler_bindings::Column::SchedulerId.eq(*scheduler_id))
@@ -968,7 +968,7 @@ pub(crate) async fn binding_patch_inner(
     tx.commit()
         .await
         .map_err(|error| db_error(error, "v1-binding-commit"))?;
-    let fresh_db = pidash_db::pool::sea_orm_connection(&context.pool);
+    let fresh_db = opendash_db::pool::sea_orm_connection(&context.pool);
     let fresh = render_row(&fresh_db, &binding.id).await?;
     Ok(binding_payload(&fresh, previous, &context.timezone))
 }
@@ -1098,10 +1098,11 @@ async fn run_now_write(
     // The active-run probe only runs once the two enabled checks pass,
     // like Python's short-circuiting `if` chain.
     let run_active = if binding.enabled && scheduler_enabled {
-        let statuses: Vec<String> = pidash_jobs::tasks_ticker::fire_binding::NON_TERMINAL_STATUSES
-            .iter()
-            .map(|status| (*status).to_owned())
-            .collect();
+        let statuses: Vec<String> =
+            opendash_jobs::tasks_ticker::fire_binding::NON_TERMINAL_STATUSES
+                .iter()
+                .map(|status| (*status).to_owned())
+                .collect();
         let conn = TxConn::new(&mut tx);
         let active = agent_run::Entity::find()
             .filter(agent_run::Column::SchedulerBindingId.eq(binding.id))
@@ -1140,7 +1141,7 @@ async fn run_now_write(
     tx.commit()
         .await
         .map_err(|error| db_error(error, "v1-run-now-commit"))?;
-    let fresh_db = pidash_db::pool::sea_orm_connection(&context.pool);
+    let fresh_db = opendash_db::pool::sea_orm_connection(&context.pool);
     let fresh = render_row(&fresh_db, &binding.id).await?;
     Ok(binding_payload(&fresh, previous, &context.timezone))
 }
@@ -1176,7 +1177,7 @@ async fn definition_patch(
 /// slug, so that, not `source` (which defaults to `builtin` for
 /// user-created rows too, PDASHOSS01-290), is what makes a row built-in.
 pub fn is_builtin_slug(slug: &str) -> bool {
-    pidash_services::scheduler::builtins::BUILTINS
+    opendash_services::scheduler::builtins::BUILTINS
         .iter()
         .any(|builtin| builtin.slug == slug)
 }
@@ -1259,7 +1260,7 @@ pub(crate) async fn definition_patch_inner(
             .await
     };
     if let Err(error) = saved {
-        return Err(if pidash_db::orm_tx::is_integrity_violation(&error) {
+        return Err(if opendash_db::orm_tx::is_integrity_violation(&error) {
             Denial::BadError("The payload is not valid".to_owned())
         } else {
             db_error(error, "v1-definition-save")
@@ -1538,7 +1539,7 @@ async fn scheduler_by_ref(
     workspace_id: &Uuid,
     reference: &str,
 ) -> Result<Option<(Uuid, bool)>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let query = match app_bind::uuid_from_hex_forms(reference) {
         Some(id) => schedulers::Entity::find()
             .select_only()
@@ -1647,7 +1648,7 @@ pub(crate) async fn binding_install_inner(
             "The scheduler is already installed on this project.",
         )
     };
-    let installed_db = pidash_db::pool::sea_orm_connection(&context.pool);
+    let installed_db = opendash_db::pool::sea_orm_connection(&context.pool);
     let installed = scheduler_bindings::Entity::find()
         .filter(scheduler_bindings::Column::DeletedAt.is_null())
         .filter(scheduler_bindings::Column::SchedulerId.eq(scheduler_id))
@@ -1680,7 +1681,7 @@ pub(crate) async fn binding_install_inner(
             Err(app_bind::Denial::InvalidPayload) => return Err(already()),
             Err(other) => return Err(from_app(other)),
         };
-    let fresh_db = pidash_db::pool::sea_orm_connection(&context.pool);
+    let fresh_db = opendash_db::pool::sea_orm_connection(&context.pool);
     let fresh = render_row(&fresh_db, &saved.row.id).await?;
     Ok(json_status(
         StatusCode::CREATED,
@@ -2041,7 +2042,7 @@ mod tests {
         // `is_builtin_slug` reads the same BUILTINS constant as the
         // seeder, so a future entry added back will become builtin
         // without code change.
-        assert_eq!(pidash_services::scheduler::builtins::BUILTINS.len(), 0);
+        assert_eq!(opendash_services::scheduler::builtins::BUILTINS.len(), 0);
     }
 
     #[test]

@@ -122,24 +122,24 @@ use http_body_util::BodyExt as _;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_db::entity::runner_live_state;
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::redis::client_from_settings;
-use pidash_db::runner_enroll::columns::enums::{RUNNER_STATUS_BUSY, RUNNER_STATUS_ONLINE};
-use pidash_db::runner_sessions::models::runner_session::{self, runner_session_from_model};
-use pidash_db::runner_sessions::outbox as session_outbox;
-use pidash_db::runner_sessions::outbox::OutboxError as SessionOutboxError;
-use pidash_db::runner_sessions::RunnerSession as DbRunnerSession;
-use pidash_services::runner_enroll::revoke as finalize_orm;
-use pidash_services::runner_enroll::tokens::build_key_ring;
-use pidash_services::runner_runs::finalization as finalize_kernel;
-use pidash_services::runner_runs::{LifecycleEffect, SetValue};
-use pidash_services::runner_sessions::guards::heartbeat_grace;
-use pidash_services::runner_sessions::pubsub as pubsub_kernel;
-use pidash_services::runner_sessions::pubsub::PubsubStore;
-use pidash_services::runner_sessions::session_service as session_kernel;
-use pidash_types::runner_sessions::keys::runner as runner_keys;
-use pidash_types::runner_sessions::{
+use opendash_db::entity::runner_live_state;
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::redis::client_from_settings;
+use opendash_db::runner_enroll::columns::enums::{RUNNER_STATUS_BUSY, RUNNER_STATUS_ONLINE};
+use opendash_db::runner_sessions::models::runner_session::{self, runner_session_from_model};
+use opendash_db::runner_sessions::outbox as session_outbox;
+use opendash_db::runner_sessions::outbox::OutboxError as SessionOutboxError;
+use opendash_db::runner_sessions::RunnerSession as DbRunnerSession;
+use opendash_services::runner_enroll::revoke as finalize_orm;
+use opendash_services::runner_enroll::tokens::build_key_ring;
+use opendash_services::runner_runs::finalization as finalize_kernel;
+use opendash_services::runner_runs::{LifecycleEffect, SetValue};
+use opendash_services::runner_sessions::guards::heartbeat_grace;
+use opendash_services::runner_sessions::pubsub as pubsub_kernel;
+use opendash_services::runner_sessions::pubsub::PubsubStore;
+use opendash_services::runner_sessions::session_service as session_kernel;
+use opendash_types::runner_sessions::keys::runner as runner_keys;
+use opendash_types::runner_sessions::{
     json_parse_error_poll, poll_200, runner_id_mismatch_poll, runner_state_locked_poll,
     session_evicted_poll, unauthorized_poll, DecodedMessage, HttpResponse,
 };
@@ -151,8 +151,8 @@ use crate::runner_enroll::now_micros;
 use crate::runner_runs::run_endpoints::drain_lifecycle_effects;
 use crate::runner_runs::{is_uuid_path_segment, json_response, pool_of, server_error, LivePorts};
 use crate::state::AppState;
-use pidash_compat::db::is_unique_violation;
-use pidash_compat::py::py_truthy;
+use opendash_compat::db::is_unique_violation;
+use opendash_compat::py::py_truthy;
 
 use super::statements;
 
@@ -460,7 +460,7 @@ async fn apply_capacity_snapshot(
     sid: Uuid,
     status_entry: &Map<String, Value>,
 ) -> Result<Map<String, Value>, Response> {
-    use pidash_services::runner_runs::capacity as cap;
+    use opendash_services::runner_runs::capacity as cap;
     use sea_orm::ColumnTrait;
     // No held run -> legacy path unchanged
     let held_raw = status_entry
@@ -483,7 +483,7 @@ async fn apply_capacity_snapshot(
     // Lock Run (Runner already locked by caller; order Runner -> Run)
     let run = {
         let conn = TxConn::new(&mut *tx);
-        use pidash_db::entity::agent_run;
+        use opendash_db::entity::agent_run;
         agent_run::Entity::find_by_id(in_flight)
             .filter(agent_run::Column::RunnerId.eq(runner_id))
             .lock_exclusive()
@@ -667,12 +667,12 @@ async fn apply_capacity_snapshot(
         }
     }
     let conn = TxConn::new(&mut *tx);
-    let _ = pidash_db::entity::agent_run::Entity::update_many()
+    let _ = opendash_db::entity::agent_run::Entity::update_many()
         .col_expr(
-            pidash_db::entity::agent_run::Column::CapacityWait,
+            opendash_db::entity::agent_run::Column::CapacityWait,
             sea_orm::sea_query::Expr::val(Some(cw.clone())).into(),
         )
-        .filter(pidash_db::entity::agent_run::Column::Id.eq(run.id))
+        .filter(opendash_db::entity::agent_run::Column::Id.eq(run.id))
         .exec(&conn)
         .await;
     Ok(status_entry.clone())
@@ -715,9 +715,9 @@ async fn reap_stale_busy_runs(
                 .await
                 .map_err(heartbeat_db_error)?;
         if let Some((status, error_details)) = claimed.as_ref() {
-            let error_code = pidash_db::runner_runs::agent_run::error_details_text(
+            let error_code = opendash_db::runner_runs::agent_run::error_details_text(
                 error_details,
-                pidash_db::runner_runs::agent_run::ERROR_DETAILS_CODE,
+                opendash_db::runner_runs::agent_run::ERROR_DETAILS_CODE,
             );
             if let Some(reason) = session_kernel::cancel_reason_for_claim(status, error_code) {
                 retry_cancel = Some(SessionEffect::RetryCancelDelivery {
@@ -1034,7 +1034,7 @@ async fn upsert_runner_live_state(
     if status_entry.is_empty() || !has_live_state_snapshot(status_entry) {
         return;
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let outcome: Result<(), ()> = async {
         let row: Option<Option<Uuid>> = statements::live_state_observed_select(runner_id)
             .one(&db)
@@ -1140,10 +1140,10 @@ impl PubsubStore for PollPubsubStore<'_, '_> {
         &self,
         dev_machine_id: Uuid,
         message: &Map<String, Value>,
-    ) -> Result<Option<String>, pidash_db::runner_sessions::machine_outbox::MachineOutboxError>
+    ) -> Result<Option<String>, opendash_db::runner_sessions::machine_outbox::MachineOutboxError>
     {
         let redis = client_from_settings(self.state.settings());
-        pidash_db::runner_sessions::machine_outbox::enqueue_for_machine(
+        opendash_db::runner_sessions::machine_outbox::enqueue_for_machine(
             redis.as_ref(),
             self.pool,
             &self.state.settings().runner,
@@ -1158,7 +1158,7 @@ impl PubsubStore for PollPubsubStore<'_, '_> {
         runner_id: Uuid,
     ) -> Result<Vec<DbRunnerSession>, SessionOutboxError> {
         pubsub_kernel::active_runner_sessions(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+            &opendash_db::pool::sea_orm_connection(self.pool),
             runner_id,
         )
         .await
@@ -1170,8 +1170,8 @@ impl PubsubStore for PollPubsubStore<'_, '_> {
         session_id: Uuid,
         reason: &str,
     ) -> Result<(), SessionOutboxError> {
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::pool::sea_orm_connection(self.pool),
             session_id,
             now_micros(),
             reason,
@@ -1210,7 +1210,7 @@ impl PubsubStore for PollPubsubStore<'_, '_> {
 /// storage error must land here while it is still in hand. The dispatch
 /// itself moved to the public `live_drains` executor (OVL-06), so the
 /// per-step sites collapse into the thin caller's single erasure and
-/// the [`DrainError`][pidash_services::runner_sessions::live_drains::DrainError]
+/// the [`DrainError`][opendash_services::runner_sessions::live_drains::DrainError]
 /// `Display` carries the cause.
 fn drain_error<E: std::fmt::Display>(error: E, site: &str, pod_id: &Uuid) {
     tracing::error!(%error, site, %pod_id, "runner drain failure");
@@ -1229,7 +1229,7 @@ async fn drain_for_runner_by_id(
     runner_id: Uuid,
 ) -> Result<bool, ()> {
     let redis = client_from_settings(state.settings());
-    pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+    opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -1249,7 +1249,7 @@ pub(crate) async fn drain_pod_by_id(
     pod_id: Uuid,
 ) -> Result<(), ()> {
     let redis = client_from_settings(state.settings());
-    pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+    opendash_services::runner_sessions::live_drains::drain_pod_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -1575,7 +1575,7 @@ pub async fn runner_session_poll(
 
     // Bookkeeping (`_poll_bookkeeping`, `:330-459`).
     let row = match runner_session::poll_get_select(sid, runner_id)
-        .one(&pidash_db::pool::sea_orm_connection(&pool))
+        .one(&opendash_db::pool::sea_orm_connection(&pool))
         .await
     {
         Ok(row) => row,
@@ -1597,8 +1597,8 @@ pub async fn runner_session_poll(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    if pidash_services::domain::tokens::touch_runner_session(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    if opendash_services::domain::tokens::touch_runner_session(
+        &opendash_db::pool::sea_orm_connection(&pool),
         sid,
         now_micros(),
     )

@@ -29,7 +29,7 @@
 //! state, `password_score: u8` for `zxcvbn(password)["score"]`, explicit
 //! `salt`/`iterations` for `make_password`, explicit session inputs for
 //! `user_login`. Nothing here performs I/O, mints randomness, or reads
-//! settings; F-05 primitives (`pidash_auth::password`, `session`,
+//! settings; F-05 primitives (`opendash_auth::password`, `session`,
 //! `signing`) are used read-only at the wiring layer.
 //!
 //! Ported quirks (kept, listed in the PR):
@@ -235,7 +235,7 @@ pub fn success_location(base: &str) -> String {
 /// folding; `trim` + `to_lowercase` is the same operation. Runs only after
 /// the presence check, so missing/empty values never reach it.
 pub fn normalize_email(raw: &str) -> String {
-    pidash_compat::http::normalize_email(raw)
+    opendash_compat::http::normalize_email(raw)
 }
 
 /// Django `validate_email` verdict (`django/core/validators.py`,
@@ -612,7 +612,7 @@ pub struct SignupSnapshot {
 /// SHA-256 lowercase hex of a setup proof: the only form the instance row
 /// stores (`license/utils/setup_proof.py`).
 pub fn digest_setup_proof(proof: &str) -> String {
-    pidash_services::ops::instance::digest_setup_proof(proof)
+    opendash_services::ops::instance::digest_setup_proof(proof)
 }
 
 /// `setup_proof_matches`: a missing or empty submission, or no issued
@@ -860,7 +860,7 @@ pub const LOGIN_BACKEND: &str = "django.contrib.auth.backends.ModelBackend";
 /// Cookie `SessionMiddleware` reads on `*instances*` paths, and the expiry
 /// override `user_login` applies (`ADMIN_SESSION_COOKIE_AGE`, default 3600;
 /// `settings/common.py:606-607`). Same values as F-05
-/// (`pidash_auth::session::ADMIN_SESSION_COOKIE_NAME`); the wiring issues
+/// (`opendash_auth::session::ADMIN_SESSION_COOKIE_NAME`); the wiring issues
 /// the row through that module read-only.
 pub const ADMIN_SESSION_COOKIE_NAME: &str = "admin-session-id";
 pub const ADMIN_SESSION_DEFAULT_AGE_SECS: i64 = 3600;
@@ -873,7 +873,7 @@ pub const ADMIN_SESSION_DEFAULT_AGE_SECS: i64 = 3600;
 /// the wiring draws it from the Django alphabet — and this wrapper keeps
 /// the encoding in one place, read-only over F-05.
 pub fn encode_password(password: &str, salt: &str, iterations: u32) -> String {
-    pidash_auth::password::hash_password(password, salt, iterations)
+    opendash_auth::password::hash_password(password, salt, iterations)
 }
 
 /// `user.check_password(password)` (`admin.py:322`): `False` on mismatch
@@ -882,7 +882,7 @@ pub fn encode_password(password: &str, salt: &str, iterations: u32) -> String {
 /// The setter side effect (re-hash outdated hashes) lives in the `sign_in`
 /// wiring, not here.
 pub fn check_password(candidate: &str, encoded: &str) -> bool {
-    pidash_auth::password::verify_password(candidate, encoded).unwrap_or(false)
+    opendash_auth::password::verify_password(candidate, encoded).unwrap_or(false)
 }
 
 /// First `X-Forwarded-For` entry, unstripped, else `REMOTE_ADDR`
@@ -912,7 +912,7 @@ pub fn device_info(user_agent: &str, ip: Option<&str>, domain: &str) -> serde_js
 /// stringified user PK, `_auth_user_hash` the session-auth HMAC of the
 /// password field, `_auth_user_backend` ([`LOGIN_BACKEND`]), plus the
 /// `device_info` dict. The wiring signs it with F-05
-/// (`pidash_auth::signing`, `SESSION_SIGNING_SALT`), inserts the `sessions`
+/// (`opendash_auth::signing`, `SESSION_SIGNING_SALT`), inserts the `sessions`
 /// row (`session_key` fresh 128 `[a-z0-9]`, `expire_date = now +
 /// ADMIN_SESSION_COOKIE_AGE`, mirrored `user_id`/`device_info` columns per
 /// `db/models/session.py`), and sets the `admin-session-id` cookie.

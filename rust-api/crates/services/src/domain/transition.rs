@@ -3,7 +3,7 @@
 //! `capture_prior_state_pool` moved here verbatim from
 //! `pidash-api::issue_transition`; the api module re-exports it, so its
 //! call sites keep working. The completion comment and the transition fire
-//! need jobs code, so they live in [`pidash_jobs`] — out of reach of this
+//! need jobs code, so they live in [`opendash_jobs`] — out of reach of this
 //! crate (the crate graph is `types` → `db` → `services`, and jobs sits
 //! above services). [`IssueTransitionHook`] bridges that edge: the binary
 //! that owns the dependencies implements it, the caller registers the
@@ -16,7 +16,7 @@ use std::pin::Pin;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::issues;
+use opendash_db::entity::issues;
 use sea_orm::{EntityTrait, QuerySelect};
 
 use crate::orchestration::entries::{FireOutcome, FireRequest};
@@ -34,12 +34,12 @@ pub async fn capture_prior_state_pool(
     let Some(issue_pk) = issue_pk else {
         return Ok(None);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let state: Option<Option<Uuid>> = prior_state_select(issue_pk)
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(state.flatten())
 }
 

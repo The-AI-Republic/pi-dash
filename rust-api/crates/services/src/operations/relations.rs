@@ -1,7 +1,7 @@
 //! Relation operations: relate and unrelate.
 //!
 //! The serializer step of the v1 agent relate/unrelate endpoints, moved
-//! from `pidash_api::v1_work_items::handlers_relations` (OVL-14,
+//! from `opendash_api::v1_work_items::handlers_relations` (OVL-14,
 //! PIDASHCONV-1649): `_write` over `relate` / `unrelate`
 //! (`views/issue.py:3163-3194`, `orchestration/relations.py`).
 
@@ -17,8 +17,8 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_compat::db::is_unique_violation;
-use pidash_db::entity::{issue_relations, issues, project_members, projects, states, workspaces};
+use opendash_compat::db::is_unique_violation;
+use opendash_db::entity::{issue_relations, issues, project_members, projects, states, workspaces};
 
 use crate::domain::relations as relation_domain;
 use crate::domain::WriteCtx;
@@ -439,7 +439,7 @@ async fn resolve_by_id(
     user_id: &Uuid,
     id: &Uuid,
 ) -> Result<Option<ResolvedIssue>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = visible_pool_query(slug, user_id)
         .select_only()
         .columns([
@@ -475,7 +475,7 @@ async fn resolve_by_identifier(
     if sequence > i64::from(i32::MAX) || sequence < i64::from(i32::MIN) {
         return Ok(None);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = visible_pool_query(slug, user_id)
         .select_only()
         .columns([
@@ -537,7 +537,7 @@ pub async fn fetch_source(
     project_id: &Uuid,
     issue_id: &Uuid,
 ) -> Result<SourceIssue, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = issues::Entity::find()
         .join(JoinType::LeftJoin, issues::Relation::States.def())
         .join(JoinType::InnerJoin, issues::Relation::Projects.def())
@@ -665,7 +665,7 @@ struct PairStoredRow {
 }
 
 async fn fetch_pair_rows(pool: &PgPool, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = issue_relations::Entity::find()
         .select_only()
         .columns([
@@ -764,7 +764,7 @@ pub async fn grouped_relations(
     user_id: &Uuid,
     source: &SourceIssue,
 ) -> Result<Map<String, Value>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     #[derive(Debug, Clone, FromQueryResult)]
     struct RawPair {
         issue_id: Uuid,
@@ -951,7 +951,7 @@ async fn insert_relation_row(
         related_issue_id: related_id,
         relation_type: stored,
     };
-    match relation_domain::relate_row_or_nothing(&pidash_db::pool::sea_orm_connection(pool), &row)
+    match relation_domain::relate_row_or_nothing(&opendash_db::pool::sea_orm_connection(pool), &row)
         .await
     {
         Ok(created) => Ok(created),
@@ -1050,7 +1050,7 @@ async fn relate_op(
                     .collect(),
             ),
         );
-        let dumps = pidash_compat::py::django_dumps;
+        let dumps = opendash_compat::py::django_dumps;
         let kwargs = agent_activity_kwargs(
             work_tasks::ACTIVITY_RELATION_CREATED,
             &dumps(&Value::Object(requested)),
@@ -1150,7 +1150,7 @@ async fn unrelate_op(
         }
         for row in matching {
             relation_domain::soft_delete_relation_row(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 row.id,
                 *actor_id,
                 now_utc(),
@@ -1180,7 +1180,7 @@ async fn unrelate_op(
             "relation_type".to_owned(),
             Value::String(relation_type.to_owned()),
         );
-        let dumps = pidash_compat::py::django_dumps;
+        let dumps = opendash_compat::py::django_dumps;
         let kwargs = agent_activity_kwargs(
             "issue_relation.activity.deleted",
             &dumps(&Value::Object(requested)),

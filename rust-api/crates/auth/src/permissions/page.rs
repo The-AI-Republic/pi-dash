@@ -13,7 +13,7 @@
 //! cloud overlay overrides it, an F-10 seam); public pages use the role
 //! matrix below.
 
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_types::{ProjectId, WorkspaceId};
 
 use super::{scope_allows, ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
 use crate::scope::TenantScope;

@@ -15,13 +15,13 @@
 
 use std::sync::Arc;
 
-use pidash_db::tasks_cleanup::cleanup_queries::MongoSink;
-use pidash_db::Pools;
+use opendash_db::tasks_cleanup::cleanup_queries::MongoSink;
+use opendash_db::Pools;
 
 use crate::worker::{Handler, Registry, Verdict};
 
 /// Re-export of the five ported task specs (names, collections, labels).
-pub use pidash_services::tasks_cleanup::cleanup::TASKS;
+pub use opendash_services::tasks_cleanup::cleanup::TASKS;
 
 /// Register all five cleanup handlers.
 pub fn register_cleanup_handlers(registry: &mut Registry, pools: Pools, mongo: Option<MongoSink>) {
@@ -49,7 +49,7 @@ pub fn register_cleanup_handlers(registry: &mut Registry, pools: Pools, mongo: O
                     // silently running the wrong work.
                     return Err(format!("{name} takes no arguments"));
                 }
-                match pidash_services::tasks_cleanup::cleanup::run_named_task(
+                match opendash_services::tasks_cleanup::cleanup::run_named_task(
                     &pools,
                     mongo.as_ref(),
                     &name,

@@ -11,7 +11,7 @@
 //!   `is_favorite` `Exists`, five group `Count`s + total, six estimate
 //!   `Sum`s, `member_ids` `ArrayAgg`, `-is_favorite,-created_at` order.
 //!   SQL fragments come from
-//!   `pidash_services::app_modules::queries` (FX-MOD-03, PIDASHCONV-374);
+//!   `opendash_services::app_modules::queries` (FX-MOD-03, PIDASHCONV-374);
 //!   the services crate owns the text, this module only binds it.
 //! - `create` (`:294-351`): ADMIN/MEMBER gate, write validation, duplicate
 //!   name check, annotated-row re-read, `model_activity` enqueue.
@@ -43,7 +43,7 @@
 //! Fixture ids: FX-MOD-06
 //! (`rust-api/fixtures/app_modules/handlers/module_crud.golden.json`);
 //! FX-MOD-05 enqueues (`tasks/enqueue_payloads.golden.json`) via
-//! `pidash_services::app_modules::tasks` (PIDASHCONV-384); gates via
+//! `opendash_services::app_modules::tasks` (PIDASHCONV-384); gates via
 //! `super::gates` (FX-MOD-04, PIDASHCONV-379).
 //!
 //! # Ported bugs (translate, don't redesign — also listed in the PR)
@@ -84,19 +84,19 @@ use sea_orm::{
 };
 use serde_json::{Map, Value};
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     estimate_points, estimates, issue_assignees, issue_labels, issues, labels, module_issues,
     module_links, module_members, modules, project_members, projects, states, user_favorites,
     user_recent_visits, users, workspace_members, workspaces,
 };
-use pidash_services::app_modules::{queries, shape, tasks};
+use opendash_services::app_modules::{queries, shape, tasks};
 
 use super::gates;
 use crate::app_issues::Denial;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-pub(crate) use pidash_compat::response::{empty_response, json_response};
-use pidash_compat::validate::push_pairs_error as push_error;
+pub(crate) use opendash_compat::response::{empty_response, json_response};
+use opendash_compat::validate::push_pairs_error as push_error;
 
 /// Collection path in `app/urls/module.py:19-23` form.
 pub const MODULES_PATH: &str = "/api/workspaces/{slug}/projects/{project_id}/modules/";
@@ -533,7 +533,7 @@ pub(crate) async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     resolve_project_select(slug, &upper)
         .into_tuple()
         .one(&db)
@@ -605,21 +605,21 @@ pub(crate) async fn fetch_allow_facts(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
     allowed: &[i32],
-) -> Result<pidash_auth::permissions::allow::AllowFacts, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+) -> Result<opendash_auth::permissions::allow::AllowFacts, Denial> {
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let project_role: Option<i16> = project_role_select(slug, project_id, user_id)
         .into_tuple()
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
-    use pidash_auth::permissions::ROLE_ADMIN;
+    use opendash_auth::permissions::ROLE_ADMIN;
     let workspace_role: Option<i16> = workspace_role_select(slug, user_id)
         .into_tuple()
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
-    Ok(pidash_auth::permissions::allow::AllowFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+    Ok(opendash_auth::permissions::allow::AllowFacts {
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: workspace_role.is_some(),
         has_allowed_workspace_role: workspace_role
@@ -641,7 +641,7 @@ pub(crate) async fn fetch_allow_facts(
 pub(crate) fn check_gate(
     gate: &gates::Gate,
     slug: &str,
-    facts: &pidash_auth::permissions::allow::AllowFacts,
+    facts: &opendash_auth::permissions::allow::AllowFacts,
 ) -> Result<(), Denial> {
     match gates::decide_gate(gate, &gates::tenant_context(slug), facts) {
         gates::GateOutcome::Allow => Ok(()),
@@ -660,13 +660,13 @@ pub(crate) fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
 /// Best-effort deferred publish of a `.delay(...)` call (handlers
 /// precedent): enqueue failures never change the response.
 pub(crate) async fn enqueue_task(pool: &sqlx::PgPool, task: &str, kwargs: Map<String, Value>) {
-    let message = pidash_jobs::TaskMessage::new(task, vec![], kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, vec![], kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }
@@ -676,11 +676,11 @@ pub(crate) async fn enqueue_task(pool: &sqlx::PgPool, task: &str, kwargs: Map<St
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it with `using=None`. Fires on every instance `.delete()`
 /// in these views.
-pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -694,12 +694,12 @@ pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::
 /// the response still stands.
 pub(crate) async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, pk: &uuid::Uuid) {
     let message = soft_delete_message(model, pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -711,7 +711,7 @@ pub(crate) async fn actor_timezone(
     pool: &sqlx::PgPool,
     user_id: &uuid::Uuid,
 ) -> Result<Tz, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let name: String = actor_timezone_select(user_id)
         .into_tuple()
         .one(&db)
@@ -1319,7 +1319,7 @@ async fn fetch_module_rows(
     module_id: Option<&uuid::Uuid>,
     archived_null: bool,
 ) -> Result<Vec<Map<String, Value>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = crate::app_issues::list_engine::query_built::<ModuleRowData>(
         &db,
         &module_rows_statement(
@@ -1657,7 +1657,7 @@ async fn validate_pk_value(pool: &sqlx::PgPool, value: &Value) -> Result<uuid::U
         Value::String(raw) => match raw.parse::<uuid::Uuid>() {
             Err(_) => Err(format!("\u{201c}{raw}\u{201d} is not a valid UUID.")),
             Ok(id) => {
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 let exists: Option<uuid::Uuid> = user_exists_select(&id)
                     .into_tuple()
                     .one(&db)
@@ -2028,7 +2028,7 @@ async fn fetch_context_project(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> Result<(uuid::Uuid, uuid::Uuid), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<ContextProjectRow> = context_project_select(slug, project_id)
         .into_model::<ContextProjectRow>()
         .one(&db)
@@ -2046,7 +2046,7 @@ async fn duplicate_name_exists(
     name: &str,
     exclude: Option<&uuid::Uuid>,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = duplicate_name_select(project_id, name, exclude)
         .into_tuple()
         .one(&db)
@@ -2069,7 +2069,7 @@ async fn replace_members(
     // Live rows only: the (module_id, member_id, deleted_at) unique
     // constraint rejects stamping several same-member rows with one
     // now() (Django's soft-delete manager filters the same way).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let now_sea = chrono::Utc::now().fixed_offset();
     module_members::Entity::update_many()
         .col_expr(
@@ -2143,7 +2143,7 @@ async fn module_create(
     // `Module.save` side effect (`db/models/module.py:115-124`):
     // `MIN(sibling sort_order) - 10000` when siblings exist, else the
     // field default `65535.0`.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     #[derive(Debug, FromQueryResult)]
     struct MinSortRow {
         min_sort: Option<f64>,
@@ -2249,7 +2249,7 @@ pub(crate) async fn fetch_module_links(
     pool: &sqlx::PgPool,
     module_id: &uuid::Uuid,
 ) -> Result<Vec<Map<String, Value>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<ModuleLinkRow> = module_links_select(module_id)
         .into_model::<ModuleLinkRow>()
         .all(&db)
@@ -2334,7 +2334,7 @@ pub(crate) async fn fetch_sub_issues(
     project_id: &uuid::Uuid,
     module_id: &uuid::Uuid,
 ) -> Result<i64, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let count = sub_issues_count_select(project_id, module_id)
         .count(&db)
         .await
@@ -2350,7 +2350,7 @@ pub(crate) async fn fetch_estimate_type(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let found: Option<uuid::Uuid> = estimate_type_exists_select(slug, project_id)
         .into_tuple()
         .one(&db)
@@ -2494,7 +2494,7 @@ pub(crate) async fn fetch_archive_label_estimate(
         mref("labels", labels::Column::Id),
     ])
     .order_by(mref("labels", labels::Column::Name), Order::Asc);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = crate::app_issues::list_engine::query_built::<DistributionRow>(&db, &stmt).await?;
     Ok(rows
         .into_iter()
@@ -2713,7 +2713,7 @@ pub(crate) async fn fetch_assignee_distribution(
     .add_group_by(vec![assignee_avatar_case()])
     .order_by(mref("assignees", users::Column::FirstName), Order::Asc)
     .order_by(mref("assignees", users::Column::LastName), Order::Asc);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = crate::app_issues::list_engine::query_built::<DistributionRow>(&db, &stmt).await?;
     Ok(rows
         .into_iter()
@@ -2762,7 +2762,7 @@ pub(crate) async fn fetch_label_distribution(
         mref("labels", labels::Column::Id),
     ])
     .order_by(mref("labels", labels::Column::Name), Order::Asc);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = crate::app_issues::list_engine::query_built::<DistributionRow>(&db, &stmt).await?;
     Ok(rows
         .into_iter()
@@ -2871,7 +2871,7 @@ pub(crate) async fn fetch_burndown_chart(
     // completed ones (`analytics_plot.py:212-214` — no completed filter
     // on the total). `SUM` over no rows is NULL, and then Python's
     // `sum([])` is the INT `0`, so the chart renders ints, not `0.0`.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let total_points: Option<f64> = if points {
         let mut stmt = distribution_scope(slug, project_id, module_id, false, false, true);
         stmt.expr_as(
@@ -3235,7 +3235,7 @@ async fn fetch_live_member_ids(
     pool: &sqlx::PgPool,
     module_id: &uuid::Uuid,
 ) -> Result<Vec<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<uuid::Uuid> = live_member_ids_select(module_id)
         .into_tuple()
         .all(&db)
@@ -3252,7 +3252,7 @@ async fn fetch_write_row(
     module_id: &uuid::Uuid,
     timezone: &Tz,
 ) -> Result<String, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<WriteRowData> = write_row_select(module_id)
         .into_model::<WriteRowData>()
         .one(&db)
@@ -3408,7 +3408,7 @@ async fn apply_write_fields(
     user_id: &uuid::Uuid,
     input: &WriteInput,
 ) -> Result<(), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let now_sea = chrono::Utc::now().fixed_offset();
     let mut update = modules::Entity::update_many();
     if let Some(name) = input.name.as_ref() {
@@ -3539,7 +3539,7 @@ async fn module_update(
     // instance BEFORE `super().update()` saves the new `updated_by`).
     let stored: Option<(uuid::Uuid, Option<uuid::Uuid>, Option<uuid::Uuid>)> =
         if input.member_ids.is_some() {
-            let db = pidash_db::pool::sea_orm_connection(&pool);
+            let db = opendash_db::pool::sea_orm_connection(&pool);
             let row: Option<StoredAuditRow> = stored_audit_select(&module_id)
                 .into_model::<StoredAuditRow>()
                 .one(&db)
@@ -3646,7 +3646,7 @@ async fn module_partial_update(
     }
     let stored: Option<(uuid::Uuid, Option<uuid::Uuid>, Option<uuid::Uuid>)> =
         if input.member_ids.is_some() {
-            let db = pidash_db::pool::sea_orm_connection(&pool);
+            let db = opendash_db::pool::sea_orm_connection(&pool);
             let row: Option<StoredAuditRow> = stored_audit_select(&module_id)
                 .into_model::<StoredAuditRow>()
                 .one(&db)
@@ -3717,7 +3717,7 @@ async fn module_destroy(
     // Creator fast-path input (`Module.objects.filter(id=pk,
     // created_by=user).exists()`): a MEMBER creator passes without
     // reaching the role check.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let creator_row: Option<uuid::Uuid> = creator_exists_select(&module_id, &user_id)
         .into_tuple()
         .one(&db)
@@ -4115,7 +4115,7 @@ mod modules1_seaorm_tests {
             .connect(&url)
             .await
             .expect("connect to scratch DATABASE_URL");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         // Resolve parses UUIDs without DB; the SeaORM path needs seeded rows,
         // so here we only prove the connection + builders execute shape-clean
         // against an empty scratch schema (selects return None/empty).
@@ -4153,7 +4153,7 @@ mod modules1_seaorm_tests {
             .connect(&url)
             .await
             .expect("connect to scratch DATABASE_URL");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
 
         // `m` stands in for the outer alias the annotation correlates on.
         sqlx::query("CREATE TEMP TABLE m (id uuid NOT NULL)")
@@ -4257,7 +4257,7 @@ mod tests {
     use super::*;
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)

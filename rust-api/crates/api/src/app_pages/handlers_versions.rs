@@ -26,8 +26,8 @@
 //! the duplicate private-owner check is `gate::check_duplicate_private`;
 //! datetimes render through `crate::serializer::render_datetime_in` in the
 //! requester's zone (`TimezoneMixin`); the copy's `description_stripped`
-//! recompute is `pidash_db::app_pages::strip::sync_description_stripped`;
-//! publishes use the merged `pidash_jobs::app_pages` constructors and
+//! recompute is `opendash_db::app_pages::strip::sync_description_stripped`;
+//! publishes use the merged `opendash_jobs::app_pages` constructors and
 //! enqueue best-effort post-commit like the description handlers.
 //!
 //! Gate order (preserved): URL resolution (`<uuid:page_id>`/`<uuid:pk>`
@@ -65,7 +65,7 @@
 //!   NULL renders null (verified).
 //!
 //! Task delivery: `serve` carries no AMQP publisher (only the worker does),
-//! so `.delay()` calls enqueue a [`pidash_jobs::queue::NewJob`] into
+//! so `.delay()` calls enqueue a [`opendash_jobs::queue::NewJob`] into
 //! `rust_job_queue`; the worker forwards Python-owned names to the broker.
 //! Enqueue is best-effort after commit: a missing queue table must not turn
 //! user-visible writes into 500s, so failures are traced and the response
@@ -89,7 +89,7 @@ use crate::state::AppState;
 use super::gate;
 use super::{actor_user_id, enqueue_best_effort, json_response, pool_of, Denial};
 
-use pidash_db::entity::{page_versions, pages, project_pages, users, workspaces};
+use opendash_db::entity::{page_versions, pages, project_pages, users, workspaces};
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::{
     ColumnTrait, DatabaseConnection, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect,
@@ -98,7 +98,7 @@ use sea_orm::{
 
 /// SeaORM connection over the request's sqlx pool (no I/O).
 fn orm(pool: &PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 // ---------------------------------------------------------------------------
@@ -677,7 +677,7 @@ pub async fn duplicate(
     // `description_html`/`description_json` are KEPT; `description_stripped`
     // is recomputed by `Page.save()`; labels (M2M) are not copied.
     let new_id = Uuid::new_v4();
-    let stripped = pidash_db::app_pages::strip::sync_description_stripped(Some(
+    let stripped = opendash_db::app_pages::strip::sync_description_stripped(Some(
         source.description_html.as_str(),
     ));
     let name = format!("{} (Copy)", source.name);
@@ -716,7 +716,7 @@ pub async fn duplicate(
     if let Err(error) = insert {
         // `handle_exception`'s `IntegrityError` branch: practically
         // unreachable (fresh UUIDs), mirrored for completeness.
-        return if pidash_db::orm_tx::is_integrity_violation(&error) {
+        return if opendash_db::orm_tx::is_integrity_violation(&error) {
             super::Denial::BadError("The payload is not valid".to_owned()).into_response()
         } else {
             Denial::ServerError.into_response()
@@ -749,7 +749,7 @@ pub async fn duplicate(
     let new_id_text = new_id.to_string();
     enqueue_best_effort(
         pool,
-        &pidash_jobs::app_pages::page_transaction_duplicate_job(
+        &opendash_jobs::app_pages::page_transaction_duplicate_job(
             &new_id_text,
             Some(source.description_html.as_str()),
         ),
@@ -758,7 +758,7 @@ pub async fn duplicate(
     let effective = shadowed_project_id(&link_ids, &project_id).to_string();
     enqueue_best_effort(
         pool,
-        &pidash_jobs::app_pages::copy_s3_duplicate_job(
+        &opendash_jobs::app_pages::copy_s3_duplicate_job(
             &new_id_text,
             &effective,
             &slug,
@@ -844,7 +844,9 @@ mod tests {
     /// F30-03/F30-12: both version shapes, in order, against the goldens.
     #[test]
     fn version_shapes_match_f30_03_and_f30_12() {
-        use pidash_services::app_pages::shape::{PAGE_VERSION_DETAIL_FIELDS, PAGE_VERSION_FIELDS};
+        use opendash_services::app_pages::shape::{
+            PAGE_VERSION_DETAIL_FIELDS, PAGE_VERSION_FIELDS,
+        };
         let parsed = golden(F30_03);
         let cases = parsed["cases"].as_array().expect("golden carries cases");
         let fields = |index: usize| {

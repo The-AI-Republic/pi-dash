@@ -30,7 +30,7 @@
 //! kernel — the ported util, shared with the D-26 app surface — with
 //! the 594 fire and the D-14 pod drains behind its hooks); the search SQL
 //! text and param parsers live in
-//! `pidash_services::v1_work_items::queries_search` (Q3, PIDASHCONV-670)
+//! `opendash_services::v1_work_items::queries_search` (Q3, PIDASHCONV-670)
 //! over `app_views_search::fts`; the advanced row assembly is
 //! `queries_search::{advanced_result, advanced_envelope}`; the move's
 //! success datetime rendering is
@@ -143,16 +143,16 @@ use sea_orm::{
     QueryOrder, QuerySelect, RelationTrait,
 };
 
-use pidash_auth::permissions::project;
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity::{issue_comments, issues, project_members, projects, states, workspaces};
-use pidash_services::app_views_search::fts;
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
-use pidash_services::operations;
-use pidash_services::v1_work_items::queries_search as q;
+use opendash_auth::permissions::project;
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity::{issue_comments, issues, project_members, projects, states, workspaces};
+use opendash_services::app_views_search::fts;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{WriteActor, WriteCtx, WriteScope};
+use opendash_services::operations;
+use opendash_services::v1_work_items::queries_search as q;
 
 use super::handlers_social::{preamble, query_last, rewrite_project_id, QueryMap};
 use super::perms::{gate_for, V1WorkItemsRoute};
@@ -165,7 +165,7 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_json_text, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Responses
@@ -311,7 +311,7 @@ impl From<super::handlers_social::Denial> for Denial {
 /// post-pass escapes U+2028/U+2029 (`rest_framework/renderers.py`); the
 /// `app_project` `escape_u2028` precedent, applied to every JSON body here.
 fn json_response(status: StatusCode, body: String) -> Response {
-    pidash_compat::response::json_response(status, pidash_compat::response::escape_u2028(&body))
+    opendash_compat::response::json_response(status, opendash_compat::response::escape_u2028(&body))
 }
 
 /// Quote one JSON string value (DRF `detail`/`error` wrappers).
@@ -710,7 +710,7 @@ async fn fetch_legacy_rows(
     member_id: &Uuid,
     plan: &LegacyPlan,
 ) -> Result<Vec<LegacyRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     query_built(&db, &legacy_select(slug, *member_id, plan))
         .await
         .map_err(|error| db_error(error, "search-legacy"))
@@ -839,7 +839,7 @@ async fn resolve_advanced_project(pool: &PgPool, slug: &str, text: &str) -> Resu
         .filter(projects::Column::Identifier.eq(normalized))
         .order_by_desc(projects::Column::CreatedAt)
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "search-advanced-project"))?;
     id.ok_or(Denial::ProjectNotFound)
@@ -1003,7 +1003,7 @@ async fn fetch_advanced_rows(
     member_id: &Uuid,
     plan: &AdvancedPlan,
 ) -> Result<Vec<AdvancedFetched>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     query_built(&db, &advanced_select(slug, *member_id, plan))
         .await
         .map_err(|error| db_error(error, "search-advanced"))
@@ -1086,14 +1086,14 @@ async fn search_advanced_inner(
     let plan = advanced_plan(&pre.pool, slug, query).await?;
     let rows = fetch_advanced_rows(&pre.pool, slug, &pre.actor.id, &plan).await?;
     let text = plan.query.clone();
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
     let mut rendered = Vec::with_capacity(rows.len());
     for row in rows {
         let (decoded, sequence_id, rank) = decode_advanced_row(row);
-        let url = pidash_services::v1_work_items::shape_issue::issue_url(
+        let url = opendash_services::v1_work_items::shape_issue::issue_url(
             web_base.as_deref(),
             Some(&decoded.workspace_slug),
             Some(&decoded.project_identifier),
@@ -1214,7 +1214,7 @@ async fn move_inner(
     // timezone — so a denying gate answers before a malformed body 400s.
     let target_ref = read_move_target(&parts.headers, bytes)?;
     let origin = move_origin(state)?;
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -1326,7 +1326,7 @@ async fn entity_facts(
     // decode, so read `i16` and compare as integers. `deleted_at IS NULL`
     // is the `SoftDeletionManager` scope (`db/mixins.py:56-58`).
     let roles = project_member_roles(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *workspace_id,
         *user_id,
         *project_id,
@@ -1334,8 +1334,8 @@ async fn entity_facts(
     .await
     .map_err(|error| db_error(error, "entity-roles"))?;
     Ok(project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
-        project_id: pidash_types::ProjectId::from(project_id.to_string()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        project_id: opendash_types::ProjectId::from(project_id.to_string()),
         authenticated: true,
         is_workspace_member: false,
         has_workspace_admin_or_member: false,
@@ -1381,7 +1381,7 @@ async fn require_gate(
 ) -> Result<(), Denial> {
     let gate = gate_for(route, "POST");
     let facts = entity_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     if !super::perms::decide(gate, "POST", &scope, &facts) {
         return Err(Denial::Forbidden);
     }
@@ -1894,7 +1894,7 @@ mod tests {
         );
 
         // The identifier resolver: strip + upper, live rows, this slug.
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         assert_eq!(
             resolve_advanced_project(&pool, "acme", " acme ").await,
             Ok(acme)
@@ -2064,8 +2064,8 @@ mod tests {
 
     #[test]
     fn move_gate_is_project_entity_post() {
-        use pidash_auth::permissions::project::ProjectFacts;
-        use pidash_types::{ProjectId, WorkspaceId};
+        use opendash_auth::permissions::project::ProjectFacts;
+        use opendash_types::{ProjectId, WorkspaceId};
         assert_eq!(
             gate_for(V1WorkItemsRoute::IssueMove, "POST"),
             crate::v1_work_items::perms::V1WorkItemsGate::ProjectEntity

@@ -88,11 +88,11 @@ pub const PHASES: [PhaseConfig; 3] = [
 pub fn stage_runs_automatically(
     group: Option<&str>,
     name: Option<&str>,
-    switches: pidash_types::orchestration::StageSwitches,
+    switches: opendash_types::orchestration::StageSwitches,
 ) -> bool {
     match (group, name) {
-        (Some(group), Some(name)) => pidash_types::orchestration::stage_runs_automatically(
-            Some(&pidash_types::orchestration::StateRef { group, name }),
+        (Some(group), Some(name)) => opendash_types::orchestration::stage_runs_automatically(
+            Some(&opendash_types::orchestration::StateRef { group, name }),
             switches,
         ),
         _ => false,
@@ -226,7 +226,7 @@ pub fn dispatch_coding_run_schema() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::orchestration::StageSwitches;
+    use opendash_types::orchestration::StageSwitches;
     use serde_json::Value;
 
     fn fixture() -> Value {

@@ -8,7 +8,7 @@
 fn pre_407_render_call_shapes_still_compile() {
     let _render_decoded = |pool, row, tz| async move {
         let kept: Vec<String> = Vec::new();
-        let request = pidash_sdk::read::RenderRequest {
+        let request = opendash_sdk::read::RenderRequest {
             field_specs: None,
             kept: &kept,
             expand: &[],
@@ -16,12 +16,12 @@ fn pre_407_render_call_shapes_still_compile() {
             viewer: None,
             web_base: None,
         };
-        pidash_sdk::read::render_decoded(pool, row, tz, &request).await
+        opendash_sdk::read::render_decoded(pool, row, tz, &request).await
     };
     let _write_response = |pool, current, tz| async move {
-        pidash_sdk::read::render_write_response(pool, current, tz, None).await
+        opendash_sdk::read::render_write_response(pool, current, tz, None).await
     };
     let _current_instance = |pool, current, tz| async move {
-        pidash_sdk::read::render_current_instance(pool, current, tz, None).await
+        opendash_sdk::read::render_current_instance(pool, current, tz, None).await
     };
 }

@@ -25,11 +25,11 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_services::assistant::agent::AssistantDeps;
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::issues as issue_domain;
-use pidash_services::domain::relations as relation_domain;
-use pidash_services::domain::scope::{ScopeError, ScopedIssue};
+use opendash_services::assistant::agent::AssistantDeps;
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::issues as issue_domain;
+use opendash_services::domain::relations as relation_domain;
+use opendash_services::domain::scope::{ScopeError, ScopedIssue};
 
 // ---------------------------------------------------------------------------
 // Environment (injected settings + clock)
@@ -49,7 +49,7 @@ pub struct ToolEnv {
     pub block_private_urls: bool,
     /// DNS for the PR-URL SSRF guard (production: libc resolution;
     /// tests inject fakes).
-    pub ssrf_resolver: Arc<dyn pidash_services::assistant::ssrf::HostResolver + Send + Sync>,
+    pub ssrf_resolver: Arc<dyn opendash_services::assistant::ssrf::HostResolver + Send + Sync>,
     /// Clock for row stamps and activity epochs.
     pub now: DateTime<Utc>,
 }
@@ -57,10 +57,10 @@ pub struct ToolEnv {
 impl Default for ToolEnv {
     fn default() -> Self {
         Self {
-            pr_lookups_cap: pidash_services::assistant::tools_github::DEFAULT_PR_LOOKUPS_PER_RUN,
+            pr_lookups_cap: opendash_services::assistant::tools_github::DEFAULT_PR_LOOKUPS_PER_RUN,
             gitlab_hosts: Vec::new(),
             block_private_urls: false,
-            ssrf_resolver: Arc::new(pidash_services::assistant::ssrf::SystemResolver),
+            ssrf_resolver: Arc::new(opendash_services::assistant::ssrf::SystemResolver),
             now: Utc::now(),
         }
     }
@@ -351,7 +351,7 @@ pub trait ToolStore {
         &self,
         deps: &AssistantDeps,
         project_id: &Uuid,
-        filters: &pidash_services::assistant::tools_issues::ListFilterPredicates,
+        filters: &opendash_services::assistant::tools_issues::ListFilterPredicates,
         limit: i64,
         offset: i64,
     ) -> Result<Vec<IssueRow>, StoreError>;
@@ -382,13 +382,13 @@ pub trait ToolStore {
     /// The project's stage switches, for the dispatch tool's
     /// switched-off-stage check. Defaults to both stages on.
     /// Implemented by the one stage-switch read in
-    /// `pidash_services::domain::project_settings` (NEWPIDASH-338 item 8).
+    /// `opendash_services::domain::project_settings` (NEWPIDASH-338 item 8).
     async fn project_settings(
         &self,
         _deps: &AssistantDeps,
         _project_id: &Uuid,
-    ) -> Result<pidash_types::orchestration::StageSwitches, StoreError> {
-        Ok(pidash_types::orchestration::StageSwitches::ALL)
+    ) -> Result<opendash_types::orchestration::StageSwitches, StoreError> {
+        Ok(opendash_types::orchestration::StageSwitches::ALL)
     }
 
     /// `Label.objects.filter(project_id, workspace__slug)` in name
@@ -469,7 +469,7 @@ pub trait ToolStore {
     /// tool-channel message (detail + machine code).
     async fn validate_execution_target_write(
         &self,
-        write: &pidash_services::domain::issue_assignment::ExecutionTargetWrite,
+        write: &opendash_services::domain::issue_assignment::ExecutionTargetWrite,
     ) -> Result<(), StoreError>;
 
     /// The post-commit apply (PDASHOSS01-350): stamps the runner (+ pod),
@@ -595,7 +595,7 @@ pub trait ToolStore {
         &self,
         patch: &IssuePatch,
         issue_id: &Uuid,
-        to_state: Option<pidash_services::orchestration::creation::StateView>,
+        to_state: Option<opendash_services::orchestration::creation::StateView>,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
     ) -> Result<(IssueRow, Option<TransitionOutcome>), StoreError>;
@@ -614,8 +614,8 @@ pub trait ToolStore {
     async fn drive_transition(
         &self,
         issue_id: &Uuid,
-        from_state: Option<pidash_services::orchestration::creation::StateView>,
-        to_state: pidash_services::orchestration::creation::StateView,
+        from_state: Option<opendash_services::orchestration::creation::StateView>,
+        to_state: opendash_services::orchestration::creation::StateView,
         actor_id: &Uuid,
         created_by: Option<Uuid>,
         now: &DateTime<Utc>,
@@ -650,7 +650,7 @@ pub trait ToolStore {
     async fn drive_create_transition(
         &self,
         issue_id: &Uuid,
-        to_state: pidash_services::orchestration::creation::StateView,
+        to_state: opendash_services::orchestration::creation::StateView,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
     ) -> Result<Option<TransitionOutcome>, StoreError>;
@@ -701,13 +701,13 @@ pub type RedisClient = Arc<redis::Client>;
 // Live store
 // ---------------------------------------------------------------------------
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, assistant_event, assistant_message, assistant_thread, assistant_turn,
     assistant_user_llm_config, git_provider_accounts, git_repositories, git_repository_bindings,
     issue_comments, issue_relations, issue_sequences, issues, labels, pod, project_members,
     projects, runner, states, users, workspaces,
 };
-use pidash_services::assistant::tools_issues::ListFilterPredicates;
+use opendash_services::assistant::tools_issues::ListFilterPredicates;
 use sea_orm::sea_query::{Alias, Expr, Func};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, IntoSimpleExpr,
@@ -722,8 +722,8 @@ pub struct PgToolStore {
     pool: PgPool,
     redis: Option<RedisClient>,
     http: reqwest::Client,
-    keyring: pidash_db::config::encryption::Keyring,
-    managed: pidash_db::config::PidashAgentSettings,
+    keyring: opendash_db::config::encryption::Keyring,
+    managed: opendash_db::config::PidashAgentSettings,
 }
 
 impl PgToolStore {
@@ -733,7 +733,7 @@ impl PgToolStore {
     /// reviewed escape hatch here (same probe shape on both drives).
     async fn probe_savepoint(
         &self,
-        tx: &mut pidash_db::tx::Transaction<'_>,
+        tx: &mut opendash_db::tx::Transaction<'_>,
     ) -> Result<(), StoreError> {
         // A named SAVEPOINT is the preview-rollback shape the
         // raw-sql: named SAVEPOINT is the preview-rollback shape the fused drives keep; no nested-begin escape on Transaction.
@@ -745,7 +745,7 @@ impl PgToolStore {
 
     async fn rollback_probe_savepoint(
         &self,
-        tx: &mut pidash_db::tx::Transaction<'_>,
+        tx: &mut opendash_db::tx::Transaction<'_>,
     ) -> Result<(), StoreError> {
         // raw-sql: named-savepoint rollback for the fused-drive probe.
         sqlx::query("ROLLBACK TO SAVEPOINT turn_preflight_probe")
@@ -828,11 +828,11 @@ impl PgToolStore {
     pub fn new(
         pool: PgPool,
         redis: Option<RedisClient>,
-        managed: pidash_db::config::PidashAgentSettings,
+        managed: opendash_db::config::PidashAgentSettings,
     ) -> Result<Self, StoreError> {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(
-                pidash_services::assistant::tools_github::PR_LOOKUP_TIMEOUT_S,
+                opendash_services::assistant::tools_github::PR_LOOKUP_TIMEOUT_S,
             ))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -841,7 +841,7 @@ impl PgToolStore {
             pool,
             redis,
             http,
-            keyring: pidash_db::config::encryption::Keyring::from_env(),
+            keyring: opendash_db::config::encryption::Keyring::from_env(),
             managed,
         })
     }
@@ -857,7 +857,7 @@ impl PgToolStore {
         prev_state_id: Option<&Uuid>,
         current_state_id: Option<&Uuid>,
     ) {
-        use pidash_jobs::integrations::github_signals::{
+        use opendash_jobs::integrations::github_signals::{
             dispatch_completion_comment, dispatch_job, DispatchOutcome,
         };
         let outcome = dispatch_completion_comment(
@@ -877,7 +877,7 @@ impl PgToolStore {
             }
         };
         let job = dispatch_job(&target);
-        if let Err(error) = pidash_jobs::queue::enqueue(&self.pool, &job).await {
+        if let Err(error) = opendash_jobs::queue::enqueue(&self.pool, &job).await {
             tracing::warn!(%error, task = %job.task, "task enqueue failed; op stands");
         }
     }
@@ -909,7 +909,7 @@ fn issue_objects_condition() -> Condition {
 /// arms carry NO `deleted_at` predicate, exactly as the hand-written
 /// fragment reads.
 fn my_issues_scope_condition(scope: &str, user_id: Uuid) -> Condition {
-    use pidash_db::entity::{issue_assignees, issue_subscribers};
+    use opendash_db::entity::{issue_assignees, issue_subscribers};
     let assigned = Expr::exists(
         issue_assignees::Entity::find()
             .select_only()
@@ -951,7 +951,7 @@ fn my_issues_scope_condition(scope: &str, user_id: Uuid) -> Condition {
 /// the arm match nothing (the SQL `::uuid` cast could not fail on reachable
 /// inputs).
 fn list_filter_condition(filters: &ListFilterPredicates) -> Condition {
-    use pidash_db::entity::issue_labels;
+    use opendash_db::entity::issue_labels;
     let parse = |tokens: &[String]| -> Vec<Uuid> {
         tokens
             .iter()
@@ -1012,7 +1012,7 @@ fn list_filter_condition(filters: &ListFilterPredicates) -> Condition {
 /// bound pattern value; the `sequence_id` arm keeps the UNNEST-array
 /// membership (empty tokens match nothing, as the array form does).
 fn fts_condition(query: &str) -> Condition {
-    use pidash_services::assistant::tools_issues::{escape_icontains, search_sequence_tokens};
+    use opendash_services::assistant::tools_issues::{escape_icontains, search_sequence_tokens};
     use sea_orm::sea_query::extension::postgres::PgExpr;
 
     // `TO_TSVECTOR('english'::regconfig, COALESCE(name,'') || ' ' || COALESCE(description_stripped,''))`
@@ -1179,12 +1179,12 @@ fn issue_row_projection(query: sea_orm::Select<issues::Entity>) -> sea_orm::Sele
 /// SeaORM error mapped the way the store's `StoreError::from(sqlx::Error)`
 /// arms read: database failures surface as `Db(message)`.
 fn orm_err(error: DbErr) -> StoreError {
-    StoreError::from(pidash_db::orm_tx::into_sqlx(error))
+    StoreError::from(opendash_db::orm_tx::into_sqlx(error))
 }
 
 impl ToolStore for PgToolStore {
     async fn require_user(&self, deps: &AssistantDeps) -> Result<Uuid, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let id: Option<Uuid> = users::Entity::find()
             .select_only()
             .column(users::Column::Id)
@@ -1197,7 +1197,7 @@ impl ToolStore for PgToolStore {
     }
 
     async fn member_projects(&self, deps: &AssistantDeps) -> Result<Vec<ProjectRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, String, String, Uuid, bool)> = Self::member_projects_query(deps)
             .select_only()
             .columns([
@@ -1230,7 +1230,7 @@ impl ToolStore for PgToolStore {
         deps: &AssistantDeps,
         project_id: &Uuid,
     ) -> Result<Option<ProjectRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row: Option<(Uuid, String, String, Uuid, bool)> = Self::member_projects_query(deps)
             .filter(projects::Column::Id.eq(*project_id))
             .limit(1)
@@ -1263,7 +1263,7 @@ impl ToolStore for PgToolStore {
         deps: &AssistantDeps,
         issue_id: &Uuid,
     ) -> Result<Option<IssueRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = issue_row_projection(scoped_issues_base(deps.user_id, &deps.workspace_slug))
             .filter(issues::Column::Id.eq(*issue_id))
             .into_model::<IssueJoinedRow>()
@@ -1281,11 +1281,11 @@ impl ToolStore for PgToolStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<IssueRow>, StoreError> {
-        use pidash_services::assistant::tools_issues::search_uses_fts;
+        use opendash_services::assistant::tools_issues::search_uses_fts;
         // `issues.search_issues :65-74`: scope, optional project
         // narrowing, FTS only for non-blank queries, `.distinct()`,
         // `-updated_at`, the lookahead window.
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let use_fts = search_uses_fts(query);
         let fts = use_fts.then(|| fts_condition(query));
         let mut query =
@@ -1317,7 +1317,7 @@ impl ToolStore for PgToolStore {
     ) -> Result<Vec<IssueRow>, StoreError> {
         // `issues.list_issues :114-124`: project filter, compiled
         // predicates, `.distinct()`, `-updated_at`, lookahead window.
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows = issue_row_projection(scoped_issues_base(deps.user_id, &deps.workspace_slug))
             .distinct()
             .filter(issues::Column::ProjectId.eq(*project_id))
@@ -1341,8 +1341,8 @@ impl ToolStore for PgToolStore {
     ) -> Result<Vec<IssueRow>, StoreError> {
         // `issues.list_my_issues :143`: involvement filter inside the
         // member scope, `-updated_at`, lookahead window.
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let parsed = pidash_services::assistant::tools_scoping::IssueScope::parse(scope);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
+        let parsed = opendash_services::assistant::tools_scoping::IssueScope::parse(scope);
         let rows = issue_row_projection(scoped_issues_base(deps.user_id, &deps.workspace_slug))
             .distinct()
             .filter(my_issues_scope_condition(parsed.as_str(), deps.user_id))
@@ -1366,7 +1366,7 @@ impl ToolStore for PgToolStore {
             actor_display_name: Option<String>,
             actor_email: Option<String>,
         }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<CommentRow> = issue_comments::Entity::find()
             .select_only()
             .columns([
@@ -1403,9 +1403,9 @@ impl ToolStore for PgToolStore {
         &self,
         _deps: &AssistantDeps,
         project_id: &Uuid,
-    ) -> Result<pidash_types::orchestration::StageSwitches, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        pidash_services::domain::project_settings::stage_switches_for_project(&db, *project_id)
+    ) -> Result<opendash_types::orchestration::StageSwitches, StoreError> {
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
+        opendash_services::domain::project_settings::stage_switches_for_project(&db, *project_id)
             .await
             .map_err(orm_err)
     }
@@ -1418,7 +1418,7 @@ impl ToolStore for PgToolStore {
         // `_scoping.project_states`: the `State` default manager
         // excludes soft-deleted and triage rows (`state.py:79-84`),
         // ordered by `State.Meta.ordering` (`sequence`).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, String, String, bool, f64)> = states::Entity::find()
             .join(JoinType::InnerJoin, states::Relation::Workspaces.def())
             .select_only()
@@ -1455,7 +1455,7 @@ impl ToolStore for PgToolStore {
         deps: &AssistantDeps,
         project_id: &Uuid,
     ) -> Result<Vec<LabelRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, String)> = labels::Entity::find()
             .join(JoinType::InnerJoin, labels::Relation::Workspaces.def())
             .select_only()
@@ -1475,7 +1475,7 @@ impl ToolStore for PgToolStore {
     }
 
     async fn workspace_labels(&self, deps: &AssistantDeps) -> Result<Vec<LabelRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, String)> = labels::Entity::find()
             .join(JoinType::InnerJoin, labels::Relation::Workspaces.def())
             .select_only()
@@ -1505,7 +1505,7 @@ impl ToolStore for PgToolStore {
         // DB-side `::int` cast makes out-of-int4 tails raise exactly as
         // Django's int4 bind does (miss-vs-500 parity, see
         // `sequence_filter`).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = issue_row_projection(
             issues::Entity::find()
                 .join(JoinType::InnerJoin, issues::Relation::Projects.def())
@@ -1545,7 +1545,7 @@ impl ToolStore for PgToolStore {
             email: Option<String>,
             role: i16,
         }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<MemberRowDb> = project_members::Entity::find()
             .select_only()
             .columns([
@@ -1589,7 +1589,7 @@ impl ToolStore for PgToolStore {
     ) -> Result<bool, StoreError> {
         // `check_project_role(..., [ADMIN, MEMBER])`: an active member row
         // with role 20/15, or any active membership plus workspace-admin.
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let write_role: Option<Uuid> = project_members::Entity::find()
             .select_only()
             .column(project_members::Column::Id)
@@ -1629,18 +1629,18 @@ impl ToolStore for PgToolStore {
         if any_member.is_none() {
             return Ok(false);
         }
-        let admin: Option<Uuid> = pidash_db::entity::workspace_members::Entity::find()
+        let admin: Option<Uuid> = opendash_db::entity::workspace_members::Entity::find()
             .select_only()
-            .column(pidash_db::entity::workspace_members::Column::Id)
+            .column(opendash_db::entity::workspace_members::Column::Id)
             .join(
                 JoinType::InnerJoin,
-                pidash_db::entity::workspace_members::Relation::Workspaces.def(),
+                opendash_db::entity::workspace_members::Relation::Workspaces.def(),
             )
-            .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(deps.user_id))
+            .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(deps.user_id))
             .filter(workspaces::Column::Slug.eq(&deps.workspace_slug))
-            .filter(pidash_db::entity::workspace_members::Column::Role.eq(20i16))
-            .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-            .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
+            .filter(opendash_db::entity::workspace_members::Column::Role.eq(20i16))
+            .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+            .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
             .into_tuple()
             .one(&db)
             .await
@@ -1651,7 +1651,7 @@ impl ToolStore for PgToolStore {
     async fn agent_runs(&self, issue_id: &Uuid) -> Result<Vec<AgentRunRow>, StoreError> {
         // Full models: `build_dispatch_wait` needs the whole run for the
         // ahead-count + waiting comment (no select-only projection).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let runs = agent_run::Entity::find()
             .filter(agent_run::Column::WorkItemId.eq(*issue_id))
             .order_by_desc(agent_run::Column::CreatedAt)
@@ -1672,9 +1672,9 @@ impl ToolStore for PgToolStore {
                     .flatten(),
                 None => None,
             };
-            let wait = pidash_services::domain::issue_assignment::build_dispatch_wait(
+            let wait = opendash_services::domain::issue_assignment::build_dispatch_wait(
                 &db,
-                &pidash_services::domain::issue_assignment::RunWaitInputs::from(&run),
+                &opendash_services::domain::issue_assignment::RunWaitInputs::from(&run),
                 None,
             )
             .await
@@ -1702,7 +1702,7 @@ impl ToolStore for PgToolStore {
             .from(runner::Column::PodId)
             .to(pod::Column::Id)
             .into();
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, String)> = runner::Entity::find()
             .select_only()
             .columns([runner::Column::Id, runner::Column::Name])
@@ -1723,7 +1723,7 @@ impl ToolStore for PgToolStore {
         project_id: &Uuid,
     ) -> Result<Vec<(Uuid, String)>, StoreError> {
         use sea_orm::EntityTrait;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, String)> = pod::Entity::find()
             .select_only()
             .columns([pod::Column::Id, pod::Column::Name])
@@ -1746,7 +1746,7 @@ impl ToolStore for PgToolStore {
             .from(runner::Column::PodId)
             .to(pod::Column::Id)
             .into();
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row: Option<(Uuid, Uuid)> = runner::Entity::find()
             .select_only()
             .columns([runner::Column::Id, runner::Column::PodId])
@@ -1766,7 +1766,7 @@ impl ToolStore for PgToolStore {
         pod_id: &Uuid,
     ) -> Result<Option<Uuid>, StoreError> {
         use sea_orm::EntityTrait;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row: Option<Uuid> = pod::Entity::find()
             .select_only()
             .column(pod::Column::Id)
@@ -1781,18 +1781,18 @@ impl ToolStore for PgToolStore {
 
     async fn validate_execution_target_write(
         &self,
-        write: &pidash_services::domain::issue_assignment::ExecutionTargetWrite,
+        write: &opendash_services::domain::issue_assignment::ExecutionTargetWrite,
     ) -> Result<(), StoreError> {
-        use pidash_services::assistant::tools_issues::execution_refusal_message;
-        use pidash_services::domain::issue_assignment::validate_execution_target;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        use opendash_services::assistant::tools_issues::execution_refusal_message;
+        use opendash_services::domain::issue_assignment::validate_execution_target;
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         validate_execution_target(&db, write)
             .await
             .map_err(|error| match error {
-                pidash_services::domain::issue_assignment::ValidateError::Field(field) => {
+                opendash_services::domain::issue_assignment::ValidateError::Field(field) => {
                     StoreError::Transition(execution_refusal_message(field.detail, field.code))
                 }
-                pidash_services::domain::issue_assignment::ValidateError::Db(error) => {
+                opendash_services::domain::issue_assignment::ValidateError::Db(error) => {
                     orm_err(error)
                 }
             })
@@ -1804,8 +1804,8 @@ impl ToolStore for PgToolStore {
         new_runner_id: Option<Uuid>,
         actor_id: &Uuid,
     ) -> Result<(), StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        pidash_services::domain::issue_assignment::apply_execution_target(
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
+        opendash_services::domain::issue_assignment::apply_execution_target(
             &db,
             *issue_id,
             new_runner_id,
@@ -1817,15 +1817,15 @@ impl ToolStore for PgToolStore {
     }
 
     async fn has_blocking_run(&self, issue_id: &Uuid) -> Result<bool, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        pidash_services::domain::issue_assignment::has_blocking_run(&db, *issue_id)
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
+        opendash_services::domain::issue_assignment::has_blocking_run(&db, *issue_id)
             .await
             .map_err(orm_err)
     }
 
     async fn has_active_run(&self, issue_id: &Uuid) -> Result<bool, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        pidash_services::app_issues::serializers_create::has_active_run(&db, *issue_id)
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
+        opendash_services::app_issues::serializers_create::has_active_run(&db, *issue_id)
             .await
             .map_err(orm_err)
     }
@@ -1835,10 +1835,10 @@ impl ToolStore for PgToolStore {
         issue_id: &Uuid,
         actor_id: &Uuid,
     ) -> Result<ExecutionDetail, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
-        let runner_detail = match pidash_db::entity::issues::Entity::find_by_id(*issue_id)
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
+        let runner_detail = match opendash_db::entity::issues::Entity::find_by_id(*issue_id)
             .select_only()
-            .column(pidash_db::entity::issues::Column::AssignedRunnerId)
+            .column(opendash_db::entity::issues::Column::AssignedRunnerId)
             .into_tuple::<Option<Uuid>>()
             .one(&db)
             .await
@@ -1852,7 +1852,7 @@ impl ToolStore for PgToolStore {
                     .map_err(orm_err)?
                 {
                     Some(runner) => {
-                        pidash_services::domain::issue_assignment::assigned_runner_detail(
+                        opendash_services::domain::issue_assignment::assigned_runner_detail(
                             &db, &runner,
                         )
                         .await
@@ -1870,9 +1870,9 @@ impl ToolStore for PgToolStore {
             .await
             .map_err(orm_err)?;
         let dispatch_wait = match latest {
-            Some(run) => pidash_services::domain::issue_assignment::build_dispatch_wait(
+            Some(run) => opendash_services::domain::issue_assignment::build_dispatch_wait(
                 &db,
-                &pidash_services::domain::issue_assignment::RunWaitInputs::from(&run),
+                &opendash_services::domain::issue_assignment::RunWaitInputs::from(&run),
                 Some(*actor_id),
             )
             .await
@@ -1891,8 +1891,8 @@ impl ToolStore for PgToolStore {
         actor_id: &Uuid,
         assignable_for: Option<&str>,
     ) -> Result<Vec<Value>, StoreError> {
-        use pidash_services::runner_enroll::queries::manage_reads;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        use opendash_services::runner_enroll::queries::manage_reads;
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // The web list is workspace-scoped; the tool narrows by project.
         let workspace_id = projects::Entity::find_by_id(*project_id)
             .select_only()
@@ -1947,7 +1947,7 @@ impl ToolStore for PgToolStore {
         // the DB-side `::int` cast keeps int4-range parity with Django's
         // bind (out-of-range tails raise instead of missing, see
         // `sequence_filter`).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = issue_row_projection(scoped_issues_base(deps.user_id, &deps.workspace_slug))
             .filter(
                 Expr::expr(Func::upper(Expr::col((
@@ -1966,7 +1966,7 @@ impl ToolStore for PgToolStore {
     }
 
     async fn pair_rows(&self, a_id: &Uuid, b_id: &Uuid) -> Result<Vec<PairRow>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, Uuid, Uuid, String)> = issue_relations::Entity::find()
             .select_only()
             .columns([
@@ -2029,7 +2029,7 @@ impl ToolStore for PgToolStore {
             relation_type: stored_type,
         };
         let outcome =
-            relation_domain::relate_row(&pidash_db::pool::sea_orm_connection(&self.pool), &row)
+            relation_domain::relate_row(&opendash_db::pool::sea_orm_connection(&self.pool), &row)
                 .await;
         match outcome {
             Ok(_) => Ok(true),
@@ -2057,7 +2057,7 @@ impl ToolStore for PgToolStore {
         // precedent (unlike `.delay()`, which propagates a broker
         // failure): a queue failure must not fail the op.
         relation_domain::soft_delete_relation_row(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             *row_id,
             *actor_id,
             *now,
@@ -2068,7 +2068,7 @@ impl ToolStore for PgToolStore {
         kwargs.insert("using".to_owned(), Value::Null);
         enqueue_best_effort(
             &self.pool,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
             vec![
                 Value::String("db".to_owned()),
                 // `self._meta.model_name` (`mixins.py:78`): lowercase.
@@ -2090,7 +2090,7 @@ impl ToolStore for PgToolStore {
         // `project_id`, `epoch`, `requested_data`, `notification`,
         // `origin`) — the shared builder plus the relate/unrelate
         // trailing `notification`, no `origin`.
-        let mut kwargs = pidash_services::v1_work_items::tasks::issue_activity_kwargs(
+        let mut kwargs = opendash_services::v1_work_items::tasks::issue_activity_kwargs(
             &activity.activity_type,
             activity.requested_data.as_deref(),
             &activity.actor_id.to_string(),
@@ -2102,7 +2102,7 @@ impl ToolStore for PgToolStore {
         kwargs.insert("notification".to_owned(), Value::Bool(true));
         enqueue_best_effort(
             &self.pool,
-            pidash_services::v1_work_items::tasks::ISSUE_ACTIVITY_TASK,
+            opendash_services::v1_work_items::tasks::ISSUE_ACTIVITY_TASK,
             Vec::new(),
             kwargs,
         )
@@ -2117,7 +2117,7 @@ impl ToolStore for PgToolStore {
     ) -> Result<Vec<PairRow>, StoreError> {
         // Every live row touching the issue in its workspace, self-pairs
         // excluded (`GROUPED_RELATIONS_SQL`).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<(Uuid, Uuid, Uuid, String)> = issue_relations::Entity::find()
             .select_only()
             .columns([
@@ -2172,7 +2172,7 @@ impl ToolStore for PgToolStore {
             state_name: Option<String>,
             state_group: Option<String>,
         }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let rows: Vec<GroupedRead> = scoped_issues_base(deps.user_id, &deps.workspace_slug)
             .select_only()
             .columns([
@@ -2205,7 +2205,7 @@ impl ToolStore for PgToolStore {
     async fn issue_parent_id(&self, issue_id: &Uuid) -> Result<Option<Uuid>, StoreError> {
         // `Issue.objects.filter(pk).values_list("parent_id").first()`:
         // the plain manager (soft-delete only, triage included).
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let parent: Option<Option<Uuid>> = issues::Entity::find()
             .select_only()
             .column(issues::Column::ParentId)
@@ -2232,7 +2232,7 @@ impl ToolStore for PgToolStore {
             .select_only()
             .column(projects::Column::Id)
             .into_tuple()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(orm_err)?;
         if locked.is_none() {
@@ -2246,7 +2246,7 @@ impl ToolStore for PgToolStore {
         // statement the repair precedent ports for `Issue.save`'s
         // sequence allocation; it is not an entity query.
         {
-            let key = pidash_db::ops::repair::convert_uuid_to_integer(&input.project_id);
+            let key = opendash_db::ops::repair::convert_uuid_to_integer(&input.project_id);
             let stmt = sea_orm::sea_query::Query::select()
                 .expr(
                     sea_orm::sea_query::Func::cust(sea_orm::sea_query::Alias::new(
@@ -2255,7 +2255,7 @@ impl ToolStore for PgToolStore {
                     .arg(key),
                 )
                 .to_owned();
-            pidash_db::orm_tx::TxConn::new(&mut tx)
+            opendash_db::orm_tx::TxConn::new(&mut tx)
                 .execute_unprepared(&stmt.to_string(sea_orm::sea_query::PostgresQueryBuilder)) // raw-sql: pg_advisory_xact_lock is the D-37 repair-precedent advisory lock; not an entity query.
                 .await
                 .map_err(orm_err)?;
@@ -2268,7 +2268,7 @@ impl ToolStore for PgToolStore {
             .filter(issue_sequences::Column::ProjectId.eq(input.project_id))
             .filter(issue_sequences::Column::DeletedAt.is_null())
             .into_tuple()
-            .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+            .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
             .await
             .map_err(orm_err)?;
         let sequence: i64 = last
@@ -2295,7 +2295,7 @@ impl ToolStore for PgToolStore {
                     .filter(states::Column::Default.eq(true))
                     .order_by_asc(states::Column::Sequence)
                     .into_tuple()
-                    .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                    .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                     .await
                     .map_err(orm_err)?;
                 match default {
@@ -2309,7 +2309,7 @@ impl ToolStore for PgToolStore {
                         .filter(states::Column::Group.ne("triage"))
                         .order_by_asc(states::Column::Sequence)
                         .into_tuple()
-                        .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                        .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                         .await
                         .map_err(orm_err)?,
                 }
@@ -2327,7 +2327,7 @@ impl ToolStore for PgToolStore {
                 .columns([states::Column::Name, states::Column::Group])
                 .filter(states::Column::Id.eq(id))
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?;
             if let Some((name, group)) = row {
@@ -2350,7 +2350,7 @@ impl ToolStore for PgToolStore {
                 .filter(pod::Column::IsDefault.eq(true))
                 .filter(pod::Column::DeletedAt.is_null())
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?,
         };
@@ -2369,7 +2369,7 @@ impl ToolStore for PgToolStore {
             };
             query
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?
         };
@@ -2382,13 +2382,13 @@ impl ToolStore for PgToolStore {
         let stripped: Option<String> = if input.description_html.is_empty() {
             None
         } else {
-            Some(pidash_db::app_pages::strip::ml_strip_tags(
+            Some(opendash_db::app_pages::strip::ml_strip_tags(
                 &input.description_html,
             ))
         };
         let issue_id = Uuid::new_v4();
         issue_domain::insert_tool_issue(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &issue_domain::ToolIssueInsert {
                 issue_id,
                 now: *now,
@@ -2411,7 +2411,7 @@ impl ToolStore for PgToolStore {
         )
         .await?;
         issue_domain::insert_tool_issue_sequence(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &issue_domain::ToolIssueSequence {
                 project_id: input.project_id,
                 workspace_id: input.workspace_id,
@@ -2447,12 +2447,12 @@ impl ToolStore for PgToolStore {
         &self,
         patch: &IssuePatch,
         issue_id: &Uuid,
-        to_state: Option<pidash_services::orchestration::creation::StateView>,
+        to_state: Option<opendash_services::orchestration::creation::StateView>,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
     ) -> Result<(IssueRow, Option<TransitionOutcome>), StoreError> {
-        use pidash_jobs::orchestration::{LiveCreationStore, StoreDeps};
-        use pidash_services::orchestration::entries::{
+        use opendash_jobs::orchestration::{LiveCreationStore, StoreDeps};
+        use opendash_services::orchestration::entries::{
             handle_issue_state_transition, TransitionRequest,
         };
         // The creator's BYOK key presence for the managed-LLM profile
@@ -2463,7 +2463,7 @@ impl ToolStore for PgToolStore {
             .column(assistant_user_llm_config::Column::ApiKeyEncrypted)
             .filter(assistant_user_llm_config::Column::UserId.eq(*actor_id))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&self.pool))
+            .one(&opendash_db::pool::sea_orm_connection(&self.pool))
             .await
             .map_err(orm_err)?;
         let has_key = key_row.flatten().is_some_and(|key| !key.is_empty());
@@ -2476,8 +2476,9 @@ impl ToolStore for PgToolStore {
             has_usable_llm_config: move |creator: Uuid| creator == actor && has_key,
             llm_profile: move |user: Option<Uuid>| {
                 let key = user == Some(actor) && has_key;
-                let profile = pidash_services::assistant::seams::pidash_agent_profile_for_user(key);
-                pidash_services::run_creation::LlmProfile {
+                let profile =
+                    opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+                opendash_services::run_creation::LlmProfile {
                     available: profile.available,
                     reason_code: profile.reason_code,
                 }
@@ -2485,10 +2486,10 @@ impl ToolStore for PgToolStore {
         };
         // One transaction for lock + save + drive (`issues.py:334-381`
         // runs all three under one `transaction.atomic()`): a mid-drive
-        // failure rolls the edit back. The `pidash_db` tx starts here
+        // failure rolls the edit back. The `opendash_db` tx starts here
         // so the save runs on `tx.inner()` and the drive stores take
         // the same tx by value (the `tools_exec` precedent).
-        let mut tx = pidash_db::tx::Transaction::begin(&self.pool).await?;
+        let mut tx = opendash_db::tx::Transaction::begin(&self.pool).await?;
         // `Issue.objects.select_for_update().get(pk)` (`issues.py:336`);
         // missing is `DoesNotExist` → internal. The lock is the single
         // `issues` row; the pre-save name/group (`from_state =
@@ -2497,7 +2498,7 @@ impl ToolStore for PgToolStore {
         // read fails at runtime, and a pre-lock read may be stale
         // under a concurrent edit.
         let locked = locked_issue_query(*issue_id)
-            .one(&pidash_db::orm_tx::TxConn::new(tx.inner()))
+            .one(&opendash_db::orm_tx::TxConn::new(tx.inner()))
             .await
             .map_err(orm_err)?;
         let Some(locked) = locked else {
@@ -2510,7 +2511,7 @@ impl ToolStore for PgToolStore {
                     .select_only()
                     .columns([states::Column::Name, states::Column::Group])
                     .into_tuple()
-                    .one(&pidash_db::orm_tx::TxConn::new(tx.inner()))
+                    .one(&opendash_db::orm_tx::TxConn::new(tx.inner()))
                     .await
                     .map_err(orm_err)?;
                 match row {
@@ -2524,7 +2525,7 @@ impl ToolStore for PgToolStore {
         // exactly the tool's columns (the write itself lives in
         // `domain::issues`, on this same fused transaction).
         issue_domain::update_tool_issue(
-            &pidash_db::orm_tx::TxConn::new(tx.inner()),
+            &opendash_db::orm_tx::TxConn::new(tx.inner()),
             &issue_domain::ToolIssueUpdate {
                 issue_id: *issue_id,
                 name: patch.name.as_deref(),
@@ -2545,7 +2546,7 @@ impl ToolStore for PgToolStore {
         // mirrors the in-memory `locked` row plus joined names).
         let row = issue_row_projection(unscoped_issue_select(*issue_id))
             .into_model::<IssueJoinedRow>()
-            .one(&pidash_db::orm_tx::TxConn::new(tx.inner()))
+            .one(&opendash_db::orm_tx::TxConn::new(tx.inner()))
             .await
             .map_err(orm_err)?;
         let mut row = row
@@ -2557,8 +2558,8 @@ impl ToolStore for PgToolStore {
         // transaction; a pod-only change clears a dedicated runner
         // (§13.1) via the same service.
         if patch.apply_runner {
-            pidash_services::domain::issue_assignment::apply_execution_target_in(
-                &pidash_db::orm_tx::TxConn::new(tx.inner()),
+            opendash_services::domain::issue_assignment::apply_execution_target_in(
+                &opendash_db::orm_tx::TxConn::new(tx.inner()),
                 *issue_id,
                 patch.new_runner_id,
                 *actor_id,
@@ -2566,8 +2567,8 @@ impl ToolStore for PgToolStore {
             .await
             .map_err(orm_err)?;
         } else if patch.pod_touched && row.assigned_runner_id.is_some() {
-            pidash_services::domain::issue_assignment::clear_dedicated_runner(
-                &pidash_db::orm_tx::TxConn::new(tx.inner()),
+            opendash_services::domain::issue_assignment::clear_dedicated_runner(
+                &opendash_db::orm_tx::TxConn::new(tx.inner()),
                 *issue_id,
                 "pod changed",
                 Some(*actor_id),
@@ -2580,7 +2581,7 @@ impl ToolStore for PgToolStore {
         if patch.apply_runner || (patch.pod_touched && row.assigned_runner_id.is_some()) {
             let fresh = issue_row_projection(unscoped_issue_select(*issue_id))
                 .into_model::<IssueJoinedRow>()
-                .one(&pidash_db::orm_tx::TxConn::new(tx.inner()))
+                .one(&opendash_db::orm_tx::TxConn::new(tx.inner()))
                 .await
                 .map_err(orm_err)?;
             row = fresh.map(issue_row_from_joined).unwrap_or(row);
@@ -2600,11 +2601,12 @@ impl ToolStore for PgToolStore {
             // locked.state`, `issues.py:339`), not the pre-lock read —
             // a concurrent edit may have moved the issue meanwhile. A
             // dangling state FK decodes name/group as `""`.
-            let from_view = from_id.map(|id| pidash_services::orchestration::creation::StateView {
-                id,
-                name: from_name.unwrap_or_default(),
-                group: from_group.unwrap_or_default(),
-            });
+            let from_view =
+                from_id.map(|id| opendash_services::orchestration::creation::StateView {
+                    id,
+                    name: from_name.unwrap_or_default(),
+                    group: from_group.unwrap_or_default(),
+                });
             // `jitter_secs: 0.0`: the L5 quirk-5 precedent (the v1
             // human-move drivers pass 0.0 as well). `moved_by_run:
             // None`: the tools are human-equivalent moves, so the
@@ -2641,7 +2643,7 @@ impl ToolStore for PgToolStore {
             let matcher =
                 crate::v1_work_items::handlers_actions::LiveMatcher::new(self.pool.clone());
             let triggered_by =
-                pidash_db::agent_runs::status::AgentRunTrigger::StateTransition.value();
+                opendash_db::agent_runs::status::AgentRunTrigger::StateTransition.value();
             self.probe_savepoint(&mut tx).await?;
             let mut probe_store = LiveCreationStore::new(tx, &self.pool, make_deps());
             // `resolve_pod_for_issue` reads issue + pods only (no
@@ -2650,7 +2652,7 @@ impl ToolStore for PgToolStore {
             // false: the drive re-resolves the pod itself, and only
             // consults the stub when it finds one (the appear-race) —
             // the re-run then derives the true decision.
-            let probed_pod = pidash_services::orchestration::creation::resolve_pod_for_issue(
+            let probed_pod = opendash_services::orchestration::creation::resolve_pod_for_issue(
                 &mut probe_store,
                 *issue_id,
             )
@@ -2659,7 +2661,7 @@ impl ToolStore for PgToolStore {
             let proceed = match probed_pod {
                 Some(pod_id) => {
                     let probe =
-                        pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+                        opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
                             &mut probe_store,
                             *issue_id,
                             Some(actor),
@@ -2692,7 +2694,7 @@ impl ToolStore for PgToolStore {
                 handle_issue_state_transition(&mut drive_store, &mut stub, &request).await;
             let (tx, _, mut dispatches, mut terminal_effects) = drive_store.into_parts();
             let outcome = outcome.map_err(|error| match error {
-                pidash_services::orchestration::entries::EntriesError::Store(store) => {
+                opendash_services::orchestration::entries::EntriesError::Store(store) => {
                     StoreError::Transition(store.to_string())
                 }
                 other => StoreError::Transition(other.to_string()),
@@ -2709,7 +2711,7 @@ impl ToolStore for PgToolStore {
                 // the probed id when the pod vanished mid-drive (as
                 // Python's single read would have seen it).
                 let mut bounce_store = LiveCreationStore::new(tx, &self.pool, make_deps());
-                let fresh_pod = pidash_services::orchestration::creation::resolve_pod_for_issue(
+                let fresh_pod = opendash_services::orchestration::creation::resolve_pod_for_issue(
                     &mut bounce_store,
                     *issue_id,
                 )
@@ -2717,7 +2719,7 @@ impl ToolStore for PgToolStore {
                 .map_err(|error| StoreError::Transition(error.to_string()))?;
                 if let Some(pod_id) = fresh_pod.or(probed_pod) {
                     let rerun =
-                        pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+                        opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
                             &mut bounce_store,
                             *issue_id,
                             Some(actor),
@@ -2770,7 +2772,7 @@ impl ToolStore for PgToolStore {
         if changed {
             let fresh = issue_row_projection(unscoped_issue_select(*issue_id))
                 .into_model::<IssueJoinedRow>()
-                .one(&pidash_db::orm_tx::TxConn::new(tx.inner()))
+                .one(&opendash_db::orm_tx::TxConn::new(tx.inner()))
                 .await
                 .map_err(orm_err)?;
             row = fresh
@@ -2808,7 +2810,7 @@ impl ToolStore for PgToolStore {
                 drain_finalized_run(&self.pool, *run_id).await;
             }
             for run_id in dispatches {
-                pidash_jobs::run_dispatch::dispatch_agent_run(&self.pool, run_id, *now)
+                opendash_jobs::run_dispatch::dispatch_agent_run(&self.pool, run_id, *now)
                     .await
                     .map_err(StoreError::from)?;
             }
@@ -2820,15 +2822,15 @@ impl ToolStore for PgToolStore {
     async fn drive_transition(
         &self,
         issue_id: &Uuid,
-        from_state: Option<pidash_services::orchestration::creation::StateView>,
-        to_state: pidash_services::orchestration::creation::StateView,
+        from_state: Option<opendash_services::orchestration::creation::StateView>,
+        to_state: opendash_services::orchestration::creation::StateView,
         actor_id: &Uuid,
         created_by: Option<Uuid>,
         now: &DateTime<Utc>,
         pod_once: bool,
     ) -> Result<TransitionOutcome, StoreError> {
-        use pidash_jobs::orchestration::{LiveCreationStore, StoreDeps};
-        use pidash_services::orchestration::entries::{
+        use opendash_jobs::orchestration::{LiveCreationStore, StoreDeps};
+        use opendash_services::orchestration::entries::{
             handle_issue_state_transition, TransitionRequest,
         };
         // The creator's BYOK key presence for the managed-LLM profile
@@ -2838,7 +2840,7 @@ impl ToolStore for PgToolStore {
             .column(assistant_user_llm_config::Column::ApiKeyEncrypted)
             .filter(assistant_user_llm_config::Column::UserId.eq(*actor_id))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&self.pool))
+            .one(&opendash_db::pool::sea_orm_connection(&self.pool))
             .await
             .map_err(orm_err)?;
         let has_key = key_row.flatten().is_some_and(|key| !key.is_empty());
@@ -2851,8 +2853,9 @@ impl ToolStore for PgToolStore {
             has_usable_llm_config: move |creator: Uuid| creator == actor && has_key,
             llm_profile: move |user: Option<Uuid>| {
                 let key = user == Some(actor) && has_key;
-                let profile = pidash_services::assistant::seams::pidash_agent_profile_for_user(key);
-                pidash_services::run_creation::LlmProfile {
+                let profile =
+                    opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+                opendash_services::run_creation::LlmProfile {
                     available: profile.available,
                     reason_code: profile.reason_code,
                 }
@@ -2880,7 +2883,7 @@ impl ToolStore for PgToolStore {
         // The `update_issue` path fuses its drive into the save
         // transaction instead (see `update_issue_row`,
         // PIDASHCONV-1124).
-        let tx = pidash_db::tx::Transaction::begin(&self.pool).await?;
+        let tx = opendash_db::tx::Transaction::begin(&self.pool).await?;
         let mut store = LiveCreationStore::new(tx, &self.pool, make_deps());
         let mut preflight = TurnPreflight {
             pool: self.pool.clone(),
@@ -2891,7 +2894,7 @@ impl ToolStore for PgToolStore {
         let outcome = handle_issue_state_transition(&mut store, &mut preflight, &request).await;
         let (tx, pool, dispatches, terminal_effects) = store.into_parts();
         let outcome = outcome.map_err(|error| match error {
-            pidash_services::orchestration::entries::EntriesError::Store(store) => {
+            opendash_services::orchestration::entries::EntriesError::Store(store) => {
                 StoreError::Transition(store.to_string())
             }
             other => StoreError::Transition(other.to_string()),
@@ -2916,7 +2919,7 @@ impl ToolStore for PgToolStore {
         // `on_commit`, outside the signal `try`, so its tool fails
         // there too (the save stands either way).
         for run_id in dispatches {
-            pidash_jobs::run_dispatch::dispatch_agent_run(pool, run_id, *now)
+            opendash_jobs::run_dispatch::dispatch_agent_run(pool, run_id, *now)
                 .await
                 .map_err(StoreError::from)?;
         }
@@ -2929,12 +2932,12 @@ impl ToolStore for PgToolStore {
     async fn drive_create_transition(
         &self,
         issue_id: &Uuid,
-        to_state: pidash_services::orchestration::creation::StateView,
+        to_state: opendash_services::orchestration::creation::StateView,
         actor_id: &Uuid,
         now: &DateTime<Utc>,
     ) -> Result<Option<TransitionOutcome>, StoreError> {
-        use pidash_jobs::orchestration::{LiveCreationStore, StoreDeps};
-        use pidash_services::orchestration::entries::{
+        use opendash_jobs::orchestration::{LiveCreationStore, StoreDeps};
+        use opendash_services::orchestration::entries::{
             fire_state_transition, FireOutcome, FireRequest,
         };
         // The creator's BYOK key presence for the managed-LLM profile
@@ -2944,7 +2947,7 @@ impl ToolStore for PgToolStore {
             .column(assistant_user_llm_config::Column::ApiKeyEncrypted)
             .filter(assistant_user_llm_config::Column::UserId.eq(*actor_id))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&self.pool))
+            .one(&opendash_db::pool::sea_orm_connection(&self.pool))
             .await
             .map_err(orm_err)?;
         let has_key = key_row.flatten().is_some_and(|key| !key.is_empty());
@@ -2957,8 +2960,9 @@ impl ToolStore for PgToolStore {
             has_usable_llm_config: move |creator: Uuid| creator == actor && has_key,
             llm_profile: move |user: Option<Uuid>| {
                 let key = user == Some(actor) && has_key;
-                let profile = pidash_services::assistant::seams::pidash_agent_profile_for_user(key);
-                pidash_services::run_creation::LlmProfile {
+                let profile =
+                    opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+                opendash_services::run_creation::LlmProfile {
                     available: profile.available,
                     reason_code: profile.reason_code,
                 }
@@ -2999,8 +3003,9 @@ impl ToolStore for PgToolStore {
         // re-run the services preflight after the drive, so the real
         // bounce lands post-reconcile, exactly as in Python.
         let matcher = crate::v1_work_items::handlers_actions::LiveMatcher::new(self.pool.clone());
-        let triggered_by = pidash_db::agent_runs::status::AgentRunTrigger::StateTransition.value();
-        let mut tx = pidash_db::tx::Transaction::begin(&self.pool).await?;
+        let triggered_by =
+            opendash_db::agent_runs::status::AgentRunTrigger::StateTransition.value();
+        let mut tx = opendash_db::tx::Transaction::begin(&self.pool).await?;
         self.probe_savepoint(&mut tx).await?;
         let mut probe_store = LiveCreationStore::new(tx, &self.pool, make_deps());
         // `resolve_pod_for_issue` reads issue + pods only (no
@@ -3009,7 +3014,7 @@ impl ToolStore for PgToolStore {
         // false: the drive re-resolves the pod itself, and only
         // consults the stub when it finds one (the appear-race) —
         // the re-run then derives the true decision.
-        let probed_pod = pidash_services::orchestration::creation::resolve_pod_for_issue(
+        let probed_pod = opendash_services::orchestration::creation::resolve_pod_for_issue(
             &mut probe_store,
             *issue_id,
         )
@@ -3018,7 +3023,7 @@ impl ToolStore for PgToolStore {
         let proceed = match probed_pod {
             Some(pod_id) => {
                 let probe =
-                    pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+                    opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
                         &mut probe_store,
                         *issue_id,
                         Some(actor),
@@ -3053,7 +3058,7 @@ impl ToolStore for PgToolStore {
         // `try` wraps the handler call alone, `signals.py:89-98`); a
         // handler failure arrives as `Failed` and is swallowed below.
         let outcome = outcome.map_err(|error| match error {
-            pidash_services::orchestration::entries::EntriesError::Store(store) => {
+            opendash_services::orchestration::entries::EntriesError::Store(store) => {
                 StoreError::Transition(store.to_string())
             }
             other => StoreError::Transition(other.to_string()),
@@ -3070,7 +3075,7 @@ impl ToolStore for PgToolStore {
             // the probed id when the pod vanished mid-drive (as
             // Python's single read would have seen it).
             let mut bounce_store = LiveCreationStore::new(tx, &self.pool, make_deps());
-            let fresh_pod = pidash_services::orchestration::creation::resolve_pod_for_issue(
+            let fresh_pod = opendash_services::orchestration::creation::resolve_pod_for_issue(
                 &mut bounce_store,
                 *issue_id,
             )
@@ -3078,7 +3083,7 @@ impl ToolStore for PgToolStore {
             .map_err(|error| StoreError::Transition(error.to_string()))?;
             if let Some(pod_id) = fresh_pod.or(probed_pod) {
                 let rerun =
-                    pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+                    opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
                         &mut bounce_store,
                         *issue_id,
                         Some(actor),
@@ -3146,7 +3151,7 @@ impl ToolStore for PgToolStore {
                 // from `on_commit`, outside the signal `try`, so its
                 // tool fails there too (the save stands either way).
                 for run_id in dispatches {
-                    pidash_jobs::run_dispatch::dispatch_agent_run(pool, run_id, *now)
+                    opendash_jobs::run_dispatch::dispatch_agent_run(pool, run_id, *now)
                         .await
                         .map_err(StoreError::from)?;
                 }
@@ -3173,7 +3178,7 @@ impl ToolStore for PgToolStore {
         let stripped = if input.html.is_empty() {
             String::new()
         } else {
-            pidash_db::app_pages::strip::ml_strip_tags(&input.html)
+            opendash_db::app_pages::strip::ml_strip_tags(&input.html)
         };
         let desc_stripped: Option<String> = if input.html.is_empty() {
             None
@@ -3195,7 +3200,7 @@ impl ToolStore for PgToolStore {
         // The tool names the issue and project explicitly; the handle
         // proves they belong together (NEWPIDASH-459) before the write.
         let scope = ScopedIssue::resolve(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             input.issue_id,
             input.project_id,
         )
@@ -3203,7 +3208,7 @@ impl ToolStore for PgToolStore {
         .map_err(|error| match error {
             ScopeError::NotFound => StoreError::Missing { model: "Issue" },
             ScopeError::Db(error) => {
-                StoreError::Db(pidash_db::orm_tx::into_sqlx(error).to_string())
+                StoreError::Db(opendash_db::orm_tx::into_sqlx(error).to_string())
             }
         })?;
         let rows = comment_domain::CommentRows {
@@ -3234,11 +3239,12 @@ impl ToolStore for PgToolStore {
             edited_at: None,
         };
         let mut tx = self.pool.begin().await?;
-        comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows).await?;
-        comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
+        comment_domain::insert_comment_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows)
+            .await?;
+        comment_domain::insert_description_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows)
             .await?;
         comment_domain::link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             rows.id,
             rows.description_id,
         )
@@ -3254,7 +3260,7 @@ impl ToolStore for PgToolStore {
         links: &[Value],
         now: &DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        use pidash_db::assistant::event_queries as events;
+        use opendash_db::assistant::event_queries as events;
         // The open turn, if any (`filter(pk).first()` — None is fine).
         // The payload below still renders `str(deps.turn_id)`
         // unconditionally (`_results.py:107`).
@@ -3263,7 +3269,7 @@ impl ToolStore for PgToolStore {
             .column(assistant_turn::Column::Id)
             .filter(assistant_turn::Column::Id.eq(deps.turn_id))
             .into_tuple()
-            .one(&pidash_db::pool::sea_orm_connection(&self.pool))
+            .one(&opendash_db::pool::sea_orm_connection(&self.pool))
             .await
             .map_err(orm_err)?;
         // Message row (`events.create_message`): own transaction, thread
@@ -3284,7 +3290,7 @@ impl ToolStore for PgToolStore {
                 .select_only()
                 .column(assistant_thread::Column::Id)
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?;
             if locked.is_none() {
@@ -3297,18 +3303,18 @@ impl ToolStore for PgToolStore {
                 .column_as(assistant_message::Column::Seq.max(), "m")
                 .filter(assistant_message::Column::ThreadId.eq(deps.thread_id))
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?;
             message_seq = max.flatten().unwrap_or(0) + 1;
-            pidash_services::domain::assistant::create_message_row(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
-                &pidash_services::domain::assistant::NewMessage {
+            opendash_services::domain::assistant::create_message_row(
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_services::domain::assistant::NewMessage {
                     id: message_id,
                     thread_id: deps.thread_id,
                     turn_id: turn,
                     seq: message_seq,
-                    kind: pidash_services::assistant::tools_results::TOOL_RESULT_KIND,
+                    kind: opendash_services::assistant::tools_results::TOOL_RESULT_KIND,
                     display_content: summary,
                     payload: &message_payload,
                     status: "completed",
@@ -3345,7 +3351,7 @@ impl ToolStore for PgToolStore {
                 .select_only()
                 .column(assistant_thread::Column::Id)
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?;
             if locked.is_none() {
@@ -3358,17 +3364,17 @@ impl ToolStore for PgToolStore {
                 .column_as(assistant_event::Column::Seq.max(), "m")
                 .filter(assistant_event::Column::ThreadId.eq(deps.thread_id))
                 .into_tuple()
-                .one(&pidash_db::orm_tx::TxConn::new(&mut tx))
+                .one(&opendash_db::orm_tx::TxConn::new(&mut tx))
                 .await
                 .map_err(orm_err)?;
             event_seq = max.flatten().unwrap_or(0) + 1;
-            pidash_services::domain::assistant::append_event(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
-                &pidash_services::domain::assistant::NewEvent {
+            opendash_services::domain::assistant::append_event(
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_services::domain::assistant::NewEvent {
                     thread_id: deps.thread_id,
                     turn_id: turn,
                     seq: event_seq,
-                    kind: pidash_services::assistant::tools_results::TOOL_RESULT_KIND,
+                    kind: opendash_services::assistant::tools_results::TOOL_RESULT_KIND,
                     message_id: Some(message_id),
                     payload: &event_payload,
                     created_at: *now,
@@ -3388,20 +3394,20 @@ impl ToolStore for PgToolStore {
                 .filter(assistant_event::Column::ThreadId.eq(deps.thread_id))
                 .filter(assistant_event::Column::Seq.eq(event_seq))
                 .into_tuple()
-                .one(&pidash_db::pool::sea_orm_connection(&self.pool))
+                .one(&opendash_db::pool::sea_orm_connection(&self.pool))
                 .await
                 .map_err(orm_err)?;
             if let Some(event_id) = event_id {
                 let thread_id = deps.thread_id.to_string();
                 let message_id = message_id.to_string();
                 let payload_json =
-                    pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&event_payload);
+                    opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&event_payload);
                 let frame = events::serialize_event_json(&events::EventParts {
                     id: event_id,
                     thread_id: &thread_id,
                     message_id: Some(&message_id),
                     seq: event_seq,
-                    kind: pidash_services::assistant::tools_results::TOOL_RESULT_KIND,
+                    kind: opendash_services::assistant::tools_results::TOOL_RESULT_KIND,
                     payload_json: &payload_json,
                     created_at: &created_at,
                 });
@@ -3426,7 +3432,7 @@ impl ToolStore for PgToolStore {
         namespace: &str,
         repo: &str,
     ) -> Result<Option<Value>, StoreError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let config: Option<Value> = Self::binding_config_query(deps, provider, namespace, repo)
             .select_only()
             .column(git_provider_accounts::Column::CredentialConfig)
@@ -3438,15 +3444,17 @@ impl ToolStore for PgToolStore {
     }
 
     fn decrypt_token(&self, stored: Option<&str>) -> Option<String> {
-        use pidash_services::assistant::tools_github::maybe_decrypt;
+        use opendash_services::assistant::tools_github::maybe_decrypt;
         // `github._maybe_decrypt` over the real `decrypt_data` (which
         // catches everything and answers `""`, so the `None`-outcome
         // arm is unreachable — `Some` always).
         match stored {
             None => None,
             Some(token) => {
-                let outcome =
-                    pidash_services::license::encryption::decrypt_data(&self.keyring, Some(token));
+                let outcome = opendash_services::license::encryption::decrypt_data(
+                    &self.keyring,
+                    Some(token),
+                );
                 maybe_decrypt(Some(token), Some(&outcome))
             }
         }
@@ -3489,7 +3497,7 @@ struct FixedPreflight {
     consulted: bool,
 }
 
-impl pidash_services::orchestration::entries::PreflightSeam for FixedPreflight {
+impl opendash_services::orchestration::entries::PreflightSeam for FixedPreflight {
     async fn preflight_eligibility_or_bounce(
         &mut self,
         _issue_id: Uuid,
@@ -3497,7 +3505,7 @@ impl pidash_services::orchestration::entries::PreflightSeam for FixedPreflight {
         _pod_id: Uuid,
         _triggered_by: &str,
         _preserve_state: bool,
-    ) -> Result<bool, pidash_services::orchestration::creation::CreationError> {
+    ) -> Result<bool, opendash_services::orchestration::creation::CreationError> {
         self.consulted = true;
         Ok(self.proceed)
     }
@@ -3507,7 +3515,7 @@ impl pidash_services::orchestration::entries::PreflightSeam for FixedPreflight {
         _issue_id: Uuid,
         _creator_id: Uuid,
         _pod_id: Uuid,
-    ) -> Result<Option<String>, pidash_services::orchestration::creation::CreationError> {
+    ) -> Result<Option<String>, opendash_services::orchestration::creation::CreationError> {
         Ok(None)
     }
 }
@@ -3523,15 +3531,15 @@ impl pidash_services::orchestration::entries::PreflightSeam for FixedPreflight {
 /// drive, so the `None` arm is defensive.
 struct TurnPreflight<H, P> {
     pool: PgPool,
-    deps: Option<pidash_jobs::orchestration::StoreDeps<H, P>>,
+    deps: Option<opendash_jobs::orchestration::StoreDeps<H, P>>,
     matcher: crate::v1_work_items::handlers_actions::LiveMatcher,
     now: DateTime<Utc>,
 }
 
-impl<H, P> pidash_services::orchestration::entries::PreflightSeam for TurnPreflight<H, P>
+impl<H, P> opendash_services::orchestration::entries::PreflightSeam for TurnPreflight<H, P>
 where
     H: Fn(Uuid) -> bool + Clone + Send + Sync,
-    P: Fn(Option<Uuid>) -> pidash_services::run_creation::LlmProfile + Clone + Send + Sync,
+    P: Fn(Option<Uuid>) -> opendash_services::run_creation::LlmProfile + Clone + Send + Sync,
 {
     async fn preflight_eligibility_or_bounce(
         &mut self,
@@ -3540,14 +3548,14 @@ where
         pod_id: Uuid,
         triggered_by: &str,
         preserve_state: bool,
-    ) -> Result<bool, pidash_services::orchestration::creation::CreationError> {
-        use pidash_services::orchestration::creation::CreationError;
+    ) -> Result<bool, opendash_services::orchestration::creation::CreationError> {
+        use opendash_services::orchestration::creation::CreationError;
         let Some(deps) = self.deps.take() else {
             return Err(CreationError::Db(
                 "turn preflight deps already consumed".to_owned(),
             ));
         };
-        let out = pidash_jobs::orchestration::preflight_eligibility_or_bounce(
+        let out = opendash_jobs::orchestration::preflight_eligibility_or_bounce(
             &self.pool,
             deps,
             &self.matcher,
@@ -3576,7 +3584,7 @@ where
         issue_id: Uuid,
         creator_id: Uuid,
         pod_id: Uuid,
-    ) -> Result<Option<String>, pidash_services::orchestration::creation::CreationError> {
+    ) -> Result<Option<String>, opendash_services::orchestration::creation::CreationError> {
         pod_once_preflight_impl(&self.pool, &self.matcher, issue_id, creator_id, pod_id).await
     }
 }
@@ -3586,23 +3594,23 @@ where
 /// tool execution seams. Shared by the turn and tool engines so the
 /// two preflight wrappers cannot drift.
 pub(crate) async fn pod_once_preflight_impl<
-    M: pidash_services::orchestration::dispatch::PodRunnerMatcher,
+    M: opendash_services::orchestration::dispatch::PodRunnerMatcher,
 >(
     pool: &PgPool,
     matcher: &M,
     issue_id: Uuid,
     creator_id: Uuid,
     pod_id: Uuid,
-) -> Result<Option<String>, pidash_services::orchestration::creation::CreationError> {
-    use pidash_services::orchestration::creation::CreationError;
+) -> Result<Option<String>, opendash_services::orchestration::creation::CreationError> {
+    use opendash_services::orchestration::creation::CreationError;
     use sea_orm::EntityTrait;
-    let conn = pidash_db::pool::sea_orm_connection(pool);
-    let issue = pidash_db::entity::issues::Entity::find_by_id(issue_id)
+    let conn = opendash_db::pool::sea_orm_connection(pool);
+    let issue = opendash_db::entity::issues::Entity::find_by_id(issue_id)
         .one(&conn)
         .await
         .map_err(|error| CreationError::Db(error.to_string()))?
         .ok_or_else(|| CreationError::Db("issue not found".to_owned()))?;
-    if let Some(code) = pidash_services::domain::issue_assignment::pod_once_auth_code(
+    if let Some(code) = opendash_services::domain::issue_assignment::pod_once_auth_code(
         &conn,
         &issue,
         Some(creator_id),
@@ -3631,12 +3639,12 @@ pub(crate) async fn pod_once_preflight_impl<
 /// the hooks idempotently (PIDASHCONV-859); the reconciler closes any
 /// remaining window. Never fails the drive (PIDASHCONV-1571).
 async fn drain_finalized_run(pool: &PgPool, run_id: Uuid) {
-    use pidash_services::runner_runs::LifecycleEffect;
-    for effect in pidash_services::runner_runs::finalization::plan_publish_effects(run_id) {
+    use opendash_services::runner_runs::LifecycleEffect;
+    for effect in opendash_services::runner_runs::finalization::plan_publish_effects(run_id) {
         match effect {
             LifecycleEffect::PublishTerminalEffects { run_id } => {
-                let job = pidash_jobs::runner_runs::sweeps_chat::terminal_effects_job(&run_id);
-                if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+                let job = opendash_jobs::runner_runs::sweeps_chat::terminal_effects_job(&run_id);
+                if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
                     tracing::error!(%error, "failed to publish terminal effects for run {run_id}");
                 }
             }
@@ -3668,7 +3676,7 @@ fn message_envelope(
     envelope.insert("id".to_owned(), Value::String(message_id.to_string()));
     envelope.insert(
         "role".to_owned(),
-        Value::String(pidash_services::assistant::tools_results::TOOL_RESULT_KIND.to_owned()),
+        Value::String(opendash_services::assistant::tools_results::TOOL_RESULT_KIND.to_owned()),
     );
     envelope.insert("content".to_owned(), Value::String(summary.to_owned()));
     envelope.insert("status".to_owned(), Value::String("completed".to_owned()));
@@ -3697,13 +3705,13 @@ async fn enqueue_best_effort(
     args: Vec<Value>,
     kwargs: serde_json::Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, args, kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; op stands");
     }
 }
@@ -3797,8 +3805,8 @@ mod tests {
         pool
     }
 
-    fn live_managed_settings() -> pidash_db::config::PidashAgentSettings {
-        pidash_db::config::PidashAgentSettings {
+    fn live_managed_settings() -> opendash_db::config::PidashAgentSettings {
+        opendash_db::config::PidashAgentSettings {
             enabled: false,
             queued_max_age_secs: 43200,
             graceful_stop_secs: 30,
@@ -4024,7 +4032,7 @@ mod tests {
             state_id: Some(graph.in_progress),
             ..Default::default()
         };
-        let to = pidash_services::orchestration::creation::StateView {
+        let to = opendash_services::orchestration::creation::StateView {
             id: graph.in_progress,
             name: "In Progress".to_owned(),
             group: "started".to_owned(),
@@ -4164,7 +4172,7 @@ mod tests {
         // The shared E-code validation accepts the seeded runner.
         store
             .validate_execution_target_write(
-                &pidash_services::domain::issue_assignment::ExecutionTargetWrite {
+                &opendash_services::domain::issue_assignment::ExecutionTargetWrite {
                     project_id: Some(graph.project),
                     issue_id: Some(graph.issue),
                     pod_id: None,

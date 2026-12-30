@@ -864,15 +864,15 @@ mod tests {
     fn future_bindings_sql_matches_f36_08() {
         // Table names cannot drift from the D-10 models port.
         assert_eq!(
-            pidash_db::tasks_ticker::models::scheduler_binding::TABLE,
+            opendash_db::tasks_ticker::models::scheduler_binding::TABLE,
             "scheduler_bindings"
         );
         assert_eq!(
-            pidash_db::tasks_ticker::models::scheduler::TABLE,
+            opendash_db::tasks_ticker::models::scheduler::TABLE,
             "schedulers"
         );
         assert_eq!(
-            pidash_db::tasks_ticker::models::scheduler_binding::ORDERING,
+            opendash_db::tasks_ticker::models::scheduler_binding::ORDERING,
             "-created_at"
         );
 
@@ -914,7 +914,7 @@ mod tests {
     // and the ported-quirk negatives (quirk 1).
     #[test]
     fn past_runs_sql_matches_f36_08() {
-        assert_eq!(pidash_db::agent_runs::agent_run::TABLE, "agent_run");
+        assert_eq!(opendash_db::agent_runs::agent_run::TABLE, "agent_run");
 
         let sql = past_runs_sql();
         for fragment in [

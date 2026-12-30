@@ -1,7 +1,7 @@
 //! Pull-request operation: attach a GitHub PR link to an issue (PDASHOSS01-355: generic git_code_review_links).
 //!
 //! The serializer step of the v1 PR-link create endpoint, moved from
-//! `pidash_api::v1_work_items::handlers_pr_links` (OVL-14,
+//! `opendash_api::v1_work_items::handlers_pr_links` (OVL-14,
 //! PIDASHCONV-1649): `GithubPullRequestLinkSerializer`
 //! (`github_pr.py:53-95`).
 
@@ -61,12 +61,14 @@ pub fn render_pr_row(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<Value, Erro
     use sqlx::Row as _;
     let dt = |key: &str| -> Result<String, Error> {
         row.try_get::<chrono::DateTime<chrono::Utc>, _>(key)
-            .map(|stamp| pidash_compat::datetime::render_datetime_in(&stamp, tz))
+            .map(|stamp| opendash_compat::datetime::render_datetime_in(&stamp, tz))
             .map_err(|error| db_error(error, "pr row datetime"))
     };
     let dt_opt = |key: &str| -> Result<Option<String>, Error> {
         row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>(key)
-            .map(|stamp| stamp.map(|stamp| pidash_compat::datetime::render_datetime_in(&stamp, tz)))
+            .map(|stamp| {
+                stamp.map(|stamp| opendash_compat::datetime::render_datetime_in(&stamp, tz))
+            })
             .map_err(|error| db_error(error, "pr row datetime"))
     };
     let id: Uuid = row
@@ -257,7 +259,7 @@ pub struct PullRequestWrite<'a> {
     pub body: &'a Map<String, Value>,
     /// The installation-token cache handle, if configured (`None`
     /// mints through, like the view).
-    pub redis: Option<pidash_db::redis::RedisHandle>,
+    pub redis: Option<opendash_db::redis::RedisHandle>,
     /// The instance secret (the config-decrypt + PAT keyring source).
     pub secret: String,
 }

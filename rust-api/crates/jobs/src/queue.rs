@@ -5,7 +5,7 @@
 //! This is the Rust counterpart of the Celery broker during coexistence:
 //! request handlers enqueue rows inside their own database transaction
 //! (Django's `transaction.on_commit(task.delay(...))` becomes
-//! [`enqueue_in`] on the F-04 [`Transaction`][pidash_db::tx::Transaction],
+//! [`enqueue_in`] on the F-04 [`Transaction`][opendash_db::tx::Transaction],
 //! so a rolled-back request never emits a phantom job), and the worker
 //! loop in [`crate::worker`] claims rows with `SELECT ... FOR UPDATE
 //! SKIP LOCKED` — the Postgres equivalent of a broker prefetch, race-safe
@@ -28,7 +28,7 @@
 //!
 //! Everything but the DDL and the notify-carrying enqueue goes through
 //! sea-query builders (`DbBackend::Postgres.build` over
-//! [`pidash_db::sea_orm_connection`], or `orm_tx::TxConn` inside the
+//! [`opendash_db::sea_orm_connection`], or `orm_tx::TxConn` inside the
 //! claim transaction); rows decode by column name. The exempt
 //! statements are pinned by unit tests against rendered SQL; the
 //! builder tests pin the same shapes.
@@ -47,8 +47,8 @@ use serde_json::{Map, Value};
 use sqlx::{FromRow, PgPool};
 
 use crate::json_compact;
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::tx::Transaction;
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::tx::Transaction;
 
 /// Table holding queued, running and failed jobs.
 pub const QUEUE_TABLE: &str = "rust_job_queue";
@@ -406,7 +406,7 @@ fn ack_delete(id: i64) -> DeleteStatement {
 
 /// Acknowledge a finished job: the row is deleted (no result backend).
 pub async fn ack(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     db.execute(DbBackend::Postgres.build(&ack_delete(id)))
         .await
         .map_err(into_sqlx)?;
@@ -453,7 +453,7 @@ pub async fn retry(
     visible_at: DateTime<Utc>,
     last_error: &str,
 ) -> Result<(), sqlx::Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     db.execute(DbBackend::Postgres.build(&retry_update(id, visible_at, last_error)))
         .await
         .map_err(into_sqlx)?;
@@ -486,7 +486,7 @@ fn fail_update(id: i64, last_error: &str) -> UpdateStatement {
 /// Park a job as failed after its retries are exhausted. The row stays
 /// for diagnosis until [`purge_failed`] removes it.
 pub async fn fail(pool: &PgPool, id: i64, last_error: &str) -> Result<(), sqlx::Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     db.execute(DbBackend::Postgres.build(&fail_update(id, last_error)))
         .await
         .map_err(into_sqlx)?;
@@ -579,7 +579,7 @@ fn reclaim_update(cutoff: DateTime<Utc>) -> UpdateStatement {
 /// [`fail`]. Single statement, so concurrent workers reclaiming at once
 /// are safe (the loser matches nothing). Returns the rows moved.
 pub async fn reclaim_stale_running(pool: &PgPool, lease_secs: f64) -> Result<u64, sqlx::Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let cutoff = lease_cutoff(lease_secs, Utc::now())?;
     let moved = db
         .execute(DbBackend::Postgres.build(&reclaim_update(cutoff)))
@@ -603,7 +603,7 @@ fn purge_delete(cutoff: DateTime<Utc>) -> DeleteStatement {
 
 /// Delete failures older than `retention_secs`.
 pub async fn purge_failed(pool: &PgPool, retention_secs: f64) -> Result<u64, sqlx::Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let cutoff = lease_cutoff(retention_secs, Utc::now())?;
     let removed = db
         .execute(DbBackend::Postgres.build(&purge_delete(cutoff)))
@@ -855,7 +855,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect scratch database");
-        ensure_schema(&pidash_db::sea_orm_connection(&pool))
+        ensure_schema(&opendash_db::sea_orm_connection(&pool))
             .await
             .expect("ensure queue schema");
         let tag = uuid::Uuid::new_v4();
@@ -1024,7 +1024,7 @@ mod tests {
                 let barrier = barrier.clone();
                 tasks.push(tokio::spawn(async move {
                     barrier.wait().await;
-                    ensure_schema(&pidash_db::sea_orm_connection(&pool)).await
+                    ensure_schema(&opendash_db::sea_orm_connection(&pool)).await
                 }));
             }
             let mut failures = Vec::new();

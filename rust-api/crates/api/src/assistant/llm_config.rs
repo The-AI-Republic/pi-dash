@@ -11,23 +11,23 @@
 //! * `AssistantGenerateTitleEndpoint` (`:115-157`) — POST on
 //!   `workspaces/<slug>/ai-assistant/generate-title/`, wired to the
 //!   ported title pipeline
-//!   ([`pidash_services::assistant::title`], `runtime/title.py:1-147`).
+//!   ([`opendash_services::assistant::title`], `runtime/title.py:1-147`).
 //!
 //! Fixture ids: F-A6-01 (config shapes), F-A6-04 (key encrypt on save),
 //! F-A6-05 (base_url SSRF check on save), F-A6-07 (test/title throttles),
 //! F-A6-08 (title path).
 //!
 //! Layering: field validation reuses
-//! [`pidash_types::assistant::serializers`], the title path (provider
+//! [`opendash_types::assistant::serializers`], the title path (provider
 //! gates, decrypt, provider HTTP) runs through the state-carried
-//! [`pidash_services::extensions::AssistantModelSeam`] (CE:
+//! [`opendash_services::extensions::AssistantModelSeam`] (CE:
 //! [`super::model_seam::CeAssistantSeam`], which reuses
-//! [`pidash_services::assistant::llm::resolve_byok_model`] and the
-//! [`pidash_services::assistant::title`] request/response pipeline), and
+//! [`opendash_services::assistant::llm::resolve_byok_model`] and the
+//! [`opendash_services::assistant::title`] request/response pipeline), and
 //! the member gate reuses [`super::perm::require_member`]. The
 //! config-row service lives in
-//! [`pidash_services::assistant::config`] and the probe in
-//! [`pidash_services::assistant::probe`] (OVL-07); this module owns the
+//! [`opendash_services::assistant::config`] and the probe in
+//! [`opendash_services::assistant::probe`] (OVL-07); this module owns the
 //! HTTP shell (routes, session auth, PUT validation) and the DRF error
 //! rendering (the `pydantic-ai`/`openai`/`anthropic` SDK clients stay in
 //! Python; the wire behavior is what is ported).
@@ -55,14 +55,14 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::Value;
 
-use pidash_db::assistant::models::{has_secret, user_llm_config};
-use pidash_services::assistant::config::{
+use opendash_db::assistant::models::{has_secret, user_llm_config};
+use opendash_services::assistant::config::{
     self, ConfigDeps, ConfigError, LlmConfigRow, ValidatedPut,
 };
-use pidash_services::assistant::probe::{self, ProbeOutcome};
-use pidash_services::assistant::ssrf::SystemResolver;
-use pidash_services::extensions::{ByokTitleInputs, TitleError, TitleRequest};
-use pidash_types::assistant::serializers;
+use opendash_services::assistant::probe::{self, ProbeOutcome};
+use opendash_services::assistant::ssrf::SystemResolver;
+use opendash_services::extensions::{ByokTitleInputs, TitleError, TitleRequest};
+use opendash_types::assistant::serializers;
 
 use super::common::{
     actor, base_url_blocked, body_get, crypto_config, decrypt_api_key, isoformat, ok_false,
@@ -136,7 +136,7 @@ fn owned_title(
 // ---------------------------------------------------------------------------
 // config rows (`UserLLMConfig.objects.filter(user=...)`, `models.py:238-262`)
 // ---------------------------------------------------------------------------
-// The row service lives in [`pidash_services::assistant::config`]
+// The row service lives in [`opendash_services::assistant::config`]
 // (OVL-07 moved `fetch_row`/`save_row` there as `get_config` /
 // `put_config` / `delete_config`); this module keeps the HTTP shell
 // plus the response rendering below.
@@ -174,7 +174,7 @@ fn serialize_row(row: Option<&LlmConfigRow>) -> Value {
 ///
 /// Public for the cloud overlay's config twin (OVL-07), which copied
 /// this function line for line. It moves to
-/// [`pidash_services::assistant::config`] once OVL-04's compat crate
+/// [`opendash_services::assistant::config`] once OVL-04's compat crate
 /// lands — its field mechanics (`run_char_field`, `validate_choice`)
 /// are OVL-04's named unit, and this crate cannot move them without
 /// forking that unit's rebase.
@@ -390,7 +390,7 @@ async fn delete_config(
 // connection test (`UserLLMConfigTestEndpoint`, `llm_config.py:85-108`)
 // ---------------------------------------------------------------------------
 
-// The probe lives in [`pidash_services::assistant::probe`] (OVL-07
+// The probe lives in [`opendash_services::assistant::probe`] (OVL-07
 // moved `classify_probe` / `probe_provider` there verbatim).
 
 /// `POST users/me/ai-assistant/config/test/` (`llm_config.py:88-108`).
@@ -436,8 +436,8 @@ async fn post_test(
         ProbeOutcome::Classified(code, detail) => ok_false_detail(code, detail),
         ProbeOutcome::Ok => {
             let now = chrono::Utc::now();
-            if let Err(failure) = pidash_services::domain::assistant::stamp_llm_config_verified(
-                &pidash_db::pool::sea_orm_connection(&pool),
+            if let Err(failure) = opendash_services::domain::assistant::stamp_llm_config_verified(
+                &opendash_db::pool::sea_orm_connection(&pool),
                 actor.id,
                 now,
             )
@@ -685,7 +685,7 @@ mod live_tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use pidash_services::extensions::{AssistantModelSeam, SeamFuture};
+    use opendash_services::extensions::{AssistantModelSeam, SeamFuture};
 
     /// Spy seam: records the title request, answers a canned title.
     #[derive(Debug, Default)]
@@ -705,11 +705,11 @@ mod live_tests {
 
     async fn live_state(seam: Option<Arc<dyn AssistantModelSeam>>) -> Option<(AppState, String)> {
         let url = std::env::var("DATABASE_URL").ok()?;
-        let cfg = pidash_db::config::DbConfig::new(url, 5).expect("db config");
-        let pools = pidash_db::Pools::connect(&cfg, None)
+        let cfg = opendash_db::config::DbConfig::new(url, 5).expect("db config");
+        let pools = opendash_db::Pools::connect(&cfg, None)
             .await
             .expect("connect pools");
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         let mut state = AppState::with_settings("test", settings).with_pools(pools);
         if let Some(seam) = seam {
             state = state.with_assistant_seam(seam);
@@ -804,7 +804,7 @@ mod live_tests {
         use sha2::{Digest, Sha256};
         let key = Sha256::digest(
             [
-                pidash_compat::http::SESSION_AUTH_HASH_SALT.as_bytes(),
+                opendash_compat::http::SESSION_AUTH_HASH_SALT.as_bytes(),
                 secret_key.as_bytes(),
             ]
             .concat(),

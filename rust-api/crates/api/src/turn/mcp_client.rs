@@ -6,7 +6,7 @@
 //! fallback, the fail-open [`ResilientSession`] policy, tool-name prefixing,
 //! and per-call timeouts. The pure decision surface (timeout/cap values,
 //! prefix assignment, skip planning, [`ResilientState`]) already lives in
-//! `pidash_services::assistant::mcp` and is reused, not reimplemented.
+//! `opendash_services::assistant::mcp` and is reused, not reimplemented.
 //!
 //! Wire contract (see `fixtures/assistant/mcp-transport/*.json`, captured
 //! from the real `build_toolset`/`ResilientToolset` path on
@@ -56,8 +56,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use pidash_services::assistant::crypto::CryptoError;
-use pidash_services::assistant::mcp::{DecryptFailure, ResilientState, ToolsetSpec};
+use opendash_services::assistant::crypto::CryptoError;
+use opendash_services::assistant::mcp::{DecryptFailure, ResilientState, ToolsetSpec};
 use serde_json::Value;
 
 // ---------------------------------------------------------------------------
@@ -684,7 +684,7 @@ pub enum CallResult {
     },
     /// The refusal text for the model: our framing sentence with the
     /// server's message already wrapped as untrusted
-    /// ([`pidash_services::assistant::mcp::refusal_message`]).
+    /// ([`opendash_services::assistant::mcp::refusal_message`]).
     Refused {
         text: String,
     },
@@ -2278,7 +2278,7 @@ impl ResilientSession {
         let Some(live) = self.live.as_mut() else {
             let failure = self.state.failure.clone().unwrap_or_default();
             return CallResult::Absorbed {
-                text: pidash_services::assistant::mcp::absorb_message(
+                text: opendash_services::assistant::mcp::absorb_message(
                     &self.spec.server_name,
                     &failure,
                 ),
@@ -2306,15 +2306,15 @@ impl ResilientSession {
             // server's reason and the server stays usable for the rest
             // of the turn, so nothing is recorded.
             Err(error) if error.is_rpc_error() => CallResult::Refused {
-                text: pidash_services::assistant::mcp::refusal_message(
+                text: opendash_services::assistant::mcp::refusal_message(
                     &self.spec.server_name,
                     &error.message,
                 ),
             },
             Ok(MappedCall::Invalid(error)) | Err(error) => {
                 let text = match self.state.call_failed(error.class) {
-                    pidash_services::assistant::mcp::CallOutcome::Absorbed(text) => text,
-                    pidash_services::assistant::mcp::CallOutcome::Passthrough => {
+                    opendash_services::assistant::mcp::CallOutcome::Absorbed(text) => text,
+                    opendash_services::assistant::mcp::CallOutcome::Passthrough => {
                         unreachable!("op errors are never control flow")
                     }
                 };
@@ -2877,8 +2877,8 @@ mod tests {
 
     #[test]
     fn auth_decrypt_mapping() {
-        use pidash_services::assistant::crypto::CryptoError;
-        use pidash_types::assistant::errors::AssistantError;
+        use opendash_services::assistant::crypto::CryptoError;
+        use opendash_types::assistant::errors::AssistantError;
         let ok = decrypt_auth_header(b"token", |_| Ok("Bearer [REDACTED]".to_string()));
         assert_eq!(ok, Ok("Bearer [REDACTED]".to_string()));
         let missing = decrypt_auth_header(b"token", |_| {
@@ -2895,7 +2895,7 @@ mod tests {
 
     #[test]
     fn constructor_validates() {
-        use pidash_services::assistant::mcp::build_toolset_spec;
+        use opendash_services::assistant::mcp::build_toolset_spec;
         let good = build_toolset_spec("http://h/mcp", None, Some("mcp_h"), false, 10.0, 300.0, "h");
         assert!(ResilientSession::new(good).is_some());
         let bad_url = build_toolset_spec("not a url", None, Some("mcp_h"), false, 10.0, 300.0, "h");

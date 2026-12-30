@@ -79,7 +79,7 @@
 //! hold no database handle. Dynamic scopes (the `issue_filters(... "GET")`
 //! predicate, `get_analytics_filters` base/project fragments, the through-table
 //! id lists) arrive as caller-supplied fragments; the F-04 filter kernels
-//! (`pidash_db::{filter, filterset, issue_filters}`) apply verbatim and are
+//! (`opendash_db::{filter, filterset, issue_filters}`) apply verbatim and are
 //! referenced, never re-ported. The services crate holds no `sea-query`
 //! dependency, so — like the D-26 `OrderSpec` precedent in
 //! [`crate::app_issues::ordering`] — ordering reuses
@@ -129,7 +129,7 @@
 //!   validated. The builder takes the split list verbatim; handlers must keep
 //!   the no-validation order (filter first, fail in the DB).
 
-use pidash_db::app_analytics::models::analytic_view;
+use opendash_db::app_analytics::models::analytic_view;
 use serde_json::{json, Value};
 
 use crate::app_issues::ordering::STATE_ORDER;

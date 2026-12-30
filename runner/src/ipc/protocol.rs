@@ -4,4 +4,4 @@
 //! so the desktop app and the direct-chat client can speak the daemon's IPC
 //! without depending on the whole runner. They are re-exported here so every
 //! `crate::ipc::protocol::*` call site inside the runner is unchanged.
-pub use pidash_ipc::protocol::*;
+pub use opendash_ipc::protocol::*;

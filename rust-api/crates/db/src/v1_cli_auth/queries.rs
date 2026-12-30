@@ -58,7 +58,7 @@ pub mod runner_lookup {
     /// (`permissions.py:74-75, :135-136`): the `(visibility, owner_id)`
     /// projection off the Q1 row. No `workspace_id`: its only consumer
     /// (`:137` `is_workspace_admin`) is unreachable on this path.
-    /// Feeds the read-only `pidash_auth::permissions::runner` kernel.
+    /// Feeds the read-only `opendash_auth::permissions::runner` kernel.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct GuardFacts {
         pub visibility: i16,

@@ -4,10 +4,10 @@
 //! own reads, the state `IssueActivity` and the comments.
 //!
 //! Both writers take a SeaORM [`ConnectionTrait`], so a caller passes its
-//! open sqlx transaction as `pidash_db::orm_tx::TxConn::new(&mut tx)`.
+//! open sqlx transaction as `opendash_db::orm_tx::TxConn::new(&mut tx)`.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity as orm;
+use opendash_db::entity as orm;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter};
 use uuid::Uuid;

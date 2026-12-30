@@ -20,21 +20,21 @@ use super::{DbError, Error};
 /// as vanished). Empty input returns empty without querying.
 /// SeaORM form of the `SELECT * ... WHERE id = ANY($1) AND
 /// deleted_at IS NULL` read: one round trip for many ids.
-fn project_rows_select(ids: &[Uuid]) -> sea_orm::Select<pidash_db::entity::projects::Entity> {
+fn project_rows_select(ids: &[Uuid]) -> sea_orm::Select<opendash_db::entity::projects::Entity> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    pidash_db::entity::projects::Entity::find()
-        .filter(pidash_db::entity::projects::Column::Id.is_in(ids.iter().copied()))
-        .filter(pidash_db::entity::projects::Column::DeletedAt.is_null())
+    opendash_db::entity::projects::Entity::find()
+        .filter(opendash_db::entity::projects::Column::Id.is_in(ids.iter().copied()))
+        .filter(opendash_db::entity::projects::Column::DeletedAt.is_null())
 }
 
 pub async fn fetch_project_rows(
     pool: &PgPool,
     ids: &[Uuid],
-) -> Result<Vec<pidash_db::entity::projects::Model>, Error> {
+) -> Result<Vec<opendash_db::entity::projects::Model>, Error> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = project_rows_select(ids)
         .all(&db)
         .await
@@ -46,7 +46,7 @@ pub async fn fetch_project_rows(
 /// non-triage, non-hidden states of the project in the slug where the
 /// caller holds an active project membership, the project unarchived,
 /// sequence-ordered, distinct. Runs on the MCP scope
-/// (`pidash_db::v1_projects::queries_stateest::fetch_state_list_mcp`):
+/// (`opendash_db::v1_projects::queries_stateest::fetch_state_list_mcp`):
 /// the v1 list scope with the `project_members` soft-delete guard off
 /// (BUG-944-1: only the base model's manager applies across the MCP
 /// traversal, so a soft-deleted membership row still authorizes this
@@ -58,9 +58,9 @@ pub async fn fetch_state_columns(
     workspace_slug: &str,
     project_id: Uuid,
     user_id: Uuid,
-) -> Result<Vec<pidash_db::v1_projects::models::state::State>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    pidash_db::v1_projects::queries_stateest::fetch_state_list_mcp(
+) -> Result<Vec<opendash_db::v1_projects::models::state::State>, Error> {
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    opendash_db::v1_projects::queries_stateest::fetch_state_list_mcp(
         &db,
         workspace_slug,
         project_id,

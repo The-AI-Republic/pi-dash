@@ -57,8 +57,8 @@ use sea_orm::{
 };
 use serde_json::{Map, Value};
 
-use pidash_db::entity::{webhooks, workspaces};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{webhooks, workspaces};
+use opendash_db::orm_tx::into_sqlx;
 
 use crate::task_message::TaskMessage;
 use crate::tasks_webhooks::webhook_send::{webhook_send_task_kwargs, WEBHOOK_SEND_TASK_NAME};
@@ -66,8 +66,8 @@ use crate::tasks_webhooks::webhook_send::{webhook_send_task_kwargs, WEBHOOK_SEND
 /// `webhook_activity` (`:376`): full Celery name. A plain
 /// `@shared_task` — no bind, no autoretry, no backoff.
 pub const WEBHOOK_ACTIVITY_TASK_NAME: &str = "pi_dash.bgtasks.webhook_task.webhook_activity";
-/// Re-export of the canonical [`pidash_services::domain::activity::MODEL_ACTIVITY_TASK`].
-pub use pidash_services::domain::activity::MODEL_ACTIVITY_TASK as MODEL_ACTIVITY_TASK_NAME;
+/// Re-export of the canonical [`opendash_services::domain::activity::MODEL_ACTIVITY_TASK`].
+pub use opendash_services::domain::activity::MODEL_ACTIVITY_TASK as MODEL_ACTIVITY_TASK_NAME;
 
 /// Both task names owned by this module.
 pub const WEBHOOK_FANOUT_TASK_NAMES: [&str; 2] =
@@ -942,7 +942,7 @@ async fn fetch_fanout_webhooks(
     flag: Option<&str>,
 ) -> Result<Vec<String>, sqlx::Error> {
     let query = fanout_webhooks_query(slug, flag);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = query
         .into_tuple::<uuid::Uuid>()
         .all(&db)
@@ -1227,7 +1227,7 @@ fn int_index(key: &Value) -> Result<i64, String> {
 /// Register the `webhook_activity` handler (always acks past binding).
 pub fn register_webhook_activity_task(
     registry: &mut crate::worker::Registry,
-    pools: pidash_db::pool::Pools,
+    pools: opendash_db::pool::Pools,
     web_base: Option<String>,
 ) {
     let handler: crate::worker::Handler = std::sync::Arc::new(move |job: crate::queue::JobRow| {
@@ -1252,7 +1252,7 @@ pub fn register_webhook_activity_task(
 /// Register the `model_activity` handler (body errors park the job).
 pub fn register_model_activity_task(
     registry: &mut crate::worker::Registry,
-    pools: pidash_db::pool::Pools,
+    pools: opendash_db::pool::Pools,
 ) {
     let handler: crate::worker::Handler = std::sync::Arc::new(move |job: crate::queue::JobRow| {
         let pools = pools.clone();

@@ -12,7 +12,7 @@
 //!   assistant:thread:<thread_id>` after the replay prefix.
 //!
 //! Transport for the three behaviors above is the merged foundation
-//! (`pidash_db::redis::RedisHandle`, PIDASHCONV-265): one shared client on
+//! (`opendash_db::redis::RedisHandle`, PIDASHCONV-265): one shared client on
 //! [`AppState`](crate::state::AppState) (`state.redis()`, `None` when the
 //! cache is disabled), exposing `SET .. EX` / `GET` / `SUBSCRIBE`. This
 //! module pins everything the transport executes — key formats, expiries,
@@ -21,7 +21,7 @@
 //! failure policy, which mirrors Python per site (see each function).
 //!
 //! The SSE live tail's *receive* half is the merged
-//! [`pidash_db::redis::RedisHandle::next_payload`] foundation method
+//! [`opendash_db::redis::RedisHandle::next_payload`] foundation method
 //! (PIDASHCONV-267): awaiting the next publish needs a `Stream` poll that
 //! neither this crate's dependency closure nor any new `assistant/` file
 //! can name (`api/Cargo.toml` is read-only), so the poll lives in the db
@@ -43,7 +43,7 @@ use crate::state::AppState;
 /// swallowed by the caller, exactly like the Python `except Exception: pass`.
 pub fn cancel_set_command(turn_id: &Uuid) -> (String, String, u64) {
     (
-        pidash_jobs::assistant::cancel_key(turn_id),
+        opendash_jobs::assistant::cancel_key(turn_id),
         "1".to_owned(),
         600,
     )
@@ -161,7 +161,7 @@ pub const SSE_KEEPALIVE_FRAME: &str = ": keepalive\n\n";
 /// (`events.py:77-79`): `assistant:thread:<thread_id>` (same builder the
 /// worker publishes through, `db::assistant::event_queries::event_channel`).
 pub fn live_tail_channel(thread_id: &Uuid) -> String {
-    pidash_db::assistant::event_queries::event_channel(&thread_id.to_string())
+    opendash_db::assistant::event_queries::event_channel(&thread_id.to_string())
 }
 
 #[cfg(test)]

@@ -34,8 +34,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::Value;
 
-use pidash_db::assistant::models::{has_secret, user_stt_config};
-use pidash_types::assistant::serializers;
+use opendash_db::assistant::models::{has_secret, user_stt_config};
+use opendash_types::assistant::serializers;
 
 use super::common::{
     actor, base_url_blocked, body_get, crypto_config, decrypt_api_key, encrypt_api_key, isoformat,
@@ -103,9 +103,9 @@ struct SttRow {
 
 async fn fetch_row(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<Option<SttRow>, Failure> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::assistant_user_stt_config::Entity::find()
-        .filter(pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(*user_id))
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::assistant_user_stt_config::Entity::find()
+        .filter(opendash_db::entity::assistant_user_stt_config::Column::UserId.eq(*user_id))
         .one(&db)
         .await
         .map_err(|_| Failure::server_error())?;
@@ -130,33 +130,33 @@ async fn save_row(
 ) -> Result<(), Failure> {
     use sea_orm::sea_query::Expr;
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let now = chrono::Utc::now();
     let result = if existed {
-        pidash_db::entity::assistant_user_stt_config::Entity::update_many()
+        opendash_db::entity::assistant_user_stt_config::Entity::update_many()
             .col_expr(
-                pidash_db::entity::assistant_user_stt_config::Column::BaseUrl,
+                opendash_db::entity::assistant_user_stt_config::Column::BaseUrl,
                 Expr::value(base_url.to_owned()),
             )
             .col_expr(
-                pidash_db::entity::assistant_user_stt_config::Column::ModelName,
+                opendash_db::entity::assistant_user_stt_config::Column::ModelName,
                 Expr::value(model_name.to_owned()),
             )
             .col_expr(
-                pidash_db::entity::assistant_user_stt_config::Column::ApiKeyEncrypted,
+                opendash_db::entity::assistant_user_stt_config::Column::ApiKeyEncrypted,
                 Expr::value(api_key_encrypted.clone()),
             )
             .col_expr(
-                pidash_db::entity::assistant_user_stt_config::Column::UpdatedAt,
+                opendash_db::entity::assistant_user_stt_config::Column::UpdatedAt,
                 Expr::value(now),
             )
-            .filter(pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(*user_id))
+            .filter(opendash_db::entity::assistant_user_stt_config::Column::UserId.eq(*user_id))
             .exec(&db)
             .await
             .map(|_| ())
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
     } else {
-        let model = pidash_db::entity::assistant_user_stt_config::ActiveModel {
+        let model = opendash_db::entity::assistant_user_stt_config::ActiveModel {
             user_id: Set(*user_id),
             base_url: Set(base_url.to_owned()),
             model_name: Set(model_name.to_owned()),
@@ -170,7 +170,7 @@ async fn save_row(
             .insert(&db)
             .await
             .map(|_| ())
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
     };
     result.map_err(|_| Failure::bare_error(StatusCode::BAD_REQUEST, "invalid"))
 }
@@ -405,14 +405,14 @@ async fn delete_config(
     };
     if let Err(failure) = {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
-        pidash_db::entity::assistant_user_stt_config::Entity::delete_many()
-            .filter(pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(actor.id))
+        let db = opendash_db::pool::sea_orm_connection(&pool);
+        opendash_db::entity::assistant_user_stt_config::Entity::delete_many()
+            .filter(opendash_db::entity::assistant_user_stt_config::Column::UserId.eq(actor.id))
             .exec(&db)
             .await
             .map(|_| ())
             .map_err(|e: sea_orm::DbErr| {
-                let _ = pidash_db::orm_tx::into_sqlx(e);
+                let _ = opendash_db::orm_tx::into_sqlx(e);
                 Failure::server_error()
             })
     } {
@@ -561,20 +561,20 @@ async fn post_test(
             if let Err(failure) = {
                 use sea_orm::sea_query::Expr;
                 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-                let db = pidash_db::pool::sea_orm_connection(&pool);
-                pidash_db::entity::assistant_user_stt_config::Entity::update_many()
+                let db = opendash_db::pool::sea_orm_connection(&pool);
+                opendash_db::entity::assistant_user_stt_config::Entity::update_many()
                     .col_expr(
-                        pidash_db::entity::assistant_user_stt_config::Column::LastVerifiedAt,
+                        opendash_db::entity::assistant_user_stt_config::Column::LastVerifiedAt,
                         Expr::value(now),
                     )
                     .filter(
-                        pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(actor.id),
+                        opendash_db::entity::assistant_user_stt_config::Column::UserId.eq(actor.id),
                     )
                     .exec(&db)
                     .await
                     .map(|_| ())
                     .map_err(|e: sea_orm::DbErr| {
-                        let _ = pidash_db::orm_tx::into_sqlx(e);
+                        let _ = opendash_db::orm_tx::into_sqlx(e);
                         Failure::server_error()
                     })
             } {
@@ -691,9 +691,10 @@ mod tests {
     #[test]
     fn fetch_row_seaorm_shape_pins_user_filter() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryTrait};
-        let sql = pidash_db::entity::assistant_user_stt_config::Entity::find()
+        let sql = opendash_db::entity::assistant_user_stt_config::Entity::find()
             .filter(
-                pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(uuid::Uuid::nil()),
+                opendash_db::entity::assistant_user_stt_config::Column::UserId
+                    .eq(uuid::Uuid::nil()),
             )
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
@@ -705,17 +706,18 @@ mod tests {
     fn save_update_seaorm_shape_writes_all_fields() {
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryTrait};
-        let sql = pidash_db::entity::assistant_user_stt_config::Entity::update_many()
+        let sql = opendash_db::entity::assistant_user_stt_config::Entity::update_many()
             .col_expr(
-                pidash_db::entity::assistant_user_stt_config::Column::BaseUrl,
+                opendash_db::entity::assistant_user_stt_config::Column::BaseUrl,
                 Expr::value("https://8.8.8.8/v1"),
             )
             .col_expr(
-                pidash_db::entity::assistant_user_stt_config::Column::ModelName,
+                opendash_db::entity::assistant_user_stt_config::Column::ModelName,
                 Expr::value("whisper-1"),
             )
             .filter(
-                pidash_db::entity::assistant_user_stt_config::Column::UserId.eq(uuid::Uuid::nil()),
+                opendash_db::entity::assistant_user_stt_config::Column::UserId
+                    .eq(uuid::Uuid::nil()),
             )
             .build(sea_orm::DbBackend::Postgres)
             .to_string();

@@ -41,7 +41,7 @@
 
 use axum::http::HeaderMap;
 use encoding_rs::Encoding;
-use pidash_types::html_entities::html_unescape;
+use opendash_types::html_entities::html_unescape;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use unicode_general_category::{get_general_category, GeneralCategory};
@@ -331,10 +331,10 @@ fn build_form_body(mut form: FormBody, spec: &BodySpec) -> NegotiatedBody {
 }
 
 /// Project a negotiated form map — moved to its canonical home
-/// `pidash_compat::http::project_list_scalars` by OVL-14
+/// `opendash_compat::http::project_list_scalars` by OVL-14
 /// (PIDASHCONV-1649); re-exported here so every existing path keeps
 /// working.
-pub use pidash_compat::http::project_list_scalars;
+pub use opendash_compat::http::project_list_scalars;
 
 /// One assembled indexed-list entry, in index order.
 enum IndexedEntry {
