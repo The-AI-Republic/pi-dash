@@ -87,13 +87,12 @@ export function machineLabel(machine: { label: string; host_label: string; id: s
 }
 
 /**
- * The picker's connected machines: online and not revoked. Only these can
- * receive a pushed create command.
+ * The picker's connected machines: those the backend reports as `online`
+ * (live control session, not revoked). Only these can receive a pushed
+ * create command.
  */
-export function connectedMachines<T extends { control_online: boolean; revoked_at: string | null }>(
-  machines: readonly T[] | undefined
-): T[] {
-  return (machines ?? []).filter((machine) => machine.control_online && machine.revoked_at === null);
+export function connectedMachines<T extends { status: string }>(machines: readonly T[] | undefined): T[] {
+  return (machines ?? []).filter((machine) => machine.status === "online");
 }
 
 /**

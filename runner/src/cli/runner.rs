@@ -281,7 +281,7 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     };
     if let Some(url) = args.url.as_deref() {
         let requested = url.trim_end_matches('/');
-        if cloud_url != requested {
+        if !crate::util::hosted_cloud::same_cloud(&cloud_url, requested) {
             anyhow::bail!(
                 "this host is already configured for cloud {cloud_url} — refusing --url {requested}"
             );
@@ -319,6 +319,9 @@ pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
     )
     .await
     .with_context(|| format!("cloud rejected runner creation against {cloud_url}"))?;
+    if let Some(resolved_id) = resp.dev_machine_id.filter(|id| *id != dev_machine_id) {
+        let _ = runner_ops::set_dev_machine_id(paths, resolved_id);
+    }
 
     // Local persistence under the branch's rollback umbrella: if anything
     // between the cloud mint above and the on-disk write fails, we delete

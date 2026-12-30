@@ -63,6 +63,7 @@ def test_daemon_runner_session_open_shape(settings, runner_client, enrolled):
     assert welcome["protocol_version"] == 4
     assert "resume_ack" in body
     assert "redeliver" in body
+    assert body.get("project_identifier")
 
 
 def test_daemon_runner_session_open_rejects_cross_runner(settings, enrolled, seeder, daemon_world):

@@ -12,10 +12,17 @@ release (`engine/<version>/` installed by `<cli> engine install`) and is
 never part of the desktop bundle.
 
 `--runner-tag` must name one runner release (`opendash-vX.Y.Z`, or
-`pidash-vX.Y.Z`). The archives are taken from that release only after its
-signed manifest verifies (release/verify/release_manifest.py, cosign pinned
-to release.yml on main), and the staged command comes from exactly the bytes
-that were checked. Any failure stages nothing.
+`pidash-vX.Y.Z`). The archives are taken from that release only after GitHub's
+own records show our release workflow published them: the release and every
+archive were uploaded by `github-actions[bot]`, and each downloaded archive's
+SHA-256 equals the digest GitHub computed when it was uploaded. The staged
+command comes from exactly the bytes that were checked. Any failure stages
+nothing.
+
+This replaced the cosign check of the release's signed manifest (2026-12-28):
+it needs no tool beyond `gh`. It does not catch an archive uploaded with a
+leaked workflow token; the installed CLI still checks the signed manifest when
+it updates itself.
 """
 
 import argparse
@@ -23,7 +30,6 @@ import hashlib
 import importlib.util
 import io
 import json
-import os
 from pathlib import Path, PurePosixPath
 import subprocess
 import tarfile
@@ -104,13 +110,21 @@ def layout(tag, architectures, names):
     return "pidash", (verifier.MANIFEST_NAME, verifier.BUNDLE_NAME)
 
 
+PUBLISHER = "github-actions[bot]"
+
+
+def release_metadata(repo, tag):
+    """GitHub's record of release TAG of REPO (author, assets, digests)."""
+    return json.loads(
+        subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], text=True)
+    )
+
+
 def download(repo, tag, asset, pinned=None):
     """Download one third-party release asset (the Tauri CLI), checked against
     GitHub's digest and, when given, the digest pinned in the repo. Pi Dash's
-    own releases go through `verified_runner_archives` instead."""
-    metadata = json.loads(
-        subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], text=True)
-    )
+    own releases go through `published_runner_archives` instead."""
+    metadata = release_metadata(repo, tag)
     digest = next((a.get("digest") for a in metadata["assets"] if a["name"] == asset), None)
     if not digest or not digest.startswith("sha256:"):
         raise ValueError(f"Missing SHA-256 digest for {repo}@{tag}/{asset}")
@@ -140,48 +154,60 @@ def download(repo, tag, asset, pinned=None):
     return payload
 
 
-def verified_runner_archives(tag, archives, cosign="cosign", manifest=None):
+def published_runner_archives(tag, archives):
     """{archive: bytes} for ARCHIVES of runner release TAG, read once and
-    checked against that release's signed manifest (MANIFEST: its (manifest,
-    bundle) file names; by default the ones TAG's line publishes). Raises
-    ValueError, and returns nothing, unless every archive verifies."""
+    checked against GitHub's record of that release: published by our release
+    workflow (`github-actions[bot]`), and each archive's bytes matching the
+    SHA-256 digest GitHub computed at upload. Raises ValueError, and returns
+    nothing, unless every archive passes."""
     verifier = release_manifest()
     if not verifier.FAMILIES["runner"]["tag"].match(tag or ""):
         raise ValueError(f"{tag!r} is not a runner release tag (opendash-vX.Y.Z or pidash-vX.Y.Z)")
     if not archives:
         raise ValueError("no archives to verify")
+    metadata = release_metadata(REPOSITORY, tag)
+    problems = []
+    if metadata.get("draft") or metadata.get("tag_name") != tag:
+        problems.append(f"GitHub returned {metadata.get('tag_name')!r}, not the published release {tag}")
+    author = (metadata.get("author") or {}).get("login")
+    if author != PUBLISHER:
+        problems.append(f"the release was created by {author!r}, not {PUBLISHER}")
+    published = {a["name"]: a for a in metadata.get("assets", [])}
+    digests = {}
+    for name in archives:
+        asset = published.get(name)
+        if asset is None:
+            problems.append(f"{name} is not in the release")
+            continue
+        uploader = (asset.get("uploader") or {}).get("login")
+        if uploader != PUBLISHER:
+            problems.append(f"{name} was uploaded by {uploader!r}, not {PUBLISHER}")
+        digest = asset.get("digest") or ""
+        if not digest.startswith("sha256:"):
+            problems.append(f"{name} has no SHA-256 digest on GitHub")
+        digests[name] = digest
+    if problems:
+        raise ValueError(f"{REPOSITORY}@{tag} does not verify: " + "; ".join(problems))
     with tempfile.TemporaryDirectory(prefix="pidash-runner-release-") as directory:
-        names = (*(manifest or verifier.manifest_names(tag)), *archives)
         command = ["gh", "release", "download", tag, "--repo", REPOSITORY, "--dir", directory]
-        for name in names:
+        for name in archives:
             command += ["--pattern", name]
         try:
             subprocess.run(command, check=True)
         except subprocess.CalledProcessError as err:
-            # gh fails the whole call when any pattern matches no asset: an
-            # unsigned release (no bundle) or one missing an archive.
             raise ValueError(
-                f"could not download {', '.join(names)} from {REPOSITORY}@{tag} "
-                f"(gh exited {err.returncode}; a release without its signed "
-                "manifest or one of these archives cannot be bundled)"
+                f"could not download {', '.join(archives)} from {REPOSITORY}@{tag} "
+                f"(gh exited {err.returncode})"
             ) from err
-        problems, _, manifest = verifier.verify(
-            directory,
-            family="runner",
-            tag=tag,
-            repository=REPOSITORY,
-            cosign=cosign,
-            only=list(archives),
-        )
-        if problems:
-            raise ValueError(f"{REPOSITORY}@{tag} does not verify: " + "; ".join(problems))
         payloads = {}
         for name in archives:
-            # Re-check the bytes actually kept, so nothing can change between
-            # the verifier reading the file and this read.
+            # The bytes kept are the bytes checked.
             payload = (Path(directory) / name).read_bytes()
-            if hashlib.sha256(payload).hexdigest() != manifest["assets"][name]["sha256"]:
-                raise ValueError(f"{name} changed after it was verified")
+            if f"sha256:{hashlib.sha256(payload).hexdigest()}" != digests[name]:
+                raise ValueError(
+                    f"{REPOSITORY}@{tag} does not verify: {name} does not match "
+                    f"the digest GitHub recorded ({digests[name]})"
+                )
             payloads[name] = payload
     return payloads
 
@@ -211,23 +237,21 @@ def executable_bytes(payload, archive, member):
             return executable.read()
 
 
-def stage(target, runner_tag, output, cosign="cosign"):
+def stage(target, runner_tag, output):
     """Stage the release's command into OUTPUT; returns its name."""
     output = Path(output)
     verifier = release_manifest()
     if not verifier.FAMILIES["runner"]["tag"].match(runner_tag or ""):
         raise ValueError(f"{runner_tag!r} is not a runner release tag (opendash-vX.Y.Z or pidash-vX.Y.Z)")
     architectures = targets(target)
-    command, manifest = layout(runner_tag, architectures, release_asset_names(runner_tag))
+    command, _ = layout(runner_tag, architectures, release_asset_names(runner_tag))
     wanted = [
         (architecture, archive, member, destination)
         for architecture in architectures
         for _, archive, member, destination in assets(architecture, command)
     ]
     # Verify every archive (both macOS slices) before anything is written.
-    payloads = verified_runner_archives(
-        runner_tag, [archive for _, archive, _, _ in wanted], cosign=cosign, manifest=manifest
-    )
+    payloads = published_runner_archives(runner_tag, [archive for _, archive, _, _ in wanted])
     executables = [
         (architecture, destination, executable_bytes(payloads[archive], archive, member))
         for architecture, archive, member, destination in wanted
@@ -263,9 +287,8 @@ def main():
         "--runner-tag", required=True, help="the runner release to bundle, opendash-vX.Y.Z (or pidash-vX.Y.Z)"
     )
     parser.add_argument("--output", type=Path, default=Path("bin"))
-    parser.add_argument("--cosign", default=os.environ.get("COSIGN", "cosign"))
     args = parser.parse_args()
-    command = stage(args.target, args.runner_tag, args.output, cosign=args.cosign)
+    command = stage(args.target, args.runner_tag, args.output)
     print(f"staged {command} from {args.runner_tag}")
 
 

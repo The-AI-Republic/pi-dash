@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reqwest::{
@@ -32,6 +33,9 @@ pub struct DesktopHttp {
     refresh_url: Option<Url>,
     refresh_timeout: Duration,
     client: Client,
+    // Whether the session of the server's address before the Open Dash rename
+    // has been moved to `api_url` (see `renamed_host_cookies`).
+    cookies_moved: AtomicBool,
     // Serialize cookie writes with logout, and discard responses from the old
     // session so an in-flight refresh cannot sign the user back in.
     pub generation: Mutex<u64>,
@@ -83,6 +87,7 @@ impl DesktopHttp {
                 Client::builder().redirect(reqwest::redirect::Policy::none()),
             )
             .build()?,
+            cookies_moved: AtomicBool::new(false),
             generation: Mutex::new(0),
             refresh: Arc::new(Mutex::new(RefreshState {
                 epoch: 0,
@@ -105,6 +110,17 @@ impl DesktopHttp {
             .ok_or_else(|| format!("session refresh path is not an API path: {path}"))?;
         self.refresh_url = Some(url);
         Ok(self)
+    }
+
+    /// Whether the server at `url` sends any HTTP response within `limit`.
+    /// The status does not matter: only that a page load there will not hang.
+    pub async fn answers(&self, url: &Url, limit: Duration) -> bool {
+        self.client
+            .get(url.clone())
+            .timeout(limit)
+            .send()
+            .await
+            .is_ok()
     }
 
     pub fn refreshes_session(&self) -> bool {
@@ -324,6 +340,57 @@ fn cookie_header(mut cookies: Vec<Cookie<'static>>, url: &Url) -> Option<header:
     jar.cookies(url)
 }
 
+/// A cookie of the old address, and the same one for the new address.
+type MovedCookie = (Cookie<'static>, Option<Cookie<'static>>);
+
+/// The live cookies held for the address `api` had before the Open Dash
+/// rename, each as `(old, moved to api's host)`. Both addresses are one
+/// server, so moving them keeps a user of an older app signed in. `None` in
+/// place of the moved cookie when `api`'s host already has its own.
+fn renamed_host_cookies(cookies: &[Cookie<'static>], api: &Url) -> Vec<MovedCookie> {
+    let (Some(old), Some(new)) = (crate::daemon::host_before_rename(api), api.host_str()) else {
+        return Vec::new();
+    };
+    let on = |cookie: &Cookie<'_>, host: &str| {
+        cookie
+            .domain()
+            .is_some_and(|d| d.trim_start_matches('.').eq_ignore_ascii_case(host))
+    };
+    cookies
+        .iter()
+        .filter(|cookie| on(cookie, old) && !cookie_expired(cookie))
+        .map(|cookie| {
+            let taken = cookies
+                .iter()
+                .any(|c| c.name() == cookie.name() && on(c, new) && !cookie_expired(c));
+            let moved = (!taken).then(|| {
+                let mut moved = cookie.clone();
+                moved.set_domain(new.to_owned());
+                moved
+            });
+            (cookie.clone(), moved)
+        })
+        .collect()
+}
+
+/// Move them in the webview's store and in `cookies`, just read from it. One
+/// that cannot be stored stays where it was; the user signs in again at worst.
+fn move_renamed_host_cookies(
+    window: &tauri::WebviewWindow,
+    cookies: &mut Vec<Cookie<'static>>,
+    api: &Url,
+) {
+    for (old, moved) in renamed_host_cookies(cookies, api) {
+        if let Some(moved) = moved {
+            if window.set_cookie(moved.clone()).is_err() {
+                continue;
+            }
+            cookies.push(moved);
+        }
+        let _ = window.delete_cookie(old);
+    }
+}
+
 fn response_cookie(raw: &str, url: &Url) -> Option<Cookie<'static>> {
     let mut cookie = Cookie::parse(raw.to_owned()).ok()?.into_owned();
     let host = url.host_str()?;
@@ -452,12 +519,14 @@ async fn fetch_once(
             if *guard != generation {
                 return Err(SESSION_CHANGED.into());
             }
-            if let Some(cookies) = cookie_header(
-                window
-                    .cookies()
-                    .map_err(|_| "cannot read session cookies")?,
-                &url,
-            ) {
+            let mut cookies = window
+                .cookies()
+                .map_err(|_| "cannot read session cookies")?;
+            // Once per start, under the lock sign-out takes.
+            if !state.cookies_moved.swap(true, Ordering::Relaxed) {
+                move_renamed_host_cookies(window, &mut cookies, &state.api_url);
+            }
+            if let Some(cookies) = cookie_header(cookies, &url) {
                 request = request.header(header::COOKIE, cookies);
             }
         }
@@ -901,6 +970,31 @@ mod tests {
     }
 
     #[test]
+    fn a_session_from_before_the_rename_moves_to_the_new_address() {
+        let new = Url::parse("https://opendash.airepublic.com").unwrap();
+        let cookies = vec![
+            cookie("access=a; Domain=pidash.airepublic.com; Path=/; Secure; HttpOnly"),
+            cookie("csrf=old; Domain=.pidash.airepublic.com; Path=/"),
+            cookie("csrf=own; Domain=opendash.airepublic.com; Path=/"),
+            cookie("gone=x; Domain=pidash.airepublic.com; Path=/; Max-Age=0"),
+            cookie("test=x; Domain=testpidash.airepublic.com; Path=/"),
+            cookie("site=x; Domain=.airepublic.com; Path=/"),
+        ];
+        let moved = renamed_host_cookies(&cookies, &new);
+        assert_eq!(moved.len(), 2);
+        let access = moved[0].1.as_ref().unwrap();
+        assert_eq!(access.value(), "a");
+        assert_eq!(access.domain(), Some("opendash.airepublic.com"));
+        assert_eq!(access.http_only(), Some(true));
+        assert_eq!(moved[1].0.value(), "old");
+        assert!(moved[1].1.is_none(), "the new address keeps its own");
+
+        let old = Url::parse("https://pidash.airepublic.com").unwrap();
+        assert!(renamed_host_cookies(&cookies, &old).is_empty());
+        assert!(renamed_host_cookies(&cookies, &api()).is_empty());
+    }
+
+    #[test]
     fn response_cookies_keep_refresh_scope_and_expiration() {
         let url = api().join("/api/auth/refresh/").unwrap();
         let refresh = response_cookie(
@@ -986,6 +1080,7 @@ mod tests {
             target_url: Url::parse("http://localhost:8000").unwrap(),
             bundle_root: Some(crate::bundle_root_for(Some(&dev_url))),
             web_base: Url::parse("http://localhost:8000").unwrap(),
+            schemes: vec![],
         };
         let page = Url::parse("http://127.0.0.1:1430/acme/projects/").unwrap();
         assert!(from_app_ui("main", &page, &config));
@@ -1006,6 +1101,7 @@ mod tests {
             target_url: Url::parse("https://pidash.example.com").unwrap(),
             bundle_root: Some(crate::bundle_root_for(None)),
             web_base: Url::parse("https://pidash.example.com").unwrap(),
+            schemes: vec![],
         };
         let page = Url::parse(crate::BUNDLE_ORIGIN)
             .unwrap()
@@ -1191,5 +1287,35 @@ mod tests {
             !csp_str.contains("apipidash.airepublic.com"),
             "csp leaks API: {csp_str}"
         );
+    }
+
+    #[tokio::test]
+    async fn answers_accepts_any_status_and_gives_up_on_a_silent_server() {
+        use std::io::{Read, Write};
+        let listen = || {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+            (listener, url)
+        };
+        let limit = Duration::from_millis(500);
+
+        let (up, url) = listen();
+        std::thread::spawn(move || {
+            let (mut stream, _) = up.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 1024]);
+            let _ = stream.write_all(
+                b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let http = DesktopHttp::new(url.clone()).unwrap();
+        assert!(http.answers(&url, Duration::from_secs(5)).await);
+
+        // Connects, never replies: the shape of an unreachable server.
+        let (_silent, url) = listen();
+        assert!(!http.answers(&url, limit).await);
+
+        let (closed, url) = listen();
+        drop(closed);
+        assert!(!http.answers(&url, limit).await);
     }
 }

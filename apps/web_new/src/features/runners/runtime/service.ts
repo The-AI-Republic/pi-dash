@@ -46,7 +46,7 @@ import type {
 import type { RuntimeSignOutChoice } from "../../../core/session/index.js";
 import { agentReasonMessage } from "../../../shared/lib/agentReasons.js";
 import { restoreApprovalModes, stashApprovalModes } from "./approvalModes.js";
-import { publishSetupStatus } from "./setupStatus.js";
+import { OtherServerError, publishSetupStatus } from "./setupStatus.js";
 import { sameCloud } from "./sync.js";
 
 /** Server executor kind for the Pi Dash Agent. */
@@ -380,7 +380,12 @@ export type DaemonSetUpStep = "install_cli" | "sign_in" | "service" | "engine" |
  * and chat requests share one setup operation.
  */
 export function setUpDaemon(
-  input: { workspaceSlug: string; onStep?: ((step: DaemonSetUpStep) => void) | undefined } & RuntimeDeps
+  input: {
+    workspaceSlug: string;
+    onStep?: ((step: DaemonSetUpStep) => void) | undefined;
+    /** The user agreed to move this computer from another server to the app's. */
+    switchServer?: boolean | undefined;
+  } & RuntimeDeps
 ): Promise<void> {
   const { client, runtime, cli, workspaceSlug } = input;
   const identity = state.identity;
@@ -409,7 +414,14 @@ export function setUpDaemon(
       const found = await rediscover(runtime);
       assertAccount();
       if (!compatibleHello(found)) {
-        if (found?.kind !== "no_daemon" && found?.kind !== "signed_out") {
+        const boundTo =
+          found?.kind === "account_mismatch"
+            ? found.daemon_cloud_url
+            : ((await cli.boundCloud?.().catch(() => null)) ?? null);
+        assertAccount();
+        const otherServer = boundTo !== null && boundTo !== "" && !sameCloud(boundTo, identity.cloudUrl);
+        if (otherServer && !input.switchServer) throw new OtherServerError(boundTo, identity.cloudUrl);
+        if (found?.kind !== "no_daemon" && found?.kind !== "signed_out" && !otherServer) {
           throw new Error(
             discoveryProblem(found, identity.cloudUrl) ?? "Cannot connect to Open Dash on this computer."
           );
@@ -419,7 +431,12 @@ export function setUpDaemon(
         assertAccount();
         await approveDeviceCode(client, grant.user_code, { interactive: false, workspaceSlug });
         assertAccount();
-        await cli.login({ deviceCode: grant.device_code, cloudUrl: identity.cloudUrl, workspace: workspaceSlug });
+        await cli.login({
+          deviceCode: grant.device_code,
+          cloudUrl: identity.cloudUrl,
+          workspace: workspaceSlug,
+          ...(otherServer ? { force: true } : {}),
+        });
       }
       onStep("service");
       await runtime.installService();

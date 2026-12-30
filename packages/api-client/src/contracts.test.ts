@@ -4264,6 +4264,7 @@ describe("dev-machines contracts", () => {
     runner_count: 1,
     online_runner_count: 0,
     control_online: false,
+    status: "registered" as const,
     last_seen_at: "2026-10-17T04:00:00.000Z",
     last_heartbeat_at: null,
     revoked_at: null,
@@ -4278,6 +4279,20 @@ describe("dev-machines contracts", () => {
     expect(parsed).toEqual([machine]);
     const params = new URL(transport.calls[0]?.url ?? "");
     expect(params.searchParams.get("workspace")).toBe(UUID2);
+  });
+
+  it("accepts all four backend machine statuses and rejects unknown ones", async () => {
+    for (const status of ["online", "offline", "registered", "revoked"] as const) {
+      const row = { ...machine, status };
+      const client = createClient({ baseUrl: "https://api.test", transport: json([row]) });
+      expect(await listDevMachines(client, UUID2)).toEqual([row]);
+    }
+    const badClient = createClient({
+      baseUrl: "https://api.test",
+      transport: json([{ ...machine, status: "active" }]),
+    });
+    const error = await listDevMachines(badClient, UUID2).catch((e: unknown) => e);
+    expect((error as ApiError).code).toBe("contract");
   });
 
   it("preserves legacy machine provisioning for engine availability", async () => {
@@ -6329,6 +6344,12 @@ describe("cloud sign-in handoff contracts", () => {
   it("marks the desktop shell branch", () => {
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: true })).toBe(
       "https://api.test/api/auth/sign-in/?return_to=%2F&desktop=1&desktop_scheme=opendash"
+    );
+    expect(
+      cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: true, desktopScheme: "opendash-test" })
+    ).toBe("https://api.test/api/auth/sign-in/?return_to=%2F&desktop=1&desktop_scheme=opendash-test");
+    expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktopScheme: "opendash-test" })).not.toContain(
+      "desktop"
     );
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/" })).not.toContain("desktop=");
     expect(cloudSignInHandoffUrl("https://api.test", { returnTo: "/", desktop: false })).not.toContain("desktop=");

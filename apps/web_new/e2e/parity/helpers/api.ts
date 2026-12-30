@@ -9052,6 +9052,7 @@ export interface DevMachinesMachineRow {
   id: string;
   label: string;
   hostLabel: string;
+  status: string | null;
   revokedAt: string | null;
   runnerCount: number;
   onlineRunnerCount: number;
@@ -9287,13 +9288,15 @@ export async function serverDevMachinesPlantMachine(input: {
   label: string;
   hostLabel?: string;
   revoked?: boolean;
+  controlSession?: "live" | "offline";
 }): Promise<DevMachinesMachine> {
   const hostLabel = input.hostLabel ?? "";
+  const controlSession = input.controlSession ?? "";
   const out = await devMachinesShell(
     `import json, secrets\n` +
       `from django.utils import timezone\n` +
       `from pi_dash.db.models import User, Workspace\n` +
-      `from pi_dash.runner.models import DevMachine, MachineToken\n` +
+      `from pi_dash.runner.models import DevMachine, MachineSession, MachineToken\n` +
       `user = User.objects.get(email=${JSON.stringify(input.ownerEmail)})\n` +
       `ws = Workspace.objects.get(slug=${JSON.stringify(input.workspaceSlug)})\n` +
       `machine = DevMachine.objects.create(owner=user, host_label=${JSON.stringify(hostLabel)}, label=${JSON.stringify(input.label)})\n` +
@@ -9301,6 +9304,11 @@ export async function serverDevMachinesPlantMachine(input: {
       `if ${input.revoked === true ? "True" : "False"}:\n` +
       `    machine.revoked_at = timezone.now()\n` +
       `    machine.save(update_fields=["revoked_at", "updated_at"])\n` +
+      `if ${JSON.stringify(controlSession)} == "live":\n` +
+      `    MachineSession.objects.create(dev_machine=machine, last_seen_at=timezone.now())\n` +
+      `elif ${JSON.stringify(controlSession)} == "offline":\n` +
+      `    now = timezone.now()\n` +
+      `    MachineSession.objects.create(dev_machine=machine, last_seen_at=now, revoked_at=now, revoked_reason="clean_shutdown")\n` +
       `print("PARITY_DM_MACHINE:" + json.dumps({"id": str(machine.id), "label": machine.label, "host_label": machine.host_label, "revoked_at": machine.revoked_at.isoformat() if machine.revoked_at else None}))\n`
   );
   const line = /^PARITY_DM_MACHINE:(.+)$/m.exec(out)?.[1]?.trim() ?? "";
@@ -9563,6 +9571,7 @@ function devMachinesRowOf(raw: unknown): DevMachinesMachineRow {
     id,
     label: devMachinesText(record["label"]) ?? "",
     hostLabel: devMachinesText(record["host_label"]) ?? "",
+    status: devMachinesText(record["status"]),
     revokedAt: devMachinesText(record["revoked_at"]),
     runnerCount: devMachinesCount(record["runner_count"]),
     onlineRunnerCount: devMachinesCount(record["online_runner_count"]),

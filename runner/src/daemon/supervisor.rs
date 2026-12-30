@@ -278,6 +278,7 @@ impl Supervisor {
             tokens: tokens.clone(),
             paths: paths.clone(),
             daemon: config.daemon.clone(),
+            dev_machine_id: Arc::new(std::sync::RwLock::new(config.daemon.dev_machine_id)),
             mailboxes: mailboxes.clone(),
             hello_runners: hello_runners.clone(),
             daemon_state: state.clone(),
@@ -572,6 +573,10 @@ pub(crate) struct RunnerSpawnCtx {
     pub(crate) tokens: WorkspaceTokens,
     pub(crate) paths: Paths,
     daemon: DaemonConfig,
+    /// Live dev-machine id (starts from `daemon.dev_machine_id` and updates
+    /// in-place if the server reports `409 dev_machine_merged` or a sign-in
+    /// resolves to a surviving record).
+    dev_machine_id: Arc<std::sync::RwLock<Option<uuid::Uuid>>>,
     mailboxes: Arc<RwLock<HashMap<uuid::Uuid, mpsc::Sender<InboundEnvelope>>>>,
     hello_runners: Arc<RwLock<HelloRunnerMap>>,
     daemon_state: StateHandle,
@@ -627,7 +632,7 @@ impl RunnerSpawnCtx {
         cfg.validate()
             .map_err(|e| anyhow::anyhow!("invalid config: {e}"))?;
         if cfg.daemon.cloud_url != self.daemon.cloud_url
-            || cfg.daemon.dev_machine_id != self.daemon.dev_machine_id
+            || cfg.daemon.dev_machine_id != self.dev_machine_id()
         {
             anyhow::bail!("daemon identity changed; restart before activating a runner");
         }
@@ -661,6 +666,9 @@ impl RunnerSpawnCtx {
         let cfg = crate::config::file::load_config(&self.paths)?;
         if cfg.daemon.cloud_url != self.daemon.cloud_url {
             anyhow::bail!("daemon cloud changed; restart the daemon to apply it");
+        }
+        if let Some(id) = cfg.daemon.dev_machine_id {
+            self.set_dev_machine_id(id);
         }
         self.tokens.reload(cfg.cli.as_ref());
         // A login or logout may have issued or revoked the engine
@@ -992,7 +1000,7 @@ impl RunnerSpawnCtx {
             }),
             auth_event,
             workspaces,
-            machine_id: self.daemon.dev_machine_id,
+            machine_id: self.dev_machine_id(),
             engine: engine.state,
             engine_detail: Some(engine),
         }
@@ -1135,9 +1143,23 @@ impl RunnerSpawnCtx {
         self.daemon.cloud_url.clone()
     }
 
-    /// The dev machine this daemon is (`[daemon].dev_machine_id`).
+    /// The dev machine this daemon is (`[daemon].dev_machine_id`, updated
+    /// in-place if merged into a survivor).
     pub(crate) fn dev_machine_id(&self) -> Option<uuid::Uuid> {
-        self.daemon.dev_machine_id
+        *self
+            .dev_machine_id
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Adopt a new surviving `dev_machine_id` in memory (after persisting
+    /// to `config.toml`).
+    pub(crate) fn set_dev_machine_id(&self, id: uuid::Uuid) {
+        let mut guard = self
+            .dev_machine_id
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = Some(id);
     }
 
     /// Every runner the daemon hosts right now.
@@ -1515,6 +1537,8 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                 return tasks;
             }
         };
+        let rename_instances = ctx.instances.clone();
+        let rename_runner_id = inst.runner_id;
         let http_loop = HttpLoop::new(
             client.clone(),
             inst.mailbox_tx.clone(),
@@ -1525,6 +1549,14 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
             attach_body_for_instance(inst, attach_working_dir),
         )
         .with_state(inst.state.clone())
+        .with_paths(ctx.paths.clone())
+        .with_on_project_renamed(move |new_slug| {
+            if let Ok(mut guard) = rename_instances.write()
+                && let Some(entry) = guard.get_mut(&rename_runner_id)
+            {
+                entry.config.project_slug = Some(new_slug.to_string());
+            }
+        })
         .with_teardown_rx(inst.remove_tx.subscribe())
         .with_reconnect_kick(inst.state.reconnect_notified())
         .with_receipt_store(ctx.run_receipt.clone())
@@ -1569,6 +1601,18 @@ async fn spawn_instance_tasks(inst: &RunnerInstance, ctx: &RunnerSpawnCtx) -> Sp
                         runner = %runner_name,
                         "this computer was removed on the web; signed out"
                     );
+                    return;
+                }
+                if let TransportError::ProjectMismatch { expected } = &e {
+                    // Server confirmed this runner belongs to a different
+                    // project (`OPENDASH-510`): stop reconnecting and surface
+                    // the readiness/disconnect message without tearing down
+                    // the daemon or other runners.
+                    let msg =
+                        crate::daemon::readiness::project_mismatch_message(expected.as_deref());
+                    local_state.mark_readiness_project_mismatch(expected.as_deref());
+                    local_state.note_fatal_disconnect(msg).await;
+                    tracing::error!(runner = %runner_name, "{e}");
                     return;
                 }
                 if let TransportError::RunnerDeletedInCloud { confirmations } = e {
@@ -5588,7 +5632,10 @@ impl AssignWorker {
         // this run writes.
         containment::discard_stale_hook(&workspace_path);
         guard.set_workspace(workspace_path.clone());
-        if let Some(project_ref) = self.runner_config.project_slug.as_deref()
+        let live_project_slug = self.state.project_slug().await;
+        if let Some(project_ref) = live_project_slug
+            .as_deref()
+            .or(self.runner_config.project_slug.as_deref())
             && let Err(err) = crate::cli::context::write_context_for_project(
                 &self.daemon_paths,
                 &workspace_path,
@@ -6955,6 +7002,7 @@ mod tests {
                     })
             }),
         ));
+        let initial_dev_machine_id = daemon.dev_machine_id;
         RunnerSpawnCtx {
             engine,
             local_chat,
@@ -6963,6 +7011,7 @@ mod tests {
             tokens,
             paths: paths.clone(),
             daemon,
+            dev_machine_id: Arc::new(std::sync::RwLock::new(initial_dev_machine_id)),
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mailboxes: Arc::new(RwLock::new(
                 insts

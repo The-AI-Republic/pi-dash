@@ -19,7 +19,7 @@ pytestmark = pytest.mark.contract
 
 MACHINE_KEYS = [
     "id", "host_label", "label", "visibility", "provisioning",
-    "runner_count", "online_runner_count", "control_online",
+    "runner_count", "online_runner_count", "control_online", "status",
     "engine_paused_by_owner", "engine_auto_pause_reason", "engine_paused",
     "engine_team_runs", "engine_sign_in_state", "engine_credential_expires_at",
     "engine_state", "engine_state_reported_at", "merged_into",
@@ -152,12 +152,32 @@ def test_daemon_machine_get_shape(settings, seeder, daemon_world):
     assert "online_runner_count" not in body
     assert "last_heartbeat_at" not in body
     assert body["control_online"] is False
+    assert body["status"] == "registered"
     assert body["id"] == machine["id"]
     assert "runners" in body and isinstance(body["runners"], list)
     for key in MACHINE_KEYS:
         if key in ("runner_count", "online_runner_count", "last_heartbeat_at"):
             continue
         assert key in body, key
+
+    # Opening a live control session makes daemon GET/PATCH report online.
+    seeder.db.execute(
+        "INSERT INTO machine_session (id, dev_machine_id, protocol_version, created_at, last_seen_at, revoked_at, revoked_reason) "
+        "VALUES (%s, %s, 4, now(), now(), NULL, '')",
+        (__import__("uuid").uuid4(), machine["id"]),
+    )
+    with bearer_client(settings.base_url, raw) as client:
+        live_get = client.get(f"{DAEMON}/dev-machines/{machine['id']}/")
+        assert live_get.status_code == 200, live_get.text
+        assert live_get.json()["control_online"] is True
+        assert live_get.json()["status"] == "online"
+        live_patch = client.patch(
+            f"{DAEMON}/dev-machines/{machine['id']}/",
+            json={"label": "Live Box"},
+        )
+        assert live_patch.status_code == 200, live_patch.text
+        assert live_patch.json()["control_online"] is True
+        assert live_patch.json()["status"] == "online"
 
 
 def test_daemon_machine_get_restricted_to_token_machine(settings, seeder, daemon_world):

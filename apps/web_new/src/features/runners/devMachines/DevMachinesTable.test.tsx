@@ -60,6 +60,7 @@ function machine(id: string, overrides: Partial<DevMachine> = {}): DevMachine {
     runner_count: 0,
     online_runner_count: 0,
     control_online: false,
+    status: "registered",
     last_seen_at: null,
     last_heartbeat_at: null,
     revoked_at: null,
@@ -78,17 +79,17 @@ function setup(overrides: Partial<React.ComponentProps<typeof DevMachinesTable>>
 }
 
 describe("DevMachinesTable", () => {
-  it("renders one row per machine with status, counts and actions", () => {
+  it("renders one row per machine with the backend status, counts and actions", () => {
     setup({
       machines: [
-        machine("active", { online_runner_count: 1, runner_count: 1 }),
-        machine("offline", { runner_count: 1 }),
-        machine("registered"),
-        machine("revoked", { revoked_at: "2026-01-01T00:00:00Z" }),
+        machine("online", { status: "online", control_online: true, online_runner_count: 1, runner_count: 1 }),
+        machine("offline", { status: "offline", runner_count: 1 }),
+        machine("registered", { status: "registered" }),
+        machine("revoked", { status: "revoked", revoked_at: "2026-01-01T00:00:00Z" }),
       ],
     });
-    expect(screen.getByText("machine active")).toBeInTheDocument();
-    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.getByText("machine online")).toBeInTheDocument();
+    expect(screen.getByText("Online")).toBeInTheDocument();
     expect(screen.getByText("1 active / 1 total")).toBeInTheDocument();
     expect(screen.getByText("Offline")).toBeInTheDocument();
     expect(screen.getByText("Registered")).toBeInTheDocument();
@@ -98,6 +99,36 @@ describe("DevMachinesTable", () => {
     expect(screen.getAllByRole("button", { name: "Rotate" })).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: "Remove this computer" })).toHaveLength(4);
+  });
+
+  it("displays the status received from the backend regardless of runner counts", () => {
+    setup({
+      machines: [
+        machine("online-none", { status: "online", control_online: true, online_runner_count: 0, runner_count: 0 }),
+        machine("online-offline-runners", {
+          status: "online",
+          control_online: true,
+          online_runner_count: 0,
+          runner_count: 10,
+        }),
+        machine("online-with-runners", {
+          status: "online",
+          control_online: true,
+          online_runner_count: 2,
+          runner_count: 2,
+        }),
+        machine("offline-with-online-runners", {
+          status: "offline",
+          control_online: false,
+          online_runner_count: 2,
+          runner_count: 2,
+        }),
+      ],
+    });
+    const badges = screen.getAllByTestId("dev-machine-status-badge").map((node) => node.textContent);
+    expect(badges).toEqual(["Online", "Online", "Online", "Offline"]);
+    expect(screen.getByText("0 active / 0 total")).toBeInTheDocument();
+    expect(screen.getByText("0 active / 10 total")).toBeInTheDocument();
   });
 
   it("hands the action and its machine to the caller", () => {
@@ -116,13 +147,18 @@ describe("DevMachinesTable", () => {
   });
 
   it("shows the engine state only for machines with a live engine runner", () => {
-    const fields = { engine_paused_by_owner: false, engine_auto_pause_reason: "", control_online: true };
+    const fields = {
+      engine_paused_by_owner: false,
+      engine_auto_pause_reason: "",
+      control_online: true,
+      status: "online" as const,
+    };
     setup({
       machines: [
         machine("plain", fields),
         machine("paused", { ...fields, engine_paused_by_owner: true }),
         machine("wallet", { ...fields, engine_auto_pause_reason: "wallet_empty" }),
-        machine("away", { ...fields, control_online: false }),
+        machine("away", { ...fields, control_online: false, status: "offline" }),
         machine("removed", fields),
       ],
       runners: [
@@ -188,18 +224,24 @@ describe("DevMachinesTable", () => {
     );
   });
 
-  it("offers Replaced by for an offline twin of a live machine and names a merge", () => {
+  it("offers Replaced by for an offline twin of a live machine and hides merged records", () => {
     const onSetting = vi.fn();
     setup({
       onSetting,
       runners: [],
       machines: [
-        machine("old", { host_label: "box", runner_count: 1 }),
-        machine("new", { host_label: "box", control_online: true }),
-        machine("gone", { host_label: "box", revoked_at: "2026-01-01T00:00:00Z", merged_into: "new" }),
+        machine("old", { host_label: "box", runner_count: 1, status: "offline" }),
+        machine("new", { host_label: "box", control_online: true, status: "online" }),
+        machine("gone", {
+          host_label: "box",
+          revoked_at: "2026-01-01T00:00:00Z",
+          merged_into: "new",
+          status: "revoked",
+        }),
       ],
     });
-    expect(screen.getByText("Merged into machine new")).toBeInTheDocument();
+    expect(screen.queryByText("machine gone")).not.toBeInTheDocument();
+    expect(screen.queryByText("Merged into machine new")).not.toBeInTheDocument();
     const [oldToggle, newToggle] = screen.getAllByRole("button", { name: MACHINE_DETAILS_SHOW });
     fireEvent.click(newToggle as HTMLElement);
     expect(screen.queryByRole("button", { name: /Replaced by/ })).not.toBeInTheDocument();
