@@ -57,6 +57,7 @@ interface TauriEventApi {
 interface TauriWindow {
   __PIDASH_NATIVE_HTTP__?: unknown;
   __PIDASH_NATIVE_SESSION__?: { refresh?: unknown; strict?: unknown };
+  __PIDASH_SIGN_IN_SCHEME__?: unknown;
   __TAURI__?: { core?: TauriInvokeCore; event?: TauriEventApi };
 }
 
@@ -682,6 +683,10 @@ const desktopShellSignIn: ShellSignInApi = {
     // The raw advertisement, with no page-origin fallback: without it the
     // provider handoff refuses loudly instead of building a dead URL.
     const advertised = tauriWindow()?.__PIDASH_NATIVE_HTTP__;
+    return typeof advertised === "string" ? advertised : undefined;
+  },
+  get callbackScheme() {
+    const advertised = tauriWindow()?.__PIDASH_SIGN_IN_SCHEME__;
     return typeof advertised === "string" ? advertised : undefined;
   },
   openSystemBrowser: (url) => {

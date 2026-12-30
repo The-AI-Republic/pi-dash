@@ -23,7 +23,10 @@ mod setup;
 mod system_proxy;
 mod updates;
 
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 
 use tauri::{
     Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
@@ -32,6 +35,7 @@ use tauri::{
     webview::NewWindowResponse,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 const ZOOM_STEP: f64 = 0.1;
@@ -106,6 +110,9 @@ struct AppConfig {
     /// Public origin of the hosted web app — what an in-app path becomes
     /// when it has to leave the window (see `browser_url_for_new_window`).
     web_base: Url,
+    /// Sign-in callback schemes this build registers (see
+    /// [`deep_link_schemes`]).
+    schemes: Vec<String>,
 }
 
 /// Where Tauri serves `WebviewUrl::App` from. Windows is plain `http`
@@ -330,17 +337,45 @@ async fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), Strin
         .map_err(|e| e.to_string())
 }
 
-/// URL schemes the desktop registers with the OS. `opendash` is the Open
-/// Dash name; `pidash` stays registered for good, because the server keeps
-/// sending it to builds that never asked for `opendash` (the sign-in handoff
-/// adds `desktop_scheme=opendash` from this release on) and the OS routes a
-/// scheme to whichever install registered it.
-const DEEP_LINK_SCHEMES: [&str; 2] = ["pidash", "opendash"];
+/// URL schemes this build registers with the OS, read from
+/// `plugins.deep-link.desktop.schemes`, the same list the bundler writes
+/// into the installed app. The last one is the scheme the sign-in asks the
+/// server for (`desktop_scheme`).
+///
+/// The default is `pidash` and `opendash`. `pidash` stays registered for
+/// good, because the server keeps sending it to builds that never asked for
+/// `opendash`. The OS routes a scheme to one of the installs that registered
+/// it, so a build installed next to the released app must replace the list
+/// with a scheme of its own through a `--config` overlay. Otherwise the
+/// callback of one app can open the other.
+fn deep_link_schemes(config: &tauri::Config) -> Result<Vec<String>, String> {
+    let desktop = config
+        .plugins
+        .0
+        .get("deep-link")
+        .map(|plugin| &plugin["desktop"]);
+    // The plugin takes one protocol entry or a list of them.
+    let entries = match desktop {
+        Some(serde_json::Value::Array(entries)) => entries.as_slice(),
+        Some(entry) => std::slice::from_ref(entry),
+        None => &[],
+    };
+    let schemes: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| entry["schemes"].as_array())
+        .flatten()
+        .filter_map(|scheme| scheme.as_str().map(str::to_owned))
+        .collect();
+    if schemes.is_empty() {
+        return Err("plugins.deep-link.desktop.schemes must list the callback schemes".into());
+    }
+    Ok(schemes)
+}
 
 /// Whether `parsed` is the sign-in callback, `<scheme>://auth/callback`,
-/// for one of [`DEEP_LINK_SCHEMES`].
-fn is_auth_callback(parsed: &Url) -> bool {
-    DEEP_LINK_SCHEMES.contains(&parsed.scheme())
+/// for one of this build's `schemes`.
+fn is_auth_callback(parsed: &Url, schemes: &[String]) -> bool {
+    schemes.iter().any(|scheme| scheme == parsed.scheme())
         && parsed.host_str() == Some("auth")
         && parsed.path() == "/callback"
 }
@@ -362,7 +397,8 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         eprintln!("deep-link: invalid URL: {url}");
         return;
     };
-    if !is_auth_callback(&parsed) {
+    let config = app.state::<AppConfig>();
+    if !is_auth_callback(&parsed, &config.schemes) {
         eprintln!("deep-link: ignoring unrecognized URL: {url}");
         return;
     }
@@ -384,7 +420,7 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         return;
     };
     show_main_window(app);
-    let config = app.state::<AppConfig>();
+    let attempt = app.state::<SignInAttempts>().begin();
 
     // The provider returns `?error=...&error_description=...` on user-aborted
     // or denied auth flows. Surface that in the webview's sign-in page
@@ -416,15 +452,6 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         eprintln!("deep-link: missing code or state param");
         return;
     };
-    // Unified sign-in (desktop_unified_signin §6.2): this is the app's own
-    // browser sign-in, so mark it fresh before the exchange lands. The sync
-    // supervisor stamps the app's sign-in event from the marker once the
-    // session loads (and drops it, unused, if no session ever appears within
-    // its window), so the CLI follows. Best-effort: the sign-in stands
-    // without it.
-    if let Err(e) = handoff::mark_fresh_sign_in(app) {
-        eprintln!("deep-link: marking the fresh sign-in failed: {e}");
-    }
     let mut session_url = config.target_url.clone();
     session_url.set_path("/api/auth/desktop-exchange/");
     session_url
@@ -432,8 +459,63 @@ fn handle_deep_link(app: &tauri::AppHandle, url: &str) {
         .clear()
         .append_pair("code", &code)
         .append_pair("state", &state_token);
-    if let Err(e) = window.navigate(session_url) {
-        eprintln!("deep-link: navigate failed: {e}");
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let config = app.state::<AppConfig>();
+        // The webview shows nothing while a top-level navigation waits, so
+        // an unreachable server would leave the window loading with no way
+        // back. Ask first, without the single-use code.
+        let answers = app
+            .state::<desktop_http::DesktopHttp>()
+            .answers(&config.target_url, SIGN_IN_PROBE_TIMEOUT)
+            .await;
+        if !app.state::<SignInAttempts>().is_latest(attempt) {
+            eprintln!("deep-link: a newer sign-in replaced this one");
+            return;
+        }
+        if !answers {
+            eprintln!("deep-link: {} did not answer", config.target_url);
+            // A native dialog over the page already on screen: any page
+            // loaded now would wait for the same server before it rendered.
+            app.dialog()
+                .message(
+                    "The server could not be reached. Check your connection, then sign in again.",
+                )
+                .title("Could not finish signing in")
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+            return;
+        }
+        // Unified sign-in (desktop_unified_signin §6.2): this is the app's
+        // own browser sign-in, so mark it fresh before the exchange lands.
+        // The sync supervisor stamps the app's sign-in event from the marker
+        // once the session loads (and drops it, unused, if no session ever
+        // appears within its window), so the CLI follows. Best-effort: the
+        // sign-in stands without it.
+        if let Err(e) = handoff::mark_fresh_sign_in(&app) {
+            eprintln!("deep-link: marking the fresh sign-in failed: {e}");
+        }
+        if let Err(e) = window.navigate(session_url) {
+            eprintln!("deep-link: navigate failed: {e}");
+        }
+    });
+}
+
+/// How long the sign-in callback waits for the server before it gives up.
+const SIGN_IN_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Counts sign-in callbacks, so one still waiting on the server when a newer
+/// one arrives cannot take the window away from it.
+#[derive(Default)]
+struct SignInAttempts(AtomicU64);
+
+impl SignInAttempts {
+    fn begin(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn is_latest(&self, attempt: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == attempt
     }
 }
 
@@ -596,6 +678,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (it has no key to verify against), so it is neither registered nor
     // polled and the app simply stays on the installed version.
     let updater_enabled = context.config().plugins.0.contains_key("updater");
+    let schemes = deep_link_schemes(context.config())?;
+    // "Open Dash", unless a `--config` overlay names the build otherwise.
+    let app_name = context
+        .config()
+        .product_name
+        .clone()
+        .unwrap_or_else(|| "Open Dash".to_string());
 
     let mut builder = tauri::Builder::default()
         // Must be the first plugin: a second app launch (carrying a deep
@@ -625,11 +714,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .manage(ZoomState(Mutex::new(1.0)))
+        .manage(SignInAttempts::default())
         .manage(desktop_http)
         .manage(AppConfig {
             target_url,
             bundle_root,
             web_base,
+            schemes,
         })
         .manage(chat::ChatState::default())
         .manage(<updates::UpdateState>::default())
@@ -760,14 +851,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "refresh": http.refreshes_session(),
                 "strict": !hot_reload,
             });
+            // The scheme the sign-in asks the server to come back on.
+            let sign_in_scheme = app.state::<AppConfig>().schemes.last().cloned();
             let mut window = WebviewWindowBuilder::new(app, "main", initial_webview)
                 .initialization_script(format!(
                     "Object.defineProperty(window, '__PIDASH_NATIVE_HTTP__', {{ value: {} }});\
-                     Object.defineProperty(window, '__PIDASH_NATIVE_SESSION__', {{ value: Object.freeze({}) }});",
+                     Object.defineProperty(window, '__PIDASH_NATIVE_SESSION__', {{ value: Object.freeze({}) }});\
+                     Object.defineProperty(window, '__PIDASH_SIGN_IN_SCHEME__', {{ value: {} }});",
                     serde_json::to_string(&api_origin)?,
-                    native_session
+                    native_session,
+                    serde_json::to_string(&sign_in_scheme)?
                 ))
-                .title("Open Dash")
+                .title(&app_name)
                 .inner_size(1400.0, 900.0)
                 .min_inner_size(800.0, 600.0)
                 .resizable(true)
@@ -870,15 +965,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let menu = MenuBuilder::new(app).items(&[&view]).build()?;
             app.set_menu(menu)?;
 
-            let tray_show = MenuItemBuilder::with_id("tray_show", "Show Open Dash").build(app)?;
-            let tray_quit = MenuItemBuilder::with_id("tray_quit", "Quit Open Dash").build(app)?;
+            let tray_show = MenuItemBuilder::with_id("tray_show", format!("Show {app_name}")).build(app)?;
+            let tray_quit = MenuItemBuilder::with_id("tray_quit", format!("Quit {app_name}")).build(app)?;
             let tray_menu = MenuBuilder::new(app)
                 .items(&[&tray_show])
                 .separator()
                 .items(&[&tray_quit])
                 .build()?;
             let mut tray_builder = TrayIconBuilder::with_id("main")
-                .tooltip("Open Dash")
+                .tooltip(&app_name)
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
@@ -938,8 +1033,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // stale on the next Store update and outlives an uninstall.
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             if !std::env::current_exe().is_ok_and(|exe| is_msix_install(&exe)) {
-                for scheme in DEEP_LINK_SCHEMES {
-                    if let Err(e) = app.deep_link().register(scheme) {
+                for scheme in &app.state::<AppConfig>().schemes {
+                    if let Err(e) = app.deep_link().register(scheme.as_str()) {
                         eprintln!("deep-link: register {scheme} failed: {e}");
                     }
                 }
@@ -995,35 +1090,82 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
 
+    fn default_config() -> serde_json::Value {
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap()
+    }
+
+    fn schemes_of(config: serde_json::Value) -> Result<Vec<String>, String> {
+        deep_link_schemes(&serde_json::from_value(config).unwrap())
+    }
+
     #[test]
     fn sign_in_callback_is_accepted_on_both_schemes() {
+        let schemes = schemes_of(default_config()).unwrap();
         for url in [
             "opendash://auth/callback?code=a&state=b",
             "pidash://auth/callback?code=a&state=b",
         ] {
-            assert!(is_auth_callback(&Url::parse(url).unwrap()), "{url}");
+            assert!(
+                is_auth_callback(&Url::parse(url).unwrap(), &schemes),
+                "{url}"
+            );
         }
         for url in [
             "other://auth/callback?code=a",
             "opendash://callback?code=a",
             "opendash://auth/other",
+            "opendash-test://auth/callback?code=a",
             "https://auth/callback",
         ] {
-            assert!(!is_auth_callback(&Url::parse(url).unwrap()), "{url}");
+            assert!(
+                !is_auth_callback(&Url::parse(url).unwrap(), &schemes),
+                "{url}"
+            );
         }
     }
 
     #[test]
-    fn bundled_schemes_match_runtime_registration() {
-        let conf: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        let schemes: Vec<&str> = conf["plugins"]["deep-link"]["desktop"]["schemes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s.as_str().unwrap())
-            .collect();
-        assert_eq!(schemes, DEEP_LINK_SCHEMES);
+    fn default_build_registers_both_schemes_and_asks_for_opendash() {
+        let schemes = schemes_of(default_config()).unwrap();
+        assert_eq!(schemes, ["pidash", "opendash"]);
+        assert_eq!(schemes.last().unwrap(), "opendash");
+    }
+
+    #[test]
+    fn a_build_with_its_own_scheme_ignores_the_released_apps_callback() {
+        let mut config = default_config();
+        config["plugins"]["deep-link"]["desktop"]["schemes"] = serde_json::json!(["opendash-test"]);
+        let schemes = schemes_of(config).unwrap();
+        assert_eq!(schemes, ["opendash-test"]);
+        let accepts = |url: &str| is_auth_callback(&Url::parse(url).unwrap(), &schemes);
+        assert!(accepts("opendash-test://auth/callback?code=a&state=b"));
+        assert!(!accepts("opendash://auth/callback?code=a&state=b"));
+        assert!(!accepts("pidash://auth/callback?code=a&state=b"));
+    }
+
+    #[test]
+    fn schemes_are_read_from_a_list_of_protocols_too() {
+        let mut config = default_config();
+        config["plugins"]["deep-link"]["desktop"] =
+            serde_json::json!([{ "schemes": ["one"] }, { "schemes": ["two"] }]);
+        assert_eq!(schemes_of(config).unwrap(), ["one", "two"]);
+    }
+
+    #[test]
+    fn only_the_latest_sign_in_attempt_may_use_the_window() {
+        let attempts = SignInAttempts::default();
+        let first = attempts.begin();
+        assert!(attempts.is_latest(first));
+        let second = attempts.begin();
+        assert!(!attempts.is_latest(first));
+        assert!(attempts.is_latest(second));
+    }
+
+    #[test]
+    fn a_build_without_callback_schemes_is_refused() {
+        let mut config = default_config();
+        config["plugins"]["deep-link"]["desktop"]["schemes"] = serde_json::json!([]);
+        assert!(schemes_of(config).is_err());
     }
 
     #[test]

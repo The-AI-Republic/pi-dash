@@ -504,6 +504,11 @@ export interface ShellSignInApi {
    */
   readonly bakedOrigin: string | undefined;
   /**
+   * Callback scheme the shell registered for sign-in, or undefined when it
+   * advertised none (the handoff then asks for the released app's).
+   */
+  readonly callbackScheme?: string | undefined;
+  /**
    * Open a URL in the system browser. Rejects when the bridge cannot —
    * with no webview fallback, so the caller surfaces the failure instead
    * of starting an embedded provider flow the desktop sign-in could not
