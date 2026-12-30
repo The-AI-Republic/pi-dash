@@ -1680,6 +1680,7 @@ SEED_ACTIONS = [
 # SEED_ACTIONS: id, aggregate, action, family, frontends, selectors.
 
 CURATED_MODULES = {
+    "app_analytics",
     "app_assets",
     "app_cycles",
     "app_intake",

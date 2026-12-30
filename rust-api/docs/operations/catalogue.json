@@ -2,6 +2,618 @@
   "schema": 1,
   "actions": [
     {
+      "id": "app_analytics.export.create",
+      "aggregate": "app_analytics",
+      "action": "export.create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/export.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/export-issues/",
+          "route_file": "crates/api/src/app_analytics/export.rs",
+          "route_line": 99,
+          "handler": "create",
+          "handler_ref": "create",
+          "handler_file": "crates/api/src/app_analytics/export.rs",
+          "handler_line_range": [
+            632,
+            653
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.export.list",
+      "aggregate": "app_analytics",
+      "action": "export.list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/export.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/export-issues/",
+          "route_file": "crates/api/src/app_analytics/export.rs",
+          "route_line": 99,
+          "handler": "list",
+          "handler_ref": "list",
+          "handler_file": "crates/api/src/app_analytics/export.rs",
+          "handler_line_range": [
+            252,
+            262
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.handlers_a.analytics_get",
+      "aggregate": "app_analytics",
+      "action": "handlers_a.analytics_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/handlers_a.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/analytics/",
+          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "route_line": 121,
+          "handler": "analytics_get",
+          "handler_ref": "analytics_get",
+          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "handler_line_range": [
+            844,
+            858
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.handlers_a.view_create",
+      "aggregate": "app_analytics",
+      "action": "handlers_a.view_create",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/handlers_a.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/analytic-view/",
+          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "route_line": 128,
+          "handler": "view_create",
+          "handler_ref": "view_create",
+          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "handler_line_range": [
+            1909,
+            1939
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.handlers_a.view_destroy",
+      "aggregate": "app_analytics",
+      "action": "handlers_a.view_destroy",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/handlers_a.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "DELETE",
+          "path": "/api/workspaces/{slug}/analytic-view/{pk}/",
+          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "route_line": 135,
+          "handler": "view_destroy",
+          "handler_ref": "view_destroy",
+          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "handler_line_range": [
+            2156,
+            2187
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.handlers_a.view_list",
+      "aggregate": "app_analytics",
+      "action": "handlers_a.view_list",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/handlers_a.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/analytic-view/",
+          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "route_line": 128,
+          "handler": "view_list",
+          "handler_ref": "view_list",
+          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "handler_line_range": [
+            1877,
+            1903
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.handlers_a.view_partial_update",
+      "aggregate": "app_analytics",
+      "action": "handlers_a.view_partial_update",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/handlers_a.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "PATCH",
+          "path": "/api/workspaces/{slug}/analytic-view/{pk}/",
+          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "route_line": 135,
+          "handler": "view_partial_update",
+          "handler_ref": "view_partial_update",
+          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "handler_line_range": [
+            2035,
+            2072
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.handlers_a.view_retrieve",
+      "aggregate": "app_analytics",
+      "action": "handlers_a.view_retrieve",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/handlers_a.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/analytic-view/{pk}/",
+          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "route_line": 135,
+          "handler": "view_retrieve",
+          "handler_ref": "view_retrieve",
+          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
+          "handler_line_range": [
+            2002,
+            2030
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.advance_get",
+      "aggregate": "app_analytics",
+      "action": "render.advance_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/advance-analytics/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 178,
+          "handler": "advance_get",
+          "handler_ref": "advance_get",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            966,
+            991
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.charts_get",
+      "aggregate": "app_analytics",
+      "action": "render.charts_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/advance-analytics-charts/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 186,
+          "handler": "charts_get",
+          "handler_ref": "charts_get",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            1282,
+            1318
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.get_default_analytics",
+      "aggregate": "app_analytics",
+      "action": "render.get_default_analytics",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/default-analytics/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 210,
+          "handler": "get_default_analytics",
+          "handler_ref": "get_default_analytics",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            3558,
+            3720
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.get_project_stats",
+      "aggregate": "app_analytics",
+      "action": "render.get_project_stats",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/project-stats/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 214,
+          "handler": "get_project_stats",
+          "handler_ref": "get_project_stats",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            3734,
+            3836
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.get_saved_analytic",
+      "aggregate": "app_analytics",
+      "action": "render.get_saved_analytic",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/saved-analytic-view/{analytic_id}/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 202,
+          "handler": "get_saved_analytic",
+          "handler_ref": "get_saved_analytic",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            3348,
+            3457
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.post_export_analytics",
+      "aggregate": "app_analytics",
+      "action": "render.post_export_analytics",
+      "kind": "write",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "POST",
+          "path": "/api/workspaces/{slug}/export-analytics/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 206,
+          "handler": "post_export_analytics",
+          "handler_ref": "post_export_analytics",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            3486,
+            3536
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.project_advance_charts_get",
+      "aggregate": "app_analytics",
+      "action": "render.project_advance_charts_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/advance-analytics-charts/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 198,
+          "handler": "project_advance_charts_get",
+          "handler_ref": "project_advance_charts_get",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            2336,
+            2392
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.project_advance_get",
+      "aggregate": "app_analytics",
+      "action": "render.project_advance_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/advance-analytics/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 190,
+          "handler": "project_advance_get",
+          "handler_ref": "project_advance_get",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            2149,
+            2174
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.project_advance_stats_get",
+      "aggregate": "app_analytics",
+      "action": "render.project_advance_stats_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/projects/{project_id}/advance-analytics-stats/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 194,
+          "handler": "project_advance_stats_get",
+          "handler_ref": "project_advance_stats_get",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            2225,
+            2257
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
+      "id": "app_analytics.render.stats_get",
+      "aggregate": "app_analytics",
+      "action": "render.stats_get",
+      "kind": "read",
+      "family": null,
+      "frontends": [
+        "web"
+      ],
+      "in_scope": false,
+      "state": "inventoried",
+      "origin": "module",
+      "handler_files": [
+        "crates/api/src/app_analytics/render.rs"
+      ],
+      "endpoints": [
+        {
+          "frontend": "web",
+          "method": "GET",
+          "path": "/api/workspaces/{slug}/advance-analytics-stats/",
+          "route_file": "crates/api/src/app_analytics/render.rs",
+          "route_line": 182,
+          "handler": "stats_get",
+          "handler_ref": "stats_get",
+          "handler_file": "crates/api/src/app_analytics/render.rs",
+          "handler_line_range": [
+            1213,
+            1240
+          ],
+          "contract_suite": "app_analytics",
+          "test_files": []
+        }
+      ]
+    },
+    {
       "id": "app_assets.handlers_v1.user_get",
       "aggregate": "app_assets",
       "action": "handlers_v1.user_get",
@@ -12685,618 +13297,6 @@
             1415
           ],
           "contract_suite": "v1_work_items",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.export.create",
-      "aggregate": "app_analytics",
-      "action": "create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/export.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/export-issues/",
-          "route_file": "crates/api/src/app_analytics/export.rs",
-          "route_line": 99,
-          "handler": "create",
-          "handler_ref": "create",
-          "handler_file": "crates/api/src/app_analytics/export.rs",
-          "handler_line_range": [
-            632,
-            653
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.export.list",
-      "aggregate": "app_analytics",
-      "action": "list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/export.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/export-issues/",
-          "route_file": "crates/api/src/app_analytics/export.rs",
-          "route_line": 99,
-          "handler": "list",
-          "handler_ref": "list",
-          "handler_file": "crates/api/src/app_analytics/export.rs",
-          "handler_line_range": [
-            252,
-            262
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.handlers_a.analytics_get",
-      "aggregate": "app_analytics",
-      "action": "analytics_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/handlers_a.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/analytics/",
-          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "route_line": 121,
-          "handler": "analytics_get",
-          "handler_ref": "analytics_get",
-          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "handler_line_range": [
-            844,
-            858
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.handlers_a.view_create",
-      "aggregate": "app_analytics",
-      "action": "view_create",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/handlers_a.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/analytic-view/",
-          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "route_line": 128,
-          "handler": "view_create",
-          "handler_ref": "view_create",
-          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "handler_line_range": [
-            1909,
-            1939
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.handlers_a.view_destroy",
-      "aggregate": "app_analytics",
-      "action": "view_destroy",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/handlers_a.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "DELETE",
-          "path": "/api/workspaces/{slug}/analytic-view/{pk}/",
-          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "route_line": 135,
-          "handler": "view_destroy",
-          "handler_ref": "view_destroy",
-          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "handler_line_range": [
-            2156,
-            2187
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.handlers_a.view_list",
-      "aggregate": "app_analytics",
-      "action": "view_list",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/handlers_a.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/analytic-view/",
-          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "route_line": 128,
-          "handler": "view_list",
-          "handler_ref": "view_list",
-          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "handler_line_range": [
-            1877,
-            1903
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.handlers_a.view_partial_update",
-      "aggregate": "app_analytics",
-      "action": "view_partial_update",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/handlers_a.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "PATCH",
-          "path": "/api/workspaces/{slug}/analytic-view/{pk}/",
-          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "route_line": 135,
-          "handler": "view_partial_update",
-          "handler_ref": "view_partial_update",
-          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "handler_line_range": [
-            2035,
-            2072
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.handlers_a.view_retrieve",
-      "aggregate": "app_analytics",
-      "action": "view_retrieve",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/handlers_a.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/analytic-view/{pk}/",
-          "route_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "route_line": 135,
-          "handler": "view_retrieve",
-          "handler_ref": "view_retrieve",
-          "handler_file": "crates/api/src/app_analytics/handlers_a.rs",
-          "handler_line_range": [
-            2002,
-            2030
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.advance_get",
-      "aggregate": "app_analytics",
-      "action": "advance_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/advance-analytics/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 178,
-          "handler": "advance_get",
-          "handler_ref": "advance_get",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            966,
-            991
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.charts_get",
-      "aggregate": "app_analytics",
-      "action": "charts_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/advance-analytics-charts/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 186,
-          "handler": "charts_get",
-          "handler_ref": "charts_get",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            1282,
-            1318
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.get_default_analytics",
-      "aggregate": "app_analytics",
-      "action": "get_default_analytics",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/default-analytics/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 210,
-          "handler": "get_default_analytics",
-          "handler_ref": "get_default_analytics",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            3558,
-            3720
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.get_project_stats",
-      "aggregate": "app_analytics",
-      "action": "get_project_stats",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/project-stats/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 214,
-          "handler": "get_project_stats",
-          "handler_ref": "get_project_stats",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            3734,
-            3836
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.get_saved_analytic",
-      "aggregate": "app_analytics",
-      "action": "get_saved_analytic",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/saved-analytic-view/{analytic_id}/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 202,
-          "handler": "get_saved_analytic",
-          "handler_ref": "get_saved_analytic",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            3348,
-            3457
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.post_export_analytics",
-      "aggregate": "app_analytics",
-      "action": "post_export_analytics",
-      "kind": "write",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "POST",
-          "path": "/api/workspaces/{slug}/export-analytics/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 206,
-          "handler": "post_export_analytics",
-          "handler_ref": "post_export_analytics",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            3486,
-            3536
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.project_advance_charts_get",
-      "aggregate": "app_analytics",
-      "action": "project_advance_charts_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/advance-analytics-charts/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 198,
-          "handler": "project_advance_charts_get",
-          "handler_ref": "project_advance_charts_get",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            2336,
-            2392
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.project_advance_get",
-      "aggregate": "app_analytics",
-      "action": "project_advance_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/advance-analytics/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 190,
-          "handler": "project_advance_get",
-          "handler_ref": "project_advance_get",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            2149,
-            2174
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.project_advance_stats_get",
-      "aggregate": "app_analytics",
-      "action": "project_advance_stats_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/projects/{project_id}/advance-analytics-stats/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 194,
-          "handler": "project_advance_stats_get",
-          "handler_ref": "project_advance_stats_get",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            2225,
-            2257
-          ],
-          "contract_suite": "app_analytics",
-          "test_files": []
-        }
-      ]
-    },
-    {
-      "id": "auto.web.app_analytics.render.stats_get",
-      "aggregate": "app_analytics",
-      "action": "stats_get",
-      "kind": "read",
-      "family": null,
-      "frontends": [
-        "web"
-      ],
-      "in_scope": false,
-      "state": "inventoried",
-      "origin": "auto",
-      "handler_files": [
-        "crates/api/src/app_analytics/render.rs"
-      ],
-      "endpoints": [
-        {
-          "frontend": "web",
-          "method": "GET",
-          "path": "/api/workspaces/{slug}/advance-analytics-stats/",
-          "route_file": "crates/api/src/app_analytics/render.rs",
-          "route_line": 182,
-          "handler": "stats_get",
-          "handler_ref": "stats_get",
-          "handler_file": "crates/api/src/app_analytics/render.rs",
-          "handler_line_range": [
-            1213,
-            1240
-          ],
-          "contract_suite": "app_analytics",
           "test_files": []
         }
       ]
