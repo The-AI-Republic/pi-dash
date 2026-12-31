@@ -854,10 +854,12 @@ The-AI-Republic/pi-dash
 "refs/heads/main"
 ```
 
-### C5. Config/data dirs and machine context
+### C5. Config/data dirs
 
 Owner: OSS (`runner`, `desktop`). Reason: moving them loses config and
-credentials. Frozen as the exact constants and the machine-dir join.
+credentials. Frozen as the exact `ProjectDirs` constants. The home-folder
+machine context moved to `~/.opendash/context.md` (with copy-on-first-use
+from `~/.pidash/`) under C12 (OPENDASH-518).
 
 ```frozen
 const QUALIFIER: &str = "so";
@@ -873,10 +875,6 @@ const APP: &str = "pidash";
 
 ```frozen
 ProjectDirs::from(QUALIFIER, ORG, APP)
-```
-
-```frozen
-home_dir().join(".pidash")
 ```
 
 ### C6. Keyring service
@@ -972,16 +970,19 @@ version of the runner that executes the run:
   `PIDASH_`. Runner `0.1.40` (PR #3730) is the first release that exports
   `OPENDASH_*` for agents.
 
-How: prompt sections write the CLI as `{{ cli }}` and runner env-var prefixes
-as `{{ env_prefix }}`. The composer renders the prompt per runner tier at run
-creation: `agent_run.prompt` keeps the legacy render (`pidash` + `PIDASH_`),
-and `run_config.prompt_opendash` holds `text` (`opendash` + `PIDASH_`, for
-`0.1.38`–`0.1.39`) and `text_opendash_env` (`opendash` + `OPENDASH_`, for
-`>= 0.1.40`), paired with a SHA-256 of the stored prompt. The assign frame
-(drain or reconnect redelivery) picks the render from the assignee's
+How: prompt sections write the CLI as `{{ cli }}`, runner env-var prefixes as
+`{{ env_prefix }}`, and work-folder paths as `{{ work_dir }}` (see C12). The
+composer renders the prompt per runner tier at run creation: `agent_run.prompt`
+keeps the legacy render (`pidash`, `PIDASH_`, `.pidash`),
+`run_config.prompt_opendash` holds `(opendash, PIDASH_, .pidash)` for
+`0.1.38`–`0.1.39`, `run_config.prompt_opendash_env` holds
+`(opendash, OPENDASH_, .pidash)` for `0.1.40`–`0.1.43`, and
+`run_config.prompt_opendash_work_dir` holds `(opendash, OPENDASH_, .opendash)`
+for `>= 0.1.44`, each paired with a SHA-256 of the stored prompt. The assign
+frame (drain or reconnect redelivery) picks the render from the assignee's
 `runner.runner_version` (`rust-api/crates/services/src/prompting/cli.rs`).
 Workspace prompt overrides are user text and are never rewritten; they may use
-`{{ cli }}` and `{{ env_prefix }}`.
+`{{ cli }}`, `{{ env_prefix }}`, and `{{ work_dir }}`.
 
 So the `pidash <verb>` bigrams (`pidash issue`, `pidash comment`,
 `pidash workpad`, `pidash run`, `pidash state`, `pidash docs`,
@@ -996,14 +997,26 @@ deprecation notice).
 
 ### C12. Agent working-tree files
 
-Owner: OSS. Reason: agents' working trees.
+Owner: OSS (`runner`, `rust-api`). Legacy spelling, allowed only in its
+fallback seams (design §5 P6 step 2, OPENDASH-518). Runners from 0.1.44
+write `.opendash/` (and `~/.opendash/context.md`), safely copying `.pidash/`
+into `.opendash/` on first use while leaving `.pidash/` unchanged. Server
+prompts teach `{{ work_dir }}` = `.opendash` for runners `>= 0.1.44` and
+keep `.pidash` for older or unknown runners; `workpad update` still picks
+up edits written to `.pidash/workpad.md` on a prompt mismatch, `run-end-hook`
+still honours `.pidash/run-end-hook` (executing at most once and discarding
+stale hooks from both folders at run start), and `.git/info/exclude` keeps
+both `.opendash/` and `.pidash/`.
+
+The old `.pidash` spelling is pinned to its fallback-seam constants below
+until P6 step 3 removes it:
 
 ```frozen
-.pidash/workpad.md
+pub const LEGACY_WORK_FOLDER_NAME: &str = ".pidash";
 ```
 
 ```frozen
-.pidash/context.md
+pub const LEGACY_WORK_DIR: &str = ".pidash";
 ```
 
 ### C13. Codex provider name

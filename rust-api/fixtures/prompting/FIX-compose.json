@@ -129,7 +129,8 @@
         "handoff",
         "stage_history",
         "cli",
-        "env_prefix"
+        "env_prefix",
+        "work_dir"
       ],
       "issue_sample_keys_populated": [
         "issue",
@@ -161,7 +162,8 @@
         "handoff",
         "stage_history",
         "cli",
-        "env_prefix"
+        "env_prefix",
+        "work_dir"
       ],
       "kinds_for_cloud_intro": ["coding-task", "direct"],
       "kinds_for_intro": ["coding-task"],
@@ -185,7 +187,8 @@
         "unavailable_capabilities",
         "workspace",
         "cli",
-        "env_prefix"
+        "env_prefix",
+        "work_dir"
       ],
       "scheduler_sample_keys_populated": [
         "available_tools",
@@ -199,7 +202,8 @@
         "unavailable_capabilities",
         "workspace",
         "cli",
-        "env_prefix"
+        "env_prefix",
+        "work_dir"
       ],
       "trace": "prompting/validation.py:42-164 (_issue_sample), 223-275 (_scheduler_sample), 278-282 (sample_contexts), 285-294 (kinds_for_section), 323-363 (validate_override steps), 297-320 (_compose_with_candidate)",
       "validate_accept": "None (returned cleanly) for default body of 'autonomy'",

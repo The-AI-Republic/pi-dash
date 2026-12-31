@@ -311,14 +311,31 @@ Limits, documented by design:
   teardown stays with the stack that started them (the parity stack
   handles its own). Memory/CPU limits per run are out of scope.
 - A run that needs something to **outlive it** must opt in explicitly
-  by writing a shell script to `<workspace>/.pidash/run-end-hook`. The
+  by writing a shell script to `<workspace>/.opendash/run-end-hook`
+  (runners still honour `<workspace>/.pidash/run-end-hook` written during
+  the current run for older scripts, never running a hook twice). The
   runner executes it — outside the run's unit, in the daemon's own
-  context — after the unit is emptied, then deletes it. A hook left
+  context — after the unit is emptied, then deletes both paths. A hook left
   behind by a crashed daemon is run by the start-up sweep; a stale
-  hook from a previous run is discarded when a fresh run starts. The
-  parity stack's teardown uses this (`parity-reaper.sh arm` writes the
-  hook; the standalone `setsid` watcher is no longer the in-run
-  teardown path).
+  hook from a previous run is discarded from both `.opendash/` and
+  `.pidash/` when a fresh run starts. The parity stack's teardown uses this
+  (`parity-reaper.sh arm` writes the hook; the standalone `setsid` watcher
+  is no longer the in-run teardown path).
+
+### Work-folder layout (`.opendash/` and `.pidash/` fallback)
+
+The runner and CLI store per-workspace context, workpad snapshots, and
+run-end hooks in `<workspace>/.opendash/` (and the machine-level context in
+`~/.opendash/context.md` when no config-directory override is set).
+
+- If `.opendash/` already exists, it is used as-is without copying from `.pidash/`.
+- If only `.pidash/` exists, its contents are safely copied (via a sibling
+  temp folder and atomic rename, preserving permissions and symlinks) into
+  `.opendash/`, and `.pidash/` is left untouched so downgrading to an older
+  runner still works.
+- If neither exists, `.opendash/` is created.
+- Both `.opendash/` and `.pidash/` are added to `.git/info/exclude` before
+  copying so neither folder shows up in `git status`.
 
 ## Built-in engine
 

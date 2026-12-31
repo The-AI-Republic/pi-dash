@@ -93,6 +93,7 @@ pub fn render_chat_guidance_for(body: &str, rendered_at: &str) -> Result<String,
     let ctx = serde_json::json!({
         "cli": CHAT_CLI,
         "env_prefix": "OPENDASH_",
+        "work_dir": crate::util::work_folder::WORK_FOLDER_NAME,
         "run": {
             "kind": "chat",
             "rendered_at": rendered_at,
@@ -206,10 +207,13 @@ mod tests {
         ] {
             assert!(!body.contains(dropped), "chat drops {dropped:?}");
         }
-        // Chat names the CLI `pidash` (see [`CHAT_CLI`]) and the env prefix `OPENDASH_`.
+        // Chat names the CLI `pidash` (see [`CHAT_CLI`]), the env prefix
+        // `OPENDASH_`, and `.opendash/` on this runner.
         assert!(!body.contains("{{ cli }}"));
         assert!(!body.contains("{{ env_prefix }}"));
-        assert!(!body.contains("opendash"));
+        assert!(!body.contains("{{ work_dir }}"));
+        assert!(!body.contains("`opendash"));
+        assert!(body.contains("`.opendash/`"));
         assert!(
             body.len() <= 6_000,
             "chat guidance stays lean ({} bytes)",

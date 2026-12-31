@@ -1903,15 +1903,17 @@ pub struct RunRenderRef {
 }
 
 /// The rendered turn: prompt text plus the JSON manifest stamp.
-/// `opendash_text` (`0.1.38`–`0.1.39`) and `opendash_env_text` (`>= 0.1.40`)
-/// are the runner-version variants (see [`crate::prompting::cli`]), stamped
-/// into `run_config` by [`save_rendered_prompt`].
+/// `opendash_text` (`0.1.38..0.1.40`), `opendash_env_text` (`0.1.40..0.1.44`),
+/// and `opendash_work_dir_text` (`>= 0.1.44`) are the runner-version variants
+/// (see [`crate::prompting::cli`]), stamped into `run_config` by
+/// [`save_rendered_prompt`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedTurn {
     pub text: String,
     pub manifest: Value,
     pub opendash_text: Option<String>,
     pub opendash_env_text: Option<String>,
+    pub opendash_work_dir_text: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1993,8 +1995,10 @@ pub fn run_config_for_issue(
     let mut config: Map<String, Value> =
         base.and_then(Value::as_object).cloned().unwrap_or_default();
     config.remove(PROJECT_MOVE_HANDOFF_CONFIG_KEY);
-    // The parent's `opendash` render pairs with the parent's prompt only.
+    // The parent's `opendash` renders pair with the parent's prompt only.
     config.remove(cli::PROMPT_OPENDASH_KEY);
+    config.remove(cli::PROMPT_OPENDASH_ENV_KEY);
+    config.remove(cli::PROMPT_OPENDASH_WORK_DIR_KEY);
     let or_null = |value: Option<&str>| match value {
         Some(text) if !text.is_empty() => Value::String(text.to_owned()),
         _ => Value::Null,
@@ -2450,6 +2454,7 @@ pub fn render_first_turn(
         manifest,
         opendash_text: turn.opendash_text,
         opendash_env_text: turn.opendash_env_text,
+        opendash_work_dir_text: turn.opendash_work_dir_text,
     })
 }
 
@@ -3219,15 +3224,25 @@ pub async fn save_rendered_prompt<S: CreationSeam>(
     turn: &RenderedTurn,
 ) -> Result<Option<Value>, CreationError> {
     seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
-    let stale = run.run_config.get(cli::PROMPT_OPENDASH_KEY).is_some();
-    if turn.opendash_text.is_none() && turn.opendash_env_text.is_none() && !stale {
+    let stale = run.run_config.get(cli::PROMPT_OPENDASH_KEY).is_some()
+        || run.run_config.get(cli::PROMPT_OPENDASH_ENV_KEY).is_some()
+        || run
+            .run_config
+            .get(cli::PROMPT_OPENDASH_WORK_DIR_KEY)
+            .is_some();
+    if turn.opendash_text.is_none()
+        && turn.opendash_env_text.is_none()
+        && turn.opendash_work_dir_text.is_none()
+        && !stale
+    {
         return Ok(None);
     }
-    let config = cli::stamp_opendash_prompts(
+    let config = cli::stamp_runner_prompts(
         &run.run_config,
         &turn.text,
         turn.opendash_text.as_deref(),
         turn.opendash_env_text.as_deref(),
+        turn.opendash_work_dir_text.as_deref(),
     );
     seam.save_run_config(run.id, &config).await?;
     Ok(Some(config))

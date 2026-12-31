@@ -1525,26 +1525,32 @@ mod tests {
     // -- assignment plan ----------------------------------------------------
 
     /// The assign frame picks the prompt render by runner version
-    /// (`prompting::cli`): `< 0.1.38` gets `pidash` + `PIDASH_*`,
-    /// `0.1.38`–`0.1.39` gets `opendash` + `PIDASH_*`, and `>= 0.1.40`
-    /// gets `opendash` + `OPENDASH_*`.
+    /// (`prompting::cli`): `< 0.1.38` gets `(pidash, PIDASH_, .pidash)`,
+    /// `0.1.38..0.1.40` gets `(opendash, PIDASH_, .pidash)`,
+    /// `0.1.40..0.1.44` gets `(opendash, OPENDASH_, .pidash)`, and `>= 0.1.44`
+    /// gets `(opendash, OPENDASH_, .opendash)`.
     #[test]
     fn assignment_plan_picks_the_prompt_by_runner_version() {
-        let prompt = "Run `pidash issue get` (`PIDASH_RUN_ID`).";
-        let cli_only = "Run `opendash issue get` (`PIDASH_RUN_ID`).";
-        let cli_and_env = "Run `opendash issue get` (`OPENDASH_RUN_ID`).";
-        let config = crate::prompting::cli::stamp_opendash_prompts(
+        let prompt = "Run `pidash issue get` (`PIDASH_RUN_ID`) in `.pidash/workpad.md`.";
+        let opendash = "Run `opendash issue get` (`PIDASH_RUN_ID`) in `.pidash/workpad.md`.";
+        let opendash_env = "Run `opendash issue get` (`OPENDASH_RUN_ID`) in `.pidash/workpad.md`.";
+        let opendash_wd = "Run `opendash issue get` (`OPENDASH_RUN_ID`) in `.opendash/workpad.md`.";
+        let config = crate::prompting::cli::stamp_runner_prompts(
             &serde_json::json!({"model": "m"}),
             prompt,
-            Some(cli_only),
-            Some(cli_and_env),
+            Some(opendash),
+            Some(opendash_env),
+            Some(opendash_wd),
         );
         for (version, want) in [
-            ("0.1.40", cli_and_env),
-            ("0.2.0", cli_and_env),
-            ("0.1.39", cli_only),
-            ("0.1.38", cli_only),
-            ("0.1.40-rc.1", cli_only),
+            ("0.1.44", opendash_wd),
+            ("0.2.0", opendash_wd),
+            ("0.1.44-rc.1", opendash_env),
+            ("0.1.43", opendash_env),
+            ("0.1.40", opendash_env),
+            ("0.1.40-rc.1", opendash),
+            ("0.1.39", opendash),
+            ("0.1.38", opendash),
             ("0.1.37", prompt),
             ("0.1.38-rc.1", prompt),
             ("", prompt),
@@ -1566,6 +1572,18 @@ mod tests {
                     .get(crate::prompting::cli::PROMPT_OPENDASH_KEY)
                     .is_none(),
                 "the stored render never rides the frame"
+            );
+            assert!(
+                plan.message
+                    .get(crate::prompting::cli::PROMPT_OPENDASH_ENV_KEY)
+                    .is_none(),
+                "the stored env render never rides the frame"
+            );
+            assert!(
+                plan.message
+                    .get(crate::prompting::cli::PROMPT_OPENDASH_WORK_DIR_KEY)
+                    .is_none(),
+                "the stored work_dir render never rides the frame"
             );
             assert_eq!(plan.message["expected_codex_model"], "m");
         }
