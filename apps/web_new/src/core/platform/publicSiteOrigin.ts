@@ -21,7 +21,7 @@ export function publicSiteOriginFromEnv(env: PublicSiteOriginEnv): string {
 }
 
 /** The origin the current bundle was compiled for. */
-declare const __PIDASH_PUBLIC_SITE_ORIGIN__: string | undefined;
+declare const __OPENDASH_PUBLIC_SITE_ORIGIN__: string | undefined;
 
 /**
  * The origin this build serves from. Vite replaces the define at build
@@ -31,6 +31,6 @@ declare const __PIDASH_PUBLIC_SITE_ORIGIN__: string | undefined;
 export function bakedPublicSiteOrigin(): string {
   return publicSiteOriginFromEnv({
     PIDASH_PUBLIC_SITE_ORIGIN:
-      typeof __PIDASH_PUBLIC_SITE_ORIGIN__ === "string" ? __PIDASH_PUBLIC_SITE_ORIGIN__ : undefined,
+      typeof __OPENDASH_PUBLIC_SITE_ORIGIN__ === "string" ? __OPENDASH_PUBLIC_SITE_ORIGIN__ : undefined,
   });
 }

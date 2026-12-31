@@ -13,14 +13,14 @@
 import { Dialog, Input, Kbd } from "@open-dash/kit";
 import * as React from "react";
 
-import { listBoundCommands, type PidashCommand } from "../commands/index.js";
+import { listBoundCommands, type OpenDashCommand } from "../commands/index.js";
 import { SequenceBadge } from "./paletteRows.js";
 import { useShortcutsDialog } from "./shortcutsDialogStore.js";
 
 /** One bound-command family in the dialog. */
 export interface ShortcutGroup {
   section: string;
-  commands: PidashCommand[];
+  commands: OpenDashCommand[];
 }
 
 /**
@@ -28,7 +28,7 @@ export interface ShortcutGroup {
  * misses the filter (SHELL-094). Input order is kept, so callers pass the
  * palette-ordered snapshot and families render in palette order.
  */
-export function groupBoundCommands(commands: PidashCommand[], query: string): ShortcutGroup[] {
+export function groupBoundCommands(commands: OpenDashCommand[], query: string): ShortcutGroup[] {
   const needle = query.trim().toLowerCase();
   const groups: ShortcutGroup[] = [];
   for (const command of commands) {

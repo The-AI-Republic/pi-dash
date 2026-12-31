@@ -216,7 +216,7 @@ describe("views desktop scan (VIEW-046)", () => {
   it("flags desktop-only members and module paths", () => {
     expect(hits(scanBody("platform.agentRuntime?.isAvailable()"), DESKTOP_TOKENS)).not.toEqual([]);
     expect(hits(scanBody("platform.localChat.listSessions(a)"), DESKTOP_TOKENS)).not.toEqual([]);
-    expect(hits(scanBody('import { platform } from "@pidash/platform-target"'), DESKTOP_TOKENS)).not.toEqual([]);
+    expect(hits(scanBody('import { platform } from "@open-dash/platform-target"'), DESKTOP_TOKENS)).not.toEqual([]);
     expect(hits(scanBody('import { x } from "../tauri.js"'), DESKTOP_TOKENS)).not.toEqual([]);
   });
 

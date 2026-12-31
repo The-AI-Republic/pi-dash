@@ -14,7 +14,7 @@
             "paths": [
               {
                 "name": "@pi-dash/ui",
-                "message": "Old frontend is a reference, never a source (NEWFRONT). Use @pidash/kit."
+                "message": "Old frontend is a reference, never a source (NEWFRONT). Use @open-dash/kit."
               },
               {
                 "name": "apps/web",
@@ -32,7 +32,7 @@
             "patterns": [
               {
                 "group": ["@pi-dash/*"],
-                "message": "Old frontend packages are banned in the new trees (NEWFRONT). Use @pidash/kit or @pidash/api-client."
+                "message": "Old frontend packages are banned in the new trees (NEWFRONT). Use @open-dash/kit or @open-dash/api-client."
               },
               {
                 "group": ["**/apps/web/**", "**/apps/admin/**", "**/apps/space/**"],

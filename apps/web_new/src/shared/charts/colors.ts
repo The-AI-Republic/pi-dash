@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Shared chart color engine (parity/specs/analytics.md §10,
 // NEWFRONT-732). Resolves categorical segment colors from the kit
-// chart palette: the first ten slots come from @pidash/kit tokens,
+// chart palette: the first ten slots come from @open-dash/kit tokens,
 // further slots extend deterministically with generated hues rather
 // than cycling and duplicating colors. No palette is hard-coded
 // here; the kit tokens stay the single source.

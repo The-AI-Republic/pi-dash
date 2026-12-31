@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edition/desktop sweep for the export area (EXP-024, NEWFRONT-773). The app
-// has one source tree for web and desktop and one @pidash/edition module per
+// has one source tree for web and desktop and one @open-dash/edition module per
 // build. The export surfaces must therefore render ungated everywhere: no
 // export source may read the edition, the build target, licence, billing,
 // upgrade or desktop state, and no overlay/desktop fork of export code may

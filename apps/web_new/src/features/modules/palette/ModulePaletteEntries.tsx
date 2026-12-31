@@ -18,7 +18,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
 import { getAppClient } from "../../../core/api/client.js";
-import { registerCommands, registerPalettePages, type PidashCommand } from "../../../shared/commands/index.js";
+import { registerCommands, registerPalettePages, type OpenDashCommand } from "../../../shared/commands/index.js";
 import { useProjectRoles } from "../../auth/index.js";
 import { isProjectAuthorized } from "../../projects/index.js";
 import { moduleProjectFactsQueryOptions, moduleProjectIdentifier } from "../api/projectFacts.js";
@@ -66,7 +66,7 @@ export function ModulePaletteEntries({
       [
         buildModuleCreateCommand({ projectName, modulesEnabled, canCreate, onCreate: openCreate }),
         buildModuleJumpCommand({ projectName, modulesEnabled }),
-      ].filter((command): command is PidashCommand => command !== null)
+      ].filter((command): command is OpenDashCommand => command !== null)
     )
   );
 

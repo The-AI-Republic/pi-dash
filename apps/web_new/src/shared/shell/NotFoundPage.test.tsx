@@ -84,7 +84,7 @@ describe("NotFoundPage", () => {
     // it does not own leaves the window; the hosted app answers it either
     // way (the page, or its own not-found at the same address).
     harness.kind = "desktop";
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test");
     window.history.replaceState(null, "", "/acme/__no_such_page__");
     render(<NotFoundPage />);
     await waitFor(() =>
@@ -112,7 +112,7 @@ describe("NotFoundPage", () => {
 
   it("hands a migrated-elsewhere address to the browser on the desktop", async () => {
     harness.kind = "desktop";
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test");
     window.history.replaceState(null, "", "/acme/projects/archives");
     render(<NotFoundPage />);
 

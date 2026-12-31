@@ -43,7 +43,7 @@ function memoryStorage(): PreferenceStorage {
 export function preferenceStorage(): PreferenceStorage {
   try {
     const backing = globalThis.localStorage;
-    const probe = "__pidash_preference_probe__";
+    const probe = "__opendash_preference_probe__";
     backing.setItem(probe, "1");
     backing.removeItem(probe);
     return backing;

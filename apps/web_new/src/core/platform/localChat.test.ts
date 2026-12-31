@@ -21,7 +21,7 @@ let listeners: Map<string, (message: { payload: unknown }) => void>;
 function installBridge(invoke: InvokeFn, listen?: ListenFn): void {
   listeners = new Map();
   const win = globalThis.window as unknown as Record<string, unknown>;
-  win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+  win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
   win["__TAURI__"] = {
     core: { invoke },
     event: {
@@ -37,7 +37,7 @@ function installBridge(invoke: InvokeFn, listen?: ListenFn): void {
 
 function removeBridge(): void {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  delete win["__PIDASH_NATIVE_HTTP__"];
+  delete win["__OPENDASH_NATIVE_HTTP__"];
   delete win["__TAURI__"];
 }
 
@@ -159,7 +159,7 @@ describe("desktop local chat", () => {
 
   it("is inert without an event bus", () => {
     const win = globalThis.window as unknown as Record<string, unknown>;
-    win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+    win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
     win["__TAURI__"] = { core: { invoke: vi.fn(async () => undefined) } };
     const stop = platform.localChat!.subscribe({ onFrame: vi.fn(), onError: vi.fn() });
     expect(stop).toBeTypeOf("function");

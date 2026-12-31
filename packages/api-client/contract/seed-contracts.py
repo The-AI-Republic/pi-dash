@@ -1,4 +1,4 @@
-"""Seed a scratch Django database for the @pidash/api-client contract tests.
+"""Seed a scratch Django database for the @open-dash/api-client contract tests.
 
 Run from apps/api with the project's virtualenv::
 

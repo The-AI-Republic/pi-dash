@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edition module resolution (maintainer decision 2026-10-18, NEWFRONT-662).
-// The cloud build points the single @pidash/edition alias at the private
+// The cloud build points the single @open-dash/edition alias at the private
 // module (ee-overlay/apps/web_new/src/core/edition/cloud.ts) through
 // PIDASH_EDITION_MODULE; unset means the OSS module in this repo. Both
 // vite.config.ts and vitest.config.ts resolve through here so dev, build,
@@ -16,7 +16,7 @@ export function defaultEditionModule(appDir) {
 }
 
 /**
- * Resolve the @pidash/edition alias target for an app dir.
+ * Resolve the @open-dash/edition alias target for an app dir.
  *
  * The override may be absolute or relative to the app dir, and must name
  * an existing file — a typo fails here with the resolved path instead of

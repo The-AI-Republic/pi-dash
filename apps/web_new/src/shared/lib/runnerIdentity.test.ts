@@ -4,8 +4,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  pidashAgentLabel,
-  isPidashAgentRunner,
+  openDashAgentLabel,
+  isOpenDashAgentRunner,
   machineDisplayName,
   runnerDisplayName,
   runnerMachineName,
@@ -23,7 +23,7 @@ describe("runnerIdentity", () => {
 
   it("names engine runners by machine and own-agent runners by their own name", () => {
     const engine = { name: "builtin-x-ws-PROJ", provisioning: "desktop_bundled", dev_machine_detail: machine };
-    expect(isPidashAgentRunner(engine)).toBe(true);
+    expect(isOpenDashAgentRunner(engine)).toBe(true);
     expect(runnerDisplayName(engine)).toBe("Open Dash Agent · Work laptop");
     expect(runnerDisplayName({ ...engine, provisioning: "manual" })).toBe("builtin-x-ws-PROJ");
   });
@@ -31,6 +31,6 @@ describe("runnerIdentity", () => {
   it("falls back to the runner hostname, then the bare product name", () => {
     expect(runnerMachineName({ name: "r", dev_machine_detail: null, host_label: "box" })).toBe("box");
     expect(runnerMachineName({ name: "r", dev_machine_detail: null, host_label: "" })).toBeNull();
-    expect(pidashAgentLabel(null)).toBe("Open Dash Agent");
+    expect(openDashAgentLabel(null)).toBe("Open Dash Agent");
   });
 });

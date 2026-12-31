@@ -29,7 +29,7 @@ export interface DesktopMockConfig {
   pendingUpdate?: { version: string; currentVersion: string; installing: boolean } | null;
   /** Make desktop_install_update reject. Default: false. */
   installFails?: boolean;
-  /** detect_pidash_cli answer. Default: missing tool. */
+  /** detect_opendash_cli answer. Default: missing tool. */
   cli?: { installed: boolean; path: string | null; version: string | null };
   /** Lines the mocked installer streams on pidash-install-log. */
   installLogLines?: string[];
@@ -80,7 +80,7 @@ type MockHandle = {
 
 declare global {
   interface Window {
-    __PIDASH_DESKTOP_MOCK__?: MockHandle;
+    __OPENDASH_DESKTOP_MOCK__?: MockHandle;
   }
 }
 
@@ -418,7 +418,7 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
         case "daemon_ensure_engine":
         case "daemon_credentials_reload":
         case "daemon_reconnect":
-        case "pidash_cli_engine_login":
+        case "opendash_cli_engine_login":
           return null;
         case "chat_approval_modes_save": {
           const modesAccount = String(params["account"] ?? "");
@@ -436,11 +436,11 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
         case "desktop_install_update":
           if (store.config.installFails) throw new Error("mocked install failure");
           return null;
-        case "detect_pidash_cli": {
+        case "detect_opendash_cli": {
           const cli = store.config.cli;
           return { installed: cli.installed, path: cli.path, version: cli.version };
         }
-        case "install_pidash_cli": {
+        case "install_opendash_cli": {
           if (store.installInFlight) throw new Error("mocked install already running");
           store.installInFlight = true;
           try {
@@ -451,8 +451,8 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
             store.installInFlight = false;
           }
         }
-        case "pidash_cli_login":
-        case "pidash_cli_logout":
+        case "opendash_cli_login":
+        case "opendash_cli_logout":
           return null;
         case "legacy_scan":
           return store.config.legacyTrees;
@@ -646,7 +646,7 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
     }
 
     const w = window as unknown as Record<string, unknown>;
-    w["__PIDASH_NATIVE_HTTP__"] = window.location.origin;
+    w["__OPENDASH_NATIVE_HTTP__"] = window.location.origin;
     w["__TAURI__"] = {
       core: {
         invoke,
@@ -669,7 +669,7 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
         },
       },
     };
-    w["__PIDASH_DESKTOP_MOCK__"] = {
+    w["__OPENDASH_DESKTOP_MOCK__"] = {
       invocations: store.invocations,
       emit,
       configure: (patch: DesktopMockConfig) => {
@@ -686,7 +686,7 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
 export async function desktopEmit(page: Page, event: string, payload: unknown): Promise<void> {
   await page.evaluate(
     ([name, body]) => {
-      window.__PIDASH_DESKTOP_MOCK__?.emit(name as string, body);
+      window.__OPENDASH_DESKTOP_MOCK__?.emit(name as string, body);
     },
     [event, payload] as [string, unknown]
   );
@@ -695,7 +695,7 @@ export async function desktopEmit(page: Page, event: string, payload: unknown): 
 /** Every native invoke recorded so far, oldest first. */
 export async function desktopInvocations(page: Page, command?: string): Promise<DesktopInvocation[]> {
   return page.evaluate((name: string | undefined) => {
-    const recorded = window.__PIDASH_DESKTOP_MOCK__?.invocations ?? [];
+    const recorded = window.__OPENDASH_DESKTOP_MOCK__?.invocations ?? [];
     if (name === undefined) return recorded;
     return recorded.filter((entry) => entry.command === name);
   }, command);
@@ -703,12 +703,12 @@ export async function desktopInvocations(page: Page, command?: string): Promise<
 
 /** Id and title of every on-machine chat session the mock holds. */
 export async function desktopChatSessions(page: Page): Promise<Array<{ id: string; title: string }>> {
-  return page.evaluate(() => window.__PIDASH_DESKTOP_MOCK__?.chatSessionSummaries() ?? []);
+  return page.evaluate(() => window.__OPENDASH_DESKTOP_MOCK__?.chatSessionSummaries() ?? []);
 }
 
 /** Patch the mock's scenario knobs after install (pending update, CLI, chat script, ...). */
 export async function desktopConfigure(page: Page, patch: DesktopMockConfig): Promise<void> {
   await page.evaluate((body) => {
-    window.__PIDASH_DESKTOP_MOCK__?.configure(body as DesktopMockConfig);
+    window.__OPENDASH_DESKTOP_MOCK__?.configure(body as DesktopMockConfig);
   }, patch);
 }

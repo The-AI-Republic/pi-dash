@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Runs the web_new unit tests a change can affect, not the whole suite.
 // test-impact.mjs picks them by imported name from the files that differ from
-// the base (web_new plus @pidash/kit and @pidash/api-client sources), so an
+// the base (web_new plus @open-dash/kit and @open-dash/api-client sources), so an
 // entry file that re-exports a whole feature or package does not drag in every
 // test that touches it; vitest then runs exactly those files. Configs, package
 // manifests and the test setup file reach tests without an import, so they

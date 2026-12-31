@@ -10,7 +10,7 @@
 
 import { PAGE_ACCESS_PRIVATE, PAGE_ACCESS_PUBLIC } from "@open-dash/api-client";
 
-import type { PidashCommand } from "../../commands/registry.js";
+import type { OpenDashCommand } from "../../commands/registry.js";
 import { CONTEXT_INDICATORS, CONTEXT_SECTIONS } from "./types.js";
 
 /** Per-entry capabilities behind the page group. */
@@ -38,13 +38,13 @@ export interface PageContextInput {
   copyUrl: () => void;
 }
 
-export function selectPageContext(input: PageContextInput): PidashCommand[] {
+export function selectPageContext(input: PageContextInput): OpenDashCommand[] {
   const section = CONTEXT_SECTIONS.page;
   const context = { kind: "page" as const, indicator: CONTEXT_INDICATORS.page, subject: input.pageName };
   const prefix = `context.page.${input.pageId}`;
-  const commands: PidashCommand[] = [];
+  const commands: OpenDashCommand[] = [];
 
-  function action(title: string, name: string, shortcut: string, run: () => void): PidashCommand {
+  function action(title: string, name: string, shortcut: string, run: () => void): OpenDashCommand {
     return { id: `${prefix}.${name}`, title, section, shortcut, context, run };
   }
 

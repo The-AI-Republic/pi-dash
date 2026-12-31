@@ -3,10 +3,10 @@
 // See the LICENSE file for details.
 // Picks the web_new test files a change can affect, by imported name.
 // Vitest's own graph (`vitest related`) is file-level: a test that imports one
-// hook from an entry file such as features/auth/index.ts or @pidash/kit
+// hook from an entry file such as features/auth/index.ts or @open-dash/kit
 // depends on every file that entry re-exports, so one changed component
 // selected 600-900 test files. This builds the graph from the sources instead
-// (web_new plus @pidash/kit and @pidash/api-client, parsed with TypeScript)
+// (web_new plus @open-dash/kit and @open-dash/api-client, parsed with TypeScript)
 // and follows an import only to the files that declare the names it imports,
 // through any chain of re-exports. A file is affected when it imports a name
 // declared in a changed or affected file; the selection is every affected
@@ -36,13 +36,10 @@ const TEST = /\.test\.[cm]?[jt]sx?$/;
 // (core/edition/oss.ts unless PIDASH_EDITION_MODULE points elsewhere).
 function aliasesFor(editionModule = `${WEB_NEW}src/core/edition/oss.ts`) {
   return new Map([
-    ["@pidash/kit", "packages/kit/src/index.ts"],
     ["@open-dash/kit", "packages/kit/src/index.ts"],
-    ["@pidash/api-client", "packages/api-client/src/index.ts"],
     ["@open-dash/api-client", "packages/api-client/src/index.ts"],
-    ["@pidash/edition", editionModule],
     ["@open-dash/edition", editionModule],
-    ["@pidash/platform-target", `${WEB_NEW}src/core/platform/web.ts`],
+    ["@open-dash/platform-target", `${WEB_NEW}src/core/platform/web.ts`],
   ]);
 }
 

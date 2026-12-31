@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // The OSS edition: no extra routes, sidebar entries, settings sections,
 // middleware, or slots. The cloud build replaces this module through the
-// @pidash/edition alias. The four native providers are listed (not cloud
+// @open-dash/edition alias. The four native providers are listed (not cloud
 // extras): the backend serves their auth URLs in every build, so the
 // instance flags alone decide which buttons show (AUTH-003 parity: the
 // old app offers each instance-enabled provider on OSS too).

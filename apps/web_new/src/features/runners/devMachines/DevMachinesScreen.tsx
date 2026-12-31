@@ -17,7 +17,7 @@ import { DevMachineActionDialog } from "./DevMachineActionDialog.js";
 import {
   DevMachineConfirmDialog,
   DevMachineRenameDialog,
-  REMOVE_PIDASH_AGENT_COPY,
+  REMOVE_OPENDASH_AGENT_COPY,
   replaceMachineCopy,
 } from "./DevMachineSettingsDialogs.js";
 import { DevMachinesTable, type MachineSettingRequest } from "./DevMachinesTable.js";
@@ -37,7 +37,7 @@ export const MACHINE_SETTING_FAILED_BODY = {
   pause: "Could not change the Open Dash Agent's pause.",
   teamRuns: "Could not change who can start runs on this computer's Open Dash Agent.",
   merge: "Could not merge the computers.",
-  removePidashAgent: "Could not remove the Open Dash Agent from the project.",
+  removeOpenDashAgent: "Could not remove the Open Dash Agent from the project.",
   forbidden: "Only the computer's owner can change this.",
 } as const;
 
@@ -67,7 +67,7 @@ export interface DevMachinesScreenProps {
    * "Remove from project" for one engine runner (design §11): revokes the
    * row and keeps the engine's folder on the computer.
    */
-  onRemovePidashAgent?: ((runnerId: string) => Promise<unknown>) | undefined;
+  onRemoveOpenDashAgent?: ((runnerId: string) => Promise<unknown>) | undefined;
 }
 
 type Pending = { action: MachineAction; machine: DevMachine };
@@ -101,7 +101,7 @@ export function DevMachinesScreen({
   onDelete,
   onUpdate,
   onMerge,
-  onRemovePidashAgent,
+  onRemoveOpenDashAgent,
 }: DevMachinesScreenProps): React.ReactElement {
   useDocumentHead({ title: devMachinesDocumentTitle(workspaceName), robots: "noindex, nofollow" });
   const [pending, setPending] = React.useState<Pending | null>(null);
@@ -184,7 +184,7 @@ export function DevMachinesScreen({
     }
   }
 
-  const settingsAvailable = onUpdate !== undefined || onMerge !== undefined || onRemovePidashAgent !== undefined;
+  const settingsAvailable = onUpdate !== undefined || onMerge !== undefined || onRemoveOpenDashAgent !== undefined;
 
   let editDialog: React.ReactNode = null;
   if (editing?.kind === "rename" && onUpdate !== undefined) {
@@ -204,18 +204,18 @@ export function DevMachinesScreen({
         }
       />
     );
-  } else if (editing?.kind === "remove-pidash-agent" && onRemovePidashAgent !== undefined) {
+  } else if (editing?.kind === "remove-pidash-agent" && onRemoveOpenDashAgent !== undefined) {
     const { machine: host, runner } = editing;
     editDialog = (
       <DevMachineConfirmDialog
-        copy={REMOVE_PIDASH_AGENT_COPY}
+        copy={REMOVE_OPENDASH_AGENT_COPY}
         machineName={`${devMachineName(host)} · ${runner.pod_detail.project_identifier}`}
         pending={working}
         onCancel={() => setEditing(null)}
         onConfirm={() =>
           void runEdit(
-            () => onRemovePidashAgent(runner.id),
-            (error) => settingFailureBody(error, MACHINE_SETTING_FAILED_BODY.removePidashAgent)
+            () => onRemoveOpenDashAgent(runner.id),
+            (error) => settingFailureBody(error, MACHINE_SETTING_FAILED_BODY.removeOpenDashAgent)
           )
         }
       />

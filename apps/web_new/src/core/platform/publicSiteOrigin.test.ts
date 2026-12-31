@@ -36,7 +36,7 @@ describe("bakedPublicSiteOrigin", () => {
   });
 
   it("reads the origin the build baked in", () => {
-    vi.stubGlobal("__PIDASH_PUBLIC_SITE_ORIGIN__", "https://example.org");
+    vi.stubGlobal("__OPENDASH_PUBLIC_SITE_ORIGIN__", "https://example.org");
     expect(bakedPublicSiteOrigin()).toBe("https://example.org");
   });
 });

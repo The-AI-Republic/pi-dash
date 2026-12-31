@@ -12,17 +12,17 @@ vi.mock("@open-dash/api-client", async (importOriginal) => {
     approveDeviceCode: vi.fn(),
     getProject: vi.fn(),
     getIssue: vi.fn(),
-    getPidashAgentProfile: vi.fn(),
+    getOpenDashAgentProfile: vi.fn(),
   };
 });
 
 import {
   approveDeviceCode,
-  getPidashAgentProfile,
+  getOpenDashAgentProfile,
   getIssue,
   getProject,
   startDeviceGrant,
-  type PidashAgentProfile,
+  type OpenDashAgentProfile,
   type ApiClient,
   type DeviceStartResponse,
   type Issue,
@@ -33,7 +33,7 @@ import type {
   AgentRuntimeApi,
   CliSetupApi,
   DaemonDiscovery,
-  DaemonPidashAgentSignInState,
+  DaemonOpenDashAgentSignInState,
   DaemonHello,
   DaemonLocalRunner,
 } from "../../../core/platform/index.js";
@@ -43,22 +43,22 @@ import {
   discoverDaemon,
   discoveryProblem,
   disposeRuntimeForSignOut,
-  PIDASH_AGENT_STILL_CONNECTING_TEXT,
-  PidashAgentUnavailableError,
-  pidashAgentActionFor,
+  OPENDASH_AGENT_STILL_CONNECTING_TEXT,
+  OpenDashAgentUnavailableError,
+  openDashAgentActionFor,
   ensureChatRuntime,
   getModelTopUpUrl,
   getRuntimeAccount,
   prepareAgentRun,
   refreshModelCredential,
   refreshRuntime,
-  renewPidashAgentIfAllowed,
+  renewOpenDashAgentIfAllowed,
   resetRuntimeServiceForTests,
   resumeRuntime,
   setUpDaemon,
   signInWorkspace,
   SILENT_RENEW_RETRY_MS,
-  turnOnPidashAgentForProject,
+  turnOnOpenDashAgentForProject,
   type DaemonSetUpStep,
 } from "./service.js";
 import { OtherServerError } from "./setupStatus.js";
@@ -67,7 +67,7 @@ const CLOUD = "https://cloud.test";
 const client = { baseUrl: CLOUD } as unknown as ApiClient;
 const CLI_INFO = { installed: true, path: "/bin/pidash", version: "1.0.0", updatable: false };
 
-function hello(signIn: DaemonPidashAgentSignInState = "active", overrides: Partial<DaemonHello> = {}): DaemonHello {
+function hello(signIn: DaemonOpenDashAgentSignInState = "active", overrides: Partial<DaemonHello> = {}): DaemonHello {
   return {
     daemon_version: "1.0.0",
     ipc_version: 3,
@@ -81,7 +81,7 @@ function hello(signIn: DaemonPidashAgentSignInState = "active", overrides: Parti
 }
 
 function compatible(
-  signIn: DaemonPidashAgentSignInState = "active",
+  signIn: DaemonOpenDashAgentSignInState = "active",
   overrides: Partial<DaemonHello> = {}
 ): DaemonDiscovery {
   return { kind: "compatible", hello: hello(signIn, overrides) };
@@ -95,7 +95,7 @@ function fakeRuntime(discovery: DaemonDiscovery = compatible()): FakeRuntime {
   return {
     discover: vi.fn(async () => discovery),
     localRunners: vi.fn(async (): Promise<DaemonLocalRunner[]> => []),
-    addPidashAgentRunner: vi.fn(async (input: { workspace: string; project: string }) => ({
+    addOpenDashAgentRunner: vi.fn(async (input: { workspace: string; project: string }) => ({
       runner: `engine-${input.project}`,
       runner_id: "r-new",
       workspace: input.workspace,
@@ -103,8 +103,8 @@ function fakeRuntime(discovery: DaemonDiscovery = compatible()): FakeRuntime {
       working_dir: "/tasks",
     })),
     installService: vi.fn(async () => undefined),
-    ensurePidashAgent: vi.fn(async () => undefined),
-    pidashAgentLogin: vi.fn(async () => undefined),
+    ensureOpenDashAgent: vi.fn(async () => undefined),
+    openDashAgentLogin: vi.fn(async () => undefined),
     reloadCredentials: vi.fn(async () => undefined),
     requestReconnect: vi.fn(async () => undefined),
     saveApprovalModes: vi.fn(async () => undefined),
@@ -155,7 +155,7 @@ function issue(executor: string | null): Issue {
   return { agent_executor: executor } as unknown as Issue;
 }
 
-function agentProfile(overrides: Partial<PidashAgentProfile> = {}): PidashAgentProfile {
+function agentProfile(overrides: Partial<OpenDashAgentProfile> = {}): OpenDashAgentProfile {
   return {
     managed_runner_enabled: true,
     lane: "test",
@@ -166,7 +166,7 @@ function agentProfile(overrides: Partial<PidashAgentProfile> = {}): PidashAgentP
     graceful_stop_seconds: 5,
     top_up_url: "",
     ...overrides,
-  } as PidashAgentProfile;
+  } as OpenDashAgentProfile;
 }
 
 beforeEach(() => {
@@ -175,23 +175,23 @@ beforeEach(() => {
   vi.mocked(approveDeviceCode).mockReset();
   vi.mocked(getProject).mockReset();
   vi.mocked(getIssue).mockReset();
-  vi.mocked(getPidashAgentProfile).mockReset();
+  vi.mocked(getOpenDashAgentProfile).mockReset();
   vi.mocked(startDeviceGrant).mockResolvedValue(grant("1"));
   vi.mocked(approveDeviceCode).mockResolvedValue({ ok: true, user_email: "u1@test.dev", workspace_slug: "ws" });
-  vi.mocked(getPidashAgentProfile).mockResolvedValue(agentProfile());
+  vi.mocked(getOpenDashAgentProfile).mockResolvedValue(agentProfile());
 });
 
 afterEach(() => {});
 
-describe("pidashAgentActionFor", () => {
+describe("openDashAgentActionFor", () => {
   it("maps each engine sign-in state to what the app may do", () => {
-    expect(pidashAgentActionFor("expiring")).toBe("renew_silently");
-    expect(pidashAgentActionFor("expired")).toBe("renew_silently");
-    expect(pidashAgentActionFor("never")).toBe("renew_silently");
-    expect(pidashAgentActionFor("signed_out")).toBe("renew_silently");
-    expect(pidashAgentActionFor("revoked")).toBe("none");
-    expect(pidashAgentActionFor("active")).toBe("none");
-    expect(pidashAgentActionFor(undefined)).toBe("none");
+    expect(openDashAgentActionFor("expiring")).toBe("renew_silently");
+    expect(openDashAgentActionFor("expired")).toBe("renew_silently");
+    expect(openDashAgentActionFor("never")).toBe("renew_silently");
+    expect(openDashAgentActionFor("signed_out")).toBe("renew_silently");
+    expect(openDashAgentActionFor("revoked")).toBe("none");
+    expect(openDashAgentActionFor("active")).toBe("none");
+    expect(openDashAgentActionFor(undefined)).toBe("none");
   });
 });
 
@@ -274,7 +274,7 @@ describe("silent engine renewal", () => {
       const runtime = fakeRuntime(compatible(signIn));
       resume(runtime);
       await refreshRuntime({ client, runtime });
-      expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+      expect(runtime.openDashAgentLogin).not.toHaveBeenCalled();
     }
     for (const signIn of ["expiring", "expired", "never", "signed_out"] as const) {
       resetRuntimeServiceForTests();
@@ -283,7 +283,7 @@ describe("silent engine renewal", () => {
       await refreshRuntime({ client, runtime });
       expect(startDeviceGrant).toHaveBeenLastCalledWith(client, { scope: "engine" });
       expect(approveDeviceCode).toHaveBeenLastCalledWith(client, "USER-1", { interactive: false });
-      expect(runtime.pidashAgentLogin).toHaveBeenCalledWith("device-1");
+      expect(runtime.openDashAgentLogin).toHaveBeenCalledWith("device-1");
     }
   });
 
@@ -291,20 +291,20 @@ describe("silent engine renewal", () => {
     const runtime = fakeRuntime({ kind: "signed_out", hello: hello("expired") });
     resume(runtime);
     await refreshRuntime({ client, runtime });
-    expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+    expect(runtime.openDashAgentLogin).not.toHaveBeenCalled();
   });
 
   it("waits before retrying a failed renewal and never throws", async () => {
     const runtime = fakeRuntime(compatible("expired"));
-    runtime.pidashAgentLogin.mockRejectedValue(new Error("cli failed"));
+    runtime.openDashAgentLogin.mockRejectedValue(new Error("cli failed"));
     resume(runtime);
     await discoverDaemon(runtime);
     const start = Date.now();
-    await expect(renewPidashAgentIfAllowed({ client, runtime }, start)).resolves.toBe(false);
-    await expect(renewPidashAgentIfAllowed({ client, runtime }, start + 1_000)).resolves.toBe(false);
-    expect(runtime.pidashAgentLogin).toHaveBeenCalledTimes(1);
-    await renewPidashAgentIfAllowed({ client, runtime }, start + SILENT_RENEW_RETRY_MS);
-    expect(runtime.pidashAgentLogin).toHaveBeenCalledTimes(2);
+    await expect(renewOpenDashAgentIfAllowed({ client, runtime }, start)).resolves.toBe(false);
+    await expect(renewOpenDashAgentIfAllowed({ client, runtime }, start + 1_000)).resolves.toBe(false);
+    expect(runtime.openDashAgentLogin).toHaveBeenCalledTimes(1);
+    await renewOpenDashAgentIfAllowed({ client, runtime }, start + SILENT_RENEW_RETRY_MS);
+    expect(runtime.openDashAgentLogin).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the last discovery when the shell call fails", async () => {
@@ -323,28 +323,28 @@ describe("ensureChatRuntime", () => {
     resume(runtime);
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime })).resolves.toBeUndefined();
     expect(runtime.installService).not.toHaveBeenCalled();
-    expect(runtime.addPidashAgentRunner).not.toHaveBeenCalled();
+    expect(runtime.addOpenDashAgentRunner).not.toHaveBeenCalled();
   });
 
   it("signs in a never or signed-out engine silently, with no prompt", async () => {
     const turnOn = fakeRuntime(compatible("never"));
     resume(turnOn);
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime: turnOn })).resolves.toBeUndefined();
-    expect(turnOn.pidashAgentLogin).toHaveBeenCalledTimes(1);
+    expect(turnOn.openDashAgentLogin).toHaveBeenCalledTimes(1);
     resetRuntimeServiceForTests();
     const signedOut = fakeRuntime(compatible("signed_out"));
     resume(signedOut);
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime: signedOut })).resolves.toBeUndefined();
-    expect(signedOut.pidashAgentLogin).toHaveBeenCalledTimes(1);
+    expect(signedOut.openDashAgentLogin).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a revoked engine as unavailable, never asking for a sign-in", async () => {
     const runtime = fakeRuntime(compatible("revoked"));
     resume(runtime);
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime })).rejects.toBeInstanceOf(
-      PidashAgentUnavailableError
+      OpenDashAgentUnavailableError
     );
-    expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+    expect(runtime.openDashAgentLogin).not.toHaveBeenCalled();
   });
 
   it("names the engine's unavailability reason", async () => {
@@ -356,7 +356,7 @@ describe("ensureChatRuntime", () => {
     );
     resume(runtime);
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime })).rejects.toBeInstanceOf(
-      PidashAgentUnavailableError
+      OpenDashAgentUnavailableError
     );
   });
 
@@ -377,7 +377,7 @@ describe("ensureChatRuntime", () => {
     const runtime = fakeRuntime(NO_DAEMON);
     const cli = fakeCli(false);
     resume(runtime);
-    runtime.ensurePidashAgent.mockImplementation(async () => {
+    runtime.ensureOpenDashAgent.mockImplementation(async () => {
       runtime.discover.mockResolvedValue(compatible());
     });
     await expect(ensureChatRuntime({ workspaceSlug: "ws", client, runtime, cli })).resolves.toBeUndefined();
@@ -396,14 +396,14 @@ describe("ensureChatRuntime", () => {
           finish = resolve;
         })
     );
-    runtime.ensurePidashAgent.mockImplementation(async () => {
+    runtime.ensureOpenDashAgent.mockImplementation(async () => {
       runtime.discover.mockResolvedValue(compatible());
     });
     resume(runtime);
     const background = setUpDaemon({ workspaceSlug: "ws", client, runtime, cli });
     const chat = ensureChatRuntime({ workspaceSlug: "ws", client, runtime, cli });
     await vi.waitFor(() => expect(cli.install).toHaveBeenCalledTimes(1));
-    expect(runtime.ensurePidashAgent).not.toHaveBeenCalled();
+    expect(runtime.ensureOpenDashAgent).not.toHaveBeenCalled();
     finish();
     await Promise.all([background, chat]);
     expect(cli.login).toHaveBeenCalledTimes(1);
@@ -414,7 +414,7 @@ describe("ensureChatRuntime", () => {
     const runtime = fakeRuntime(NO_DAEMON);
     const cli = fakeCli(false);
     cli.install.mockRejectedValueOnce(new Error("download failed"));
-    runtime.ensurePidashAgent.mockImplementation(async () => {
+    runtime.ensureOpenDashAgent.mockImplementation(async () => {
       runtime.discover.mockResolvedValue(compatible());
     });
     resume(runtime);
@@ -442,7 +442,7 @@ describe("setUpDaemon", () => {
     const cli = fakeCli(false);
     const steps: DaemonSetUpStep[] = [];
     resume(runtime);
-    runtime.ensurePidashAgent.mockImplementation(async () => {
+    runtime.ensureOpenDashAgent.mockImplementation(async () => {
       runtime.discover.mockResolvedValue(compatible());
     });
     await setUpDaemon({ client, runtime, cli, workspaceSlug: "ws", onStep: (step) => steps.push(step) });
@@ -452,7 +452,7 @@ describe("setUpDaemon", () => {
     expect(approveDeviceCode).toHaveBeenCalledWith(client, "USER-1", { interactive: false, workspaceSlug: "ws" });
     expect(cli.login).toHaveBeenCalledWith({ deviceCode: "device-1", cloudUrl: CLOUD, workspace: "ws" });
     expect(runtime.installService).toHaveBeenCalledTimes(1);
-    expect(runtime.ensurePidashAgent).toHaveBeenCalledTimes(1);
+    expect(runtime.ensureOpenDashAgent).toHaveBeenCalledTimes(1);
     expect(compatibleHello()).not.toBeNull();
   });
 
@@ -522,18 +522,18 @@ describe("turning the engine on for a project", () => {
     ]);
     resume(runtime);
     await expect(
-      turnOnPidashAgentForProject({ client, runtime, workspaceSlug: "ws", project: "PROJ" })
+      turnOnOpenDashAgentForProject({ client, runtime, workspaceSlug: "ws", project: "PROJ" })
     ).resolves.toMatchObject({
       runner_id: "b",
     });
-    expect(runtime.addPidashAgentRunner).not.toHaveBeenCalled();
+    expect(runtime.addOpenDashAgentRunner).not.toHaveBeenCalled();
   });
 
   it("adds an engine runner when the project has none", async () => {
     const runtime = fakeRuntime();
     resume(runtime);
-    await turnOnPidashAgentForProject({ client, runtime, workspaceSlug: "ws", project: "PROJ" });
-    expect(runtime.addPidashAgentRunner).toHaveBeenCalledWith({
+    await turnOnOpenDashAgentForProject({ client, runtime, workspaceSlug: "ws", project: "PROJ" });
+    expect(runtime.addOpenDashAgentRunner).toHaveBeenCalledWith({
       workspace: "ws",
       project: "PROJ",
       workingDir: undefined,
@@ -554,7 +554,7 @@ describe("refreshModelCredential", () => {
       resume(runtime);
       await refreshModelCredential({ client, runtime });
       expect(startDeviceGrant).toHaveBeenLastCalledWith(client, { scope: "engine" });
-      expect(runtime.pidashAgentLogin).toHaveBeenCalledWith("device-1");
+      expect(runtime.openDashAgentLogin).toHaveBeenCalledWith("device-1");
     }
   });
 
@@ -566,13 +566,13 @@ describe("refreshModelCredential", () => {
       await expect(refreshModelCredential({ client, runtime })).rejects.toThrow(
         "The Open Dash Agent needs a new sign-in."
       );
-      expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+      expect(runtime.openDashAgentLogin).not.toHaveBeenCalled();
     }
   });
 
   it("rejects with the sign-in reason when the renewal itself fails", async () => {
     const runtime = fakeRuntime(compatible("expired"));
-    runtime.pidashAgentLogin.mockRejectedValue(new Error("cli failed"));
+    runtime.openDashAgentLogin.mockRejectedValue(new Error("cli failed"));
     resume(runtime);
     await expect(refreshModelCredential({ client, runtime })).rejects.toThrow(
       "The Open Dash Agent needs a new sign-in."
@@ -583,7 +583,7 @@ describe("refreshModelCredential", () => {
 describe("model top-up page", () => {
   it("reads the top-up page off the agent profile on refresh", async () => {
     const runtime = fakeRuntime();
-    vi.mocked(getPidashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/credits" }));
+    vi.mocked(getOpenDashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/credits" }));
     resume(runtime);
     expect(getModelTopUpUrl()).toBe("");
     await refreshRuntime({ client, runtime });
@@ -592,22 +592,22 @@ describe("model top-up page", () => {
 
   it("keeps the previous page when the profile read fails", async () => {
     const runtime = fakeRuntime();
-    vi.mocked(getPidashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/credits" }));
+    vi.mocked(getOpenDashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/credits" }));
     resume(runtime);
     await refreshRuntime({ client, runtime });
-    vi.mocked(getPidashAgentProfile).mockRejectedValue(new Error("offline"));
+    vi.mocked(getOpenDashAgentProfile).mockRejectedValue(new Error("offline"));
     await refreshRuntime({ client, runtime });
     expect(getModelTopUpUrl()).toBe("https://hub.test/credits");
   });
 
   it("forgets the page on an account switch and on sign-out", async () => {
     const runtime = fakeRuntime();
-    vi.mocked(getPidashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/credits" }));
+    vi.mocked(getOpenDashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/credits" }));
     resume(runtime);
     await refreshRuntime({ client, runtime });
     resume(runtime, "u2");
     expect(getModelTopUpUrl()).toBe("");
-    vi.mocked(getPidashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/other" }));
+    vi.mocked(getOpenDashAgentProfile).mockResolvedValue(agentProfile({ top_up_url: "https://hub.test/other" }));
     await refreshRuntime({ client, runtime });
     await disposeRuntimeForSignOut({ client, runtime, choice: { deleteChatHistory: false, signOutComputer: false } });
     expect(getModelTopUpUrl()).toBe("");
@@ -624,7 +624,7 @@ describe("prepareAgentRun", () => {
     vi.mocked(getProject).mockResolvedValue(project());
     await prepareAgentRun({ client, runtime, target });
     expect(runtime.discover).not.toHaveBeenCalled();
-    expect(runtime.addPidashAgentRunner).not.toHaveBeenCalled();
+    expect(runtime.addOpenDashAgentRunner).not.toHaveBeenCalled();
   });
 
   it("enrols the engine on first use and waits for the server to see it", async () => {
@@ -641,7 +641,7 @@ describe("prepareAgentRun", () => {
       );
     const sleep = vi.fn(async () => undefined);
     await prepareAgentRun({ client, runtime, target, heartbeatPoll: { sleep, intervalMs: 1 } });
-    expect(runtime.addPidashAgentRunner).toHaveBeenCalledWith({
+    expect(runtime.addOpenDashAgentRunner).toHaveBeenCalledWith({
       workspace: "ws",
       project: "PROJ",
       workingDir: undefined,
@@ -660,7 +660,7 @@ describe("prepareAgentRun", () => {
       } as never)
     );
     await prepareAgentRun({ client, runtime, target });
-    expect(runtime.addPidashAgentRunner).toHaveBeenCalledTimes(1);
+    expect(runtime.addOpenDashAgentRunner).toHaveBeenCalledTimes(1);
   });
 
   it("gives up after the heartbeat wait", async () => {
@@ -670,7 +670,7 @@ describe("prepareAgentRun", () => {
     vi.mocked(getProject).mockResolvedValue(project());
     await expect(
       prepareAgentRun({ client, runtime, target, heartbeatPoll: { maxAttempts: 2, sleep: async () => undefined } })
-    ).rejects.toThrow(PIDASH_AGENT_STILL_CONNECTING_TEXT);
+    ).rejects.toThrow(OPENDASH_AGENT_STILL_CONNECTING_TEXT);
   });
 });
 
@@ -709,7 +709,7 @@ describe("reconnect after an outage", () => {
     await prepareAgentRun({ client, runtime, target });
     expect(runtime.requestReconnect).toHaveBeenCalledTimes(1);
     expect(runtime.requestReconnect.mock.invocationCallOrder[0]).toBeLessThan(
-      runtime.addPidashAgentRunner.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER
+      runtime.addOpenDashAgentRunner.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER
     );
 
     const other = fakeRuntime();
@@ -774,7 +774,7 @@ describe("disposeRuntimeForSignOut", () => {
     await disposeRuntimeForSignOut({ client, runtime, choice: { deleteChatHistory: false, signOutComputer: false } });
     expect(runtime.signOutComputer).toHaveBeenCalledTimes(1);
     expect(runtime.signOutComputer).toHaveBeenCalledWith();
-    expect(runtime.pidashAgentLogin).not.toHaveBeenCalled();
+    expect(runtime.openDashAgentLogin).not.toHaveBeenCalled();
     expect(compatibleHello()).toBeNull();
     await expect(discoverDaemon(runtime)).resolves.toBeNull();
     // The account stays readable until the page navigates away.

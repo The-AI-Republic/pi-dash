@@ -61,7 +61,7 @@ describe("MarketingHead", () => {
   });
 
   it("keeps the origin the build baked in after hydration (CLOUD-005)", () => {
-    vi.stubGlobal("__PIDASH_PUBLIC_SITE_ORIGIN__", "https://example.org");
+    vi.stubGlobal("__OPENDASH_PUBLIC_SITE_ORIGIN__", "https://example.org");
     render(<MarketingHead path="/pricing" />);
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe("https://example.org/pricing");
     expect(meta('meta[property="og:url"]')).toBe("https://example.org/pricing");

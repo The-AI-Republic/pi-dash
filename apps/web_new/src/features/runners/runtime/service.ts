@@ -26,7 +26,7 @@
 
 import {
   approveDeviceCode,
-  getPidashAgentProfile,
+  getOpenDashAgentProfile,
   getIssue,
   getProject,
   startDeviceGrant,
@@ -37,8 +37,8 @@ import type {
   AgentRuntimeApi,
   CliSetupApi,
   DaemonDiscovery,
-  DaemonPidashAgentRunner,
-  DaemonPidashAgentSignInState,
+  DaemonOpenDashAgentRunner,
+  DaemonOpenDashAgentSignInState,
   DaemonHello,
   DaemonLocalRunner,
   LocalChatApi,
@@ -50,7 +50,7 @@ import { OtherServerError, publishSetupStatus } from "./setupStatus.js";
 import { sameCloud } from "./sync.js";
 
 /** Server executor kind for the Pi Dash Agent. */
-export const PIDASH_AGENT_EXECUTOR_KIND = "managed_runner";
+export const OPENDASH_AGENT_EXECUTOR_KIND = "managed_runner";
 
 /** Heartbeat wait after preparing a run: attempts and pause between them. */
 export const HEARTBEAT_POLL_ATTEMPTS = 30;
@@ -64,16 +64,16 @@ export const SILENT_RENEW_RETRY_MS = 10 * 60 * 1000;
  * during a long outage, defeating the daemon's backoff. */
 export const RECONNECT_MIN_INTERVAL_MS = 30_000;
 
-export const PIDASH_AGENT_STILL_CONNECTING_TEXT =
+export const OPENDASH_AGENT_STILL_CONNECTING_TEXT =
   "The Open Dash Agent on this computer has not connected yet. Try Run again shortly.";
 
 /** The daemon reports the engine unavailable; carries its reason code. */
-export class PidashAgentUnavailableError extends Error {
+export class OpenDashAgentUnavailableError extends Error {
   readonly code: string;
 
   constructor(code: string) {
     super(agentReasonMessage(code));
-    this.name = "PidashAgentUnavailableError";
+    this.name = "OpenDashAgentUnavailableError";
     this.code = code;
   }
 }
@@ -183,7 +183,7 @@ async function refreshTopUpUrl(deps: RuntimeDeps): Promise<void> {
   const { client, runtime } = deps;
   if (!runtime || !state.identity) return;
   try {
-    const profile = await getPidashAgentProfile(client);
+    const profile = await getOpenDashAgentProfile(client);
     state.topUpUrl = profile.top_up_url ?? "";
   } catch {
     // Keep what we had.
@@ -243,9 +243,9 @@ export function discoveryProblem(discovery: DaemonDiscovery | null, appCloudUrl?
  * still needs an interactive sign-in — which the app never offers — so the
  * daemon reports the engine unavailable instead of the app asking.
  */
-export type PidashAgentAction = "renew_silently" | "none";
+export type OpenDashAgentAction = "renew_silently" | "none";
 
-export function pidashAgentActionFor(signIn: DaemonPidashAgentSignInState | undefined): PidashAgentAction {
+export function openDashAgentActionFor(signIn: DaemonOpenDashAgentSignInState | undefined): OpenDashAgentAction {
   switch (signIn) {
     case "expiring":
     case "expired":
@@ -257,7 +257,7 @@ export function pidashAgentActionFor(signIn: DaemonPidashAgentSignInState | unde
   }
 }
 
-function pidashAgentSignInState(hello: DaemonHello | null): DaemonPidashAgentSignInState | undefined {
+function openDashAgentSignInState(hello: DaemonHello | null): DaemonOpenDashAgentSignInState | undefined {
   return hello?.engine_detail?.sign_in_state;
 }
 
@@ -285,18 +285,18 @@ async function rediscover(runtime: AgentRuntimeApi): Promise<DaemonDiscovery | n
 }
 
 /** Start an engine-only grant and approve it with the app's session. */
-async function approvePidashAgentGrant(client: ApiClient, interactive: boolean): Promise<string> {
+async function approveOpenDashAgentGrant(client: ApiClient, interactive: boolean): Promise<string> {
   const grant = await startDeviceGrant(client, { scope: "engine" });
   await approveDeviceCode(client, grant.user_code, { interactive });
   return grant.device_code;
 }
 
-async function signInPidashAgent(
+async function signInOpenDashAgent(
   deps: { client: ApiClient; runtime: AgentRuntimeApi },
   interactive: boolean
 ): Promise<void> {
-  const deviceCode = await approvePidashAgentGrant(deps.client, interactive);
-  await deps.runtime.pidashAgentLogin(deviceCode);
+  const deviceCode = await approveOpenDashAgentGrant(deps.client, interactive);
+  await deps.runtime.openDashAgentLogin(deviceCode);
   await rediscover(deps.runtime);
 }
 
@@ -306,15 +306,15 @@ async function signInPidashAgent(
  * Never throws: a failed renewal leaves the engine as it was and is retried
  * after a pause rather than on every check.
  */
-export function renewPidashAgentIfAllowed(deps: RuntimeDeps, now: number = Date.now()): Promise<boolean> {
+export function renewOpenDashAgentIfAllowed(deps: RuntimeDeps, now: number = Date.now()): Promise<boolean> {
   const { client, runtime } = deps;
   if (!runtime) return Promise.resolve(false);
-  if (pidashAgentActionFor(pidashAgentSignInState(compatibleHello())) !== "renew_silently")
+  if (openDashAgentActionFor(openDashAgentSignInState(compatibleHello())) !== "renew_silently")
     return Promise.resolve(false);
   if (state.silentInFlight) return state.silentInFlight;
   if (now - state.lastSilentAttempt < SILENT_RENEW_RETRY_MS) return Promise.resolve(false);
   state.lastSilentAttempt = now;
-  const attempt = signInPidashAgent({ client, runtime }, false)
+  const attempt = signInOpenDashAgent({ client, runtime }, false)
     .then(
       () => true,
       () => false
@@ -364,7 +364,7 @@ export async function refreshRuntime(deps: RuntimeDeps): Promise<void> {
   if (!runtime || !state.identity) return;
   await rediscover(runtime);
   wakeDaemonForReconnect(runtime);
-  await renewPidashAgentIfAllowed(deps);
+  await renewOpenDashAgentIfAllowed(deps);
   await refreshTopUpUrl(deps);
 }
 
@@ -441,7 +441,7 @@ export function setUpDaemon(
       onStep("service");
       await runtime.installService();
       onStep("engine");
-      await runtime.ensurePidashAgent();
+      await runtime.ensureOpenDashAgent();
       await discoverDaemon(runtime);
       onStep("done");
     } catch (error) {
@@ -522,15 +522,15 @@ export async function ensureDaemon(workspaceSlug: string, deps: RuntimeDeps): Pr
 }
 
 /** Refuse when the engine cannot take work, with the sentence the user needs. */
-function assertPidashAgentUsable(hello: DaemonHello): void {
+function assertOpenDashAgentUsable(hello: DaemonHello): void {
   if (hello.engine === "unavailable") {
-    throw new PidashAgentUnavailableError(hello.engine_detail?.reason_code ?? "");
+    throw new OpenDashAgentUnavailableError(hello.engine_detail?.reason_code ?? "");
   }
   // The engine has no sign-in of its own (desktop_unified_signin U-3): a
   // revoked engine is not something the app can sign in, so the daemon's
   // unavailability is the story, never an ask to sign in.
-  if (pidashAgentSignInState(hello) === "revoked") {
-    throw new PidashAgentUnavailableError(hello.engine_detail?.reason_code ?? "");
+  if (openDashAgentSignInState(hello) === "revoked") {
+    throw new OpenDashAgentUnavailableError(hello.engine_detail?.reason_code ?? "");
   }
 }
 
@@ -543,13 +543,13 @@ export async function ensureChatRuntime(input: { workspaceSlug: string } & Runti
   const { runtime, workspaceSlug } = input;
   if (!runtime) return;
   await ensureDaemon(workspaceSlug, input);
-  await renewPidashAgentIfAllowed(input);
+  await renewOpenDashAgentIfAllowed(input);
   const hello = compatibleHello();
   if (!hello)
     throw new Error(
       discoveryProblem(state.discovery, state.identity?.cloudUrl) ?? "Open Dash is not set up on this computer."
     );
-  assertPidashAgentUsable(hello);
+  assertOpenDashAgentUsable(hello);
 }
 
 /**
@@ -562,11 +562,11 @@ export async function refreshModelCredential(deps: RuntimeDeps): Promise<void> {
   const { runtime } = deps;
   if (!runtime) return;
   await rediscover(runtime);
-  if (!(await renewPidashAgentIfAllowed(deps))) throw new Error("The Open Dash Agent needs a new sign-in.");
+  if (!(await renewOpenDashAgentIfAllowed(deps))) throw new Error("The Open Dash Agent needs a new sign-in.");
 }
 
 /** The engine runner this computer has for a project, if any. */
-export async function localPidashAgentRunner(
+export async function localOpenDashAgentRunner(
   runtime: AgentRuntimeApi,
   workspaceSlug: string,
   project: string
@@ -581,15 +581,15 @@ export async function localPidashAgentRunner(
  * Turn the Pi Dash Agent on for a project on this computer, unless it
  * already is (design §5). Sets the daemon up first when there is none.
  */
-export async function turnOnPidashAgentForProject(
+export async function turnOnOpenDashAgentForProject(
   input: { workspaceSlug: string; project: string; workingDir?: string | undefined } & RuntimeDeps
-): Promise<DaemonPidashAgentRunner | DaemonLocalRunner> {
+): Promise<DaemonOpenDashAgentRunner | DaemonLocalRunner> {
   const { runtime, workspaceSlug, project, workingDir } = input;
   if (!runtime) throw new Error("Open Dash is not available on this build.");
   await ensureDaemon(workspaceSlug, input);
-  const existing = await localPidashAgentRunner(runtime, workspaceSlug, project);
+  const existing = await localOpenDashAgentRunner(runtime, workspaceSlug, project);
   if (existing) return existing;
-  return runtime.addPidashAgentRunner({ workspace: workspaceSlug, project, workingDir });
+  return runtime.addOpenDashAgentRunner({ workspace: workspaceSlug, project, workingDir });
 }
 
 /**
@@ -611,22 +611,22 @@ export async function prepareAgentRun(
     getIssue(client, workspaceSlug, projectId, issueId),
     getProject(client, workspaceSlug, projectId),
   ]);
-  if ((issue.agent_executor ?? project.default_agent_executor) !== PIDASH_AGENT_EXECUTOR_KIND) return;
+  if ((issue.agent_executor ?? project.default_agent_executor) !== OPENDASH_AGENT_EXECUTOR_KIND) return;
   wakeDaemonForReconnect(runtime);
-  await turnOnPidashAgentForProject({ client, runtime, cli: input.cli, workspaceSlug, project: project.identifier });
+  await turnOnOpenDashAgentForProject({ client, runtime, cli: input.cli, workspaceSlug, project: project.identifier });
   const attempts = input.heartbeatPoll?.maxAttempts ?? HEARTBEAT_POLL_ATTEMPTS;
   const intervalMs = input.heartbeatPoll?.intervalMs ?? HEARTBEAT_POLL_INTERVAL_MS;
   const sleep = input.heartbeatPoll?.sleep ?? defaultSleep;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const current = await getProject(client, workspaceSlug, projectId);
     if (
-      current.agent_executor_options.some((option) => option.kind === PIDASH_AGENT_EXECUTOR_KIND && option.available)
+      current.agent_executor_options.some((option) => option.kind === OPENDASH_AGENT_EXECUTOR_KIND && option.available)
     ) {
       return;
     }
     await sleep(intervalMs);
   }
-  throw new Error(PIDASH_AGENT_STILL_CONNECTING_TEXT);
+  throw new Error(OPENDASH_AGENT_STILL_CONNECTING_TEXT);
 }
 
 function defaultSleep(ms: number): Promise<void> {

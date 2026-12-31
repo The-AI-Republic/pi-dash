@@ -21,7 +21,7 @@ import type {
   CliStatus,
   DaemonDiscovery,
   DaemonHello,
-  DaemonPidashAgentRunner,
+  DaemonOpenDashAgentRunner,
   DaemonLocalRunner,
   DeepLinkApi,
   DesktopNotices,
@@ -55,9 +55,9 @@ interface TauriEventApi {
 }
 
 interface TauriWindow {
-  __PIDASH_NATIVE_HTTP__?: unknown;
-  __PIDASH_NATIVE_SESSION__?: { refresh?: unknown; strict?: unknown };
-  __PIDASH_SIGN_IN_SCHEME__?: unknown;
+  __OPENDASH_NATIVE_HTTP__?: unknown;
+  __OPENDASH_NATIVE_SESSION__?: { refresh?: unknown; strict?: unknown };
+  __OPENDASH_SIGN_IN_SCHEME__?: unknown;
   __TAURI__?: { core?: TauriInvokeCore; event?: TauriEventApi };
 }
 
@@ -70,7 +70,7 @@ type NativeSessionAdvert = { refresh: boolean; strict: boolean };
 
 function nativeSession(): NativeSessionAdvert {
   const win = tauriWindow();
-  const session = win?.__PIDASH_NATIVE_SESSION__ as { refresh?: unknown; strict?: unknown } | undefined;
+  const session = win?.__OPENDASH_NATIVE_SESSION__ as { refresh?: unknown; strict?: unknown } | undefined;
   return {
     refresh: session?.refresh === true,
     strict: session?.strict === true,
@@ -80,7 +80,7 @@ function nativeSession(): NativeSessionAdvert {
 /** The desktop shell advertises its API origin; without it we are not desktop. */
 function nativeApiOrigin(): { origin: string; core: TauriInvokeCore; session: NativeSessionAdvert } | undefined {
   const win = tauriWindow();
-  const origin = win?.__PIDASH_NATIVE_HTTP__;
+  const origin = win?.__OPENDASH_NATIVE_HTTP__;
   const core = win?.__TAURI__?.core;
   if (typeof origin !== "string" || !core) return undefined;
   return { origin, core, session: nativeSession() };
@@ -625,15 +625,15 @@ const desktopAgentRuntime: AgentRuntimeApi = {
     }),
   localRunners: async () => (await invokeNative<DaemonLocalRunner[] | null>("daemon_runners")) ?? [],
   daemonActiveRuns: async () => (await invokeNative<number | null>("daemon_active_runs")) ?? 0,
-  addPidashAgentRunner: (input: { workspace: string; project: string; workingDir?: string | undefined }) =>
-    invokeNative<DaemonPidashAgentRunner>("daemon_engine_runner_add", {
+  addOpenDashAgentRunner: (input: { workspace: string; project: string; workingDir?: string | undefined }) =>
+    invokeNative<DaemonOpenDashAgentRunner>("daemon_engine_runner_add", {
       workspace: input.workspace,
       project: input.project,
       workingDir: input.workingDir || null,
     }),
   installService: () => invokeNative("daemon_install_service"),
-  ensurePidashAgent: () => invokeNative("daemon_ensure_engine"),
-  pidashAgentLogin: (deviceCode: string) => invokeNative("pidash_cli_engine_login", { deviceCode }),
+  ensureOpenDashAgent: () => invokeNative("daemon_ensure_engine"),
+  openDashAgentLogin: (deviceCode: string) => invokeNative("opendash_cli_engine_login", { deviceCode }),
   reloadCredentials: () => invokeNative("daemon_credentials_reload"),
   requestReconnect: () => invokeNative("daemon_reconnect"),
   saveApprovalModes: (account: string, modes: Record<string, string>) =>
@@ -653,7 +653,7 @@ const desktopAgentRuntime: AgentRuntimeApi = {
   dismissNotices: (account: string, keys: string[]) =>
     invokeNative<NoticesView>("desktop_notices_dismiss", { account, keys }),
   signOutComputer: (opts?: { localOnly?: boolean | undefined }) =>
-    invokeNative("pidash_cli_logout", { localOnly: opts?.localOnly ?? false }),
+    invokeNative("opendash_cli_logout", { localOnly: opts?.localOnly ?? false }),
   daemonHello: () => invokeNative<DaemonHello>("daemon_hello"),
   desktopSessionHandoff: (expectedUserId: string) =>
     invokeNative<{ user_id?: string | undefined; email?: string | undefined }>("desktop_session_handoff", {
@@ -682,11 +682,11 @@ const desktopShellSignIn: ShellSignInApi = {
   get bakedOrigin() {
     // The raw advertisement, with no page-origin fallback: without it the
     // provider handoff refuses loudly instead of building a dead URL.
-    const advertised = tauriWindow()?.__PIDASH_NATIVE_HTTP__;
+    const advertised = tauriWindow()?.__OPENDASH_NATIVE_HTTP__;
     return typeof advertised === "string" ? advertised : undefined;
   },
   get callbackScheme() {
-    const advertised = tauriWindow()?.__PIDASH_SIGN_IN_SCHEME__;
+    const advertised = tauriWindow()?.__OPENDASH_SIGN_IN_SCHEME__;
     return typeof advertised === "string" ? advertised : undefined;
   },
   openSystemBrowser: (url) => {
@@ -866,13 +866,13 @@ export const CLI_INSTALL_LOG_EVENT = "pidash-install-log";
 let installInFlight = false;
 
 const desktopCliSetup: CliSetupApi = {
-  detect: async () => toCliStatus(await invokeNative<NativeCliStatus>("detect_pidash_cli")),
+  detect: async () => toCliStatus(await invokeNative<NativeCliStatus>("detect_opendash_cli")),
   install: async () => {
     if (installInFlight) throw new Error("The command-line tool is already being installed.");
     installInFlight = true;
     try {
-      await invokeNative("install_pidash_cli");
-      return toCliStatus(await invokeNative<NativeCliStatus>("detect_pidash_cli"));
+      await invokeNative("install_opendash_cli");
+      return toCliStatus(await invokeNative<NativeCliStatus>("detect_opendash_cli"));
     } finally {
       installInFlight = false;
     }
@@ -905,7 +905,7 @@ const desktopCliSetup: CliSetupApi = {
   },
   boundCloud: async () => (await invokeNative<string | null>("daemon_bound_cloud")) ?? null,
   login: (input) =>
-    invokeNative("pidash_cli_login", {
+    invokeNative("opendash_cli_login", {
       deviceCode: input.deviceCode,
       cloudUrl: input.cloudUrl,
       workspace: input.workspace,

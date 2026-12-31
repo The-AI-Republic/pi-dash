@@ -133,9 +133,9 @@ describe("parseModule", () => {
 
 describe("resolveSpecifier", () => {
   it("resolves aliases, @web_new paths, relative paths, .js suffixes and index files", () => {
-    expect(resolveSpecifier("x", "@pidash/kit", fileSet)).toBe("packages/kit/src/index.ts");
-    expect(resolveSpecifier("x", "@pidash/edition", fileSet)).toBe(`${W}core/edition/oss.ts`);
-    expect(resolveSpecifier("x", "@pidash/edition", fileSet, aliasesFor("cloud.ts"))).toBe("cloud.ts");
+    expect(resolveSpecifier("x", "@open-dash/kit", fileSet)).toBe("packages/kit/src/index.ts");
+    expect(resolveSpecifier("x", "@open-dash/edition", fileSet)).toBe(`${W}core/edition/oss.ts`);
+    expect(resolveSpecifier("x", "@open-dash/edition", fileSet, aliasesFor("cloud.ts"))).toBe("cloud.ts");
     expect(resolveSpecifier("x", "@web_new/features/auth", fileSet)).toBe(`${W}features/auth/index.ts`);
     expect(resolveSpecifier("packages/kit/src/Table.tsx", "./VirtualList.js", fileSet)).toBe(
       "packages/kit/src/VirtualList.tsx"

@@ -19,7 +19,7 @@
 // (size gate). Anything importing this file must stay inside the
 // assistant route chunks.
 
-import { getPidashAgentProfile } from "@open-dash/api-client";
+import { getOpenDashAgentProfile } from "@open-dash/api-client";
 import { Spinner } from "@open-dash/kit";
 import { useQuery } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
@@ -33,7 +33,7 @@ import {
   LOCAL_AGENT_POLL_INTERVAL_MS,
   LOCAL_AGENT_UNAVAILABLE_FALLBACK,
   localChatQueryKey,
-  pidashAgentContactAvailability,
+  openDashAgentContactAvailability,
 } from "../../../../features/runners/chat/localContact.js";
 import { BUILTIN_CHAT_ID } from "../../../../features/runners/chat/localTransport.js";
 import { RunnerChatPage } from "../../../../features/runners/chat/RunnerChatPage.js";
@@ -62,7 +62,7 @@ export function DesktopAssistant({
   // cache key: one server answer serves both surfaces.
   const availability = useQuery({
     queryKey: localChatQueryKey(),
-    queryFn: () => getPidashAgentProfile(getAppClient()),
+    queryFn: () => getOpenDashAgentProfile(getAppClient()),
     staleTime: LOCAL_AGENT_POLL_INTERVAL_MS,
     refetchInterval: LOCAL_AGENT_POLL_INTERVAL_MS,
     refetchOnWindowFocus: false,
@@ -92,7 +92,7 @@ export function DesktopAssistant({
     const error = availability.error;
     reason = error instanceof Error && error.message !== "" ? error.message : LOCAL_AGENT_UNAVAILABLE_FALLBACK;
   } else if (availability.data !== undefined) {
-    reason = pidashAgentContactAvailability(availability.data).unavailableReason;
+    reason = openDashAgentContactAvailability(availability.data).unavailableReason;
   }
   if (reason !== null) return <DesktopUnavailable reason={reason} />;
 

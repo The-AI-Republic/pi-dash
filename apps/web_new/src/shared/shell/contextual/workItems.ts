@@ -21,7 +21,7 @@ import {
   type ModuleList,
 } from "@open-dash/api-client";
 
-import type { PalettePage, PalettePageOption, PalettePageState, PidashCommand } from "../../commands/registry.js";
+import type { PalettePage, PalettePageOption, PalettePageState, OpenDashCommand } from "../../commands/registry.js";
 import type { NamedProjectMember } from "./api.js";
 import { canEditInProject, CONTEXT_INDICATORS, CONTEXT_SECTIONS, type ProjectStanding } from "./types.js";
 
@@ -83,7 +83,7 @@ export interface WorkItemContextInput {
 }
 
 export interface WorkItemContextSelection {
-  commands: PidashCommand[];
+  commands: OpenDashCommand[];
   pages: PalettePage[];
 }
 
@@ -126,11 +126,11 @@ export function selectWorkItemContext(input: WorkItemContextInput): WorkItemCont
   const context = { kind: "work-item" as const, indicator: CONTEXT_INDICATORS["work-item"], subject: input.issueKey };
   const editable = canEditInProject(input.standing) && !input.archived;
   const assignedToMe = input.meId !== null && input.assigneeIds.includes(input.meId);
-  const commands: PidashCommand[] = [];
+  const commands: OpenDashCommand[] = [];
   const pages: PalettePage[] = [];
   const prefix = `context.work-item.${input.issueId}`;
 
-  function pageCommand(title: string, page: string, shortcut?: string): PidashCommand {
+  function pageCommand(title: string, page: string, shortcut?: string): OpenDashCommand {
     return {
       id: `${prefix}.${page}`,
       title,
@@ -142,7 +142,7 @@ export function selectWorkItemContext(input: WorkItemContextInput): WorkItemCont
     };
   }
 
-  function actionCommand(title: string, name: string, run: () => void, shortcut?: string): PidashCommand {
+  function actionCommand(title: string, name: string, run: () => void, shortcut?: string): OpenDashCommand {
     return { id: `${prefix}.${name}`, title, section, shortcut, context, run };
   }
 

@@ -10,7 +10,7 @@ import { act, render as renderRaw, screen, waitFor } from "@testing-library/reac
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const contracts = vi.hoisted(() => ({ getPidashAgentProfile: vi.fn() }));
+const contracts = vi.hoisted(() => ({ getOpenDashAgentProfile: vi.fn() }));
 const session = vi.hoisted(() => ({ useWorkspaces: vi.fn(), usePermissions: vi.fn() }));
 
 vi.mock("@open-dash/api-client", async (importOriginal) => {
@@ -66,13 +66,13 @@ function profile(available: boolean, reason_code = ""): { available: boolean; re
 
 beforeEach(() => {
   createAppClient("https://api.test", {} as never);
-  contracts.getPidashAgentProfile.mockResolvedValue(profile(true));
+  contracts.getOpenDashAgentProfile.mockResolvedValue(profile(true));
   session.useWorkspaces.mockReturnValue({ data: [{ id: "ws-id", slug: "acme", name: "Acme" }] });
   session.usePermissions.mockReturnValue({ role: 15, isLoading: false, canEdit: true, isAdmin: false });
 });
 
 afterEach(() => {
-  contracts.getPidashAgentProfile.mockReset();
+  contracts.getOpenDashAgentProfile.mockReset();
   resetAppClient();
 });
 
@@ -86,7 +86,7 @@ describe("DesktopAssistant", () => {
   });
 
   it("shows the server's reason when the agent is unavailable, and no chat", async () => {
-    contracts.getPidashAgentProfile.mockResolvedValue(profile(false, "managed_runner_disabled"));
+    contracts.getOpenDashAgentProfile.mockResolvedValue(profile(false, "managed_runner_disabled"));
     render();
     expect(await screen.findByTestId("assistant-desktop-unavailable-reason")).toHaveTextContent(
       "The Open Dash Agent is switched off on this server."
@@ -97,7 +97,7 @@ describe("DesktopAssistant", () => {
   it("keeps a working local chat mounted when a later profile refresh fails", async () => {
     const { client } = render();
     await screen.findByTestId("descriptor-chat-slot");
-    contracts.getPidashAgentProfile.mockRejectedValueOnce(new Error("Request timed out"));
+    contracts.getOpenDashAgentProfile.mockRejectedValueOnce(new Error("Request timed out"));
     await act(async () => {
       await client.invalidateQueries({ queryKey: localChatQueryKey() });
     });
@@ -106,7 +106,7 @@ describe("DesktopAssistant", () => {
   });
 
   it("reads a failed profile check as unavailable in its own words", async () => {
-    contracts.getPidashAgentProfile.mockRejectedValue(new Error("Desktop session required"));
+    contracts.getOpenDashAgentProfile.mockRejectedValue(new Error("Desktop session required"));
     render();
     expect(await screen.findByTestId("assistant-desktop-unavailable-reason")).toHaveTextContent(
       "Desktop session required"
@@ -122,10 +122,10 @@ describe("DesktopAssistant", () => {
   });
 
   it("waits for the profile answer before mounting anything", async () => {
-    contracts.getPidashAgentProfile.mockReturnValue(new Promise(() => undefined));
+    contracts.getOpenDashAgentProfile.mockReturnValue(new Promise(() => undefined));
     render();
     // Nothing settled yet: no chat, no refusal — the answer decides.
-    await waitFor(() => expect(contracts.getPidashAgentProfile).toHaveBeenCalled());
+    await waitFor(() => expect(contracts.getOpenDashAgentProfile).toHaveBeenCalled());
     expect(screen.queryByTestId("descriptor-chat-slot")).toBeNull();
     expect(screen.queryByTestId("assistant-desktop-unavailable")).toBeNull();
   });

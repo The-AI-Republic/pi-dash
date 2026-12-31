@@ -10,9 +10,9 @@ import { Button, Dialog, Input } from "@open-dash/kit";
 import * as React from "react";
 
 import {
-  REMOVE_PIDASH_AGENT_BODY,
-  REMOVE_PIDASH_AGENT_LABEL,
-  REMOVE_PIDASH_AGENT_TITLE,
+  REMOVE_OPENDASH_AGENT_BODY,
+  REMOVE_OPENDASH_AGENT_LABEL,
+  REMOVE_OPENDASH_AGENT_TITLE,
 } from "../components/RunnerConfirmDialog.js";
 
 export const RENAME_MACHINE_TITLE = "Rename computer";
@@ -90,10 +90,10 @@ export interface MachineConfirmCopy {
 }
 
 /** "Remove from project" for one engine runner (design §11). */
-export const REMOVE_PIDASH_AGENT_COPY: MachineConfirmCopy = {
-  title: REMOVE_PIDASH_AGENT_TITLE,
-  body: REMOVE_PIDASH_AGENT_BODY,
-  confirm: REMOVE_PIDASH_AGENT_LABEL,
+export const REMOVE_OPENDASH_AGENT_COPY: MachineConfirmCopy = {
+  title: REMOVE_OPENDASH_AGENT_TITLE,
+  body: REMOVE_OPENDASH_AGENT_BODY,
+  confirm: REMOVE_OPENDASH_AGENT_LABEL,
 };
 
 /** Confirmation copy for merging a replaced computer into its successor. */

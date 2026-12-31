@@ -86,13 +86,13 @@ describe("browser-app URL resolution", () => {
 
   it("reads the bake out of the build define", () => {
     expect(bakedWebBaseUrl()).toBeUndefined();
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test/");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test/");
     try {
       expect(bakedWebBaseUrl()).toBe("https://app.example.test/");
     } finally {
       vi.unstubAllGlobals();
     }
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "");
     try {
       expect(bakedWebBaseUrl()).toBeUndefined();
     } finally {

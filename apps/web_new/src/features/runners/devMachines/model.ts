@@ -9,7 +9,7 @@
 import { DEV_MACHINE_STATUSES, type DevMachine, type DevMachineStatus, type Runner } from "@open-dash/api-client";
 import type { BadgeTone } from "@open-dash/kit";
 
-import { PIDASH_AGENT_AUTO_PAUSE_TEXT, isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
+import { OPENDASH_AGENT_AUTO_PAUSE_TEXT, isOpenDashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
 import { PRODUCT_NAME } from "../../instance/index.js";
 
 export { DEV_MACHINE_STATUSES, type DevMachineStatus };
@@ -100,18 +100,18 @@ export const MACHINE_ACTION_COPY: Record<MachineAction, MachineActionCopy> = {
 
 // --- Pi Dash Agent state (Pi Dash Agent design §4.3, §4.11, §8) ---
 
-export { PIDASH_AGENT_AUTO_PAUSE_TEXT };
+export { OPENDASH_AGENT_AUTO_PAUSE_TEXT };
 
 /** The engine state a machine row shows, or null when there is none to show. */
-export interface PidashAgentStateView {
+export interface OpenDashAgentStateView {
   label: string;
   tone: BadgeTone;
 }
 
 /** What a machine row knows about the machine's engine runners. */
-export interface MachinePidashAgentContext {
+export interface MachineOpenDashAgentContext {
   /** True when the machine has at least one live (not revoked) engine runner. */
-  hasPidashAgent: boolean;
+  hasOpenDashAgent: boolean;
 }
 
 /**
@@ -122,7 +122,7 @@ export interface MachinePidashAgentContext {
  * daemon is not connected reads "unavailable"; then expiring, then
  * available.
  */
-export function pidashAgentState(
+export function openDashAgentState(
   machine: Pick<
     DevMachine,
     | "revoked_at"
@@ -133,14 +133,14 @@ export function pidashAgentState(
     | "engine_sign_in_state"
     | "engine_credential_expires_at"
   >,
-  context: MachinePidashAgentContext,
+  context: MachineOpenDashAgentContext,
   formatDate: (iso: string) => string = (iso) => new Date(iso).toLocaleDateString()
-): PidashAgentStateView | null {
-  if (machine.revoked_at !== null || machine.status === "revoked" || !context.hasPidashAgent) return null;
+): OpenDashAgentStateView | null {
+  if (machine.revoked_at !== null || machine.status === "revoked" || !context.hasOpenDashAgent) return null;
   if (machine.engine_paused_by_owner === true) return { label: "Open Dash Agent paused by you", tone: "warning" };
   const reason = machine.engine_auto_pause_reason ?? "";
   if (reason !== "") {
-    return { label: `Open Dash Agent paused: ${PIDASH_AGENT_AUTO_PAUSE_TEXT[reason] ?? reason}`, tone: "warning" };
+    return { label: `Open Dash Agent paused: ${OPENDASH_AGENT_AUTO_PAUSE_TEXT[reason] ?? reason}`, tone: "warning" };
   }
   // Legacy desktops use the app's session, not an engine credential. Their
   // migrated sign-in state is `never` even while the engine is working.
@@ -186,10 +186,10 @@ export interface MachineSettings {
  */
 export function machineSettings(
   machine: Pick<DevMachine, "revoked_at" | "engine_paused_by_owner" | "engine_team_runs">,
-  context: MachinePidashAgentContext
+  context: MachineOpenDashAgentContext
 ): MachineSettings {
   const live = machine.revoked_at === null;
-  const engine = live && context.hasPidashAgent;
+  const engine = live && context.hasOpenDashAgent;
   return {
     rename: live,
     pause: engine && machine.engine_paused_by_owner !== undefined,
@@ -265,7 +265,7 @@ export function runnersByMachine(runners: readonly Runner[]): Map<string, Machin
       entry = { engines: [], ownAgents: [] };
       out.set(runner.dev_machine, entry);
     }
-    (isPidashAgentRunner(runner) ? entry.engines : entry.ownAgents).push(runner);
+    (isOpenDashAgentRunner(runner) ? entry.engines : entry.ownAgents).push(runner);
   }
   return out;
 }

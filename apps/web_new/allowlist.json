@@ -30,6 +30,6 @@
     "zod",
     "zustand"
   ],
-  "@pidash/kit": ["@base-ui-components/react", "@tanstack/react-virtual", "lucide-react"],
-  "@pidash/api-client": ["zod"]
+  "@open-dash/kit": ["@base-ui-components/react", "@tanstack/react-virtual", "lucide-react"],
+  "@open-dash/api-client": ["zod"]
 }

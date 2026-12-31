@@ -7,7 +7,7 @@
 // child pages with their parent path. No page-owned key binding: the shell
 // owns every shortcut.
 
-import type { PidashCommand } from "../../../shared/commands/index.js";
+import type { OpenDashCommand } from "../../../shared/commands/index.js";
 
 /** Palette command opening the pages jump sub-page. */
 export const PAGE_JUMP_COMMAND_ID = "pages.open-page";
@@ -26,7 +26,7 @@ export interface PageJumpCommandContext {
 }
 
 /** The jump entry, or null while the pages feature is off. */
-export function buildPageJumpCommand(context: PageJumpCommandContext): PidashCommand | null {
+export function buildPageJumpCommand(context: PageJumpCommandContext): OpenDashCommand | null {
   if (!context.pagesEnabled) return null;
   return {
     id: PAGE_JUMP_COMMAND_ID,

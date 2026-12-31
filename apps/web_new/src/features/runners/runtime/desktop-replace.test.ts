@@ -124,7 +124,7 @@ function fakeWorld(
       return { notices: { legacy_folders: [], pod_member_projects: [] }, dismissed };
     }),
     localRunners: vi.fn(async () => local),
-    addPidashAgentRunner: vi.fn(async (input: { workspace: string; project: string }) => {
+    addOpenDashAgentRunner: vi.fn(async (input: { workspace: string; project: string }) => {
       log.push(`add ${input.workspace}/${input.project}`);
       const added: DaemonLocalRunner = {
         name: `builtin-${input.project}`,
@@ -268,10 +268,10 @@ describe("replace-machine prompt", () => {
       },
     });
     const runtime = world.deps.runtime as unknown as {
-      addPidashAgentRunner: (input: { workspace: string; project: string }) => Promise<unknown>;
+      addOpenDashAgentRunner: (input: { workspace: string; project: string }) => Promise<unknown>;
     };
-    const original = runtime.addPidashAgentRunner.bind(runtime);
-    runtime.addPidashAgentRunner = async (input: { workspace: string; project: string }) => {
+    const original = runtime.addOpenDashAgentRunner.bind(runtime);
+    runtime.addOpenDashAgentRunner = async (input: { workspace: string; project: string }) => {
       if (input.project === "WEB") throw new Error("Open Dash Agent unavailable");
       return original(input);
     };
@@ -287,9 +287,9 @@ describe("replace-machine prompt", () => {
       serverRunners: { acme: [serverRunner("r-web", "WEB", "desktop_bundled")] },
     });
     const runtime = world.deps.runtime as unknown as {
-      addPidashAgentRunner: (input: { workspace: string; project: string }) => Promise<unknown>;
+      addOpenDashAgentRunner: (input: { workspace: string; project: string }) => Promise<unknown>;
     };
-    runtime.addPidashAgentRunner = async (input: { workspace: string; project: string }) => {
+    runtime.addOpenDashAgentRunner = async (input: { workspace: string; project: string }) => {
       world.local.push({
         name: "builtin-WEB",
         runner_id: "r-web",

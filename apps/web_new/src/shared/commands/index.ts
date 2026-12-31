@@ -22,7 +22,7 @@ export type {
   PalettePage,
   PalettePageOption,
   PalettePageState,
-  PidashCommand,
+  OpenDashCommand,
 } from "./registry.js";
 export { formatSequenceKeys, isTypingTarget } from "./shortcuts.js";
 export {

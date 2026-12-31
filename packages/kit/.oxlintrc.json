@@ -14,7 +14,7 @@
             "paths": [
               {
                 "name": "@pi-dash/ui",
-                "message": "Old frontend is a reference, never a source (NEWFRONT). Use @pidash/kit."
+                "message": "Old frontend is a reference, never a source (NEWFRONT). Use @open-dash/kit."
               }
             ],
             "patterns": [

@@ -13,8 +13,8 @@ const allowlist = JSON.parse(readFileSync(join(root, "apps", "web_new", "allowli
 
 const packages = {
   web_new: join(root, "apps", "web_new", "package.json"),
-  "@pidash/kit": join(root, "packages", "kit", "package.json"),
-  "@pidash/api-client": join(root, "packages", "api-client", "package.json"),
+  "@open-dash/kit": join(root, "packages", "kit", "package.json"),
+  "@open-dash/api-client": join(root, "packages", "api-client", "package.json"),
 };
 
 const failures = [];

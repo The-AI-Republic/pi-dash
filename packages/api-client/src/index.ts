@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// @pidash/api-client: fetch client, endpoint contracts, contract-test harness.
+// @open-dash/api-client: fetch client, endpoint contracts, contract-test harness.
 export {
   SignedUserAsset,
   USER_ASSET_TYPES,
@@ -765,11 +765,11 @@ export {
 } from "./contracts/assistant-registry.js";
 export type { McpServerInput, McpServerPatch } from "./contracts/assistant-registry.js";
 export {
-  PidashAgentProfile,
+  OpenDashAgentProfile,
   AgentToken,
   desktopSessionRequiredFrom,
-  getPidashAgentProfile,
-  postPidashAgentToken,
+  getOpenDashAgentProfile,
+  postOpenDashAgentToken,
 } from "./contracts/assistant-desktop.js";
 export type { PostAgentTokenOptions } from "./contracts/assistant-desktop.js";
 export {
@@ -1296,8 +1296,8 @@ export {
   DevMachine,
   DevMachineList,
   DevMachineMini,
-  PIDASH_AGENT_AUTO_PAUSE_REASONS,
-  PIDASH_AGENT_SIGN_IN_STATES,
+  OPENDASH_AGENT_AUTO_PAUSE_REASONS,
+  OPENDASH_AGENT_SIGN_IN_STATES,
   MergeResult,
   ReplaceCandidate,
   ReplaceCandidates,
@@ -1316,8 +1316,8 @@ export type {
   CreateRunnerStatusValue,
   DevMachinePatch,
   DevMachineStatus,
-  PidashAgentAutoPauseReason,
-  PidashAgentSignInState,
+  OpenDashAgentAutoPauseReason,
+  OpenDashAgentSignInState,
 } from "./contracts/dev-machines.js";
 export {
   Runner,

@@ -46,11 +46,11 @@ export function resolveShareUrl(path: string, base: string | undefined | null): 
   return new URL(path, `${origin}/`).toString();
 }
 
-declare const __PIDASH_WEB_BASE_URL__: string | undefined;
+declare const __OPENDASH_WEB_BASE_URL__: string | undefined;
 
 /** The hosted origin baked into this bundle, when the build set one. */
 export function bakedHostedOrigin(): string | undefined {
-  return typeof __PIDASH_WEB_BASE_URL__ === "string" ? parseHostedOrigin(__PIDASH_WEB_BASE_URL__) : undefined;
+  return typeof __OPENDASH_WEB_BASE_URL__ === "string" ? parseHostedOrigin(__OPENDASH_WEB_BASE_URL__) : undefined;
 }
 
 /** The current page origin, or undefined outside a browser. */

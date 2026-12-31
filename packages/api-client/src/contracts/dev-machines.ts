@@ -13,7 +13,7 @@ import { dateTime, nullableDateTime, uuid } from "./fields.js";
  * it is not auto-paused. Kept an open string so a new server reason
  * still parses (and renders as-is).
  */
-export const PIDASH_AGENT_AUTO_PAUSE_REASONS = [
+export const OPENDASH_AGENT_AUTO_PAUSE_REASONS = [
   "",
   "engine_sign_in_required",
   "gateway_session_revoked",
@@ -21,14 +21,21 @@ export const PIDASH_AGENT_AUTO_PAUSE_REASONS = [
   "profile_unavailable",
   "engine_disabled",
 ] as const;
-export type PidashAgentAutoPauseReason = (typeof PIDASH_AGENT_AUTO_PAUSE_REASONS)[number];
+export type OpenDashAgentAutoPauseReason = (typeof OPENDASH_AGENT_AUTO_PAUSE_REASONS)[number];
 
 /**
  * The machine's engine sign-in state (design §4.3). Not served yet: the
  * second server change adds it, so clients degrade when it is absent.
  */
-export const PIDASH_AGENT_SIGN_IN_STATES = ["never", "active", "expiring", "expired", "signed_out", "revoked"] as const;
-export type PidashAgentSignInState = (typeof PIDASH_AGENT_SIGN_IN_STATES)[number];
+export const OPENDASH_AGENT_SIGN_IN_STATES = [
+  "never",
+  "active",
+  "expiring",
+  "expired",
+  "signed_out",
+  "revoked",
+] as const;
+export type OpenDashAgentSignInState = (typeof OPENDASH_AGENT_SIGN_IN_STATES)[number];
 
 /**
  * Built-in engine controls carried on both machine shapes (design §8):

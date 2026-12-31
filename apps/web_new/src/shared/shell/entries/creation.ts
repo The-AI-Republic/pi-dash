@@ -7,7 +7,7 @@
 // areas register their own creation entries through the command registry
 // from their epics (shell spec §10); nothing here stands in for them.
 
-import type { PidashCommand } from "../../commands/index.js";
+import type { OpenDashCommand } from "../../commands/index.js";
 
 export interface CreationEntryContext {
   /** Workspace admin/member: may create projects (SHELL-086/092). */
@@ -25,8 +25,8 @@ export interface CreationEntryContext {
  * never disabled (SHELL-092): callers register exactly what this
  * returns.
  */
-export function buildCreationCommands(context: CreationEntryContext): PidashCommand[] {
-  const commands: PidashCommand[] = [];
+export function buildCreationCommands(context: CreationEntryContext): OpenDashCommand[] {
+  const commands: OpenDashCommand[] = [];
   if (context.canCreateProject) {
     commands.push({
       id: "shell.create-project",

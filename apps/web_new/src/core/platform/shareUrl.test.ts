@@ -51,14 +51,14 @@ describe("hosted-origin resolution", () => {
 
   it("reads the hosted origin out of the build define", () => {
     expect(bakedHostedOrigin()).toBeUndefined();
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test/");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test/");
     expect(bakedHostedOrigin()).toBe("https://app.example.test");
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "tauri://localhost");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "tauri://localhost");
     expect(bakedHostedOrigin()).toBeUndefined();
   });
 
   it("resolves desktop links against the baked origin by default", () => {
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test");
     expect(desktopShareUrl("/acme/browse/ACME-1/")).toBe("https://app.example.test/acme/browse/ACME-1/");
   });
 

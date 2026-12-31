@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Shared setup for @pidash/kit component tests: jest-dom matchers and the
+// Shared setup for @open-dash/kit component tests: jest-dom matchers and the
 // design tokens so computed-style assertions see the real values.
 //
 // Matchers are registered explicitly against this package's vitest

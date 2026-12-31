@@ -15,14 +15,14 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import * as React from "react";
 
 import { PIDASH_AGENT_NAME } from "../../../shared/lib/runnerIdentity.js";
-import { REMOVE_PIDASH_AGENT_LABEL } from "../components/RunnerConfirmDialog.js";
+import { REMOVE_OPENDASH_AGENT_LABEL } from "../components/RunnerConfirmDialog.js";
 import { RunnerStatusBadge, runnerStatusOf } from "../components/RunnerStatusBadge.js";
 import {
   DEV_MACHINE_STATUS_LABELS,
   DEV_MACHINE_STATUS_TONES,
   devMachineName,
   devMachineSubline,
-  pidashAgentState,
+  openDashAgentState,
   machineActions,
   machineSettings,
   machineTime,
@@ -48,9 +48,9 @@ export const MACHINE_ACTION_LABELS: Record<MachineAction, string> = {
 
 export const MACHINE_DETAILS_SHOW = "Show runners and settings";
 export const MACHINE_DETAILS_HIDE = "Hide runners and settings";
-export const MACHINE_PIDASH_AGENT_HEADING = PIDASH_AGENT_NAME;
+export const MACHINE_OPENDASH_AGENT_HEADING = PIDASH_AGENT_NAME;
 export const MACHINE_OWN_AGENTS_HEADING = "Own-agent runners";
-export const MACHINE_PIDASH_AGENT_NONE = "The Open Dash Agent is not turned on for any project on this computer.";
+export const MACHINE_OPENDASH_AGENT_NONE = "The Open Dash Agent is not turned on for any project on this computer.";
 export const MACHINE_OWN_AGENTS_NONE = "No own-agent runners on this computer.";
 export const MACHINE_RUNNERS_LOADING = "Loading runners…";
 export const MACHINE_RENAME_LABEL = "Rename";
@@ -74,7 +74,7 @@ export type MachineSettingRequest =
   | { kind: "remove-pidash-agent"; machine: DevMachine; runner: Runner };
 
 /** Accessible name of one engine's "Remove from project" button on the machine row. */
-export function removePidashAgentLabel(projectIdentifier: string): string {
+export function removeOpenDashAgentLabel(projectIdentifier: string): string {
   return `Remove the Open Dash Agent from ${projectIdentifier}`;
 }
 
@@ -129,11 +129,11 @@ function RunnerLine({
           <Button
             size="small"
             variant="secondary"
-            aria-label={removePidashAgentLabel(runnerProject(runner))}
+            aria-label={removeOpenDashAgentLabel(runnerProject(runner))}
             disabled={disabled}
             onClick={onRemove}
           >
-            {REMOVE_PIDASH_AGENT_LABEL}
+            {REMOVE_OPENDASH_AGENT_LABEL}
           </Button>
         )}
       </span>
@@ -201,7 +201,7 @@ function MachineDetails({
   busy,
   onSetting,
 }: MachineDetailsProps): React.ReactElement {
-  const settings = machineSettings(machine, { hasPidashAgent: (runners?.engines.length ?? 0) > 0 });
+  const settings = machineSettings(machine, { hasOpenDashAgent: (runners?.engines.length ?? 0) > 0 });
   const replacement = replacementCandidate(machine, machines);
   const disabled = busy || onSetting === undefined;
   const request = (next: MachineSettingRequest): void => onSetting?.(next);
@@ -209,8 +209,8 @@ function MachineDetails({
     <div className="flex flex-col gap-(--space-4) bg-(--subtle) px-(--space-6) py-(--space-4)">
       <div className="grid gap-(--space-4) md:grid-cols-2">
         <RunnerGroup
-          heading={MACHINE_PIDASH_AGENT_HEADING}
-          empty={MACHINE_PIDASH_AGENT_NONE}
+          heading={MACHINE_OPENDASH_AGENT_HEADING}
+          empty={MACHINE_OPENDASH_AGENT_NONE}
           loaded={runnersLoaded}
           rows={runners?.engines ?? []}
           label={runnerProject}
@@ -347,9 +347,9 @@ export function DevMachinesTable({
         </thead>
         <tbody>
           {rows.map((machine) => {
-            const engine = pidashAgentState(
+            const engine = openDashAgentState(
               machine,
-              { hasPidashAgent: (grouped.get(machine.id)?.engines.length ?? 0) > 0 },
+              { hasOpenDashAgent: (grouped.get(machine.id)?.engines.length ?? 0) > 0 },
               formatDate
             );
             const merged = mergedIntoText(machine, rows);

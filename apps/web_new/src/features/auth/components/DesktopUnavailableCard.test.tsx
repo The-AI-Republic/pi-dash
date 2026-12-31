@@ -68,7 +68,7 @@ describe("DesktopUnavailableCard", () => {
     harness.openExternal = async (url: string) => {
       opened.push(url);
     };
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test/");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test/");
     renderCard();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Continue in the browser" }));

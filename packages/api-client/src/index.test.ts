@@ -66,7 +66,7 @@ import {
   WorkspaceWebhook as ModuleWorkspaceWebhook,
 } from "./contracts/webhooks.js";
 
-describe("@pidash/api-client entry", () => {
+describe("@open-dash/api-client entry", () => {
   it("imports cleanly", async () => {
     const entry = await import("./index");
     expect(entry).toBeDefined();

@@ -12,7 +12,7 @@ import {
   devMachineName,
   devMachineSubline,
   isMergedMachine,
-  pidashAgentState,
+  openDashAgentState,
   machineActions,
   machineIsLive,
   machineSettings,
@@ -108,16 +108,16 @@ describe("machineActions", () => {
   });
 });
 
-describe("pidashAgentState", () => {
+describe("openDashAgentState", () => {
   const fmt = () => "Nov 7";
-  const engine = { hasPidashAgent: true };
+  const engine = { hasOpenDashAgent: true };
   const online: Partial<DevMachine> = { control_online: true, status: "online" };
   it("shows nothing for a machine with no engine runner or a revoked machine", () => {
     expect(
-      pidashAgentState(machine({ ...online, engine_paused_by_owner: false }), { hasPidashAgent: false })
+      openDashAgentState(machine({ ...online, engine_paused_by_owner: false }), { hasOpenDashAgent: false })
     ).toBeNull();
     expect(
-      pidashAgentState(
+      openDashAgentState(
         machine({ engine_paused_by_owner: true, revoked_at: "2026-01-01T00:00:00Z", status: "revoked" }),
         engine
       )
@@ -126,14 +126,14 @@ describe("pidashAgentState", () => {
 
   it("ranks the owner's pause, then the automatic pause, then the sign-in state", () => {
     const paused = { ...online, engine_paused_by_owner: true, engine_auto_pause_reason: "wallet_empty" };
-    expect(pidashAgentState(machine(paused), engine)?.label).toBe("Open Dash Agent paused by you");
-    expect(pidashAgentState(machine({ ...paused, engine_paused_by_owner: false }), engine)?.label).toBe(
+    expect(openDashAgentState(machine(paused), engine)?.label).toBe("Open Dash Agent paused by you");
+    expect(openDashAgentState(machine({ ...paused, engine_paused_by_owner: false }), engine)?.label).toBe(
       "Open Dash Agent paused: wallet is empty"
     );
-    expect(pidashAgentState(machine({ ...online, engine_auto_pause_reason: "brand_new" }), engine)?.label).toBe(
+    expect(openDashAgentState(machine({ ...online, engine_auto_pause_reason: "brand_new" }), engine)?.label).toBe(
       "Open Dash Agent paused: brand_new"
     );
-    expect(pidashAgentState(machine({ ...online, engine_paused_by_owner: false }), engine)).toEqual({
+    expect(openDashAgentState(machine({ ...online, engine_paused_by_owner: false }), engine)).toEqual({
       label: "Open Dash Agent available",
       tone: "success",
     });
@@ -141,7 +141,7 @@ describe("pidashAgentState", () => {
 
   it("reads an offline machine's engine as unavailable regardless of runner counts", () => {
     expect(
-      pidashAgentState(
+      openDashAgentState(
         machine({ status: "offline", engine_paused_by_owner: false, engine_sign_in_state: "active" }),
         engine
       )
@@ -149,33 +149,33 @@ describe("pidashAgentState", () => {
       label: "Open Dash Agent unavailable",
       tone: "neutral",
     });
-    expect(pidashAgentState(machine({ status: "offline", online_runner_count: 1 }), engine)?.label).toBe(
+    expect(openDashAgentState(machine({ status: "offline", online_runner_count: 1 }), engine)?.label).toBe(
       "Open Dash Agent unavailable"
     );
-    expect(pidashAgentState(machine({ status: "offline", engine_sign_in_state: "signed_out" }), engine)?.label).toBe(
+    expect(openDashAgentState(machine({ status: "offline", engine_sign_in_state: "signed_out" }), engine)?.label).toBe(
       "Open Dash Agent signed out"
     );
   });
 
   it("uses connection and pause state for legacy desktops without engine credentials", () => {
     const legacy = { provisioning: "desktop_bundled", engine_sign_in_state: "never" };
-    expect(pidashAgentState(machine({ ...legacy, ...online }), engine)?.label).toBe("Open Dash Agent available");
-    expect(pidashAgentState(machine(legacy), engine)?.label).toBe("Open Dash Agent unavailable");
-    expect(pidashAgentState(machine({ ...legacy, ...online, engine_paused_by_owner: true }), engine)?.label).toBe(
+    expect(openDashAgentState(machine({ ...legacy, ...online }), engine)?.label).toBe("Open Dash Agent available");
+    expect(openDashAgentState(machine(legacy), engine)?.label).toBe("Open Dash Agent unavailable");
+    expect(openDashAgentState(machine({ ...legacy, ...online, engine_paused_by_owner: true }), engine)?.label).toBe(
       "Open Dash Agent paused by you"
     );
     expect(
-      pidashAgentState(machine({ ...legacy, ...online, engine_auto_pause_reason: "wallet_empty" }), engine)?.label
+      openDashAgentState(machine({ ...legacy, ...online, engine_auto_pause_reason: "wallet_empty" }), engine)?.label
     ).toBe("Open Dash Agent paused: wallet is empty");
   });
 
   it("reads the sign-in state with its expiry", () => {
     const at = { ...online, engine_credential_expires_at: "2026-11-07T00:00:00Z" };
-    expect(pidashAgentState(machine({ ...at, engine_sign_in_state: "expiring" }), engine, fmt)?.label).toBe(
+    expect(openDashAgentState(machine({ ...at, engine_sign_in_state: "expiring" }), engine, fmt)?.label).toBe(
       "Open Dash Agent expiring on Nov 7"
     );
     const read = (state: string) =>
-      pidashAgentState(machine({ ...online, engine_sign_in_state: state }), engine)?.label;
+      openDashAgentState(machine({ ...online, engine_sign_in_state: state }), engine)?.label;
     expect(read("expiring")).toBe("Open Dash Agent sign-in expiring");
     expect(read("signed_out")).toBe("Open Dash Agent signed out");
     expect(read("expired")).toBe("Open Dash Agent sign-in expired");
@@ -185,7 +185,7 @@ describe("pidashAgentState", () => {
 });
 
 describe("machineSettings", () => {
-  const engine = { hasPidashAgent: true };
+  const engine = { hasOpenDashAgent: true };
   it("offers each engine control only when its field is reported", () => {
     expect(machineSettings(machine(), engine)).toEqual({
       rename: true,
@@ -208,7 +208,7 @@ describe("machineSettings", () => {
 
   it("hides pause and team runs on a machine with no engine runner", () => {
     expect(
-      machineSettings(machine({ engine_paused_by_owner: false, engine_team_runs: false }), { hasPidashAgent: false })
+      machineSettings(machine({ engine_paused_by_owner: false, engine_team_runs: false }), { hasOpenDashAgent: false })
     ).toEqual({ rename: true, pause: false, teamRuns: false });
   });
 });

@@ -25,18 +25,18 @@ export interface RunnerIdentity {
 }
 
 /** Stored provisioning value that marks a Pi Dash Agent runner. */
-export const PIDASH_AGENT_PROVISIONING = "desktop_bundled";
+export const OPENDASH_AGENT_PROVISIONING = "desktop_bundled";
 
 /** The product name of the bundled agent (section 6/7). */
 export const PIDASH_AGENT_NAME = "Open Dash Agent";
 
 /** Short badge text shown beside Pi Dash Agent runners. The badge is a
  * descriptor, not a name, so it stays "Built-in" (spec §7.1). */
-export const PIDASH_AGENT_BADGE = "Built-in";
+export const OPENDASH_AGENT_BADGE = "Built-in";
 
 /** True for a Pi Dash Agent runner. */
-export function isPidashAgentRunner(runner: Pick<RunnerIdentity, "provisioning">): boolean {
-  return runner.provisioning === PIDASH_AGENT_PROVISIONING;
+export function isOpenDashAgentRunner(runner: Pick<RunnerIdentity, "provisioning">): boolean {
+  return runner.provisioning === OPENDASH_AGENT_PROVISIONING;
 }
 
 /**
@@ -62,17 +62,17 @@ export function runnerMachineName(runner: RunnerIdentity): string | null {
 }
 
 /** "Pi Dash Agent · <machine>", or the bare product name without one. */
-export function pidashAgentLabel(machineName: string | null): string {
+export function openDashAgentLabel(machineName: string | null): string {
   return machineName === null ? PIDASH_AGENT_NAME : `${PIDASH_AGENT_NAME} · ${machineName}`;
 }
 
 /** The name a person sees for a runner. */
 export function runnerDisplayName(runner: RunnerIdentity): string {
-  return isPidashAgentRunner(runner) ? pidashAgentLabel(runnerMachineName(runner)) : runner.name;
+  return isOpenDashAgentRunner(runner) ? openDashAgentLabel(runnerMachineName(runner)) : runner.name;
 }
 
 /** Plain wording for the server's automatic engine pause reasons (design §8). */
-export const PIDASH_AGENT_AUTO_PAUSE_TEXT: Readonly<Record<string, string>> = {
+export const OPENDASH_AGENT_AUTO_PAUSE_TEXT: Readonly<Record<string, string>> = {
   engine_sign_in_required: "sign-in required",
   gateway_session_revoked: "model gateway access was revoked",
   wallet_empty: "wallet is empty",

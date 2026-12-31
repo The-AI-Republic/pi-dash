@@ -16,7 +16,7 @@ const webDir = join(root, "dist", "web");
 // them in both bundles.
 const markers = [
   "__TAURI__",
-  "__PIDASH_NATIVE_HTTP__",
+  "__OPENDASH_NATIVE_HTTP__",
   "desktop_api_request",
   "desktop_api_stream",
   "desktop_api_cancel",

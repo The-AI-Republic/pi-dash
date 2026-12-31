@@ -34,7 +34,7 @@ function domStorage(): Storage | undefined {
   if (typeof globalThis.window === "undefined") return undefined;
   try {
     const storage = globalThis.window.localStorage;
-    const probe = "__pidash_probe__";
+    const probe = "__opendash_probe__";
     storage.setItem(probe, "1");
     storage.removeItem(probe);
     return storage;

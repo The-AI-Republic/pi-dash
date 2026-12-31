@@ -27,7 +27,7 @@ export { CliSetupPanel, CLI_SETUP_HEADING, CLI_SETUP_INTRO } from "./components/
 // the app shell) owns sign-out registration; the hooks below are its API.
 export { APPROVAL_MODE_STORAGE_PREFIX, restoreApprovalModes, stashApprovalModes } from "./runtime/approvalModes.js";
 export type { ApprovalModeCarryInput } from "./runtime/approvalModes.js";
-export { isPidashAgentAvailable, projectAvailabilityQueryOptions, runtimeKeys } from "./runtime/queries.js";
+export { isOpenDashAgentAvailable, projectAvailabilityQueryOptions, runtimeKeys } from "./runtime/queries.js";
 export {
   compatibleHello,
   currentDiscovery,
@@ -35,25 +35,25 @@ export {
   discoverDaemon,
   discoveryProblem,
   disposeRuntimeForSignOut,
-  PidashAgentUnavailableError,
-  pidashAgentActionFor,
+  OpenDashAgentUnavailableError,
+  openDashAgentActionFor,
   ensureChatRuntime,
   getRuntimeAccount,
   HEARTBEAT_POLL_ATTEMPTS,
   HEARTBEAT_POLL_INTERVAL_MS,
-  PIDASH_AGENT_EXECUTOR_KIND,
+  OPENDASH_AGENT_EXECUTOR_KIND,
   prepareAgentRun,
   refreshRuntime,
-  renewPidashAgentIfAllowed,
+  renewOpenDashAgentIfAllowed,
   resumeRuntime,
   setUpDaemon,
   signInWorkspace,
-  turnOnPidashAgentForProject,
+  turnOnOpenDashAgentForProject,
 } from "./runtime/service.js";
 export type {
   AgentRunTarget,
   DaemonSetUpStep,
-  PidashAgentAction,
+  OpenDashAgentAction,
   HeartbeatPoll,
   RuntimeDeps,
 } from "./runtime/service.js";

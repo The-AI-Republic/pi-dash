@@ -670,17 +670,17 @@ describe("manual command (RUN-008)", () => {
 
 describe("configuredApiBase", () => {
   it("treats a missing or blank build value as unset", async () => {
-    const original = (globalThis as { __PIDASH_API_BASE_URL__?: unknown }).__PIDASH_API_BASE_URL__;
+    const original = (globalThis as { __OPENDASH_API_BASE_URL__?: unknown }).__OPENDASH_API_BASE_URL__;
     try {
-      (globalThis as { __PIDASH_API_BASE_URL__?: unknown }).__PIDASH_API_BASE_URL__ = undefined;
+      (globalThis as { __OPENDASH_API_BASE_URL__?: unknown }).__OPENDASH_API_BASE_URL__ = undefined;
       const { configuredApiBase } = await import("./AddRunnerModal.js");
       expect(configuredApiBase()).toBeNull();
-      (globalThis as { __PIDASH_API_BASE_URL__?: unknown }).__PIDASH_API_BASE_URL__ = "   ";
+      (globalThis as { __OPENDASH_API_BASE_URL__?: unknown }).__OPENDASH_API_BASE_URL__ = "   ";
       expect(configuredApiBase()).toBeNull();
-      (globalThis as { __PIDASH_API_BASE_URL__?: unknown }).__PIDASH_API_BASE_URL__ = " https://api.test ";
+      (globalThis as { __OPENDASH_API_BASE_URL__?: unknown }).__OPENDASH_API_BASE_URL__ = " https://api.test ";
       expect(configuredApiBase()).toBe("https://api.test");
     } finally {
-      (globalThis as { __PIDASH_API_BASE_URL__?: unknown }).__PIDASH_API_BASE_URL__ = original;
+      (globalThis as { __OPENDASH_API_BASE_URL__?: unknown }).__OPENDASH_API_BASE_URL__ = original;
     }
   });
 });

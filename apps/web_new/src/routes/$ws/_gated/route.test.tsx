@@ -18,12 +18,12 @@ import {
   findPalettePage,
   listCommands,
   type PalettePage,
-  type PidashCommand,
+  type OpenDashCommand,
   type SearchResultHit,
 } from "../../../shared/commands/index.js";
 
 const harness = vi.hoisted(() => ({
-  commands: [] as PidashCommand[],
+  commands: [] as OpenDashCommand[],
   landing: "/",
   signOutError: null as Error | null,
   settled: false,
@@ -220,7 +220,7 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
     // mounts the component without a RouterProvider.
     useSessionExpiredRedirect: () => undefined,
     AppShell: (props: {
-      commands?: PidashCommand[];
+      commands?: OpenDashCommand[];
       topBar?: React.ReactNode;
       sidebar?: React.ReactNode;
       rail?: React.ReactNode;

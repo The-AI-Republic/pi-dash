@@ -6,10 +6,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { PidashCommand } from "../commands/index.js";
+import type { OpenDashCommand } from "../commands/index.js";
 import { groupCommands, PaletteOption, SequenceBadge } from "./paletteRows.js";
 
-function command(id: string, section?: string): PidashCommand {
+function command(id: string, section?: string): OpenDashCommand {
   return { id, title: id, ...(section === undefined ? {} : { section }), run: () => undefined };
 }
 

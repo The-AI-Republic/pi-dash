@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Edition contract (Platform and editions page). The cloud build provides
-// its own module through the single @pidash/edition alias; everything else
+// its own module through the single @open-dash/edition alias; everything else
 // programs against this interface.
 
 import type { Middleware } from "@open-dash/api-client";

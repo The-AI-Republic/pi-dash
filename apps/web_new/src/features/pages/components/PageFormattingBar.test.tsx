@@ -120,7 +120,7 @@ describe("PageToolbarHint", () => {
   });
 
   it("names the action and draws each shortcut key", () => {
-    // Kbd renders modifier names as platform glyphs (pinned in @pidash/kit):
+    // Kbd renders modifier names as platform glyphs (pinned in @open-dash/kit):
     // the hint's "Cmd" reads as Ctrl off macOS.
     vi.stubGlobal("navigator", { platform: "Win32" });
     for (const control of PAGE_TOOLBAR_CONTROLS) {

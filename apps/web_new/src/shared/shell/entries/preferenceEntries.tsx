@@ -17,7 +17,7 @@ import {
   useCommandPalette,
   type PalettePage,
   type PalettePageState,
-  type PidashCommand,
+  type OpenDashCommand,
 } from "../../commands/index.js";
 import {
   FIRST_DAY_CHOICES,
@@ -37,7 +37,7 @@ export const FIRST_DAY_PAGE_ID = "shell.first-day-picker";
 export const LANGUAGE_PAGE_ID = "shell.language-picker";
 
 /** The four preference entries, open to every signed-in user (SHELL-088). */
-export function buildPreferenceCommands(): PidashCommand[] {
+export function buildPreferenceCommands(): OpenDashCommand[] {
   return [
     {
       id: "shell.change-theme",

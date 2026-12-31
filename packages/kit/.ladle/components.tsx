@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Ladle preview wrapper for @pidash/kit stories (NEWFRONT-16). Applies the
+// Ladle preview wrapper for @open-dash/kit stories (NEWFRONT-16). Applies the
 // design tokens and the compiled component styles, and renders stories on
 // the app background in the UI font. Run `pnpm stories` (builds first so
 // dist/kit.css exists) to review.

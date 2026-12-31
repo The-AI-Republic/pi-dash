@@ -13,8 +13,8 @@ function stubDesktop(origin = "https://api.test", session?: { refresh?: boolean;
   vi.stubGlobal("location", location);
   vi.stubGlobal("window", {
     location,
-    __PIDASH_NATIVE_HTTP__: origin,
-    __PIDASH_NATIVE_SESSION__: session ?? { refresh: false, strict: true },
+    __OPENDASH_NATIVE_HTTP__: origin,
+    __OPENDASH_NATIVE_SESSION__: session ?? { refresh: false, strict: true },
     __TAURI__: {
       core: {
         invoke: vi.fn(async () => new Uint8Array(0)),
@@ -118,7 +118,7 @@ describe("DesktopTransportError in strict bundled mode", () => {
 });
 
 describe("native session advertisement", () => {
-  it("exposes strict and refresh from __PIDASH_NATIVE_SESSION__", async () => {
+  it("exposes strict and refresh from __OPENDASH_NATIVE_SESSION__", async () => {
     stubDesktop("https://api.test", { refresh: true, strict: true });
     // The advertisement is read via nativeApiOrigin internally; the next two
     // cases prove it by behavior: strict throws, refresh stands down cloud

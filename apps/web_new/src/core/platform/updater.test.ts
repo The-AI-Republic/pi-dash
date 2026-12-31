@@ -17,7 +17,7 @@ const waiting: PendingUpdate = { version: "1.4.0", currentVersion: "1.3.2", inst
 
 function removeBridge(): void {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  delete win["__PIDASH_NATIVE_HTTP__"];
+  delete win["__OPENDASH_NATIVE_HTTP__"];
   delete win["__TAURI__"];
 }
 
@@ -28,7 +28,7 @@ function installBridge(options: {
   const invoke = vi.fn(options.invoke ?? (async () => null));
   const listen = vi.fn(options.listen ?? (async () => () => undefined));
   const win = globalThis.window as unknown as Record<string, unknown>;
-  win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+  win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
   win["__TAURI__"] = { core: { invoke }, event: { listen } };
   return { invoke, listen };
 }
@@ -202,7 +202,7 @@ describe("desktop updater", () => {
   it("has nothing to subscribe to without the event bridge", () => {
     const invoke = vi.fn(async () => null);
     const win = globalThis.window as unknown as Record<string, unknown>;
-    win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+    win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
     win["__TAURI__"] = { core: { invoke } };
     const unsubscribe = platform.updates?.onAvailable(() => undefined);
     expect(typeof unsubscribe).toBe("function");

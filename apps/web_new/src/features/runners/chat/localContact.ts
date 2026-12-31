@@ -10,7 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { getPidashAgentProfile } from "@open-dash/api-client";
+import { getOpenDashAgentProfile } from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { hasLocalChat } from "../../../core/platform/local-chat.js";
@@ -21,7 +21,7 @@ import { PIDASH_AGENT_NAME } from "../../../shared/lib/runnerIdentity.js";
 /** The availability answer changes only with the server flag or account. */
 export const LOCAL_AGENT_POLL_INTERVAL_MS = 5 * 60_000;
 
-export interface PidashAgentContact {
+export interface OpenDashAgentContact {
   id: string;
   name: string;
   /** Short tag beside the name. */
@@ -33,7 +33,7 @@ export interface PidashAgentContact {
 export const LOCAL_CONTACT_LABEL = "Local";
 
 /** Map the server's profile answer onto what the contact shows. */
-export function pidashAgentContactAvailability(profile: { available: boolean; reason_code: string }): {
+export function openDashAgentContactAvailability(profile: { available: boolean; reason_code: string }): {
   unavailableReason: string | null;
 } {
   return { unavailableReason: profile.available ? null : agentReasonMessage(profile.reason_code) };
@@ -53,11 +53,11 @@ export const LOCAL_AGENT_UNAVAILABLE_FALLBACK = "Open Dash Agent is unavailable.
  * engine. Availability is read once per mount and re-checked slowly; a
  * failure reads as unavailable with the error's own words.
  */
-export function usePidashAgentContact(): PidashAgentContact[] {
+export function useOpenDashAgentContact(): OpenDashAgentContact[] {
   const enabled = hasLocalChat();
   const availability = useQuery({
     queryKey: localChatQueryKey(),
-    queryFn: () => getPidashAgentProfile(getAppClient()),
+    queryFn: () => getOpenDashAgentProfile(getAppClient()),
     enabled,
     staleTime: LOCAL_AGENT_POLL_INTERVAL_MS,
     refetchInterval: LOCAL_AGENT_POLL_INTERVAL_MS,
@@ -71,7 +71,7 @@ export function usePidashAgentContact(): PidashAgentContact[] {
     unavailableReason =
       error instanceof Error && error.message !== "" ? error.message : LOCAL_AGENT_UNAVAILABLE_FALLBACK;
   } else if (availability.data !== undefined) {
-    unavailableReason = pidashAgentContactAvailability(availability.data).unavailableReason;
+    unavailableReason = openDashAgentContactAvailability(availability.data).unavailableReason;
   }
   return [
     {

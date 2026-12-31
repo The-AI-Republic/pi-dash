@@ -13,7 +13,7 @@ import type { Pod, Runner, RunnerPatch } from "@open-dash/api-client";
 import { Plus } from "lucide-react";
 import * as React from "react";
 
-import { PIDASH_AGENT_BADGE, isPidashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
+import { OPENDASH_AGENT_BADGE, isOpenDashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
 import { notifyError } from "../../../shared/shell/index.js";
 import {
   POD_MEMBERSHIP_LABELS,
@@ -70,7 +70,7 @@ function MemberRow({
     >
       <span className="flex flex-wrap items-center gap-(--space-2)">
         <span className="text-body text-(--text)">{runnerDisplayName(runner)}</span>
-        {isPidashAgentRunner(runner) ? <Badge tone="accent">{PIDASH_AGENT_BADGE}</Badge> : null}
+        {isOpenDashAgentRunner(runner) ? <Badge tone="accent">{OPENDASH_AGENT_BADGE}</Badge> : null}
         <span data-testid="pod-member-dispatch" className="text-meta text-(--text-muted)">
           {POD_MEMBERSHIP_LABELS[dispatch]}
         </span>

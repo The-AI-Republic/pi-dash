@@ -79,7 +79,7 @@ export interface ChatTransport {
   /** Answer one inline approval (RUN-034); desktop only. */
   decideChatApproval?(sessionId: string, localApprovalId: string, decision: string): Promise<void>;
   /**
-   * Read and write verbs. The cloud implementations are `@pidash/api-client`
+   * Read and write verbs. The cloud implementations are `@open-dash/api-client`
    * calls; a desktop transport answers them from the local store and
    * daemon for the bundled engine only, which is why they are optional
    * and why every one of them may decline a contact or conversation that

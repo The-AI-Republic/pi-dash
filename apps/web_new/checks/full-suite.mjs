@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Runs the whole web_new, @pidash/kit and @pidash/api-client unit suites on the
+// Runs the whole web_new, @open-dash/kit and @open-dash/api-client unit suites on the
 // current checkout and writes one JSON summary of the result. The NEWFRONT
 // full-suite scheduler runs it on a fresh worktree of main every 12
 // hours (pushes to main do not run the web_new suite), then files

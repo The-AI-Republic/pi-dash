@@ -30,7 +30,7 @@ const apiBaseUrl = process.env.VITE_API_BASE_URL ?? "";
 // name one address before and after hydration.
 const publicSiteOrigin = publicSiteOriginFromEnv(process.env);
 // Edition swap (maintainer decision 2026-10-18): PIDASH_EDITION_MODULE
-// points @pidash/edition at the private cloud module; unset keeps oss.ts.
+// points @open-dash/edition at the private cloud module; unset keeps oss.ts.
 const { modulePath: editionModule, fsAllow: editionFsAllow } = resolveEditionModule(process.env, here);
 
 // Static SPA only (D9). One bundle per target; the desktop bundle is loaded
@@ -67,10 +67,10 @@ export default defineConfig(({ mode }) => {
   const buildTarget = mode === "desktop" || target === "desktop" ? "desktop" : "web";
   return {
     define: {
-      __PIDASH_TARGET__: JSON.stringify(buildTarget),
-      __PIDASH_WEB_BASE_URL__: JSON.stringify(webBaseUrl),
-      __PIDASH_API_BASE_URL__: JSON.stringify(apiBaseUrl),
-      __PIDASH_PUBLIC_SITE_ORIGIN__: JSON.stringify(publicSiteOrigin),
+      __OPENDASH_TARGET__: JSON.stringify(buildTarget),
+      __OPENDASH_WEB_BASE_URL__: JSON.stringify(webBaseUrl),
+      __OPENDASH_API_BASE_URL__: JSON.stringify(apiBaseUrl),
+      __OPENDASH_PUBLIC_SITE_ORIGIN__: JSON.stringify(publicSiteOrigin),
     },
     outDir: `dist/${buildTarget}`,
     resolve: {
@@ -92,7 +92,7 @@ export default defineConfig(({ mode }) => {
         // Build-time platform selection: only one implementation is ever
         // bundled, so the web bundle cannot contain desktop code.
         {
-          find: "@pidash/platform-target",
+          find: "@open-dash/platform-target",
           replacement:
             buildTarget === "desktop"
               ? resolve(here, "src/core/platform/tauri.ts")

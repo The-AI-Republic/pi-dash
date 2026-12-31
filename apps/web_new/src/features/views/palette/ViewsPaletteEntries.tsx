@@ -13,7 +13,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import { registerCommands, registerPalettePages, type PidashCommand } from "../../../shared/commands/index.js";
+import { registerCommands, registerPalettePages, type OpenDashCommand } from "../../../shared/commands/index.js";
 import { useProjectRoles, useProjectRow } from "../../auth/index.js";
 import { isProjectAuthorized } from "../../projects/index.js";
 import { projectViewHref } from "../lib/projectViews.js";
@@ -60,7 +60,7 @@ export function ViewsPaletteEntries({ workspaceSlug, projectId }: ViewsPaletteEn
           onCreateView: () => setCreateOpen(true),
         }),
         buildViewJumpCommand({ projectName, viewsEnabled }),
-      ].filter((command): command is PidashCommand => command !== null)
+      ].filter((command): command is OpenDashCommand => command !== null)
     )
   );
 

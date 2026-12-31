@@ -10,9 +10,9 @@
 //! identical to a terminal install:
 //!
 //! 1. install the CLI the app carries into the official installer's location
-//!    (`opendash_cli::install_pidash_cli`);
+//!    (`opendash_cli::install_opendash_cli`);
 //! 2. sign it in with a device grant the app approved
-//!    (`opendash_cli::pidash_cli_login`);
+//!    (`opendash_cli::opendash_cli_login`);
 //! 3. `pidash install` with the user's **login-shell** `PATH` — the service
 //!    unit records the caller's `PATH`, and own-agent runners resolve their
 //!    agents through it, while a GUI app's own `PATH` lacks the user's shell
@@ -448,7 +448,7 @@ fn ensure_engine<R: Runtime>(app: &AppHandle<R>, cli: &Path) -> Result<(), Strin
 /// (`pidash login --engine --device-code-stdin`, design §4.3). The code goes
 /// on stdin, never argv.
 #[tauri::command]
-pub async fn pidash_cli_engine_login<R: Runtime>(
+pub async fn opendash_cli_engine_login<R: Runtime>(
     app: AppHandle<R>,
     device_code: String,
 ) -> Result<(), String> {
@@ -476,7 +476,7 @@ pub fn engine_login_invocation(device_code: String) -> (Vec<String>, Option<Stri
 /// locally when the server cannot be reached, so the computer is signed
 /// out regardless.
 #[tauri::command]
-pub async fn pidash_cli_logout<R: Runtime>(
+pub async fn opendash_cli_logout<R: Runtime>(
     app: AppHandle<R>,
     local_only: Option<bool>,
 ) -> Result<(), String> {

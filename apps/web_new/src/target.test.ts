@@ -3,17 +3,17 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-import { resolvePidashTarget } from "./target";
+import { resolveOpenDashTarget } from "./target";
 
-describe("resolvePidashTarget", () => {
+describe("resolveOpenDashTarget", () => {
   it("selects the desktop bundle only for an exact desktop value", () => {
-    expect(resolvePidashTarget("desktop")).toBe("desktop");
+    expect(resolveOpenDashTarget("desktop")).toBe("desktop");
   });
 
   it("defaults everything else to the web bundle", () => {
-    expect(resolvePidashTarget(undefined)).toBe("web");
-    expect(resolvePidashTarget("")).toBe("web");
-    expect(resolvePidashTarget("web")).toBe("web");
-    expect(resolvePidashTarget("DESKTOP")).toBe("web");
+    expect(resolveOpenDashTarget(undefined)).toBe("web");
+    expect(resolveOpenDashTarget("")).toBe("web");
+    expect(resolveOpenDashTarget("web")).toBe("web");
+    expect(resolveOpenDashTarget("DESKTOP")).toBe("web");
   });
 });

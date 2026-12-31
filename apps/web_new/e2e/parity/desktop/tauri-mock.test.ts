@@ -16,7 +16,7 @@ type Invoke = (command: string, args?: unknown) => Promise<unknown>;
 interface Installed {
   invoke: Invoke;
   store: Map<string, string>;
-  mock: Window["__PIDASH_DESKTOP_MOCK__"];
+  mock: Window["__OPENDASH_DESKTOP_MOCK__"];
 }
 
 async function install(persisted?: Map<string, string>): Promise<Installed> {
@@ -41,7 +41,7 @@ async function install(persisted?: Map<string, string>): Promise<Installed> {
   });
   script(seed);
   const mock = (globalThis.window as unknown as Record<string, unknown>)[
-    "__PIDASH_DESKTOP_MOCK__"
+    "__OPENDASH_DESKTOP_MOCK__"
   ] as Installed["mock"];
   const tauri = (globalThis.window as unknown as Record<string, unknown>)["__TAURI__"] as {
     core: { invoke: Invoke };
