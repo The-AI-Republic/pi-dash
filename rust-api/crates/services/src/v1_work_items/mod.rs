@@ -63,6 +63,7 @@ pub mod issue_tree;
 pub mod queries_core;
 pub mod queries_search;
 pub mod queries_sub;
+pub mod render;
 pub mod shape_expand_search;
 pub mod shape_issue;
 pub mod shape_labels;

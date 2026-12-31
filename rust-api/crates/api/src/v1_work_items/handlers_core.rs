@@ -34,7 +34,7 @@
 //!   through the jobs driver with the actions `LiveMatcher`). Arm, retime,
 //!   disarm, entry queueing, the no-eligible-runner bounce, and the entry
 //!   `agent_run` creation all run; a failed handler is logged and the save
-//!   stands, so `resolve_moved_by_run`'s 400s still match.
+//!   stands, so the run-header 400s still match.
 //! * `PUT` on detail proxies to Django (see above).
 //! * Non-string `created_at` overrides answer 500, as Django's uncaught
 //!   `TypeError` out of `parse_datetime` does.
@@ -84,9 +84,7 @@ use crate::issue_transition::AppTransitionHook;
 use crate::state::AppState;
 
 use super::issue_reads;
-use super::perms::{
-    decide, gate_for, is_own_issue_run, resolve_moved_by_run, RunFacts, V1WorkItemsRoute,
-};
+use super::perms::{decide, gate_for, V1WorkItemsRoute};
 pub use pidash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
@@ -1594,34 +1592,6 @@ async fn create_issue_inner(
 // Patch + delete (`IssueDetailAPIEndpoint`, `views/issue.py:790-909`)
 // ---------------------------------------------------------------------------
 
-/// `AgentRun.objects.select_related("runner").filter(pk=run_id).first()`
-/// — the header path's row (`views/issue.py:1113`).
-async fn fetch_run_by_id(pool: &PgPool, run_id: &Uuid) -> Result<Option<RunFacts>, Denial> {
-    super::auth_reads::run_facts_by_id(&pidash_db::pool::sea_orm_connection(pool), *run_id)
-        .await
-        .map(|row| row.map(super::auth_reads::RunFactsRow::into_facts))
-        .map_err(|error| db_error(error, "fetch-run"))
-}
-
-/// `AgentRun.objects.select_related("runner").filter(work_item_id=pk)
-/// .order_by("-created_at")[:5]` — the no-header inference rows (`:1127`).
-async fn fetch_newest_runs_on_issue(
-    pool: &PgPool,
-    issue_id: &Uuid,
-) -> Result<Vec<RunFacts>, Denial> {
-    super::auth_reads::newest_run_facts_on_issue(
-        &pidash_db::pool::sea_orm_connection(pool),
-        *issue_id,
-    )
-    .await
-    .map(|rows| {
-        rows.into_iter()
-            .map(super::auth_reads::RunFactsRow::into_facts)
-            .collect()
-    })
-    .map_err(|error| db_error(error, "fetch-runs"))
-}
-
 /// The refusal message for an issue run's move into `requested`, or
 /// `None` when the move is allowed ([`agent_move_refusal`]).
 ///
@@ -1644,120 +1614,37 @@ pub fn agent_move_message(
     }
 }
 
-/// [`agent_move_message`] for a state-changing body, reading the target
-/// state and the project's stage switches.
-async fn gate_agent_state_change(
-    pool: &PgPool,
-    project_id: Uuid,
-    current_state: Option<Uuid>,
-    body: &Value,
-    from_form: bool,
-) -> Result<Option<String>, Denial> {
-    let requested = match body.get("state") {
-        Some(Value::String(text)) if !(from_form && text.is_empty()) => {
-            match text.parse::<Uuid>() {
-                Ok(id) => id,
-                Err(_) => return Ok(None),
-            }
-        }
-        _ => return Ok(None),
-    };
-    if Some(requested) == current_state {
-        return Ok(None);
-    }
-    use sea_orm::QuerySelect as _;
-    let orm = pidash_db::pool::sea_orm_connection(pool);
-    let target: Option<(String, String)> = pidash_db::entity::states::Entity::find_by_id(requested)
-        .select_only()
-        .columns([
-            pidash_db::entity::states::Column::Group,
-            pidash_db::entity::states::Column::Name,
-        ])
-        .into_tuple()
-        .one(&orm)
-        .await
-        .map_err(|error| db_error(error, "agent-move-state"))?;
-    let Some((group, name)) = target else {
-        return Ok(None);
-    };
-    let switches =
-        pidash_services::domain::project_settings::stage_switches_for_project(&orm, project_id)
-            .await
-            .map_err(|error| db_error(error, "agent-move-settings"))?;
-    let state = pidash_types::orchestration::StateRef {
-        group: &group,
-        name: &name,
-    };
-    Ok(
-        pidash_types::orchestration::agent_move_refusal(&state, switches)
-            .map(|refusal| agent_move_message(&name, refusal)),
-    )
+/// Failure of the typed v1 PATCH path: a transport/parse refusal keeps
+/// its `Denial`, and an operation refusal renders through the v1 surface.
+pub enum PatchError {
+    Denial(Denial),
+    V1(crate::surface::v1::V1Error),
 }
 
-/// NEWPIDASH-261: the v1 state-change gate. Returns `Some(body)` when
-/// the body attempts a state move the actor may not make under the
-/// project's `issue_run_policy` (the caller answers 403 with the
-/// body, before any write — so a move that would dispatch is refused
-/// as a whole). Agent self-actions (an explicit `X-Pi-Dash-Run-Id`
-/// resolving to a run on this issue, `agent_run` context) are never
-/// gated; the headerless inference still gates as human, exactly like
-/// the work-type lock above. Bodies that do not touch `state`, or
-/// re-state the current value, are not gated; unparseable `state`
-/// values fall through to the operations validation (400).
-#[allow(clippy::too_many_arguments)]
-async fn gate_v1_state_change(
-    pool: &PgPool,
-    actor: Uuid,
-    issue_id: Uuid,
-    project_id: Uuid,
-    current_state: Option<Uuid>,
-    body: &Value,
-    from_form: bool,
-    agent_context: bool,
-) -> Result<Option<String>, Denial> {
-    if agent_context {
-        return Ok(None);
+impl From<Denial> for PatchError {
+    fn from(error: Denial) -> Self {
+        Self::Denial(error)
     }
-    let requested = match body.get("state") {
-        None => return Ok(None),
-        Some(Value::Null) => None,
-        Some(Value::String(text)) => {
-            if from_form && text.is_empty() {
-                None
-            } else {
-                match text.parse::<Uuid>() {
-                    Ok(id) => Some(id),
-                    Err(_) => return Ok(None),
-                }
-            }
+}
+
+impl From<crate::surface::v1::V1Error> for PatchError {
+    fn from(error: crate::surface::v1::V1Error) -> Self {
+        Self::V1(error)
+    }
+}
+
+impl From<pidash_services::operations::error::OpError> for PatchError {
+    fn from(error: pidash_services::operations::error::OpError) -> Self {
+        Self::V1(crate::surface::v1::V1Error::Op(error))
+    }
+}
+
+impl IntoResponse for PatchError {
+    fn into_response(self) -> Response {
+        match self {
+            PatchError::Denial(denial) => denial.into_response(),
+            PatchError::V1(error) => error.into_response(),
         }
-        Some(_) => return Ok(None),
-    };
-    if requested == current_state {
-        return Ok(None);
-    }
-    use pidash_db::entity::projects as projects_entity;
-    let orm = pidash_db::pool::sea_orm_connection(pool);
-    let issue = issues::Entity::find_by_id(issue_id)
-        .one(&orm)
-        .await
-        .map_err(|error| db_error(error, "run-policy-issue"))?
-        .ok_or(Denial::ServerError)?;
-    let project = projects_entity::Entity::find_by_id(project_id)
-        .one(&orm)
-        .await
-        .map_err(|error| db_error(error, "run-policy-project"))?
-        .ok_or(Denial::ServerError)?;
-    let allowed =
-        pidash_services::domain::project_settings::can_run_issue(&orm, actor, &issue, &project)
-            .await
-            .map_err(|error| db_error(error, "run-policy-check"))?;
-    if allowed {
-        Ok(None)
-    } else {
-        Ok(Some(
-            pidash_services::domain::project_settings::not_issue_runner_body(),
-        ))
     }
 }
 
@@ -1768,196 +1655,75 @@ pub(super) async fn patch_issue_inner(
     project_id_raw: &str,
     pk: &Uuid,
     raw_body: &[u8],
-) -> Result<Response, Denial> {
-    let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        Some(&project_id),
-        None,
-        V1WorkItemsRoute::IssueDetail,
-        "PATCH",
+) -> Result<Response, PatchError> {
+    use pidash_services::operations::issue::update::{
+        self as issue_update, ActivityMode, ActivityPayload, IssueRef, UpdateOptions,
+    };
+    use pidash_services::operations::issue::WireBody;
+    use pidash_services::v1_work_items::{render as v1_render, wire};
+
+    // Auth, credential kind and the run header (malformed 400s). The
+    // issue-scoped run context is resolved before the grant is opened:
+    // `apply` takes its actor from the grant.
+    let actor = crate::surface::v1::V1Actor::resolve(state, headers).await?;
+    let actor = actor.resolve_issue_run(state, headers, *pk).await?;
+    let deps = state
+        .v1_deps()
+        .ok_or(PatchError::Denial(Denial::ServerError))?;
+    // The shared operation authorizes, checks archived and loads the issue
+    // before body parsing (DR-11), then applies within one locked write.
+    let grant = issue_update::open(
+        &deps,
+        actor.as_actor(),
+        IssueRef::from_path(slug, project_id_raw, *pk, read::IssueScope::Live),
     )
     .await?;
-    if let Some(info) = crate::project_archived::archived_by_id(&pre.pool, project_id)
-        .await
-        .map_err(|_| Denial::ServerError)?
-    {
-        return Err(Denial::ProjectArchived(
-            crate::project_archived::archived_body(&info),
-        ));
-    }
-    let tz = activate_timezone(pre.actor.timezone.as_deref())?;
-    // The issue fetch precedes the project fetch (`:792-793`).
-    let current = fetch_issue_for_write(&pre.pool, slug, &project_id, pk, &tz).await?;
-    let project = fetch_project_for_write(&pre.pool, &project_id).await?;
 
-    // The run header (`:794-807`): a blank/missing header infers the
-    // caller's active run, a malformed id 400s. The resolved run id
-    // stamps `MOVED_BY_RUN_ATTR` for the post-save orchestration
-    // signal (PIDASHCONV-804); it has no wire effect on its own.
-    let header = super::perms::run_id_header(headers)
-        .map(|value| value.to_str().unwrap_or("\u{fffd}").to_owned());
-    let header_ref = header.as_deref();
-    let run_by_id = match header_ref.map(str::trim).filter(|h| !h.is_empty()) {
-        Some(raw) => match raw.parse::<Uuid>() {
-            Ok(id) => fetch_run_by_id(&pre.pool, &id).await?,
-            Err(_) => None,
-        },
-        None => None,
-    };
-    let newest_runs = if header_ref.map(str::trim).is_some_and(|h| !h.is_empty()) {
-        Vec::new()
-    } else {
-        fetch_newest_runs_on_issue(&pre.pool, pk).await?
-    };
-    let (moved_by_run, header_error) = resolve_moved_by_run(
-        header_ref,
-        Some(pre.actor.id),
-        *pk,
-        run_by_id.as_ref(),
-        &newest_runs,
-    );
-    if let Some(error) = header_error {
-        return Err(Denial::BadError(error.message().to_owned()));
-    }
-
-    // `current_instance` renders before body parsing (`:808-811`), with
-    // the same settings-derived web base as the response (`get_url` reads
-    // deployment config, never the request).
+    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
     let web_base = shape::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
+    // `current_instance` renders the authorized snapshot before body
+    // parsing; the same settings-derived web base feeds the response.
     let current_rendered =
-        render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await?;
+        v1_render::current_instance(deps.pool(), grant.issue(), &tz, web_base.as_deref()).await?;
     let current_text =
         pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
 
     let parsed_body = parse_write_body(headers, raw_body)?;
-
-    // The work-type lock (PDASHOSS01-234): runs right after the run
-    // resolution, before `current_instance` and normalization (both
-    // side-effect free, so checking after the body parse is the same
-    // order). Only an *explicit* run-id header locks — the headerless
-    // inference above still stamps `moved_by_run` but never locks a human.
-    let header_run_id_present = header_ref.map(str::trim).is_some_and(|h| !h.is_empty());
-    if moved_by_run.is_some() && header_run_id_present {
-        if let Some(raw) = parsed_body.value.get("work_type") {
-            // `request.data.get("work_type") or None` vs
-            // `issue.work_type or None`: falsy spells `None`, and only a
-            // string can equal the stored varchar.
-            let unchanged = if raw_truthy(raw) {
-                matches!(raw, Value::String(text)
-                    if current.work_type.as_deref().is_some_and(|stored| stored == text))
-            } else {
-                current.work_type.as_deref().is_none_or(str::is_empty)
-            };
-            let ticking = matches!(
-                current.state_group.as_deref(),
-                Some("started" | "review" | "test")
-            );
-            if !unchanged && ticking {
-                return Err(Denial::ForbiddenBody(
-                    shape::WORK_TYPE_LOCKED_BODY.to_owned(),
-                ));
-            }
-        }
-    }
-    // NEWPIDASH-261: gate human state moves by `issue_run_policy`
-    // before any write (whole-change refusal). Explicit agent
-    // self-actions skip the gate.
-    let agent_context = moved_by_run.is_some() && header_run_id_present;
-    let current_state = current
-        .state
-        .as_deref()
-        .and_then(|raw| raw.parse::<Uuid>().ok());
-    if let Some(body) = gate_v1_state_change(
-        &pre.pool,
-        pre.actor.id,
-        *pk,
-        project_id,
-        current_state,
-        &parsed_body.value,
-        parsed_body.from_form,
-        agent_context,
-    )
-    .await?
-    {
-        return Err(Denial::ForbiddenBody(body));
-    }
-    // Lean agent workflow §6.5 / §7: an issue run moving its own issue may
-    // not close it (Done, Cancelled) or park it in a stage the project
-    // switched off. Shared by `finish` and the `issue patch` fallback.
-    // The gate applies whenever the move is attributed to a run
-    // (`moved_by_run` is set), however that was derived (NEWPIDASH-338
-    // item 3): an explicit header proves it through the header run's own
-    // row, while the headerless inference only ever resolves the caller's
-    // active run on this issue. The work-type lock above stays
-    // header-only on purpose (PDASHOSS01-234).
-    let own_issue_run = is_own_issue_run(
-        moved_by_run,
-        run_by_id.as_ref().and_then(|run| run.work_item_id),
-        header_run_id_present,
-        *pk,
+    let wire_body = WireBody {
+        value: &parsed_body.value,
+        is_html: parsed_body.from_form,
+        upload_keys: &[],
+    };
+    let activity_body = wire::activity_body(&wire_body);
+    let activity_text =
+        pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&activity_body);
+    let change = wire::issue_change(
+        &wire_body,
+        &tz,
+        actor.as_actor().timezone.as_deref().unwrap_or("UTC"),
     );
-    if own_issue_run {
-        if let Some(message) = gate_agent_state_change(
-            &pre.pool,
-            project_id,
-            current_state,
-            &parsed_body.value,
-            parsed_body.from_form,
-        )
-        .await?
-        {
-            return Err(Denial::BadError(message));
-        }
+    let payload = ActivityPayload::new(activity_text, activity_body, current_text);
+    let mut options = UpdateOptions::new(ActivityMode::Standard(payload)).with_pod_once(
+        pidash_services::orchestration::creation::pod_once_requested(&parsed_body.value),
+    );
+    if let Ok(origin) = app_origin(&state.settings().urls) {
+        options = options.with_origin(origin);
     }
-    let orm = state.orm().ok_or(Denial::ServerError)?;
-    let ctx = domain_write_ctx(&pre, &project_id);
-    let transition: Arc<dyn IssueTransitionHook> =
-        Arc::new(AppTransitionHook::new(state, &pre.pool));
-    let enqueue: Arc<dyn TaskEnqueueHook> = Arc::new(AppTaskEnqueueHook::new(&pre.pool));
-    let deps = operations::Deps {
-        pool: pre.pool.clone(),
-        orm: orm.clone(),
-        transition,
-        enqueue,
-    };
-    let write = operations::issues::IssueWrite {
-        slug,
-        project_id,
-        workspace_id,
-        project,
-        body: &parsed_body.value,
-        from_form: parsed_body.from_form,
-        origin: app_origin(&state.settings().urls).ok(),
-        web_base,
-    };
-    let target = operations::issues::UpdateTarget {
-        current: &current,
-        current_instance: current_text,
-        moved_by_run,
-    };
-    let pod_once = pidash_services::orchestration::creation::pod_once_requested(&parsed_body.value);
-    let outcome = operations::issues::update(
-        &deps,
-        &ctx,
-        *pk,
-        &write,
-        &target,
-        operations::issues::UpdateOptions {
-            emit_activity: true,
-            pod_once,
-        },
+    let updated = issue_update::apply(&deps, grant, change, options).await?;
+
+    let rendered = v1_render::write_response(
+        deps.pool(),
+        &updated.after,
+        &tz,
+        web_base.as_deref(),
+        actor.as_actor().user_id,
     )
     .await?;
-    op_response(state, outcome).await
+    let body = serde_json::to_string(&rendered).map_err(|_| Denial::ServerError)?;
+    Ok(json_response(StatusCode::OK, body))
 }
 
 async fn delete_issue_inner(
@@ -2146,7 +1912,7 @@ pub async fn patch_issue_detail(
     let pk = pk.parse::<Uuid>().expect("checked segment");
     match patch_issue_inner(&state, &headers, &slug, &project_id, &pk, &raw).await {
         Ok(response) => response,
-        Err(denial) => denial.into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -2171,27 +1937,6 @@ pub async fn delete_issue_detail(
 // ---------------------------------------------------------------------------
 // Orchestration signals (explicit): `capture_prior_state` + `fire_state_transition`
 // ---------------------------------------------------------------------------
-
-/// Python truthiness of a raw JSON body value (the work-type lock's
-/// `request.data.get("work_type") or None`).
-fn raw_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(number) => {
-            if let Some(int) = number.as_i64() {
-                return int != 0;
-            }
-            if let Some(uint) = number.as_u64() {
-                return uint != 0;
-            }
-            number.as_f64().is_some_and(|float| float != 0.0)
-        }
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(map) => !map.is_empty(),
-    }
-}
 
 #[cfg(test)]
 mod signal_tests {

@@ -19,6 +19,7 @@ import pytest
 
 from .conftest import issue_url
 from _harness.db import fetchone, get_database_url
+from _harness.diffs import expect, is_rust
 
 ISSUE_TASK = "pi_dash.bgtasks.issue_activities_task.issue_activity"
 MODEL_TASK = "pi_dash.bgtasks.webhook_task.model_activity"
@@ -280,8 +281,8 @@ def test_patch_external_dup_409_carries_current_issue_id(api, world):
 
 
 def test_patch_sequence_id_and_overflow_keeps_m2m(api, world, seeder, settings):
-    """PB-1948: sequence_id stores on patch; beyond int4 it 500s after the
-    m2m leg has already persisted (DR-13)."""
+    """PB-1948: sequence_id stores on patch; beyond int4 it 500s and rolls
+    the assignee leg back with the issue (DR-13 / DIFF-85)."""
     issue = _create(api, world, name="Seq target")
     url = issue_url(world, issue["id"])
     ok = api.patch(url, json={"sequence_id": 42})
@@ -298,7 +299,9 @@ def test_patch_sequence_id_and_overflow_keeps_m2m(api, world, seeder, settings):
         assert failed.json() == SERVER_ERROR
         detail = _get(api, world, issue["id"])
         assert detail["sequence_id"] == 42
-        assert detail["assignees"] == [member["id"]]
+        assert detail["assignees"] == expect(
+            "DIFF-85", django=[member["id"]], rust=[]
+        )
     finally:
         client.close()
 
@@ -366,6 +369,51 @@ def test_patch_created_by_roles(api, world, seeder, settings, guest_client):
         "SELECT created_by_id FROM issues WHERE id = %s", (guest_issue["id"],)
     )
     assert str(stored) == guest_user
+
+
+def test_guest_creator_and_workspace_admin_can_update_plain_fields(
+    api, world, seeder, settings, guest_client
+):
+    """DR-03 / DIFF-86: the creator and workspace-admin exceptions apply to
+    v1 plain-field updates; created_by stays role-only for both."""
+    guest_row = seeder.db.fetchone(
+        "SELECT user_id FROM api_tokens WHERE token = %s",
+        (guest_client.headers["X-Api-Key"],),
+    )
+    guest_user = str(guest_row["user_id"])
+    guest_issue = _create(api, world, name="Guest creator plain")
+    seeder.db.execute(
+        "UPDATE issues SET created_by_id = %s WHERE id = %s",
+        (guest_user, guest_issue["id"]),
+    )
+    updated = guest_client.patch(
+        issue_url(world, guest_issue["id"]), json={"name": "Guest creator edited"}
+    )
+    assert updated.status_code == expect("DIFF-86", django=403, rust=200), updated.text
+    if is_rust():
+        assert updated.json()["name"] == "Guest creator edited"
+    assert _get(api, world, guest_issue["id"])["name"] == expect(
+        "DIFF-86", django="Guest creator plain", rust="Guest creator edited"
+    )
+
+    # A workspace admin who is only a project guest is still admitted.
+    admin = seeder.create_user()
+    seeder.create_workspace_member(world["workspace"]["id"], admin["id"], role=20)
+    seeder.create_project_member(
+        world["workspace"]["id"], world["project"]["id"], admin["id"], role=5
+    )
+    token = seeder.create_api_token(admin["id"], world["workspace"]["id"])
+    issue = _create(api, world, name="Admin plain")
+    with httpx.Client(
+        base_url=settings.base_url, timeout=30, headers={"X-Api-Key": token["token"]}
+    ) as client:
+        patched = client.patch(
+            issue_url(world, issue["id"]), json={"name": "Admin edited"}
+        )
+    assert patched.status_code == expect("DIFF-86", django=403, rust=200), patched.text
+    assert _get(api, world, issue["id"])["name"] == expect(
+        "DIFF-86", django="Admin plain", rust="Admin edited"
+    )
 
 
 # --- DR-06 / DR-21: pods, runners, response agreement ----------------------
@@ -611,10 +659,11 @@ def test_missing_issue_before_body_parse(api, world):
 
 def test_patch_form_and_json_activity_jobs(api, world, seeder):
     """JSON bodies emit issue_activity and model_activity; v1 emits no
-    version task. A form body dumps list fields as QueryDict last-wins
-    scalars (DR-32): on this path the projected scalar reaches validation,
-    so a form list field 400s before any job; scalar form fields emit the
-    same tasks as JSON."""
+    version task. A form list field now validates as an array (DR-32 /
+    DIFF-90): Rust stores the ids and emits both jobs with the old
+    last-wins scalar projection in the activity payload; Django still 400s
+    the projected scalar before any job. Scalar form fields emit the same
+    tasks as JSON."""
     label = seeder.create_label(
         world["workspace"]["id"], world["project"]["id"], name=f"act-{seeder.tag[:6]}"
     )
@@ -622,6 +671,17 @@ def test_patch_form_and_json_activity_jobs(api, world, seeder):
     issue_form = _create(api, world, name="Act Form")
     issue_form_scalar = _create(api, world, name="Act Form Scalar")
     issue_json_scalar = _create(api, world, name="Act JSON Scalar")
+
+    def pick(rows, task, issue_id):
+        out = [
+            row["kwargs"]
+            for row in rows
+            if row["task"] == task
+            and str(row["kwargs"].get("issue_id", row["kwargs"].get("model_id")))
+            == str(issue_id)
+        ]
+        assert len(out) == 1, (task, rows)
+        return out[0]
 
     baseline = _queue_baseline(seeder)
     json_resp = api.patch(
@@ -635,25 +695,35 @@ def test_patch_form_and_json_activity_jobs(api, world, seeder):
     form_resp = api.patch(
         issue_url(world, issue_form["id"]), data={"labels": label["id"]}
     )
-    assert form_resp.status_code == 400, form_resp.text
-    assert form_resp.json() == {
-        "labels": ['Expected a list of items but got type "str".']
-    }
+    assert form_resp.status_code == expect(
+        "DIFF-90", django=400, rust=200
+    ), form_resp.text
+    if is_rust():
+        assert form_resp.json()["labels"] == [label["id"]]
+    else:
+        assert form_resp.json() == {
+            "labels": ['Expected a list of items but got type "str".']
+        }
     form_rows = _rows_since(seeder, baseline)
-    assert not [
-        row for row in form_rows if row["task"] in (ISSUE_TASK, MODEL_TASK, VERSION_TASK)
-    ], form_rows
-
-    def pick(rows, task, issue_id):
-        out = [
-            row["kwargs"]
-            for row in rows
-            if row["task"] == task
-            and str(row["kwargs"].get("issue_id", row["kwargs"].get("model_id")))
-            == str(issue_id)
-        ]
-        assert len(out) == 1, (task, rows)
-        return out[0]
+    if is_rust():
+        form_issue = pick(form_rows, ISSUE_TASK, issue_form["id"])
+        assert json.loads(form_issue["requested_data"]) == {
+            "labels": label["id"]
+        }
+        form_model = pick(form_rows, MODEL_TASK, issue_form["id"])
+        assert form_model["requested_data"] == {"labels": label["id"]}
+        assert not [
+            row
+            for row in form_rows
+            if row["task"] == VERSION_TASK
+            and str(row["kwargs"].get("issue_id")) == str(issue_form["id"])
+        ], form_rows
+    else:
+        assert not [
+            row
+            for row in form_rows
+            if row["task"] in (ISSUE_TASK, MODEL_TASK, VERSION_TASK)
+        ], form_rows
 
     json_issue = pick(json_rows, ISSUE_TASK, issue_json["id"])
     assert json.loads(json_issue["requested_data"]) == {"labels": [label["id"]]}
@@ -697,7 +767,9 @@ def test_patch_form_and_json_activity_jobs(api, world, seeder):
             and str(row["kwargs"].get("issue_id")) == str(issue_id)
         ], rows
     assert _get(api, world, issue_json["id"])["labels"] == [label["id"]]
-    assert _get(api, world, issue_form["id"])["labels"] == []
+    assert _get(api, world, issue_form["id"])["labels"] == expect(
+        "DIFF-90", django=[], rust=[label["id"]]
+    )
     assert _get(api, world, issue_form_scalar["id"])["priority"] == "high"
     assert _get(api, world, issue_json_scalar["id"])["priority"] == "high"
     assert json_baseline < baseline
@@ -818,7 +890,8 @@ def test_create_default_issue_type_fallback(api, world, seeder):
 
 
 def test_v1_has_no_git_sync_lock(api, world, seeder):
-    """DR-05: the git-sync name lock exists on web only."""
+    """DR-05 / DIFF-87: the git-sync lock now applies to v1 too; Django
+    still renames a synced issue."""
     ws, project = world["workspace"]["id"], world["project"]["id"]
     account = seeder.create_git_provider_account(ws)
     repo = seeder.create_git_repository()
@@ -831,8 +904,21 @@ def test_v1_has_no_git_sync_lock(api, world, seeder):
     seeded = api.patch(url, json={"external_source": "github"})
     assert seeded.status_code == 200, seeded.text
     renamed = api.patch(url, json={"name": "Synced renamed"})
-    assert renamed.status_code == 200, renamed.text
-    assert renamed.json()["name"] == "Synced renamed"
+    assert renamed.status_code == expect(
+        "DIFF-87", django=200, rust=400
+    ), renamed.text
+    if is_rust():
+        assert renamed.json() == {
+            "name": [
+                "This field is synced from a Git provider and is read-only. "
+                "Unbind the project's repository to edit."
+            ]
+        }
+    else:
+        assert renamed.json()["name"] == "Synced renamed"
+    assert _get(api, world, issue["id"])["name"] == expect(
+        "DIFF-87", django="Synced renamed", rust="Synced target"
+    )
 
 
 # --- DR-22 / DR-23: description inputs and HTML checking --------------------
@@ -905,7 +991,9 @@ def test_validation_order_and_dates(api, world, seeder):
         url, json={"agent_executor": "", "assigned_pod": other_pod["id"]}
     )
     assert executor_before_pod.status_code == 400, executor_before_pod.text
-    assert executor_before_pod.json() == EXECUTOR_UNKNOWN
+    assert executor_before_pod.json() == expect(
+        "DIFF-88", django=EXECUTOR_UNKNOWN, rust=POD_WRONG_PROJECT
+    )
 
 
 # --- PB-1950: PUT is 405 -----------------------------------------------------
@@ -999,7 +1087,9 @@ def test_moved_issue_written_only_under_new_project(api, world, seeder):
 
 
 def test_concurrent_updates_lose_one_write(api, world, seeder, settings):
-    """DR-12: today two concurrent PATCHes to different fields lose one."""
+    """DR-12 / DIFF-89: the shared operation locks the row, so two
+    concurrent PATCHes to different fields both take effect; Django loses
+    the rename."""
     issue = _create(api, world, name="Concurrency start", priority="high")
     url = issue_url(world, issue["id"])
     func = f"is_v1_conc_{uuid.uuid4().hex[:8]}"
@@ -1038,7 +1128,9 @@ def test_concurrent_updates_lose_one_write(api, world, seeder, settings):
         assert results == {"a": 200, "b": 200}, results
         detail = _get(api, world, issue["id"])
         assert detail["priority"] == "low"
-        assert detail["name"] == "Concurrency start"
+        assert detail["name"] == expect(
+            "DIFF-89", django="Concurrency start", rust="Concurrency A"
+        )
     finally:
         seeder.db.execute(f"DROP TRIGGER IF EXISTS {trg} ON issues")
         seeder.db.execute(f"DROP FUNCTION IF EXISTS {func}()")

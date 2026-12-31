@@ -1,8 +1,9 @@
 //! The v1 request surface: API-key / machine-token → `Actor` (including the
-//! run header) and `OpError` → v1 response.
+//! run context) and `OpError` → v1 response.
 //!
-//! Not yet called by any handler: the v1 write handlers keep their current
-//! paths until their actions move onto typed operations.
+//! A v1 write handler resolves the caller through [`V1Actor`], resolves an
+//! issue-scoped run context when the action reads one, calls the typed
+//! operation and renders a refusal through [`render_error`].
 
 use axum::extract::FromRequestParts;
 use axum::http::{request::Parts, HeaderMap, StatusCode};
@@ -34,6 +35,68 @@ impl V1Actor {
     /// Consume the extractor and return the actor.
     pub fn into_actor(self) -> Actor {
         self.actor
+    }
+
+    /// Resolve the agent run context for an issue-scoped request.
+    ///
+    /// A non-blank run header must name a run the caller may speak for
+    /// (`400` when it is not a UUID or not theirs); an unknown id, a run on
+    /// another issue or a finished run resolves to no run. A blank/missing
+    /// header infers the caller's active run on this issue, marked
+    /// non-explicit so the operation's human run-policy gate still applies.
+    pub async fn resolve_issue_run(
+        mut self,
+        state: &AppState,
+        headers: &HeaderMap,
+        issue_id: Uuid,
+    ) -> Result<Self, V1Error> {
+        let raw = perms::run_id_header(headers)
+            .map(|value| value.to_str().unwrap_or("\u{fffd}").to_owned());
+        let header_present = raw
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|header| !header.is_empty());
+        let pool = state
+            .pools()
+            .map(|pools| pools.primary())
+            .ok_or(V1Error::Op(OpError::Internal))?;
+        let db = pidash_db::pool::sea_orm_connection(pool);
+        let (run_by_id, newest_runs) = if header_present {
+            let raw = raw.as_deref().unwrap_or("").trim();
+            let run_id = Uuid::parse_str(raw).map_err(|_| V1Error::InvalidRunHeader)?;
+            let run = auth_reads::run_facts_by_id(&db, run_id)
+                .await
+                .map_err(internal)?
+                .map(auth_reads::RunFactsRow::into_facts);
+            (run, Vec::new())
+        } else {
+            let runs = auth_reads::newest_run_facts_on_issue(&db, issue_id)
+                .await
+                .map_err(internal)?;
+            let runs: Vec<perms::RunFacts> = runs
+                .into_iter()
+                .map(auth_reads::RunFactsRow::into_facts)
+                .collect();
+            (None, runs)
+        };
+        let (run, error) = perms::resolve_moved_by_run(
+            raw.as_deref(),
+            Some(self.actor.user_id),
+            issue_id,
+            run_by_id.as_ref(),
+            &newest_runs,
+        );
+        if let Some(error) = error {
+            return Err(match error {
+                perms::ResolveRunError::NotUuid => V1Error::InvalidRunHeader,
+                perms::ResolveRunError::NotYours => V1Error::RunNotYours,
+            });
+        }
+        self.actor.run = run.map(|run_id| RunContext {
+            run_id,
+            explicit: header_present,
+        });
+        Ok(self)
     }
 
     /// Resolve the API-key (or machine-token) credential and the optional
@@ -215,6 +278,20 @@ fn parse_run_context(headers: &HeaderMap) -> Result<Option<RunContext>, V1Error>
     }))
 }
 
+/// The credential kind an API-key header names, without resolving the
+/// token again. For handlers that authenticated through their own preamble
+/// and build an operation [`Actor`] directly.
+pub fn credential_from_headers(headers: &HeaderMap) -> Credential {
+    let raw = headers
+        .get(pidash_auth::token::API_KEY_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    match pidash_auth::token::classify_token(raw) {
+        Some(pidash_auth::token::TokenKind::Machine) => Credential::MachineToken,
+        _ => Credential::ApiToken,
+    }
+}
+
 /// Why the v1 surface could not turn a request into a successful response.
 #[derive(Debug)]
 pub enum V1Error {
@@ -224,6 +301,8 @@ pub enum V1Error {
     InvalidToken,
     /// `400`, the run header is not a UUID.
     InvalidRunHeader,
+    /// `400`, the run header names a run the caller may not speak for.
+    RunNotYours,
 }
 
 impl From<OpError> for V1Error {
@@ -242,6 +321,9 @@ impl IntoResponse for V1Error {
             ),
             V1Error::InvalidRunHeader => {
                 v1_json_response(StatusCode::BAD_REQUEST, perms::HEADER_NOT_UUID_BODY)
+            }
+            V1Error::RunNotYours => {
+                v1_json_response(StatusCode::BAD_REQUEST, perms::HEADER_NOT_YOURS_BODY)
             }
         }
     }
@@ -277,6 +359,10 @@ pub fn render_error(error: OpError) -> Response {
         OpError::Invalid(violations) => {
             v1_json_response(StatusCode::BAD_REQUEST, invalid_body(&violations))
         }
+        OpError::Rule(RuleViolation::WorkTypeLocked) => v1_json_response(
+            StatusCode::FORBIDDEN,
+            rule_body(&RuleViolation::WorkTypeLocked),
+        ),
         OpError::Rule(rule) => v1_json_response(StatusCode::BAD_REQUEST, rule_body(&rule)),
         OpError::Conflict(kind) => v1_json_response(StatusCode::CONFLICT, conflict_body(kind)),
         OpError::Stale { current_sha } => {
@@ -320,16 +406,56 @@ fn archived_body(info: &ArchivedInfo) -> String {
 }
 
 fn invalid_body(violations: &[FieldViolation]) -> String {
-    let mut map: Map<String, Value> = Map::new();
+    // Preserve the first-seen key order while grouping one field's
+    // scalar messages into an array and its list-item failures into an
+    // index-keyed object (`{"0": ["..."]}`), like DRF's serializer errors.
+    struct KeyErrors {
+        scalars: Vec<String>,
+        indexed: std::collections::BTreeMap<usize, Vec<String>>,
+    }
+    let mut keys: Vec<(String, KeyErrors)> = Vec::new();
     for violation in violations {
         let key = violation
             .wire
             .clone()
             .unwrap_or_else(|| violation.field.key().to_owned());
-        let slot = map.entry(key).or_insert_with(|| Value::Array(Vec::new()));
-        if let Value::Array(items) = slot {
-            items.push(Value::String(violation.rule.to_owned()));
+        let message = violation
+            .message
+            .clone()
+            .unwrap_or_else(|| violation.rule.to_owned());
+        let slot = match keys.iter_mut().find(|(existing, _)| *existing == key) {
+            Some((_, slot)) => slot,
+            None => {
+                keys.push((
+                    key,
+                    KeyErrors {
+                        scalars: Vec::new(),
+                        indexed: std::collections::BTreeMap::new(),
+                    },
+                ));
+                &mut keys.last_mut().expect("pushed").1
+            }
+        };
+        match violation.index {
+            Some(index) => slot.indexed.entry(index).or_default().push(message),
+            None => slot.scalars.push(message),
         }
+    }
+    let mut map: Map<String, Value> = Map::new();
+    for (key, errors) in keys {
+        let value = if errors.indexed.is_empty() {
+            Value::Array(errors.scalars.into_iter().map(Value::String).collect())
+        } else {
+            let mut obj: Map<String, Value> = Map::new();
+            for (index, messages) in errors.indexed {
+                obj.insert(
+                    index.to_string(),
+                    Value::Array(messages.into_iter().map(Value::String).collect()),
+                );
+            }
+            Value::Object(obj)
+        };
+        map.insert(key, value);
     }
     Value::Object(map).to_string()
 }
@@ -621,8 +747,20 @@ mod tests {
                 r#"{"name":["required"],"label_ids":["invalid"]}"#.to_owned(),
             ),
             (
-                OpError::Rule(RuleViolation::WorkTypeLocked),
+                OpError::Invalid(vec![
+                    FieldViolation::new(Field::Name, "required", None)
+                        .with_message("This field may not be blank."),
+                    FieldViolation::new(Field::Assignees, "invalid", Some("assignees".to_owned()))
+                        .with_message("\u{201c}b\u{201d} is not a valid UUID.")
+                        .with_index(1),
+                ]),
                 StatusCode::BAD_REQUEST,
+                "{\"name\":[\"This field may not be blank.\"],\"assignees\":{\"1\":[\"\u{201c}b\u{201d} is not a valid UUID.\"]}}"
+                    .to_owned(),
+            ),
+            (
+                OpError::Rule(RuleViolation::WorkTypeLocked),
+                StatusCode::FORBIDDEN,
                 r#"{"error":"work_type is locked while the issue is being worked; only a human can change it"}"#
                     .to_owned(),
             ),
@@ -670,6 +808,10 @@ mod tests {
         let (status, body) = response_parts(V1Error::InvalidRunHeader.into_response()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body, perms::HEADER_NOT_UUID_BODY);
+
+        let (status, body) = response_parts(V1Error::RunNotYours.into_response()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body, perms::HEADER_NOT_YOURS_BODY);
     }
 
     #[tokio::test]
