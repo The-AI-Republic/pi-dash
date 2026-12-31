@@ -1203,7 +1203,7 @@ enum MdEvent {
 /// is disabled like `MarkdownIt("commonmark", {"html": False})`. The
 /// `differential_markdown_corpus` test pins 228 oracle vectors from the
 /// live Python converter.
-fn markdown_to_html_port(markdown: &str) -> Result<String, String> {
+pub(crate) fn markdown_to_html_port(markdown: &str) -> Result<String, String> {
     use pulldown_cmark::{Options, Parser};
     if markdown.trim().is_empty() {
         return Ok(EMPTY_DOCUMENT_HTML.to_owned());

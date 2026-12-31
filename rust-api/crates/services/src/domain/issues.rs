@@ -1409,6 +1409,7 @@ pub async fn update(
         ctx,
         txn,
         pool,
+        false,
         input.fields,
         input.assignees,
         input.labels,
@@ -1465,6 +1466,32 @@ pub async fn partial_update(
         ctx,
         txn,
         pool,
+        false,
+        input.fields,
+        input.assignees,
+        input.labels,
+        input.m2m_audit,
+        input.sequence,
+        input.prev_state,
+        input.fire,
+        input.activity,
+    )
+    .await
+}
+
+/// [`partial_update`] with every write — the assignee/label legs included —
+/// on the transaction's connection, so a failed save rolls them back too.
+pub async fn partial_update_in_txn(
+    ctx: &WriteCtx,
+    txn: &mut WriteTxn,
+    pool: &PgPool,
+    input: PartialIssue,
+) -> Result<SaveOutcome, DomainError> {
+    update_driver(
+        ctx,
+        txn,
+        pool,
+        true,
         input.fields,
         input.assignees,
         input.labels,
@@ -1482,6 +1509,7 @@ async fn update_driver(
     ctx: &WriteCtx,
     txn: &mut WriteTxn,
     pool: &PgPool,
+    in_txn: bool,
     mut fields: IssueFieldSet,
     assignees: Option<Vec<Uuid>>,
     labels: Option<Vec<Uuid>>,
@@ -1492,8 +1520,10 @@ async fn update_driver(
     activity: Option<UpdateActivity>,
 ) -> Result<SaveOutcome, DomainError> {
     // The m2m legs run ahead of the row write (`update()` pops them
-    // first), on the pool: they persist even when the save fails, so they
-    // stay out of the transaction. Audit ids come from the pre-save row.
+    // first). Intake callers keep them on the pool: they persist even
+    // when the save fails, so they stay out of the transaction. The
+    // transactional entry writes them on `txn`'s connection. Audit ids
+    // come from the pre-save row.
     let scope = M2mScope {
         issue_id: fields.id,
         project_id: fields.project_id,
@@ -1501,12 +1531,22 @@ async fn update_driver(
         created_by_id: m2m_audit.0,
         updated_by_id: m2m_audit.1,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    if let Some(ids) = &assignees {
-        update_m2m_leg(&db, M2mTable::Assignees, ids, scope).await?;
-    }
-    if let Some(ids) = &labels {
-        update_m2m_leg(&db, M2mTable::Labels, ids, scope).await?;
+    if in_txn {
+        let conn = txn.connection();
+        if let Some(ids) = &assignees {
+            update_m2m_leg(&conn, M2mTable::Assignees, ids, scope).await?;
+        }
+        if let Some(ids) = &labels {
+            update_m2m_leg(&conn, M2mTable::Labels, ids, scope).await?;
+        }
+    } else {
+        let db = pidash_db::pool::sea_orm_connection(pool);
+        if let Some(ids) = &assignees {
+            update_m2m_leg(&db, M2mTable::Assignees, ids, scope).await?;
+        }
+        if let Some(ids) = &labels {
+            update_m2m_leg(&db, M2mTable::Labels, ids, scope).await?;
+        }
     }
     // The save-time `sequence_id` int4 check (DRF never range-checks the
     // integer — the `DataError` surfaces at save, past the m2m legs, as a

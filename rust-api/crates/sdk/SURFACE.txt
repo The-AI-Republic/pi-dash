@@ -529,6 +529,7 @@ pidash_sdk::operations::Deps
 pidash_sdk::operations::Error
 pidash_sdk::operations::Outcome
 pidash_sdk::operations::comments
+pidash_sdk::operations::issue
 pidash_sdk::operations::issues
 pidash_sdk::operations::pull_requests
 pidash_sdk::operations::relations
