@@ -1013,3 +1013,61 @@ def test_concurrent_updates_lose_one_write(clients, seed, db_conn, base_url):
             cur.execute(f"DROP TRIGGER IF EXISTS {trg} ON issues")
             cur.execute(f"DROP FUNCTION IF EXISTS {func}()")
         _cleanup_issue(admin, seed, iid)
+
+
+# --- I-05: project reference precedence -------------------------------------
+
+
+def test_patch_and_put_project_ref_denies_before_lookup(clients, seed):
+    """I-05: PATCH/PUT authorize against the URL project before any project
+    or issue lookup. An unknown workspace slug or a missing/foreign project
+    UUID answers the 403 allow body (no 404 existence oracle); a project
+    identifier miss keeps its 404 Project not found; and the issue creator
+    still passes the creator gate on a missing or foreign project UUID
+    before the issue lookup 404s."""
+    member = clients["member"]
+    admin = clients["admin"]  # creator of issue1
+    iid = seed["issue1"]
+    unknown_slug = f"no-such-{uuid.uuid4().hex[:8]}"
+    missing_project = str(uuid.uuid4())
+    other_project = seed["other_project"]  # belongs to another workspace
+
+    urls = {
+        "unknown_slug": _iurl(seed, iid, ws=unknown_slug),
+        "missing_project": _iurl(seed, iid, project=missing_project),
+        "foreign_project": _iurl(seed, iid, project=other_project),
+    }
+    for label, url in urls.items():
+        for method in ("patch", "put"):
+            resp = getattr(member, method)(url, json={"name": "Denied"})
+            assert resp.status_code == 403, (label, method, resp.text)
+            assert resp.json() == FORBIDDEN, (label, method, resp.text)
+
+    # Non-member on the unknown slug or a missing/foreign project: same 403.
+    for label, url in urls.items():
+        for method in ("patch", "put"):
+            resp = getattr(clients["outsider"], method)(
+                url, json={"name": "Denied"}
+            )
+            assert resp.status_code == 403, (label, method, resp.text)
+            assert resp.json() == FORBIDDEN, (label, method, resp.text)
+
+    # The issue creator passes the creator gate on a missing or foreign
+    # project UUID, then misses the issue inside that project.
+    for label in ("missing_project", "foreign_project"):
+        patch = admin.patch(urls[label], json={"name": "Creator"})
+        assert patch.status_code == 404, (label, patch.text)
+        assert patch.json() == {"error": "Issue not found"}, (label, patch.text)
+        put = admin.put(urls[label], json={"name": "Creator"})
+        assert put.status_code == 404, (label, put.text)
+        assert put.json() == {
+            "detail": "No Issue matches the given query."
+        }, (label, put.text)
+
+    # Unknown project identifier: the Project.resolve miss answers 404
+    # either way, never a permission denial.
+    bad_identifier = _iurl(seed, iid, project="NO-SUCH-PROJECT")
+    for method in ("patch", "put"):
+        resp = getattr(member, method)(bad_identifier, json={"name": "Denied"})
+        assert resp.status_code == 404, (method, resp.text)
+        assert resp.json() == {"detail": "Project not found"}, (method, resp.text)

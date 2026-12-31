@@ -1215,3 +1215,47 @@ def test_concurrent_updates_lose_one_write(api, world, seeder, settings):
     finally:
         seeder.db.execute(f"DROP TRIGGER IF EXISTS {trg} ON issues")
         seeder.db.execute(f"DROP FUNCTION IF EXISTS {func}()")
+
+
+# --- I-05: project reference precedence -------------------------------------
+
+
+def test_patch_project_ref_denies_before_lookup(api, world, guest_client, other_world):
+    """I-05: v1 PATCH authorizes against the URL project before any project
+    or issue lookup. An unknown workspace slug and a missing or foreign
+    project UUID answer the 403 class denial (no 404 existence oracle); a
+    project identifier miss keeps its 404 Detail Project not found."""
+    ws_key = world["workspace"]["slug"]
+    project_id = world["project"]["id"]
+    issue_id = world["issue"]["id"]
+    unknown_slug = f"no-such-{uuid.uuid4().hex[:8]}"
+    missing_project = str(uuid.uuid4())
+    other_project = other_world["project"]["id"]
+
+    def url(slug, project):
+        return f"/api/v1/workspaces/{slug}/projects/{project}/work-items/{issue_id}/"
+
+    # A guest project member is refused 403 on every unresolved project
+    # reference, including the foreign-tenant project UUID.
+    for label, target in {
+        "unknown_slug": url(unknown_slug, project_id),
+        "missing_project": url(ws_key, missing_project),
+        "foreign_project": url(ws_key, other_project),
+        "other_tenant_slug": url(other_world["workspace"]["slug"], other_project),
+    }.items():
+        resp = guest_client.patch(target, json={"name": "Denied"})
+        assert resp.status_code == 403, (label, resp.text)
+        assert resp.json() == CLASS_DENIAL, (label, resp.text)
+
+    # The workspace member and issue creator is also refused on an unknown
+    # workspace slug: the creator exception needs workspace membership.
+    unknown = api.patch(url(unknown_slug, project_id), json={"name": "Denied"})
+    assert unknown.status_code == 403, unknown.text
+    assert unknown.json() == CLASS_DENIAL
+
+    # Unknown project identifier: rewrite miss -> 404 Detail Project not found.
+    bad_identifier = api.patch(
+        url(ws_key, "NO-SUCH-PROJECT"), json={"name": "Denied"}
+    )
+    assert bad_identifier.status_code == 404, bad_identifier.text
+    assert bad_identifier.json() == {"Detail": "Project not found"}
