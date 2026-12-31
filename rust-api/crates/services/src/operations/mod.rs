@@ -9,6 +9,7 @@ pub mod authz;
 pub mod deps;
 pub mod error;
 pub mod fields;
+pub mod issue;
 pub mod legacy;
 
 pub use legacy::comments;

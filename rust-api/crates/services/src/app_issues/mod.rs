@@ -49,6 +49,7 @@ pub mod serializers_label;
 pub mod serializers_links;
 pub mod serializers_refs;
 pub mod shape;
+pub mod wire;
 
 pub use issue_move::{
     cancel_frame, failed_cancel_line, handoff_run_config, is_executing_run, issue_activity_kwargs,

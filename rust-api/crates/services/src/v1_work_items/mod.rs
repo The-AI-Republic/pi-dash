@@ -71,6 +71,7 @@ pub mod shape_pages;
 pub mod shape_relations;
 pub mod shape_social;
 pub mod tasks;
+pub mod wire;
 
 /// One entry of a DRF `fields=` argument (`base.py:19-30,41-60`): either a
 /// plain field name or a `{name: sub-fields}` dict entry. Query-string
