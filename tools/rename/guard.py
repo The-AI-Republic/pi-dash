@@ -460,10 +460,12 @@ def _canonical_rust_stream(src):
     n = len(tokens)
     while i < n:
         # Match a contiguous run of simple `use ...;` statements (not
-        # preceded by `pub`/`crate` visibility — handled separately as single
-        # `use` trees so visibility is never dropped or reordered across items).
+        # preceded by `pub`/`crate` visibility or an attribute `#[...]` —
+        # handled separately as single `use` trees so visibility and
+        # attributes are never dropped or reordered across sibling items).
         if (tokens[i] == ("code", "use")
-                and (not out or out[-1] not in (("code", "pub"), ("code", ")")))):
+                and (not out or out[-1] not in (
+                    ("code", "pub"), ("code", ")"), ("code", "]")))):
             block_paths = []
             j = i
             while j < n and tokens[j] == ("code", "use"):

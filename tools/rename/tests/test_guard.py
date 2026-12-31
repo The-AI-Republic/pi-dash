@@ -357,6 +357,11 @@ class RustfmtEquivalentTest(unittest.TestCase):
         self.assertFalse(guard.rustfmt_equivalent(
             b"fn f() { a(); b(); }\n", b"fn f() { b(); a(); }\n"))
 
+    def test_attributed_use_not_reordered_across_sibling(self):
+        a = b"#[cfg(test)]\nuse opendash_db::a;\nuse std::fmt;\n"
+        b = b"#[cfg(test)]\nuse std::fmt;\nuse opendash_db::a;\n"
+        self.assertFalse(guard.rustfmt_equivalent(a, b))
+
     def test_generic_trailing_comma_and_arm_block_equivalent(self):
         a = (
             b"fn f() -> Result<Vec<String>, MyErr> {\n"

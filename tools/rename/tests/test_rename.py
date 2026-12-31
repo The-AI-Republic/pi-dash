@@ -982,6 +982,20 @@ class CrateImportsTest(unittest.TestCase):
         self.assertFalse(changed2)
         self.assertEqual(out, out2)
 
+    def test_rust_lexes_escaped_single_quote_char_literal(self):
+        src = (
+            "const CHARS: [char; 2] = ['\\'','a'];\n"
+            'const WIRE: &str = "pidash_db::literal";\n'
+            "use pidash_db::ok;\n"
+        )
+        out, changed = rename.rewrite_rust_crates(
+            src, CRATE_IMPORTS, "rust-api/crates/api/src/lib.rs",
+            rename.CodeEdit())
+        self.assertTrue(changed)
+        self.assertIn("const CHARS: [char; 2] = ['\\'','a'];", out)
+        self.assertIn('const WIRE: &str = "pidash_db::literal";', out)
+        self.assertIn("use opendash_db::ok;", out)
+
     def test_surface_rs_rewrites_snapshot_string_prefix(self):
         src = (
             'const P: &str = concat!("pidash_sdk::", "a");\n'

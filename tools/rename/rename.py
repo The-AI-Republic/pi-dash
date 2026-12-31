@@ -1516,10 +1516,10 @@ def lex_rust(src):
             spans.append(("string", i, min(j, n)))
             i = code_start = min(j, n)
             continue
-        # Char literal vs lifetime: 'x', '\n', '\x7f', '\u{...}'
+        # Char literal vs lifetime: 'x', '\n', '\'', '\x7f', '\u{...}'
         if c == "'":
             if nxt == "\\":
-                k = src.find("'", i + 2)
+                k = src.find("'", i + 3)
                 if k != -1 and "\n" not in src[i:k]:
                     end = k + 1
                     emit_code(i)
