@@ -782,6 +782,14 @@ async fn promised_env_vars_are_set_for_the_kind() {
                         "{kind}/{stem}: prompt promises {var} but apply_run_env does not set it"
                     );
                 }
+                let legacy_set: Vec<&String> = applied
+                    .keys()
+                    .filter(|k| k.starts_with("PIDASH_"))
+                    .collect();
+                assert!(
+                    legacy_set.is_empty(),
+                    "{kind}/{stem}: apply_run_env must not set PIDASH_* vars: {legacy_set:?}"
+                );
                 assert_eq!(
                     applied.get("OPENDASH_RUN_ID").map(String::as_str),
                     Some(env.run_id.to_string()).as_deref(),

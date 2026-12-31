@@ -716,14 +716,14 @@ mod tests {
             tmp.path(),
             "pidash",
             &format!(
-                "echo \"$* PATH=$PATH CFG=${{PIDASH_CONFIG_DIR:-unset}} DATA=${{PIDASH_DATA_DIR:-unset}} OCFG=${{OPENDASH_CONFIG_DIR:-unset}}\" >> '{}'",
+                "echo \"$* PATH=$PATH OCFG=${{OPENDASH_CONFIG_DIR:-unset}} ODATA=${{OPENDASH_DATA_DIR:-unset}}\" >> '{}'",
                 log.display()
             ),
         );
         // SAFETY: test-only; no other test reads these variables.
         unsafe {
-            std::env::set_var("PIDASH_CONFIG_DIR", "/should/not/leak");
             std::env::set_var("OPENDASH_CONFIG_DIR", "/should/not/leak");
+            std::env::set_var("OPENDASH_DATA_DIR", "/should/not/leak");
         }
         for step in service_steps() {
             let mut child = loop {
@@ -738,8 +738,8 @@ mod tests {
             assert!(child.wait().unwrap().success());
         }
         unsafe {
-            std::env::remove_var("PIDASH_CONFIG_DIR");
             std::env::remove_var("OPENDASH_CONFIG_DIR");
+            std::env::remove_var("OPENDASH_DATA_DIR");
         }
         let calls = std::fs::read_to_string(&log).unwrap();
         let lines: Vec<&str> = calls.lines().collect();
@@ -749,6 +749,6 @@ mod tests {
             "{calls}"
         );
         assert!(lines[1].starts_with("start "), "{calls}");
-        assert!(calls.contains("CFG=unset DATA=unset OCFG=unset"), "{calls}");
+        assert!(calls.contains("OCFG=unset ODATA=unset"), "{calls}");
     }
 }

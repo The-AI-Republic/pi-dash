@@ -21,10 +21,9 @@ fn parse_with_invoked_name(command: &'static str, invoked: &str) -> cli::Cli {
 
 /// Run the CLI as `command` (`pidash` or `opendash`).
 pub fn main(command: &'static str) -> Result<()> {
-    // First, before any thread exists: every `OPENDASH_X` / `PIDASH_X`
-    // variable is made to agree under both spellings, so the rest of the
-    // program (and clap's `env =`) may read either.
-    crate::util::env_names::normalize_process_env();
+    // Warn once on stderr if any retired `PIDASH_*` variable is set without
+    // an `OPENDASH_*` twin; its value is never read or used.
+    crate::util::env_names::warn_legacy_env_vars();
     // Warn before clap parsing so even an unknown-subcommand error (a wrong
     // build lacking the verb) carries the explanation (NEWPIDASH-363).
     crate::util::shell::warn_if_runner_exe_mismatch();

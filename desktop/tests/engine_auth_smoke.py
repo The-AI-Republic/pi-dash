@@ -95,7 +95,7 @@ def run(engine, config_home, token_file):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     environment = {**os.environ, "CODEX_HOME": str(config_home)}
-    environment.pop("PIDASH_GATEWAY_TOKEN", None)
+    environment.pop("OPENDASH_GATEWAY_TOKEN", None)
     command = [
         engine,
         "app-server",

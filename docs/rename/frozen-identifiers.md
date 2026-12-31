@@ -940,143 +940,49 @@ Name='pidash'
 28C00FE4-83DD-4D77-9AC9-22FC8736C353
 ```
 
-### C10. `PIDASH_*` environment variables
+### C10. `PIDASH_*` environment variables (retired)
 
-Owner: OSS (`runner`, `desktop`, agents, skills, users' overrides).
-Reason: users' env, systemd units, desktop spawn, agents, skills, and
-users' prompt overrides. Since design P6 every one also works as
-`OPENDASH_*`: the runner makes both spellings agree at start and sets both
-for agents (`runner/src/util/env_names.rs`). The `PIDASH_*` names below stay
-frozen as the legacy spelling until P6 step 3 removes them.
-Exact names read by the runner:
+Retired 2026-12-30 (OPENDASH-522, runner release `0.1.44`). The runner, CLI,
+desktop, skill, installers, service unit templates, and docs now use
+`OPENDASH_*` exclusively and no longer read or export `PIDASH_*` runner
+variables. Starting the runner or CLI with any `PIDASH_*` variable set and no
+`OPENDASH_*` twin prints a one-line startup warning naming the new variable and
+ignores the value; the installer and `opendash update` rewrite legacy
+`PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` entries in existing service units.
+Server-composed prompts still name `PIDASH_*` for runners older than `0.1.40`
+(see C11). Nothing is frozen here any more.
 
-```frozen
-PIDASH_AGENT_CONFIG_DIR
-```
-
-```frozen
-PIDASH_AGENT_CWD
-```
-
-```frozen
-PIDASH_AGENT_DATA_DIR
-```
-
-```frozen
-PIDASH_AGENT_NAME
-```
-
-```frozen
-PIDASH_AGENT_PATH_PREPEND
-```
-
-```frozen
-PIDASH_AGENT_RUNNER_EXE
-```
-
-```frozen
-PIDASH_ALLOW_OPERATOR
-```
-
-```frozen
-PIDASH_API_URL
-```
-
-```frozen
-PIDASH_BUILD_TARGET
-```
-
-```frozen
-PIDASH_CODEX_HOME
-```
-
-```frozen
-PIDASH_CONFIG_DIR
-```
-
-```frozen
-PIDASH_CONTAINMENT
-```
-
-```frozen
-PIDASH_DATA_DIR
-```
-
-```frozen
-PIDASH_GATEWAY_TOKEN
-```
-
-```frozen
-PIDASH_ISSUE_IDENTIFIER
-```
-
-```frozen
-PIDASH_KEYRING
-```
-
-```frozen
-PIDASH_LOG
-```
-
-```frozen
-PIDASH_MODEL_TOKEN_FILE
-```
-
-```frozen
-PIDASH_PROJECT
-```
-
-```frozen
-PIDASH_PROJECT_ID
-```
-
-```frozen
-PIDASH_RELEASE_DOWNLOAD_URL
-```
-
-```frozen
-PIDASH_RUNNER_BIN
-```
-
-```frozen
-PIDASH_RUNNER_EXE
-```
-
-```frozen
-PIDASH_TEST_BACKGROUND_ENGINE_DISCOVERY
-```
-
-```frozen
-PIDASH_TEST_LATE_ENGINE_INSTALL
-```
-
-```frozen
-PIDASH_TOKEN
-```
-
-```frozen
-PIDASH_WORKSPACE_SLUG
-```
-
-### C11. CLI name in prompts (not frozen; named by runner version)
+### C11. CLI name and env prefix in prompts (not frozen; named by runner version)
 
 Owner: OSS (prompts; agents on runners of any version execute them).
 Rule (replaces "the CLI name in prompts never switches"): server-composed
-prompts name the CLI by the version of the runner that executes the run.
-Runners >= 0.1.38 get `opendash`; older runners, runners that never
-reported a version, and unparsable versions (including `0.1.38-*`
-pre-releases) get `pidash`. From 0.1.38 the daemon always lays both
-`pidash` and `opendash` in `runtime/bin`, which it prepends to every agent
-run's `PATH` (`runner/src/util/shell.rs` `ensure_daemon_pidash_link`);
-older runners may lack `opendash`.
+prompts name both the CLI and the runner environment-variable prefix by the
+version of the runner that executes the run:
 
-How: prompt sections write the CLI as `{{ cli }}`. The composer renders the
-prompt twice at run creation: `agent_run.prompt` keeps the `pidash` render,
-and `run_config.prompt_opendash` holds the `opendash` render paired with a
-hash of the stored prompt. The assign frame (drain or reconnect redelivery)
-picks the render from the assignee's `runner.runner_version`
-(`rust-api/crates/services/src/prompting/cli.rs`). Workspace prompt
-overrides are user text and are never rewritten; they may use `{{ cli }}`.
+- CLI (`{{ cli }}`): runners >= `0.1.38` get `opendash`; older runners, runners
+  that never reported a version, and unparsable versions (including `0.1.38-*`
+  pre-releases) get `pidash`. From `0.1.38` the daemon always lays both
+  `pidash` and `opendash` in `runtime/bin`, which it prepends to every agent
+  run's `PATH` (`runner/src/util/shell.rs` `ensure_daemon_pidash_link`);
+  older runners may lack `opendash`.
+- Env prefix (`{{ env_prefix }}`): runners >= `0.1.40` get `OPENDASH_`; older
+  runners (including `0.1.38`–`0.1.39` and `0.1.40-*` pre-releases) keep
+  `PIDASH_`. Runner `0.1.40` (PR #3730) is the first release that exports
+  `OPENDASH_*` for agents.
+
+How: prompt sections write the CLI as `{{ cli }}`, runner env-var prefixes as
+`{{ env_prefix }}`, and work-folder paths as `{{ work_dir }}` (see C12). The
+composer renders the prompt per runner tier at run creation: `agent_run.prompt`
+keeps the legacy render (`pidash`, `PIDASH_`, `.pidash`),
+`run_config.prompt_opendash` holds `(opendash, PIDASH_, .pidash)` for
+`0.1.38`–`0.1.39`, `run_config.prompt_opendash_env` holds
+`(opendash, OPENDASH_, .pidash)` for `0.1.40`–`0.1.43`, and
+`run_config.prompt_opendash_work_dir` holds `(opendash, OPENDASH_, .opendash)`
+for `>= 0.1.44`, each paired with a SHA-256 of the stored prompt. The assign
+frame (drain or reconnect redelivery) picks the render from the assignee's
+`runner.runner_version` (`rust-api/crates/services/src/prompting/cli.rs`).
+Workspace prompt overrides are user text and are never rewritten; they may use
+`{{ cli }}`, `{{ env_prefix }}`, and `{{ work_dir }}`.
 
 So the `pidash <verb>` bigrams (`pidash issue`, `pidash comment`,
 `pidash workpad`, `pidash run`, `pidash state`, `pidash docs`,

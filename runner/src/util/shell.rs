@@ -244,11 +244,10 @@ const SHELL_SCRIPT: &str = r#"[ -n "${OPENDASH_AGENT_CWD-}" ] && builtin cd -- "
 [ -n "${OPENDASH_CODEX_HOME-}" ] && export CODEX_HOME="$OPENDASH_CODEX_HOME"
 [ -n "${OPENDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$OPENDASH_AGENT_PATH_PREPEND:$PATH"
 [ -n "${OPENDASH_RUNNER_BIN-}" ] && export PATH="$OPENDASH_RUNNER_BIN:$PATH"
-[ -n "${OPENDASH_AGENT_CONFIG_DIR-}" ] && export OPENDASH_CONFIG_DIR="$OPENDASH_AGENT_CONFIG_DIR" PIDASH_CONFIG_DIR="$OPENDASH_AGENT_CONFIG_DIR"
-[ -n "${OPENDASH_AGENT_DATA_DIR-}" ] && export OPENDASH_DATA_DIR="$OPENDASH_AGENT_DATA_DIR" PIDASH_DATA_DIR="$OPENDASH_AGENT_DATA_DIR"
-[ -n "${OPENDASH_AGENT_RUNNER_EXE-}" ] && export OPENDASH_RUNNER_EXE="$OPENDASH_AGENT_RUNNER_EXE" PIDASH_RUNNER_EXE="$OPENDASH_AGENT_RUNNER_EXE"
+[ -n "${OPENDASH_AGENT_CONFIG_DIR-}" ] && export OPENDASH_CONFIG_DIR="$OPENDASH_AGENT_CONFIG_DIR"
+[ -n "${OPENDASH_AGENT_DATA_DIR-}" ] && export OPENDASH_DATA_DIR="$OPENDASH_AGENT_DATA_DIR"
+[ -n "${OPENDASH_AGENT_RUNNER_EXE-}" ] && export OPENDASH_RUNNER_EXE="$OPENDASH_AGENT_RUNNER_EXE"
 [ -n "${OPENDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$OPENDASH_MODEL_TOKEN_FILE" ] && export OPENDASH_GATEWAY_TOKEN="$(cat "$OPENDASH_MODEL_TOKEN_FILE")"
-[ -n "${OPENDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$OPENDASH_MODEL_TOKEN_FILE" ] && export PIDASH_GATEWAY_TOKEN="$OPENDASH_GATEWAY_TOKEN"
 exec "$@""#;
 
 /// Open Dash-controlled environment for a spawned agent process.
@@ -500,7 +499,6 @@ pub fn login_shell_command_with_env(
             }
         }
     }
-    super::env_names::mirror_command_env(&mut cmd);
     cmd.args(args);
     cmd
 }
@@ -551,7 +549,6 @@ pub fn login_shell_command_with_env(
     // files have no reason to touch `OPENDASH_RUN_ID`, and `exec "$@"`
     // inherits it.
     apply_run_env(&mut cmd);
-    super::env_names::mirror_command_env(&mut cmd);
     cmd.arg("-ilc").arg(SHELL_SCRIPT).arg("bash").arg(program);
     cmd.args(args);
     cmd
@@ -1337,8 +1334,14 @@ mod tests {
             lines[lines.len() - 2],
             lines[lines.len() - 1],
         );
-        assert_eq!(config, "/daemon/pidash", "rc file's OPENDASH_CONFIG_DIR won");
-        assert_eq!(data, "/daemon/pidash/data", "rc file's OPENDASH_DATA_DIR won");
+        assert_eq!(
+            config, "/daemon/pidash",
+            "rc file's OPENDASH_CONFIG_DIR won"
+        );
+        assert_eq!(
+            data, "/daemon/pidash/data",
+            "rc file's OPENDASH_DATA_DIR won"
+        );
         assert_eq!(
             exe,
             daemon_exe.to_string_lossy(),
@@ -1495,31 +1498,108 @@ mod tests {
         );
     }
 
-    /// Rename P6: the agent sees every runner variable under both
-    /// spellings, including the ones the wrapper script re-exports.
+    /// OPENDASH-522: a run's agent environment carries `OPENDASH_*`
+    /// variables (both run-scoped and re-exported by the wrapper script)
+    /// and zero `PIDASH_*` variables.
     #[cfg(not(target_os = "windows"))]
     #[tokio::test]
-    async fn agent_env_carries_both_spellings() {
+    async fn agent_env_has_opendash_and_no_pidash() {
         let dir = tempfile::tempdir().expect("tempdir");
         let token_path = dir.path().join("model.token");
         std::fs::write(&token_path, "tok\n").expect("write token");
-        let env = AgentEnv {
+        let run_id = uuid::Uuid::new_v4();
+        let run_env = RunEnv {
+            run_id,
+            backend: crate::util::containment::BackendKind::None,
+            process_group: None,
+            runner_bin_dir: Some(dir.path().join("bin")),
+            config_dir: Some(dir.path().join("cfg")),
+            data_dir: Some(dir.path().join("data")),
+            runner_exe: Some(dir.path().join("bin/opendash")),
+            issue_identifier: Some("ENG-42".to_owned()),
+            project_identifier: Some("ENG".to_owned()),
+            agent_name: Some("Test Agent".to_owned()),
+            mark_pr_ready_on_finish: false,
+        };
+        let agent_env = AgentEnv {
             config_dir: Some(dir.path().join("cfg")),
             data_dir: Some(dir.path().join("data")),
             model_token_file: Some(token_path),
             ..AgentEnv::default()
         };
-        let script = "for n in CONFIG_DIR DATA_DIR GATEWAY_TOKEN AGENT_CWD; do \
-                      eval \"o=\\${PIDASH_$n-} p=\\${OPENDASH_$n-}\"; \
-                      [ -n \"$o\" ] && [ \"$o\" = \"$p\" ] || echo \"MISMATCH $n\"; done; \
-                      echo checked";
-        let mut cmd = login_shell_command_with_env("sh", &["-c", script], Some(dir.path()), &env);
-        cmd.env_remove("BASH_ENV");
-        cmd.kill_on_drop(true);
-        let out = cmd.output().await.expect("spawn");
+        let out = RUN_ENV
+            .scope(run_env, async {
+                let mut cmd =
+                    login_shell_command_with_env("env", &[], Some(dir.path()), &agent_env);
+                // Clear any legacy `PIDASH_*` inherited from the test runner's
+                // own environment so we observe strictly what the runner sets.
+                for (name, _) in std::env::vars_os() {
+                    if name.to_string_lossy().starts_with("PIDASH_") {
+                        cmd.env_remove(name);
+                    }
+                }
+                cmd.env_remove("BASH_ENV");
+                cmd.kill_on_drop(true);
+                cmd.output().await.expect("spawn")
+            })
+            .await;
+        assert!(
+            out.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("checked"), "stdout={stdout}");
-        assert!(!stdout.contains("MISMATCH"), "stdout={stdout}");
+        let mut opendash_vars = std::collections::BTreeMap::new();
+        let mut pidash_vars = Vec::new();
+        for line in stdout.lines() {
+            if let Some((key, val)) = line.split_once('=') {
+                if key.starts_with("OPENDASH_") {
+                    opendash_vars.insert(key.to_owned(), val.to_owned());
+                } else if key.starts_with("PIDASH_") {
+                    pidash_vars.push(key.to_owned());
+                }
+            }
+        }
+        assert!(
+            pidash_vars.is_empty(),
+            "agent env must contain no PIDASH_* variables, got: {pidash_vars:?}"
+        );
+        assert_eq!(
+            opendash_vars.get("OPENDASH_RUN_ID").map(String::as_str),
+            Some(run_id.to_string()).as_deref()
+        );
+        assert_eq!(
+            opendash_vars
+                .get("OPENDASH_ISSUE_IDENTIFIER")
+                .map(String::as_str),
+            Some("ENG-42")
+        );
+        assert_eq!(
+            opendash_vars.get("OPENDASH_PROJECT").map(String::as_str),
+            Some("ENG")
+        );
+        assert_eq!(
+            opendash_vars.get("OPENDASH_AGENT_NAME").map(String::as_str),
+            Some("Test Agent")
+        );
+        assert_eq!(
+            opendash_vars.get("OPENDASH_CONFIG_DIR").map(String::as_str),
+            Some(dir.path().join("cfg").to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            opendash_vars.get("OPENDASH_DATA_DIR").map(String::as_str),
+            Some(dir.path().join("data").to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            opendash_vars
+                .get("OPENDASH_GATEWAY_TOKEN")
+                .map(String::as_str),
+            Some("tok")
+        );
+        assert_eq!(
+            opendash_vars.get("OPENDASH_AGENT_CWD").map(String::as_str),
+            Some(dir.path().to_string_lossy().as_ref())
+        );
     }
 
     #[cfg(not(target_os = "windows"))]

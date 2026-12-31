@@ -599,11 +599,17 @@ cargo clippy -- -D warnings                  # lint
 
 From a debug build, substitute `./target/debug/pidash` for `pidash` in any of the commands above.
 
-## Runtime paths
+## Runtime paths and environment variables
 
-- Config: platform config directory for `pidash`
-- Data / logs: platform data directory for `pidash`
+- Config: platform config directory for `pidash` (override with `OPENDASH_CONFIG_DIR`)
+- Data / logs: platform data directory for `pidash` (override with `OPENDASH_DATA_DIR`)
 - Runtime dir: platform runtime directory for local IPC and the PID file
+- Logging / containment / keychain: `OPENDASH_LOG`, `OPENDASH_CONTAINMENT`, `OPENDASH_KEYRING`
+- Direct CLI overrides (when not using `config.toml`): `OPENDASH_API_URL`, `OPENDASH_WORKSPACE_SLUG`, `OPENDASH_TOKEN`
+- Agent run context (set by the runner for spawned agents): `OPENDASH_RUN_ID`, `OPENDASH_ISSUE_IDENTIFIER`, `OPENDASH_PROJECT`, `OPENDASH_AGENT_NAME`
+- Installer overrides (`install.sh` / `install.ps1`): `OPENDASH_INSTALL_DIR`, `OPENDASH_URL`, `OPENDASH_RELEASE_DOWNLOAD_URL`
+
+> **Removed in runner `0.1.44`:** the older `PIDASH_*` environment variables no longer work and are ignored. Starting the runner or CLI with a `PIDASH_*` variable set and no `OPENDASH_*` twin prints a one-line warning naming the new variable. Re-running the installer or `opendash update` automatically rewrites `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` in existing systemd units and launchd plists to `OPENDASH_*`.
 
 On Unix-like systems, secrets on disk are written with `0600` and the IPC socket is also `0600`. On Windows, files are stored under the user's profile directories and daemon IPC uses a local named pipe.
 
