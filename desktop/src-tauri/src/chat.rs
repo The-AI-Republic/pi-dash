@@ -449,7 +449,7 @@ mod tests {
     use tokio::net::UnixListener;
 
     fn socket_path(dir: &Path) -> PathBuf {
-        dir.join("pidash.sock")
+        opendash_ipc::socket_path(dir)
     }
 
     /// In-memory sink recording frames and errors for assertions.

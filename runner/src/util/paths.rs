@@ -310,17 +310,19 @@ impl Paths {
     }
 
     pub fn ipc_socket_path(&self) -> PathBuf {
-        self.runtime_dir.join("pidash.sock")
+        opendash_ipc::socket_path(&self.runtime_dir)
     }
 
     /// The `<data_dir>/runtime` socket a pre-PDASHOSS01-230 daemon used when
     /// its service unit exported the default data dir, or `None` when that
-    /// is already `ipc_socket_path()` (isolated installs, hosts without an
+    /// is already `runtime_dir` (isolated installs, hosts without an
     /// XDG runtime dir). Only for diagnosing a daemon not yet restarted onto
     /// the current binary.
     pub fn legacy_ipc_socket_path(&self) -> Option<PathBuf> {
-        let legacy = self.data_dir.join("runtime").join("pidash.sock");
-        (legacy != self.ipc_socket_path()).then_some(legacy)
+        let legacy_runtime = self.data_dir.join("runtime");
+        (legacy_runtime != self.runtime_dir)
+            .then(|| opendash_ipc::legacy_socket_path(&opendash_ipc::socket_path(&legacy_runtime)))
+            .flatten()
     }
 
     pub fn default_working_dir(&self) -> PathBuf {
@@ -554,7 +556,11 @@ mod tests {
         let shared = paths_at(tmp.path());
         assert_eq!(
             shared.legacy_ipc_socket_path(),
-            Some(tmp.path().join("data/runtime/pidash.sock"))
+            Some(
+                tmp.path()
+                    .join("data/runtime")
+                    .join(opendash_ipc::LEGACY_IPC_SOCKET_NAME)
+            )
         );
     }
 
