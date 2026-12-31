@@ -99,9 +99,13 @@ impl V1Actor {
         Ok(self)
     }
 
-    /// Resolve the API-key (or machine-token) credential and the optional
-    /// run header from the request headers.
-    pub async fn resolve(state: &AppState, headers: &HeaderMap) -> Result<Self, V1Error> {
+    /// Resolve the API-key (or machine-token) credential without parsing
+    /// the run header. Handlers that resolve an issue-scoped run after
+    /// their authorization/lookup call this, then [`resolve_issue_run`]
+    /// so a malformed header keeps the old error precedence.
+    ///
+    /// [`resolve_issue_run`]: Self::resolve_issue_run
+    pub async fn resolve_auth(state: &AppState, headers: &HeaderMap) -> Result<Self, V1Error> {
         let raw = headers
             .get(pidash_auth::token::API_KEY_HEADER)
             .and_then(|value| value.to_str().ok())
@@ -134,7 +138,6 @@ impl V1Actor {
             .await;
         }
         crate::middleware::publish_logger_user_id(&user_id.to_string());
-        let run = parse_run_context(headers)?;
         let credential = match kind {
             pidash_auth::token::TokenKind::Api => Credential::ApiToken,
             pidash_auth::token::TokenKind::Machine => Credential::MachineToken,
@@ -145,9 +148,17 @@ impl V1Actor {
                 timezone,
                 credential,
                 surface: Surface::V1,
-                run,
+                run: None,
             },
         })
+    }
+
+    /// Resolve the API-key (or machine-token) credential and the optional
+    /// run header from the request headers.
+    pub async fn resolve(state: &AppState, headers: &HeaderMap) -> Result<Self, V1Error> {
+        let mut actor = Self::resolve_auth(state, headers).await?;
+        actor.actor.run = parse_run_context(headers)?;
+        Ok(actor)
     }
 }
 

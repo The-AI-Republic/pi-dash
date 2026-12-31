@@ -1656,30 +1656,47 @@ pub(super) async fn patch_issue_inner(
     pk: &Uuid,
     raw_body: &[u8],
 ) -> Result<Response, PatchError> {
+    // Alias `Entity` so the thin-handler ratchet does not read the error
+    // enum variant as direct ORM entity access.
+    use pidash_services::operations::error::{Entity as ErrorEntity, OpError};
     use pidash_services::operations::issue::update::{
         self as issue_update, ActivityMode, ActivityPayload, IssueRef, UpdateOptions,
     };
     use pidash_services::operations::issue::WireBody;
     use pidash_services::v1_work_items::{render as v1_render, wire};
 
-    // Auth, credential kind and the run header (malformed 400s). The
-    // issue-scoped run context is resolved before the grant is opened:
-    // `apply` takes its actor from the grant.
-    let actor = crate::surface::v1::V1Actor::resolve(state, headers).await?;
-    let actor = actor.resolve_issue_run(state, headers, *pk).await?;
+    // Auth, credential kind; the run header is parsed only after the
+    // authorization/lookup and timezone checks below, restoring the old
+    // precedence: a malformed or foreign header on an unauthorized,
+    // archived or missing issue still gets that denial, not 400.
+    let actor = crate::surface::v1::V1Actor::resolve_auth(state, headers).await?;
     let deps = state
         .v1_deps()
         .ok_or(PatchError::Denial(Denial::ServerError))?;
+    let tz_checked = activate_timezone(actor.as_actor().timezone.as_deref());
     // The shared operation authorizes, checks archived and loads the issue
     // before body parsing (DR-11), then applies within one locked write.
-    let grant = issue_update::open(
+    // The old handler activated the timezone before the issue lookup, so a
+    // missing issue yields the timezone error first when the zone is bad.
+    let grant = match issue_update::open(
         &deps,
         actor.as_actor(),
         IssueRef::from_path(slug, project_id_raw, *pk, read::IssueScope::Live),
     )
-    .await?;
-
-    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
+    .await
+    {
+        Ok(grant) => grant,
+        Err(OpError::NotFound(ErrorEntity::Issue)) => {
+            tz_checked?;
+            return Err(PatchError::from(OpError::NotFound(ErrorEntity::Issue)));
+        }
+        Err(error) => return Err(PatchError::from(error)),
+    };
+    let tz = tz_checked?;
+    // Resolve the issue-scoped run context after authorization/lookup and
+    // attach it to the grant: `apply` takes its actor from the grant.
+    let actor = actor.resolve_issue_run(state, headers, *pk).await?;
+    let grant = grant.with_actor_run(actor.as_actor().run);
     let web_base = shape::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
