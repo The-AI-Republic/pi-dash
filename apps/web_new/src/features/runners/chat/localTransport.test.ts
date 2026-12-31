@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import type { LocalChatApi, LocalChatFrame, LocalChatSessionRecord } from "../../../core/platform/index.js";
+import { PidashAgentNotReadyError } from "../runtime/service.js";
 import {
   BUILTIN_CHAT_ID,
   pidashAgentRunnerRow,
@@ -449,6 +450,25 @@ describe("local transport", () => {
     const transport = transportFor(h);
     await expect(transport.sendChatMessage("s-1", "x")).rejects.toThrow("daemon gone");
     vi.mocked(h.api.send).mockResolvedValue(undefined);
+    await expect(transport.sendChatMessage("s-1", "y")).resolves.toBeDefined();
+  });
+
+  it("leaves the section pointer in the transcript when the engine is not ready", async () => {
+    const h = harness();
+    h.ensureRuntime.mockRejectedValueOnce(
+      new PidashAgentNotReadyError("acme", "Turn on the Pi Dash Agent from This computer in AI Dev Machines.")
+    );
+    const transport = transportFor(h);
+    await expect(transport.sendChatMessage("s-1", "x")).rejects.toThrow("Turn on the Pi Dash Agent");
+    expect(vi.mocked(h.api.appendEvent)).toHaveBeenCalledWith("u-1", "s-1", {
+      role: "system",
+      content: expect.stringContaining("This computer in AI Dev Machines"),
+    });
+    expect(vi.mocked(h.api.appendEvent)).toHaveBeenCalledWith("u-1", "s-1", {
+      role: "system",
+      content: expect.stringContaining("/acme/ai-dev-machines"),
+    });
+    // The session is released: the next turn is attempted, not stuck busy.
     await expect(transport.sendChatMessage("s-1", "y")).resolves.toBeDefined();
   });
 

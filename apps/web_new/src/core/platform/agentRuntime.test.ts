@@ -126,6 +126,49 @@ describe("desktop agent runtime", () => {
     expect(invoke).toHaveBeenCalledWith("daemon_reconnect", undefined);
   });
 
+  it("reads and writes the engine status and settings", async () => {
+    const status = { state: "available", sign_in_state: "active" };
+    const settings = { task_root: "/tasks", task_root_is_default: true };
+    const invoke = vi.fn(async (command: string) => {
+      if (command === "daemon_engine_settings_get") return settings;
+      if (command === "daemon_engine_settings_set") return { ...settings, task_root: "/picked" };
+      return status;
+    });
+    installBridge(invoke);
+    await expect(platform.agentRuntime?.engineStatus()).resolves.toEqual(status);
+    await expect(platform.agentRuntime?.engineSettings()).resolves.toEqual(settings);
+    await expect(platform.agentRuntime?.setEngineSettings({ taskRoot: "/picked" })).resolves.toMatchObject({
+      task_root: "/picked",
+    });
+    await expect(platform.agentRuntime?.setEngineSettings({ taskRoot: null })).resolves.toMatchObject({
+      task_root: "/picked",
+    });
+    expect(invoke).toHaveBeenCalledWith("daemon_engine_status", undefined);
+    expect(invoke).toHaveBeenCalledWith("daemon_engine_settings_get", undefined);
+    expect(invoke).toHaveBeenCalledWith("daemon_engine_settings_set", { taskRoot: "/picked" });
+    expect(invoke).toHaveBeenCalledWith("daemon_engine_settings_set", { taskRoot: null });
+  });
+
+  it("picks a folder through the shell dialog, reading dismissal as null", async () => {
+    const invoke = vi.fn(async (command: string, args?: unknown) => {
+      if (command !== "plugin:dialog|open") return null;
+      return (args as { options: { defaultPath?: string } }).options.defaultPath ?? "/picked";
+    });
+    installBridge(invoke);
+    await expect(platform.agentRuntime?.pickFolder("/tasks")).resolves.toBe("/tasks");
+    await expect(platform.agentRuntime?.pickFolder()).resolves.toBe("/picked");
+    expect(invoke).toHaveBeenCalledWith("plugin:dialog|open", {
+      options: { directory: true, multiple: false, defaultPath: "/tasks" },
+    });
+    expect(invoke).toHaveBeenCalledWith("plugin:dialog|open", {
+      options: { directory: true, multiple: false },
+    });
+    installBridge(vi.fn(async () => null));
+    await expect(platform.agentRuntime?.pickFolder()).resolves.toBeNull();
+    installBridge(vi.fn(async () => ["/a", "/b"]));
+    await expect(platform.agentRuntime?.pickFolder()).resolves.toBeNull();
+  });
+
   it("runs the migration and notices commands", async () => {
     const invoke = vi.fn(async (command: string) => {
       if (command === "legacy_scan") return [];

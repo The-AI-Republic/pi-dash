@@ -743,6 +743,32 @@ describe("auth contracts", () => {
     expect((error as ApiError).code).toBe("contract");
   });
 
+  it("sends an explicit CSRF token without reading the default endpoint", async () => {
+    const started = {
+      device_code: "device-1",
+      user_code: "ABCD-1234",
+      verification_uri: "https://app.test/auth/device/",
+      expires_in: 600,
+      interval: 5,
+    };
+    const grant = { ok: true, user_email: "ada@example.com", workspace_slug: "acme" };
+    const transport = recordingTransport((call) =>
+      fakeResponse({
+        body: JSON.stringify(call.url.endsWith("/api/v1/auth/device/start/") ? started : grant),
+      })
+    );
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    await startDeviceGrant(client, { scope: "engine", csrfToken: "cloud-csrf" });
+    await approveDeviceCode(client, "ABCD-1234", { interactive: true, csrfToken: "cloud-csrf" });
+    expect(transport.calls.some((call) => call.url.endsWith("/auth/get-csrf-token/"))).toBe(false);
+    const startCall = transport.calls.find((call) => call.url.endsWith("/api/v1/auth/device/start/"));
+    expect(startCall?.init.headers).toMatchObject({ "X-CSRFTOKEN": "cloud-csrf" });
+    expect(startCall?.init.body).toBe(JSON.stringify({ scope: "engine" }));
+    const approveCall = transport.calls.find((call) => call.url.endsWith("/api/v1/auth/device/approve/"));
+    expect(approveCall?.init.headers).toMatchObject({ "X-CSRFTOKEN": "cloud-csrf" });
+    expect(approveCall?.init.body).toBe(JSON.stringify({ user_code: "ABCD-1234", interactive: true }));
+  });
+
   it("deactivates the account and reports the status", async () => {
     const transport = recordingTransport((call) =>
       call.url.endsWith("/auth/get-csrf-token/")
