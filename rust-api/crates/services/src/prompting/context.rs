@@ -1424,15 +1424,17 @@ impl PromptManifest {
 
 /// Rendered turn text plus the manifest stamp for the run.
 ///
-/// `text` names the CLI `pidash` (the default every runner can execute);
-/// `opendash_text` is the same prompt naming it `opendash`, for runners
-/// that have it ([`cli`]), or `None` when both renders are equal or the
-/// `opendash` render failed.
+/// `text` names the CLI `pidash` and env prefix `PIDASH_` (the default every
+/// runner can execute); `opendash_text` names `opendash` + `PIDASH_` (for
+/// runners `0.1.38`–`0.1.39`); `opendash_env_text` names `opendash` +
+/// `OPENDASH_` (for runners `>= 0.1.40`, see [`cli`]). Each variant is
+/// `None` when equal to `text` or when its render failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnOutput {
     pub text: String,
     pub manifest: Option<PromptManifest>,
     pub opendash_text: Option<String>,
+    pub opendash_env_text: Option<String>,
 }
 
 /// The `opendash` render of a prompt whose `pidash` render is `legacy`:
@@ -1454,13 +1456,13 @@ pub fn outcome_directive_for_cli(directive: &str, cli_name: &str) -> String {
     directive.replace(cli::LEGACY_CLI, cli_name)
 }
 
-/// The scheduler context for the `opendash` render: `cli` set, and the
-/// work-mode directive inside `scheduler_task_body` (a value, so the
-/// template variable cannot reach it) renamed too. Only the exact
-/// directive constants are rewritten; the operator's own prompt text is
-/// left as written.
-fn scheduler_context_for_cli(context: &Value, cli_name: &str) -> Value {
-    let mut out = cli::with_cli(context, cli_name);
+/// The scheduler context for a `(cli_name, env_prefix)` render: `cli` and
+/// `env_prefix` set, and the work-mode directive inside `scheduler_task_body`
+/// (a value, so the template variable cannot reach it) renamed too. Only the
+/// exact directive constants are rewritten; the operator's own prompt text
+/// is left as written.
+fn scheduler_context_for_cli(context: &Value, cli_name: &str, env_prefix: &str) -> Value {
+    let mut out = cli::with_runner_naming(context, cli_name, env_prefix);
     if let Some(body) = out.get("scheduler_task_body").and_then(Value::as_str) {
         let mut body = body.to_owned();
         for directive in [
@@ -1498,25 +1500,31 @@ pub fn build_first_turn(
     _tool_catalog_version: i64,
     work_type: Option<&str>,
 ) -> Result<TurnOutput, composer::PromptComposeError> {
-    let compose_with = |cli_name: &str| {
+    let compose_with = |cli_name: &str, env_prefix: &str| {
         composer::compose(
             kind,
             workspace_id,
             user_id,
             index,
-            &cli::with_cli(context, cli_name),
+            &cli::with_runner_naming(context, cli_name, env_prefix),
             None,
             executor_kind,
             work_type,
         )
     };
-    let composed = compose_with(cli::LEGACY_CLI)?;
-    let opendash_text = opendash_render(&composed.text, || compose_with(cli::OPENDASH_CLI));
+    let composed = compose_with(cli::LEGACY_CLI, cli::LEGACY_ENV_PREFIX)?;
+    let opendash_text = opendash_render(&composed.text, || {
+        compose_with(cli::OPENDASH_CLI, cli::LEGACY_ENV_PREFIX)
+    });
+    let opendash_env_text = opendash_render(&composed.text, || {
+        compose_with(cli::OPENDASH_CLI, cli::OPENDASH_ENV_PREFIX)
+    });
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
         opendash_text,
+        opendash_env_text,
     })
 }
 
@@ -1550,15 +1558,31 @@ pub fn build_scheduler_turn(
             None,
         )
     };
-    let composed = compose_with(&scheduler_context_for_cli(context, cli::LEGACY_CLI))?;
+    let composed = compose_with(&scheduler_context_for_cli(
+        context,
+        cli::LEGACY_CLI,
+        cli::LEGACY_ENV_PREFIX,
+    ))?;
     let opendash_text = opendash_render(&composed.text, || {
-        compose_with(&scheduler_context_for_cli(context, cli::OPENDASH_CLI))
+        compose_with(&scheduler_context_for_cli(
+            context,
+            cli::OPENDASH_CLI,
+            cli::LEGACY_ENV_PREFIX,
+        ))
+    });
+    let opendash_env_text = opendash_render(&composed.text, || {
+        compose_with(&scheduler_context_for_cli(
+            context,
+            cli::OPENDASH_CLI,
+            cli::OPENDASH_ENV_PREFIX,
+        ))
     });
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
         opendash_text,
+        opendash_env_text,
     })
 }
 

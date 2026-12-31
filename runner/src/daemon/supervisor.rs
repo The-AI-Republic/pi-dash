@@ -2501,7 +2501,7 @@ impl AssignContext {
         })
     }
 
-    /// The `PIDASH_AGENT_NAME` value for this run:
+    /// The `OPENDASH_AGENT_NAME` value for this run:
     /// `<display name> (<model>)`, e.g. `Claude Code (claude-opus-4-8)`.
     /// The model is the assign's expected model, else the runner's
     /// configured default, else omitted (NEWPIDASH-320 §6.3, decision D5).
@@ -5492,7 +5492,7 @@ impl AssignWorker {
         let mut guard = containment::create_run_group(run_id);
         // Scope the run context over everything this run does so every
         // agent subprocess the bridges spawn (and re-spawn per turn)
-        // inherits `PIDASH_RUN_ID` plus the issue/project/agent names —
+        // inherits `OPENDASH_RUN_ID` plus the issue/project/agent names —
         // see `util::shell::RUN_ENV`. Chat turns never enter this scope,
         // so they export none of them.
         // Pin every agent run's `pidash` to this daemon binary
@@ -5513,8 +5513,8 @@ impl AssignWorker {
                 runner_bin_dir: Some(crate::util::shell::ensure_daemon_pidash_link(
                     &self.daemon_paths.data_dir,
                 )),
-                config_dir: std::env::var_os("PIDASH_CONFIG_DIR").map(PathBuf::from),
-                data_dir: std::env::var_os("PIDASH_DATA_DIR").map(PathBuf::from),
+                config_dir: std::env::var_os("OPENDASH_CONFIG_DIR").map(PathBuf::from),
+                data_dir: std::env::var_os("OPENDASH_DATA_DIR").map(PathBuf::from),
                 runner_exe: crate::util::shell::current_exe_canonical(),
                 issue_identifier: context.issue_identifier.clone(),
                 project_identifier: context.project_identifier.clone(),
@@ -6807,7 +6807,7 @@ mod tests {
     use std::path::PathBuf;
     use tokio::sync::Notify;
 
-    /// NEWPIDASH-320 §6.3, decision D5: `PIDASH_AGENT_NAME` is
+    /// NEWPIDASH-320 §6.3, decision D5: `OPENDASH_AGENT_NAME` is
     /// `<display name> (<model>)`, with the assign's expected model first,
     /// else the runner default, else the bare display name.
     #[test]

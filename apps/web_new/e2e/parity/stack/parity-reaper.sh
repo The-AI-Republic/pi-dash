@@ -68,7 +68,7 @@ case "${1:-}" in
     # sweep runs it if the daemon crashed first. The hook path is
     # <workspace>/.pidash/run-end-hook, matching the runner; PWD is the
     # workspace the agent runs in.
-    if [ "${PIDASH_CONTAINMENT:-auto}" != "off" ]; then
+    if [ "${OPENDASH_CONTAINMENT:-auto}" != "off" ]; then
       mkdir -p "$PWD/.pidash" 2>/dev/null || true
       printf 'PARITY_PROJECT=%q PARITY_NS=%q %q %q\n' \
         "$PARITY_PROJECT" "${PARITY_NS:-}" "$STACK_DIR/parity-down.sh" "$PARITY_PROJECT" \

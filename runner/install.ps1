@@ -1,4 +1,4 @@
-# Open Dash runner installer (Windows / PowerShell).
+﻿# Open Dash runner installer (Windows / PowerShell).
 #
 # PowerShell mirror of install.sh. Installs this release's pidash, verified,
 # then launches `pidash auth login` so the user lands in the device-code
@@ -36,14 +36,14 @@
 # installed pidash as it was.
 #
 # Self-hosted Open Dash: name your server, and sign-in goes there:
-#   $env:PIDASH_URL = 'https://pidash.example.com'
+#   $env:OPENDASH_URL = 'https://pidash.example.com'
 #   irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.ps1 | iex
 #
-# The wrapper never picks a server itself. With PIDASH_URL it passes exactly
-# that address to `pidash auth login --url`; without it, `pidash auth login`
+# The wrapper never picks a server itself. With OPENDASH_URL it passes exactly
+# that address to `opendash auth login --url`; without it, `opendash auth login`
 # keeps a server this computer is already bound to, and otherwise says which
 # one it is about to use. A computer bound to a different server is refused
-# by `pidash auth login` (the wrapper never adds `--force`).
+# by `opendash auth login` (the wrapper never adds `--force`).
 #
 # `irm | iex` runs this text inside the *caller's* PowerShell session, so
 # this script must never call `exit` there — that closes the user's
@@ -55,7 +55,7 @@
 # deliberate changes to the session are putting pidash on its PATH and
 # allowing TLS 1.2 for downloads (see the top of the block).
 #
-# Test seam: PIDASH_RELEASE_DOWNLOAD_URL overrides where releases are
+# Test seam: OPENDASH_RELEASE_DOWNLOAD_URL overrides where releases are
 # downloaded from (an https mirror, or a local directory, laid out as
 # `<base>/<tag>/<asset>`); plain http and network shares are refused, as in
 # install.sh. The stamped digests and the signature check still apply. See
@@ -92,7 +92,8 @@
         ("$line-installer.ps1") = '@PIDASH_SHA256:LINE-installer.ps1@'
     }
     $releases = 'https://github.com/The-AI-Republic/pi-dash/releases/download'
-    if ($env:PIDASH_RELEASE_DOWNLOAD_URL) { $releases = $env:PIDASH_RELEASE_DOWNLOAD_URL }
+    $releasesOverride = if ($env:OPENDASH_RELEASE_DOWNLOAD_URL) { $env:OPENDASH_RELEASE_DOWNLOAD_URL } else { $env:PIDASH_RELEASE_DOWNLOAD_URL }
+    if ($releasesOverride) { $releases = $releasesOverride }
     $releaseUrl = "$($releases.TrimEnd('/', '\'))/$releaseTag"
 
     $fail = {
@@ -103,11 +104,11 @@
         $global:LASTEXITCODE = 1
     }
 
-    if ($env:PIDASH_RELEASE_DOWNLOAD_URL) {
+    if ($releasesOverride) {
         $isHttps = $releases.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)
         $isLocal = [System.IO.Path]::IsPathRooted($releases) -and -not ($releases.StartsWith('\\') -or $releases.StartsWith('//'))
         if (-not ($isHttps -or $isLocal)) {
-            & $fail "PIDASH_RELEASE_DOWNLOAD_URL must be an https URL or a local directory, not $releases."
+            & $fail "OPENDASH_RELEASE_DOWNLOAD_URL must be an https URL or a local directory, not $releases."
             return
         }
     }
@@ -394,7 +395,7 @@
         return
     }
 
-    $serverUrl = $env:PIDASH_URL
+    $serverUrl = if ($env:OPENDASH_URL) { $env:OPENDASH_URL } else { $env:PIDASH_URL }
     if (-not [Environment]::UserInteractive) {
         Write-Host 'No interactive console detected — skipping auto-auth.'
         if ($serverUrl) {

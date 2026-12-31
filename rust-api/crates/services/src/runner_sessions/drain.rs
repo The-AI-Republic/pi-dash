@@ -1524,20 +1524,27 @@ mod tests {
 
     // -- assignment plan ----------------------------------------------------
 
-    /// The assign frame carries the `opendash` render only to runners
-    /// from 0.1.38 (`prompting::cli`); older, pre-release-of-threshold and
-    /// unknown versions get the stored `pidash` prompt.
+    /// The assign frame picks the prompt render by runner version
+    /// (`prompting::cli`): `< 0.1.38` gets `pidash` + `PIDASH_*`,
+    /// `0.1.38`–`0.1.39` gets `opendash` + `PIDASH_*`, and `>= 0.1.40`
+    /// gets `opendash` + `OPENDASH_*`.
     #[test]
     fn assignment_plan_picks_the_prompt_by_runner_version() {
-        let prompt = "Run `pidash issue get`.";
-        let config = crate::prompting::cli::stamp_opendash_prompt(
+        let prompt = "Run `pidash issue get` (`PIDASH_RUN_ID`).";
+        let cli_only = "Run `opendash issue get` (`PIDASH_RUN_ID`).";
+        let cli_and_env = "Run `opendash issue get` (`OPENDASH_RUN_ID`).";
+        let config = crate::prompting::cli::stamp_opendash_prompts(
             &serde_json::json!({"model": "m"}),
             prompt,
-            Some("Run `opendash issue get`."),
+            Some(cli_only),
+            Some(cli_and_env),
         );
         for (version, want) in [
-            ("0.1.38", "Run `opendash issue get`."),
-            ("0.2.0", "Run `opendash issue get`."),
+            ("0.1.40", cli_and_env),
+            ("0.2.0", cli_and_env),
+            ("0.1.39", cli_only),
+            ("0.1.38", cli_only),
+            ("0.1.40-rc.1", cli_only),
             ("0.1.37", prompt),
             ("0.1.38-rc.1", prompt),
             ("", prompt),

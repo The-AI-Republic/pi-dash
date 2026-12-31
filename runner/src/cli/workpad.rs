@@ -33,11 +33,11 @@ pub struct WorkpadArgs {
 pub enum WorkpadCommand {
     /// Fetch the agent workpad for a work item.
     ///
-    /// Defaults the work-item identifier to `PIDASH_ISSUE_IDENTIFIER` when
+    /// Defaults the work-item identifier to `OPENDASH_ISSUE_IDENTIFIER` when
     /// omitted, so the agent can call `pidash workpad get` with no args.
     Get {
         /// Work item identifier, e.g. `ENG-42`. Defaults to
-        /// `PIDASH_ISSUE_IDENTIFIER`.
+        /// `OPENDASH_ISSUE_IDENTIFIER`.
         identifier: Option<String>,
         /// Write the body to this file (default `.pidash/workpad.md`) and
         /// the hash to its `workpad.sha256` sibling instead of printing
@@ -61,7 +61,7 @@ pub enum WorkpadCommand {
     /// behaviour (`--keep` is accepted as a no-op).
     Update {
         /// Work item identifier, e.g. `ENG-42`. Defaults to
-        /// `PIDASH_ISSUE_IDENTIFIER`.
+        /// `OPENDASH_ISSUE_IDENTIFIER`.
         identifier: Option<String>,
         /// Path to a file containing the workpad body (markdown).
         /// Defaults to `.pidash/workpad.md`.
@@ -336,7 +336,7 @@ fn resolve_identifier<'a>(
     explicit.or(current_issue).ok_or_else(|| {
         CliError::new(
             EXIT_INVALID,
-            "workpad requires an issue identifier or PIDASH_ISSUE_IDENTIFIER",
+            "workpad requires an issue identifier or OPENDASH_ISSUE_IDENTIFIER",
         )
     })
 }
@@ -389,7 +389,7 @@ mod tests {
         let err = resolve_identifier(None, None).expect_err("missing target");
         assert_eq!(
             err.message,
-            "workpad requires an issue identifier or PIDASH_ISSUE_IDENTIFIER"
+            "workpad requires an issue identifier or OPENDASH_ISSUE_IDENTIFIER"
         );
     }
 

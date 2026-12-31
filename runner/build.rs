@@ -6,6 +6,6 @@
 
 fn main() {
     let target = std::env::var("TARGET").expect("cargo sets TARGET for build scripts");
-    println!("cargo:rustc-env=PIDASH_BUILD_TARGET={target}");
+    println!("cargo:rustc-env=OPENDASH_BUILD_TARGET={target}");
     println!("cargo:rerun-if-changed=build.rs");
 }

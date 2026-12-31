@@ -1517,19 +1517,25 @@ def test_create_issue_dispatches_entry_run(db_conn):
         (project_identifier,) = cur.fetchone()
     workpad = issue["workpad"]
     issue_identifier = f"{project_identifier}-{issue['sequence_id']}"
-    # #3716 (PDASHOSS01-513): the composer also stores the `opendash` render
-    # of the prompt, paired with the SHA-256 of the stored `pidash` render
-    # (services prompting/cli.rs stamp_opendash_prompt). Check its shape and
-    # pairing, not the full rendered text.
+    # #3716 (PDASHOSS01-513) & OPENDASH-522: the composer also stores the
+    # `opendash` renders of the prompt (`text` for 0.1.38–0.1.39,
+    # `text_opendash_env` for >= 0.1.40), paired with the SHA-256 of the
+    # stored `pidash` render (services prompting/cli.rs stamp_opendash_prompts).
+    # Check their shape and pairing, not the full rendered text.
     run_config = dict(run["run_config"])
     opendash = run_config.pop("prompt_opendash", None)
-    assert isinstance(opendash, dict), "the entry run stores the opendash render"
-    assert set(opendash) == {"prompt_sha256", "text"}
+    assert isinstance(opendash, dict), "the entry run stores the opendash renders"
+    assert set(opendash) == {"prompt_sha256", "text", "text_opendash_env"}
     assert opendash["prompt_sha256"] == hashlib.sha256(run["prompt"].encode()).hexdigest()
     text = opendash["text"]
     assert text != run["prompt"]
     assert "`opendash`" in text
     assert text.replace("opendash", "pidash") == run["prompt"]
+    text_env = opendash["text_opendash_env"]
+    assert text_env != text
+    assert "`OPENDASH_RUN_ID`" in text_env
+    assert "PIDASH_" not in text_env
+    assert text_env.replace("OPENDASH_", "PIDASH_").replace("opendash", "pidash") == run["prompt"]
     assert f"`{issue_identifier}`" in text
     assert f"`{run['id']}`" in text
     assert run_config == {

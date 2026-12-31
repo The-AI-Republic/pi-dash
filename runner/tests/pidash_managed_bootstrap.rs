@@ -7,9 +7,16 @@ fn bootstrap_preserves_server_machine_identity_and_workspace() {
     let config = root.path().join("config");
     let data = root.path().join("data");
     let machine_id = uuid::Uuid::new_v4();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_pidash"))
-        .env("PIDASH_CONFIG_DIR", &config)
-        .env("PIDASH_DATA_DIR", &data)
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
+    for (k, _) in std::env::vars_os() {
+        let s = k.to_string_lossy();
+        if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+            command.env_remove(k);
+        }
+    }
+    let mut child = command
+        .env("OPENDASH_CONFIG_DIR", &config)
+        .env("OPENDASH_DATA_DIR", &data)
         .args([
             "__managed",
             "bootstrap",

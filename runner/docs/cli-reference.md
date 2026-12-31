@@ -7,9 +7,9 @@ mark values you supply, square brackets mark flags you may omit.
 
 `pidash` is already authenticated **as this runner's owner**; your writes
 carry their identity plus this run's id. Never pass credentials as flags,
-and never print, log or record any `PIDASH_*` value or anything from the
-pidash config. Inside an agent run `PIDASH_ISSUE_IDENTIFIER`,
-`PIDASH_PROJECT`, `PIDASH_RUN_ID` and `PIDASH_AGENT_NAME` are set for you,
+and never print, log or record any `OPENDASH_*` value or anything from the
+pidash config. Inside an agent run `OPENDASH_ISSUE_IDENTIFIER`,
+`OPENDASH_PROJECT`, `OPENDASH_RUN_ID` and `OPENDASH_AGENT_NAME` are set for you,
 so commands default to this issue and run.
 
 Every command prints one JSON document to stdout and exits 0 on success.
@@ -55,7 +55,7 @@ state, state_group}`) plus `has_open_blockers` (true while any
   issue's branch **before you push to it**. Prints `{issue, busy,
 owned_by_caller, branch, active_run, advice}`. `busy` is `true` while
   another agent run is active on the issue (from `queued` on);
-  `owned_by_caller` is `true` when that run is your own (`PIDASH_RUN_ID`),
+  `owned_by_caller` is `true` when that run is your own (`OPENDASH_RUN_ID`),
   and then `busy` is `false`. Any non-null `active_run` counts as busy,
   even one without an `id`. `branch` is `active_run.branch` (an explicit
   `null` stays `null`); only a block without a `branch` key, or an idle
@@ -253,7 +253,7 @@ and announce completion. **Notes for the next agent run go in the
 workpad, not in comments.**
 
 - `pidash comment list [<issue>] [--since <time>]` — list comments on the
-  issue, oldest first. The issue defaults to `PIDASH_ISSUE_IDENTIFIER`.
+  issue, oldest first. The issue defaults to `OPENDASH_ISSUE_IDENTIFIER`.
   Each entry has `id` (UUID), `comment_html`, `comment_stripped`,
   `labels`, `actor_detail`, `speaker_type`, `speaker_label`,
   `speaker_agent_run_id`, and timestamps. With `--since` (RFC 3339, e.g.
@@ -269,7 +269,7 @@ workpad, not in comments.**
   repeatable for several images, and at least one image or a body is
   required. The
   speaker defaults come from the run: `--as-agent` from
-  `PIDASH_AGENT_NAME`, `--agent-run-id` from `PIDASH_RUN_ID` — so `pidash comment add --body-file <path>` with no other flags posts as the agent run, and
+  `OPENDASH_AGENT_NAME`, `--agent-run-id` from `OPENDASH_RUN_ID` — so `pidash comment add --body-file <path>` with no other flags posts as the agent run, and
   explicit flags win. Flag-level detail: `--as-agent <name>` marks the
   comment spoken by an AI agent with that display name; `--agent-run-id
 <uuid>` attaches the producing run (it requires `--as-agent`). Outside
@@ -304,7 +304,7 @@ first.
 
 - `pidash workpad get [<identifier>]` — fetch the current workpad body.
   Returns `{body, updated_at, body_sha256}`. Defaults the identifier to
-  `PIDASH_ISSUE_IDENTIFIER` so you can call it bare.
+  `OPENDASH_ISSUE_IDENTIFIER` so you can call it bare.
 - `pidash workpad get [<identifier>] --to-file [<path>]` — write the body
   to `<path>` (default `.pidash/workpad.md`) and the hash to its
   `workpad.sha256` sibling, and print `{updated_at, body_sha256, path}`
@@ -434,7 +434,7 @@ correct from that list rather than guessing.
 - `pidash state list [--project <PROJ-or-UUID>] [<issue>]` — list the
   workflow states with `name`, `group` (`backlog | unstarted | started |
 review | test | completed | cancelled`), and `description`. Defaults to
-  `PIDASH_ISSUE_IDENTIFIER`, then `PIDASH_PROJECT`; pass an issue
+  `OPENDASH_ISSUE_IDENTIFIER`, then `OPENDASH_PROJECT`; pass an issue
   identifier or a project UUID-or-identifier to override. Already shown
   in the prompt under "Available states"; only call again if something
   looks stale.
@@ -601,9 +601,9 @@ result reference.
     answer first), `blocked` (cannot proceed until a person acts).
     `waiting_on_human` and `blocked` stop the clock until a person acts;
     the others leave the issue to its stage.
-  - `--as-agent` defaults to `PIDASH_AGENT_NAME` inside a run, so the
+  - `--as-agent` defaults to `OPENDASH_AGENT_NAME` inside a run, so the
     closing comment carries the agent's name instead of "AI Agent";
-    explicit `--as-agent` wins. `--run-id` defaults to `PIDASH_RUN_ID`.
+    explicit `--as-agent` wins. `--run-id` defaults to `OPENDASH_RUN_ID`.
   - What the server refuses: a run moving its own issue to Done, Cancelled
     or a stage the project switched off. A move into a stage that has agent
     runs switched off is refused with the list of valid states.
@@ -623,7 +623,7 @@ result reference.
   the humans reading the schedule's run history. A scheduled run has no
   ticking clock: no outcome changes when the schedule next fires, and
   nothing it reports disables the schedule. `--run-id` defaults to
-  `PIDASH_RUN_ID`; only scripted use should need it.
+  `OPENDASH_RUN_ID`; only scripted use should need it.
 
 ## Context
 
@@ -645,7 +645,7 @@ against your working directory.
 Precedence: trust the working-dir file for your current project; consult
 the machine-level file for everything else. If the machine-level file looks
 stale or is missing, run `pidash context refresh` to rewrite it for the
-bound workspace. (Its path follows `PIDASH_CONFIG_DIR` when set, otherwise
+bound workspace. (Its path follows `OPENDASH_CONFIG_DIR` when set, otherwise
 `~/.pidash`.)
 
 - `pidash context init --project <PROJ-or-UUID> [--workspace <path>]` — write the working-dir

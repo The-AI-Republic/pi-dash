@@ -65,7 +65,7 @@ test("the installed skill is thin (SKILL.md <= 2 KB, no references)", () => {
     // the CLI instructions, so no further references should be loaded.
     const body = installed.split(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)[1] ?? installed;
     const firstLine = body.trimStart().split("\n")[0];
-    assert.match(firstLine, /If `PIDASH_RUN_ID` is set you are inside an Open Dash agent run/);
+    assert.match(firstLine, /If `OPENDASH_RUN_ID` is set you are inside an Open Dash agent run/);
     assert.match(installed, /pidash docs <topic>/);
   });
 });

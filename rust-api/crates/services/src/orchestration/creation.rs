@@ -1903,14 +1903,15 @@ pub struct RunRenderRef {
 }
 
 /// The rendered turn: prompt text plus the JSON manifest stamp.
-/// `opendash_text` is the same prompt naming the CLI `opendash` (see
-/// [`crate::prompting::cli`]), stamped into `run_config` by
-/// [`save_rendered_prompt`].
+/// `opendash_text` (`0.1.38`–`0.1.39`) and `opendash_env_text` (`>= 0.1.40`)
+/// are the runner-version variants (see [`crate::prompting::cli`]), stamped
+/// into `run_config` by [`save_rendered_prompt`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedTurn {
     pub text: String,
     pub manifest: Value,
     pub opendash_text: Option<String>,
+    pub opendash_env_text: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -2448,6 +2449,7 @@ pub fn render_first_turn(
         text: turn.text,
         manifest,
         opendash_text: turn.opendash_text,
+        opendash_env_text: turn.opendash_env_text,
     })
 }
 
@@ -3218,11 +3220,15 @@ pub async fn save_rendered_prompt<S: CreationSeam>(
 ) -> Result<Option<Value>, CreationError> {
     seam.save_prompt(run.id, &turn.text, &turn.manifest).await?;
     let stale = run.run_config.get(cli::PROMPT_OPENDASH_KEY).is_some();
-    if turn.opendash_text.is_none() && !stale {
+    if turn.opendash_text.is_none() && turn.opendash_env_text.is_none() && !stale {
         return Ok(None);
     }
-    let config =
-        cli::stamp_opendash_prompt(&run.run_config, &turn.text, turn.opendash_text.as_deref());
+    let config = cli::stamp_opendash_prompts(
+        &run.run_config,
+        &turn.text,
+        turn.opendash_text.as_deref(),
+        turn.opendash_env_text.as_deref(),
+    );
     seam.save_run_config(run.id, &config).await?;
     Ok(Some(config))
 }

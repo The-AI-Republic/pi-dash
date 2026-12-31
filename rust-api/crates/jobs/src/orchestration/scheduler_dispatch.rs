@@ -639,6 +639,7 @@ where
                     .map(|manifest| manifest.to_json())
                     .unwrap_or(Value::Null),
                 opendash_text: turn.opendash_text,
+                opendash_env_text: turn.opendash_env_text,
             }),
             Err(error) => Err(error.message().to_owned()),
         }

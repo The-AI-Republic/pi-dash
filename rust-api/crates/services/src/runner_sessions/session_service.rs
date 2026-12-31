@@ -3237,24 +3237,27 @@ mod tests {
             }),
             None
         );
-        // The redelivered prompt names the CLI by the reconnecting
-        // runner's version (`prompting::cli`).
-        let config = crate::prompting::cli::stamp_opendash_prompt(
+        // The redelivered prompt names the CLI and env prefix by the
+        // reconnecting runner's version (`prompting::cli`).
+        let config = crate::prompting::cli::stamp_opendash_prompts(
             &Value::Object(Map::new()),
-            "`pidash run finish`",
-            Some("`opendash run finish`"),
+            "`pidash run finish` (`PIDASH_RUN_ID`)",
+            Some("`opendash run finish` (`PIDASH_RUN_ID`)"),
+            Some("`opendash run finish` (`OPENDASH_RUN_ID`)"),
         );
         for (version, want) in [
-            ("0.1.38", "`opendash run finish`"),
-            ("0.1.37", "`pidash run finish`"),
-            ("", "`pidash run finish`"),
+            ("0.1.40", "`opendash run finish` (`OPENDASH_RUN_ID`)"),
+            ("0.1.39", "`opendash run finish` (`PIDASH_RUN_ID`)"),
+            ("0.1.38", "`opendash run finish` (`PIDASH_RUN_ID`)"),
+            ("0.1.37", "`pidash run finish` (`PIDASH_RUN_ID`)"),
+            ("", "`pidash run finish` (`PIDASH_RUN_ID`)"),
         ] {
             let frame = plan_redeliver(&RedeliverFacts {
                 cancel_run_id: None,
                 assign_run: Some(RedeliverAssignFacts {
                     run_id: Uuid::nil(),
                     work_item_id: None,
-                    prompt: "`pidash run finish`".to_string(),
+                    prompt: "`pidash run finish` (`PIDASH_RUN_ID`)".to_string(),
                     run_config: config.as_object().cloned().expect("object"),
                     assignment_token: None,
                     assignment_protocol: 1,

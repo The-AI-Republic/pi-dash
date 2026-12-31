@@ -1018,7 +1018,7 @@ mod tests {
     fn a_binary_installed_after_startup_makes_the_engine_available() {
         // Resolution is process-wide and immutable once successful. Run in
         // a child so this test does not change other tests' engine lookup.
-        const CHILD: &str = "PIDASH_TEST_LATE_ENGINE_INSTALL";
+        const CHILD: &str = "OPENDASH_TEST_LATE_ENGINE_INSTALL";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "pidash_agent::manager::tests::a_binary_installed_after_startup_makes_the_engine_available"])

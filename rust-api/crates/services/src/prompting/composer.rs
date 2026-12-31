@@ -486,12 +486,21 @@ pub fn compose(
     }
 }
 
-/// `context` with `cli` defaulted to [`cli::LEGACY_CLI`] when the caller
-/// set none (see [`cli`]); borrowed when it is already there.
+/// `context` with `cli` and `env_prefix` defaulted to their legacy values
+/// when the caller set none (see [`cli`]); borrowed when both are already
+/// present.
 fn with_default_cli(context: &serde_json::Value) -> std::borrow::Cow<'_, serde_json::Value> {
     match context {
-        serde_json::Value::Object(map) if !map.contains_key(cli::CLI_CONTEXT_KEY) => {
-            std::borrow::Cow::Owned(cli::with_cli(context, cli::LEGACY_CLI))
+        serde_json::Value::Object(map)
+            if !map.contains_key(cli::CLI_CONTEXT_KEY)
+                || !map.contains_key(cli::ENV_PREFIX_CONTEXT_KEY) =>
+        {
+            let mut out = map.clone();
+            out.entry(cli::CLI_CONTEXT_KEY.to_owned())
+                .or_insert_with(|| serde_json::Value::String(cli::LEGACY_CLI.to_owned()));
+            out.entry(cli::ENV_PREFIX_CONTEXT_KEY.to_owned())
+                .or_insert_with(|| serde_json::Value::String(cli::LEGACY_ENV_PREFIX.to_owned()));
+            std::borrow::Cow::Owned(serde_json::Value::Object(out))
         }
         _ => std::borrow::Cow::Borrowed(context),
     }
@@ -1784,6 +1793,7 @@ mod tests {
             .default_body;
         let ctx = serde_json::json!({
             "cli": "pidash",
+            "env_prefix": "PIDASH_",
             "run": {
                 "kind": "chat",
                 "rendered_at": "2026-11-25T08:05:46Z",

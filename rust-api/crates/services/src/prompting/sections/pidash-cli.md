@@ -5,14 +5,14 @@ customizable: locked
 ---
 ## Open Dash CLI (`{{ cli }}`)
 
-`{{ cli }}` is your only channel to Open Dash. It is already authenticated **as this runner's owner**; your writes carry their identity{% if run.kind != "chat" %} plus this run's id{% endif %}. Do not use `curl` or raw HTTP. Never print, log or record any `PIDASH_*` value or anything from the pidash config.
+`{{ cli }}` is your only channel to Open Dash. It is already authenticated **as this runner's owner**; your writes carry their identity{% if run.kind != "chat" %} plus this run's id{% endif %}. Do not use `curl` or raw HTTP. Never print, log or record any `{{ env_prefix }}*` value or anything from the pidash config.
 
 {% if run.kind != "scheduler" and run.kind != "chat" %}
-`PIDASH_ISSUE_IDENTIFIER`, `PIDASH_PROJECT` and `PIDASH_RUN_ID` are set, so commands default to this issue and run. (If a bare command says the issue identifier is missing, pass `{{ issue.identifier }}`.)
+`{{ env_prefix }}ISSUE_IDENTIFIER`, `{{ env_prefix }}PROJECT` and `{{ env_prefix }}RUN_ID` are set, so commands default to this issue and run. (If a bare command says the issue identifier is missing, pass `{{ issue.identifier }}`.)
 {% elif run.kind == "chat" %}
 There is no current issue or run: pass the project and issue identifiers explicitly (a project slug such as `ENG`, an issue identifier such as `ENG-42`).
 {% else %}
-`PIDASH_PROJECT` (`{{ project.identifier }}`) and `PIDASH_RUN_ID` are set. There is no current issue: pass identifiers explicitly.
+`{{ env_prefix }}PROJECT` (`{{ project.identifier }}`) and `{{ env_prefix }}RUN_ID` are set. There is no current issue: pass identifiers explicitly.
 {% endif %}
 
 Every command prints one JSON document on stdout and exits `0`. On failure it prints `{"error": …}` on stderr and exits non-zero: read it, retry only transient failures, and never retry the same command more than twice.

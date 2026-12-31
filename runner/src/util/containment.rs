@@ -28,11 +28,11 @@
 //!   there. Cleanup cannot sweep after a crash (a dead PGID can be
 //!   reused by the OS), so swept recovery only exists on the cgroup
 //!   backend.
-//! * **none**: `PIDASH_CONTAINMENT=off` (diagnosis escape hatch) or
+//! * **none**: `OPENDASH_CONTAINMENT=off` (diagnosis escape hatch) or
 //!   Windows, where this module only ensures `kill_on_drop`. The old
 //!   leak applies; the override is never recommended.
 //!
-//! `PIDASH_CONTAINMENT` selects the backend: `auto` (default),
+//! `OPENDASH_CONTAINMENT` selects the backend: `auto` (default),
 //! `cgroup`, `process-group` or `off`.
 //!
 //! Run-end hooks: a run that needs something to outlive it must opt in
@@ -69,7 +69,7 @@ const CGROUP_PREFIX: &str = "pidash-run-";
 fn backend() -> BackendKind {
     static BACKEND: OnceLock<BackendKind> = OnceLock::new();
     *BACKEND.get_or_init(|| {
-        let chosen = std::env::var("PIDASH_CONTAINMENT").unwrap_or_else(|_| "auto".to_string());
+        let chosen = std::env::var("OPENDASH_CONTAINMENT").unwrap_or_else(|_| "auto".to_string());
         match chosen.to_ascii_lowercase().as_str() {
             "off" => BackendKind::None,
             "process-group" | "process_group" | "pgid" => BackendKind::ProcessGroup,
@@ -78,7 +78,7 @@ fn backend() -> BackendKind {
             other => {
                 tracing::warn!(
                     value = other,
-                    "unknown PIDASH_CONTAINMENT value; using auto"
+                    "unknown OPENDASH_CONTAINMENT value; using auto"
                 );
                 detect_auto()
             }

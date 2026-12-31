@@ -271,7 +271,7 @@ async fn run_end_hook_executes_and_is_removed() {
 }
 
 fn backend_off() -> bool {
-    std::env::var("PIDASH_CONTAINMENT")
+    std::env::var("OPENDASH_CONTAINMENT")
         .map(|v| v.eq_ignore_ascii_case("off"))
         .unwrap_or(false)
 }
