@@ -715,17 +715,19 @@ async fn finish_inner(
             Ok(grant) => grant,
             Err(error) => return Ok(crate::surface::v1::render_error(error)),
         };
-        let current_rendered = match v1_render::current_instance(
-            v1_deps.pool(),
-            grant.issue(),
-            &tz,
-            web_base.as_deref(),
-        )
-        .await
-        {
-            Ok(rendered) => rendered,
-            Err(error) => return Ok(crate::surface::v1::render_error(error)),
-        };
+        let current_query = v1_render::current_instance_query(web_base.as_deref());
+        let current_data =
+            match issue_update::issue_render_data(&v1_deps, grant.issue(), &tz, &current_query)
+                .await
+            {
+                Ok(data) => data,
+                Err(error) => return Ok(crate::surface::v1::render_error(error)),
+            };
+        let current_rendered =
+            match v1_render::current_instance(grant.issue(), &tz, &current_query, &current_data) {
+                Ok(rendered) => rendered,
+                Err(error) => return Ok(crate::surface::v1::render_error(error)),
+            };
         let current_text =
             pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
         let move_body = json!({ "state": target_id.to_string() });

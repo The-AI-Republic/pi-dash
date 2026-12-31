@@ -16,6 +16,7 @@
 pub mod comment;
 pub mod identity;
 pub mod issue;
+pub mod issue_update;
 pub mod issues;
 pub mod pr_links;
 pub mod project;
@@ -154,6 +155,7 @@ pub use identity::{
 pub use issue::{
     load_issue, load_issue_on, lock_issue_on, IssueAnnotations, IssueRefs, IssueScope, LoadedIssue,
 };
+pub use issue_update::{load_saved_m2m, load_web_issue_reads, SavedM2m, WebIssueReads};
 pub use issues::{
     comment_url, fetch_blocker_summary, fetch_workpad, fetch_workpad_by_id, resolve_workpad_state,
     workpad_stripped, WorkpadDbRow,
@@ -176,12 +178,12 @@ pub use work_items::{
     fetch_blocker_rows, fetch_comment_direct, fetch_comment_list_ascending,
     fetch_comment_list_rows, fetch_expanded_labels, fetch_grouped_rows, fetch_issue_for_write,
     fetch_issue_with_state_detail, fetch_label_ids, fetch_project_for_write,
-    fetch_state_detail_parts, render_current_instance, render_decoded, render_decoded_with_run,
-    render_write_response, render_write_response_as, requested_names, row_datetime,
-    row_datetime_opt, row_string, row_string_opt, row_uuid, row_uuid_opt, ActiveRunOptions,
-    ActiveRunRender, BlockerRows, CommentDbRow, DecodedComment, DecodedIssue, OwnedAssigneeRow,
-    OwnedRelationItem, RenderRequest, WriteProject, COMMENT_COLUMNS, ISSUE_EXTRA_COLS,
-    ISSUE_SELECT_COLS,
+    fetch_state_detail_parts, load_issue_render_data, render_current_instance, render_decoded,
+    render_decoded_with_run, render_write_response, render_write_response_as, requested_names,
+    row_datetime, row_datetime_opt, row_string, row_string_opt, row_uuid, row_uuid_opt,
+    ActiveRunOptions, ActiveRunRender, BlockerRows, CommentDbRow, DecodedComment, DecodedIssue,
+    IssueRenderData, IssueRenderQuery, OwnedAssigneeRow, OwnedRelationItem, RenderRequest,
+    WriteProject, COMMENT_COLUMNS, ISSUE_EXTRA_COLS, ISSUE_SELECT_COLS,
 };
 pub use workspace::{workspace_of, workspace_row, workspace_slug};
 

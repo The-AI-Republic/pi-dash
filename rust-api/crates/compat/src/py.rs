@@ -444,6 +444,52 @@ pub fn python_dump_into(out: &mut String, value: &Value) {
     }
 }
 
+/// `json.dumps` separators (`", "` after items, `": "` after keys): the
+/// single copy of the two handler-local formatters (byte-identical).
+/// Moved from `pidash_services::domain::issues` (the shared formatter for
+/// activity `requested_data` / `current_instance` dumps and the web update
+/// response), so presentation renderers need not import the domain layer.
+struct SpacedFormatter;
+
+impl serde_json::ser::Formatter for SpacedFormatter {
+    fn begin_object_key<W>(&mut self, writer: &mut W, first: bool) -> std::io::Result<()>
+    where
+        W: ?Sized + std::io::Write,
+    {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
+        }
+    }
+
+    fn begin_object_value<W>(&mut self, writer: &mut W) -> std::io::Result<()>
+    where
+        W: ?Sized + std::io::Write,
+    {
+        writer.write_all(b": ")
+    }
+
+    fn begin_array_value<W>(&mut self, writer: &mut W, first: bool) -> std::io::Result<()>
+    where
+        W: ?Sized + std::io::Write,
+    {
+        if first {
+            Ok(())
+        } else {
+            writer.write_all(b", ")
+        }
+    }
+}
+
+/// Render `value` with [`SpacedFormatter`]. `None` on serialization failure.
+pub fn spaced_json<T: serde::Serialize>(value: &T) -> Option<String> {
+    let mut buf = Vec::new();
+    let mut ser = serde_json::ser::Serializer::with_formatter(&mut buf, SpacedFormatter);
+    value.serialize(&mut ser).ok()?;
+    String::from_utf8(buf).ok()
+}
+
 /// `python_dumps` string half: `ensure_ascii` escaping with manual
 /// surrogate-pair splitting past the BMP.
 pub fn python_dump_str(out: &mut String, text: &str) {

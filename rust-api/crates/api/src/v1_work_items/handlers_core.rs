@@ -1686,8 +1686,11 @@ pub(super) async fn patch_issue_inner(
     );
     // `current_instance` renders the authorized snapshot before body
     // parsing; the same settings-derived web base feeds the response.
+    let current_query = v1_render::current_instance_query(web_base.as_deref());
+    let current_data =
+        issue_update::issue_render_data(&deps, grant.issue(), &tz, &current_query).await?;
     let current_rendered =
-        v1_render::current_instance(deps.pool(), grant.issue(), &tz, web_base.as_deref()).await?;
+        v1_render::current_instance(grant.issue(), &tz, &current_query, &current_data)?;
     let current_text =
         pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
 
@@ -1714,14 +1717,11 @@ pub(super) async fn patch_issue_inner(
     }
     let updated = issue_update::apply(&deps, grant, change, options).await?;
 
-    let rendered = v1_render::write_response(
-        deps.pool(),
-        &updated.after,
-        &tz,
-        web_base.as_deref(),
-        actor.as_actor().user_id,
-    )
-    .await?;
+    let response_query =
+        v1_render::write_response_query(web_base.as_deref(), actor.as_actor().user_id);
+    let response_data =
+        issue_update::issue_render_data(&deps, &updated.after, &tz, &response_query).await?;
+    let rendered = v1_render::write_response(&updated.after, &tz, &response_query, &response_data)?;
     let body = serde_json::to_string(&rendered).map_err(|_| Denial::ServerError)?;
     Ok(json_response(StatusCode::OK, body))
 }

@@ -3617,8 +3617,10 @@ async fn update_issue_web(
             StatusCode::NOT_FOUND,
         ));
     }
-    let current_instance = app_render::current_instance(deps.pool(), grant.issue(), &tz)
+    let reads = issue_update::issue_detail_reads(&deps, grant.issue())
         .await
+        .map_err(web_surface::render_error)?;
+    let current_instance = app_render::current_instance(grant.issue(), &tz, &reads)
         .map_err(web_surface::render_error)?;
     let requested = domain_issues::to_spaced_json(&body.value)
         .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
@@ -3727,14 +3729,16 @@ pub async fn put_update_issue(
         .await
         .map_err(web_surface::render_error)?;
     let initial = body.value.as_object();
+    let saved = issue_update::saved_m2m_ids(&deps, updated.after.model.id)
+        .await
+        .map_err(web_surface::render_error)?;
     let rendered = app_render::put_response(
-        deps.pool(),
         &updated.after,
         &tz,
+        &saved,
         initial.and_then(|object| object.get("assignee_ids")),
         initial.and_then(|object| object.get("label_ids")),
     )
-    .await
     .map_err(web_surface::render_error)?;
     Ok(json_response(rendered))
 }
@@ -5218,9 +5222,11 @@ mod tests {
         assert!(fetch_is_epic(&pool, Some(epic_type)).await.expect("epic"));
 
         // PUT m2m: through rows unfiltered (duplicates kept), `-created_at`.
-        let (put_assignees, put_labels) = app_render::put_m2m(&pool, open).await.expect("m2m");
-        assert_eq!(put_assignees, vec![guest, guest, member, admin]);
-        assert_eq!(put_labels, vec![label_b, label_a, label_a]);
+        let saved = pidash_services::read::load_saved_m2m(&pool, open)
+            .await
+            .expect("m2m");
+        assert_eq!(saved.assignees, vec![guest, guest, member, admin]);
+        assert_eq!(saved.labels, vec![label_b, label_a, label_a]);
 
         // Bulk delete legs.
         assert_eq!(
