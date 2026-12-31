@@ -8,7 +8,7 @@
 use std::time::Duration;
 use uuid::Uuid;
 
-use pidash::util::containment::{BackendKind, create_run_group};
+use pidash::util::containment::{self, BackendKind, create_run_group};
 use pidash::util::shell::{RUN_ENV, RunEnv, login_shell_command};
 
 /// Spawn the agent stand-in: a bash that backgrounds a detached sleep, in
@@ -251,23 +251,106 @@ async fn sweep_stops_orphaned_run_groups() {
     assert!(!dir.exists(), "sweep must remove the orphaned cgroup");
 }
 
-/// The run-end hook runs outside the unit and is deleted after.
+/// The run-end hook in `.opendash/` runs outside the unit and is deleted after.
 #[tokio::test]
 async fn run_end_hook_executes_and_is_removed() {
     let ws = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir_all(ws.path().join(".pidash")).expect("mkdir");
+    std::fs::create_dir_all(ws.path().join(".opendash")).expect("mkdir");
     let marker = ws.path().join("hook-ran");
     std::fs::write(
-        ws.path().join(".pidash/run-end-hook"),
-        format!("touch {}\n", marker.display()),
+        ws.path().join(".opendash/run-end-hook"),
+        format!("echo ran >> {}\n", marker.display()),
     )
     .expect("write hook");
     pidash::util::containment::run_end_hook(ws.path()).await;
-    assert!(marker.exists(), "hook must have run");
+    containment::run_end_hook(ws.path()).await;
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .expect("marker")
+            .lines()
+            .count(),
+        1,
+        "hook must run exactly once"
+    );
     assert!(
         !pidash::util::containment::run_end_hook_path(ws.path()).exists(),
         "hook must be deleted after running"
     );
+}
+
+/// A run-end hook written to the legacy `.pidash/run-end-hook` during the
+/// current run is still honoured and runs exactly once.
+#[tokio::test]
+async fn legacy_run_end_hook_executes_once_and_is_removed() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(ws.path().join(".pidash")).expect("mkdir");
+    let marker = ws.path().join("legacy-hook-ran");
+    std::fs::write(
+        ws.path().join(".pidash/run-end-hook"),
+        format!("echo ran >> {}\n", marker.display()),
+    )
+    .expect("write legacy hook");
+    containment::run_end_hook(ws.path()).await;
+    containment::run_end_hook(ws.path()).await;
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .expect("marker")
+            .lines()
+            .count(),
+        1,
+        "legacy hook must run exactly once"
+    );
+    assert!(
+        !containment::legacy_run_end_hook_path(ws.path()).exists(),
+        "legacy hook must be deleted after running"
+    );
+}
+
+/// When hooks exist in both `.opendash/` and `.pidash/`, only `.opendash/`
+/// runs and both files are removed so no hook ever runs twice.
+#[tokio::test]
+async fn run_end_hook_in_both_folders_runs_exactly_once() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(ws.path().join(".opendash")).expect("mkdir");
+    std::fs::create_dir_all(ws.path().join(".pidash")).expect("mkdir");
+    let marker = ws.path().join("both-hooks");
+    std::fs::write(
+        ws.path().join(".opendash/run-end-hook"),
+        format!("echo opendash >> {}\n", marker.display()),
+    )
+    .expect("write opendash hook");
+    std::fs::write(
+        ws.path().join(".pidash/run-end-hook"),
+        format!("echo pidash >> {}\n", marker.display()),
+    )
+    .expect("write pidash hook");
+
+    containment::run_end_hook(ws.path()).await;
+    containment::run_end_hook(ws.path()).await;
+
+    let lines: Vec<String> = std::fs::read_to_string(&marker)
+        .expect("marker")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(lines, vec!["opendash"], "hook must run exactly once");
+    assert!(!containment::run_end_hook_path(ws.path()).exists());
+    assert!(!containment::legacy_run_end_hook_path(ws.path()).exists());
+}
+
+/// Stale hooks are discarded from both `.opendash/` and `.pidash/` at run start.
+#[test]
+fn discard_stale_hook_clears_both_folders() {
+    let ws = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(ws.path().join(".opendash")).expect("mkdir");
+    std::fs::create_dir_all(ws.path().join(".pidash")).expect("mkdir");
+    std::fs::write(ws.path().join(".opendash/run-end-hook"), "echo a\n").unwrap();
+    std::fs::write(ws.path().join(".pidash/run-end-hook"), "echo b\n").unwrap();
+
+    containment::discard_stale_hook(ws.path());
+
+    assert!(!ws.path().join(".opendash/run-end-hook").exists());
+    assert!(!ws.path().join(".pidash/run-end-hook").exists());
 }
 
 fn backend_off() -> bool {

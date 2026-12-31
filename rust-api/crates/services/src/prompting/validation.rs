@@ -349,8 +349,8 @@ fn scheduler_sample(populated: bool) -> serde_json::Value {
 /// The (populated, minimal) sample contexts for `kind`
 /// (`validation.py:278-282`). Scheduler kinds get scheduler samples;
 /// every other kind gets issue samples. Each carries the default `cli`
-/// ([`cli::LEGACY_CLI`]) and `env_prefix` ([`cli::LEGACY_ENV_PREFIX`]), as
-/// every composed prompt does.
+/// ([`cli::LEGACY_CLI`]), `env_prefix` ([`cli::LEGACY_ENV_PREFIX`]), and
+/// `work_dir` ([`cli::LEGACY_WORK_DIR`]), as every composed prompt does.
 pub fn sample_contexts(kind: &str) -> Vec<serde_json::Value> {
     let samples = if kind == recipes::KIND_SCHEDULER {
         vec![scheduler_sample(true), scheduler_sample(false)]
@@ -359,7 +359,14 @@ pub fn sample_contexts(kind: &str) -> Vec<serde_json::Value> {
     };
     samples
         .iter()
-        .map(|sample| cli::with_runner_naming(sample, cli::LEGACY_CLI, cli::LEGACY_ENV_PREFIX))
+        .map(|sample| {
+            cli::with_runner_vars(
+                sample,
+                cli::LEGACY_CLI,
+                cli::LEGACY_ENV_PREFIX,
+                cli::LEGACY_WORK_DIR,
+            )
+        })
         .collect()
 }
 
