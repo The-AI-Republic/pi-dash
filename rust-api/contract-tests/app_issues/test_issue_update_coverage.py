@@ -302,9 +302,9 @@ def test_put_gate_matches_patch(clients, seed):
 
 
 def test_put_label_ids_are_ignored(clients, seed):
-    """PB-0292 (live Rust diverges): PUT's context-less label filter resolves
-    to no project labels, so the write clears the existing labels while the
-    response renders the pre-write labels and echoes the raw label_ids."""
+    """PB-0292 / DIFF-96: PUT ignores the label_ids input, so the existing
+    labels stay; the response renders the saved labels and echoes the raw
+    label_ids."""
     admin = clients["admin"]
     created = admin.post(
         f"{_base(seed['ws_slug'], seed['project'])}/issues/",
@@ -322,7 +322,7 @@ def test_put_label_ids_are_ignored(clients, seed):
         put_body = response.json()
         assert put_body["labels"] == [seed["label1"]]
         assert put_body["label_ids"] == [seed["label2"]]
-        assert _get(admin, seed, iid)["label_ids"] == []
+        assert _get(admin, seed, iid)["label_ids"] == [seed["label1"]]
     finally:
         _cleanup_issue(admin, seed, iid)
 
@@ -350,15 +350,16 @@ def test_patch_ignores_created_by(clients, seed):
 
 
 def test_validation_runs_before_web_run_policy_gate(clients, seed):
-    """DR-10: on web an invalid body 400s before the run-policy gate, while a
-    valid state move by a non-runner is refused 403."""
+    """DR-10 / DIFF-93: the shared operation checks the run-policy gate
+    before field validation, so a non-runner's state move is refused 403
+    even when the same body has an invalid field."""
     member = clients["member"]
     url = _iurl(seed, seed["issue2"])
     both = member.patch(
         url, json={"state_id": seed["state_done"], "priority": "bogus"}
     )
-    assert both.status_code == 400, both.text
-    assert both.json() == {"priority": ['"bogus" is not a valid choice.']}
+    assert both.status_code == 403, both.text
+    assert both.json() == NOT_RUNNER_BODY
     gated = member.patch(url, json={"state_id": seed["state_done"]})
     assert gated.status_code == 403, gated.text
     assert gated.json() == NOT_RUNNER_BODY
@@ -397,32 +398,30 @@ def test_web_ignores_run_header_for_work_type_and_state(clients, seed, db_conn):
 
 
 def test_missing_issue_unreadable_body(clients, seed):
-    """DR-11: web parses the body before looking the issue up."""
+    """DR-11 / DIFF-94: the shared update resolves the issue before parsing
+    the body, so a missing issue answers its endpoint 404 before an
+    unsupported media type or malformed JSON is parsed."""
     admin = clients["admin"]
     ws, pid = seed["ws_slug"], seed["project"]
     missing = str(uuid.uuid4())
     p_url = f"{_base(ws, pid)}/issues/{missing}/"
     put_url = f"{_base(ws, pid)}/issues/{missing}/"
-    # Unreadable body on PATCH: 415 (nominal), 400 malformed JSON.
-    resp = admin.patch(
-        p_url, content=b"plain", headers={"Content-Type": "text/plain"}
-    )
-    assert resp.status_code == 415, resp.text
-    assert resp.json() == {"detail": 'Unsupported media type "text/plain" in request.'}
-    resp = admin.patch(
-        p_url, content=b"{bad", headers={"Content-Type": "application/json"}
-    )
-    assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"].startswith("JSON parse error - ")
-    # Readable body on a missing issue: 404.
+    unreadable = [
+        (b"plain", {"Content-Type": "text/plain"}),
+        (b"{bad", {"Content-Type": "application/json"}),
+    ]
+    for content, headers in unreadable:
+        resp = admin.patch(p_url, content=content, headers=headers)
+        assert resp.status_code == 404, resp.text
+        assert resp.json() == {"error": "Issue not found"}
+    # Readable body on a missing issue: the same 404.
     resp = admin.patch(p_url, json={"name": "x"})
     assert resp.status_code == 404
     assert resp.json() == {"error": "Issue not found"}
-    # PUT's lookup runs after parsing too.
-    resp = admin.put(
-        put_url, content=b"plain", headers={"Content-Type": "text/plain"}
-    )
-    assert resp.status_code == 415, resp.text
+    for content, headers in unreadable:
+        resp = admin.put(put_url, content=content, headers=headers)
+        assert resp.status_code == 404, resp.text
+        assert resp.json() == {"detail": "No Issue matches the given query."}
     resp = admin.put(put_url, json={"name": "x"})
     assert resp.status_code == 404
     assert resp.json() == {"detail": "No Issue matches the given query."}
@@ -818,8 +817,9 @@ def test_git_sync_lock(clients, seed, db_conn):
 
 
 def test_pod_reassign_rule_and_response_agrees_with_get(clients, seed, db_conn):
-    """DR-06/DR-21 + reassignment agreement: web refuses only an existing pod
-    change while a run is active; the response agrees with the next GET."""
+    """DR-06/DR-21 / DIFF-92 + reassignment agreement: web refuses any pod
+    change while a run is active, a first assignment included; the response
+    agrees with the next GET."""
     admin = clients["admin"]
     iid = _create(admin, seed, name="Pod target")
     pod1 = _insert_pod(db_conn, seed["ws"], seed["project"], "pod-one")
@@ -832,11 +832,12 @@ def test_pod_reassign_rule_and_response_agrees_with_get(clients, seed, db_conn):
         wrong = admin.patch(_iurl(seed, iid), json={"assigned_pod_id": other_pod})
         assert wrong.status_code == 400, wrong.text
         assert wrong.json() == POD_DIFFERENT
-        # Setting a pod from None is allowed even with an active run.
+        # Any pod change while a run is active is refused, a first
+        # assignment included.
         assign = admin.patch(_iurl(seed, iid), json={"assigned_pod_id": pod1})
-        assert assign.status_code == 204, assign.text
-        detail = _get(admin, seed, iid)
-        assert detail["assigned_pod_id"] == pod1
+        assert assign.status_code == 400, assign.text
+        assert assign.json() == POD_REASSIGN
+        assert _get(admin, seed, iid)["assigned_pod_id"] is None
         # Assigning a runner while the run is active is refused (E8).
         runner_assign = admin.patch(
             _iurl(seed, iid), json={"assigned_runner_id": runner_id}
@@ -844,7 +845,19 @@ def test_pod_reassign_rule_and_response_agrees_with_get(clients, seed, db_conn):
         assert runner_assign.status_code == 400, runner_assign.text
         assert runner_assign.json() == RUNNER_ACTIVE
         assert _get(admin, seed, iid)["assigned_runner_id"] is None
-        # Changing or clearing an existing pod with an active run is refused.
+        # After the run completes, a first pod assignment works and GET agrees.
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "UPDATE agent_run SET status = 'completed' WHERE id = %s", (run_id,)
+            )
+        assigned = admin.patch(_iurl(seed, iid), json={"assigned_pod_id": pod1})
+        assert assigned.status_code == 204, assigned.text
+        assert _get(admin, seed, iid)["assigned_pod_id"] == pod1
+        # While a run is active, changing or clearing an existing pod is refused.
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "UPDATE agent_run SET status = 'running' WHERE id = %s", (run_id,)
+            )
         for value in (pod2, None):
             refused = admin.patch(_iurl(seed, iid), json={"assigned_pod_id": value})
             assert refused.status_code == 400, refused.text
@@ -894,18 +907,34 @@ def test_pod_reassign_rule_and_response_agrees_with_get(clients, seed, db_conn):
         _cleanup_exec(db_conn, runs=[run_id], runners=[runner_id], pods=[pod1, pod2, other_pod])
 
 
-def test_external_dup_guard_absent_on_web(clients, seed):
-    """DR-04: web has no external-id duplicate guard."""
+def test_external_dup_guard_absent_on_web(clients, seed, db_conn):
+    """DR-04 / DIFF-91: the external-id duplicate guard now applies on web:
+    the second issue with the same source and id answers 409 carrying the
+    patched issue's id and the write does not land."""
     admin = clients["admin"]
     first = _create(admin, seed, name="Ext A")
     second = _create(admin, seed, name="Ext B")
     try:
-        for iid in (first, second):
-            resp = admin.patch(
-                _iurl(seed, iid),
-                json={"external_source": "github", "external_id": "DUP-1"},
+        resp = admin.patch(
+            _iurl(seed, first),
+            json={"external_source": "github", "external_id": "DUP-1"},
+        )
+        assert resp.status_code == 204, resp.text
+        resp = admin.patch(
+            _iurl(seed, second),
+            json={"external_source": "github", "external_id": "DUP-1"},
+        )
+        assert resp.status_code == 409, resp.text
+        assert resp.json() == {
+            "error": "Issue with the same external id and external source already exists",
+            "id": second,
+        }
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT external_id, external_source FROM issues WHERE id = %s",
+                (second,),
             )
-            assert resp.status_code == 204, resp.text
+            assert cur.fetchone() == (None, None)
     finally:
         _cleanup_issue(admin, seed, first)
         _cleanup_issue(admin, seed, second)
@@ -936,7 +965,8 @@ def test_moved_issue_not_written_through_old_project_path(clients, seed):
 
 
 def test_concurrent_updates_lose_one_write(clients, seed, db_conn, base_url):
-    """DR-12: today two concurrent PATCHes to different fields lose one."""
+    """DR-12 / DIFF-95: the shared operation locks the issue row, so two
+    concurrent PATCHes to different fields both take effect."""
     ws, pid = seed["ws_slug"], seed["project"]
     admin = clients["admin"]
     iid = _create(admin, seed, name="Concurrency start", priority="high")
@@ -976,9 +1006,8 @@ def test_concurrent_updates_lose_one_write(clients, seed, db_conn, base_url):
         tb.join(10)
         assert results == {"a": 204, "b": 204}, results
         detail = _get(admin, seed, iid)
-        # The second writer's full-row save restores the pre-read name.
         assert detail["priority"] == "low"
-        assert detail["name"] == "Concurrency start"
+        assert detail["name"] == "Concurrency A"
     finally:
         with db_conn.cursor() as cur:
             cur.execute(f"DROP TRIGGER IF EXISTS {trg} ON issues")

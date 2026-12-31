@@ -248,14 +248,20 @@ fn issue_change_with_partial(body: &WireBody<'_>, timezone: &Tz, partial: bool) 
         false,
         web::parse_float,
     );
-    change.completed_at = nullable(
+    // `completed_at` input is parsed (invalid input still 400s) but never
+    // applied: Django's save hook recomputes it from the state group, and
+    // DIFF-62 keeps the stored stamp unless the group changes (DR-37).
+    change.completed_at = match nullable(
         &ctx,
         Field::CompletedAt,
         "completed_at",
         Shape::DateTime,
         partial,
         |raw| parse_datetime(raw, timezone),
-    );
+    ) {
+        Patch::Set(_) => Patch::Absent,
+        other => other,
+    };
     change.archived_at = nullable(
         &ctx,
         Field::ArchivedAt,
@@ -386,7 +392,16 @@ fn issue_change_with_partial(body: &WireBody<'_>, timezone: &Tz, partial: bool) 
     if assigned_runner.present {
         change.wire.set(Field::AssignedRunner, "assigned_runner_id");
     }
-    change.labels = labels;
+    // Web PUT ignores valid `label_ids`: labels are kept and never wiped
+    // (PB-0292, DR-33). Invalid entries and reference checks still run.
+    change.labels = if !partial {
+        match labels {
+            Patch::Set(_) => Patch::Absent,
+            other => other,
+        }
+    } else {
+        labels
+    };
     change.assignees = assignees;
     if !labels_absent(&change.labels) {
         change.wire.set(Field::Labels, "label_ids");
@@ -994,10 +1009,7 @@ mod tests {
             })
         );
         assert_eq!(c.sort_order, Patch::Set(1.5));
-        assert_eq!(
-            c.completed_at,
-            Patch::Set(Some("2026-01-03T00:00:00Z".parse().unwrap()))
-        );
+        assert!(c.completed_at.is_absent());
         assert_eq!(
             c.archived_at,
             Patch::Set(Some(NaiveDate::from_ymd_opt(2026, 1, 4).unwrap()))
@@ -1191,6 +1203,30 @@ mod tests {
     }
 
     #[test]
+    fn put_ignores_valid_labels_but_keeps_invalid_and_refs() {
+        let id = Uuid::from_u128(7);
+        let c = issue_change_full(
+            &WireBody::json(&json!({"name": "x", "label_ids": [id]})),
+            &utc(),
+        );
+        assert!(c.labels.is_absent());
+        let label_refs: Vec<_> = c
+            .refs
+            .iter()
+            .filter(|r| r.field == Field::Labels)
+            .map(|r| (r.id, r.index))
+            .collect();
+        assert_eq!(label_refs, vec![(id, Some(0))]);
+
+        let c = issue_change_full(
+            &WireBody::json(&json!({"name": "x", "label_ids": ["nope"]})),
+            &utc(),
+        );
+        assert_eq!(errors(&c.labels), vec!["“nope” is not a valid UUID."]);
+        assert_eq!(c.wire.get(Field::Labels), Some("label_ids"));
+    }
+
+    #[test]
     fn form_blanks_follow_html_get_value_rules() {
         let c = form(json!({
             "state_id": "",
@@ -1290,10 +1326,14 @@ mod tests {
             &WireBody::json(&json!({"completed_at": "2026-01-02T03:04:05"})),
             &berlin,
         );
-        assert_eq!(
-            c.completed_at,
-            Patch::Set(Some("2026-01-02T02:04:05Z".parse().unwrap()))
+        // Valid `completed_at` is validated for its timezone form but the
+        // update discards it (the save hook recomputes from the state group).
+        assert!(c.completed_at.is_absent());
+        let c = issue_change_full(
+            &WireBody::form(&json!({"name": "x", "completed_at": "not-a-date"})),
+            &utc(),
         );
+        assert_eq!(errors(&c.completed_at), vec![kernel::MSG_DATETIME_INVALID]);
     }
 
     #[test]

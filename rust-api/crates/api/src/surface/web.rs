@@ -1,8 +1,8 @@
 //! The web request surface: session → `Actor`, `OpError` → web response,
 //! and the one shared request-body negotiation entry.
 //!
-//! Not yet called by any handler: the web write and read handlers keep
-//! their current paths until their actions move onto typed operations.
+//! The web issue update handlers call this surface for session resolution,
+//! body negotiation and `OpError` rendering.
 
 use std::collections::BTreeMap;
 
@@ -103,6 +103,51 @@ impl WebSession {
     pub fn into_actor(self) -> Actor {
         self.actor
     }
+
+    /// The validated session timezone the response renderers use.
+    pub fn timezone(&self) -> chrono_tz::Tz {
+        self.actor
+            .timezone
+            .as_deref()
+            .and_then(|name| name.parse().ok())
+            .unwrap_or(chrono_tz::Tz::UTC)
+    }
+
+    /// Resolve a session handle (from the extractor or a handler's
+    /// `Extension`) into the authenticated web actor. Missing/malformed
+    /// sessions, missing users and inactive users are unauthenticated
+    /// (`401`); a database failure or an unparseable stored timezone is
+    /// internal (`500`).
+    pub async fn resolve(
+        state: &AppState,
+        handle: Option<&SessionHandle>,
+    ) -> Result<Self, WebError> {
+        let user_id = session_user_id(handle)?;
+        let pool = state
+            .pools()
+            .map(|pools| pools.primary())
+            .ok_or(WebError::Op(OpError::Internal))?;
+        let (timezone, active) = pidash_services::read::fetch_session_user(pool, user_id)
+            .await
+            .map_err(|_| WebError::Op(OpError::Internal))?
+            .ok_or(WebError::Op(OpError::Unauthenticated))?;
+        if !active {
+            return Err(WebError::Op(OpError::Unauthenticated));
+        }
+        timezone
+            .parse::<chrono_tz::Tz>()
+            .map_err(|_| WebError::Op(OpError::Internal))?;
+        Ok(Self {
+            actor: Actor {
+                user_id,
+                timezone: Some(timezone),
+                credential: Credential::Session,
+                surface: Surface::Web,
+                // The web frontend sends no run id.
+                run: None,
+            },
+        })
+    }
 }
 
 impl FromRequestParts<AppState> for WebSession {
@@ -112,28 +157,7 @@ impl FromRequestParts<AppState> for WebSession {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let user_id = session_user_id(parts.extensions.get::<SessionHandle>())?;
-        let pool = state
-            .pools()
-            .map(|pools| pools.primary())
-            .ok_or(WebError::Op(OpError::Internal))?;
-        let shape = pidash_services::read::fetch_user(pool, &user_id)
-            .await
-            .map_err(|_| WebError::Op(OpError::Internal))?
-            .ok_or(WebError::Op(OpError::Unauthenticated))?;
-        if shape.is_active != Some(true) {
-            return Err(WebError::Op(OpError::Unauthenticated));
-        }
-        Ok(Self {
-            actor: Actor {
-                user_id,
-                timezone: shape.user_timezone,
-                credential: Credential::Session,
-                surface: Surface::Web,
-                // The web frontend sends no run id.
-                run: None,
-            },
-        })
+        Self::resolve(state, parts.extensions.get::<SessionHandle>()).await
     }
 }
 
@@ -282,20 +306,69 @@ fn archived_body(info: &ArchivedInfo) -> String {
     crate::project_archived::archived_body(&project)
 }
 
-/// Serializer-style field error map: `{"field": ["rule", ...]}` in the
-/// order the violations arrive, echoing the caller's wire key when one is
-/// known and merging repeated keys into one list.
+/// Serializer-style field error map in the order violations arrive,
+/// echoing the caller's wire key when one is known. A plain field renders
+/// `{"field": ["message", ...]}`; a list field's per-index violations
+/// render DRF's dict shape `{"field": {"0": ["message"], "2": [...]}}`.
+/// Repeated keys merge without dropping either message.
 fn invalid_body(violations: &[FieldViolation]) -> String {
+    struct Group {
+        scalar: Vec<Value>,
+        indexed: Map<String, Value>,
+        has_indexed: bool,
+    }
+    fn message(violation: &FieldViolation) -> &str {
+        violation.message.as_deref().unwrap_or(violation.rule)
+    }
     let mut map: Map<String, Value> = Map::new();
+    let mut groups: Vec<(String, Group)> = Vec::new();
     for violation in violations {
         let key = violation
             .wire
             .clone()
             .unwrap_or_else(|| violation.field.key().to_owned());
-        let slot = map.entry(key).or_insert_with(|| Value::Array(Vec::new()));
-        if let Value::Array(items) = slot {
-            items.push(Value::String(violation.rule.to_owned()));
+        let position = match groups.iter().position(|(existing, _)| *existing == key) {
+            Some(position) => position,
+            None => {
+                groups.push((
+                    key,
+                    Group {
+                        scalar: Vec::new(),
+                        indexed: Map::new(),
+                        has_indexed: false,
+                    },
+                ));
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[position].1;
+        match violation.index {
+            Some(index) => {
+                group.has_indexed = true;
+                let slot = group
+                    .indexed
+                    .entry(index.to_string())
+                    .or_insert_with(|| Value::Array(Vec::new()));
+                if let Value::Array(items) = slot {
+                    items.push(Value::String(message(violation).to_owned()));
+                }
+            }
+            None => group
+                .scalar
+                .push(Value::String(message(violation).to_owned())),
         }
+    }
+    for (key, group) in groups {
+        let value = if group.has_indexed {
+            let mut indexed = group.indexed;
+            if !group.scalar.is_empty() {
+                indexed.insert("non_field_errors".to_owned(), Value::Array(group.scalar));
+            }
+            Value::Object(indexed)
+        } else {
+            Value::Array(group.scalar)
+        };
+        map.insert(key, value);
     }
     Value::Object(map).to_string()
 }
@@ -327,10 +400,10 @@ fn rule_body(rule: &RuleViolation) -> String {
             r#"{"description_binary":["Invalid binary data"]}"#.to_owned()
         }
         RuleViolation::PodWrongProject => {
-            r#"{"assigned_pod":["pod is in a different project"]}"#.to_owned()
+            r#"{"assigned_pod_id":["pod is in a different project"]}"#.to_owned()
         }
         RuleViolation::PodReassignActiveRun => {
-            r#"{"assigned_pod":["cannot reassign pod while the issue has an active run"]}"#
+            r#"{"assigned_pod_id":["cannot reassign pod while the issue has an active run"]}"#
                 .to_owned()
         }
         RuleViolation::WorkTypeLocked => {

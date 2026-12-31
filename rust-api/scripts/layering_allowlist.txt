@@ -57,8 +57,8 @@ crates/api/src/app_issues/handlers_archive.rs | R2_DOMAIN | 8
 crates/api/src/app_issues/handlers_bulk.rs | R1_DB | 30
 crates/api/src/app_issues/handlers_bulk.rs | R2_DOMAIN | 4
 crates/api/src/app_issues/handlers_bulk.rs | R4_OUTSIDE | 4
-crates/api/src/app_issues/handlers_core.rs | R1_DB | 30
-crates/api/src/app_issues/handlers_core.rs | R2_DOMAIN | 20
+crates/api/src/app_issues/handlers_core.rs | R1_DB | 28
+crates/api/src/app_issues/handlers_core.rs | R2_DOMAIN | 13
 crates/api/src/app_issues/handlers_core.rs | R3_READ | 1
 crates/api/src/app_issues/handlers_core.rs | R4_OUTSIDE | 3
 crates/api/src/app_issues/handlers_engage.rs | R1_DB | 45
