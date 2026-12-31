@@ -329,6 +329,58 @@ pub struct DecodedIssue {
 }
 
 impl DecodedIssue {
+    /// Derive the render view from a [`LoadedIssue`](super::issue::LoadedIssue):
+    /// every issue column plus the joined references, datetimes rendered as
+    /// DRF strings in the request timezone. Annotations are not part of
+    /// `DecodedIssue` and are ignored.
+    pub fn from_loaded(loaded: &super::issue::LoadedIssue, tz: &Tz) -> Self {
+        let issue = &loaded.model;
+        Self {
+            id: issue.id.to_string(),
+            created_at: super::render_datetime_in(&issue.created_at, tz),
+            created_at_dt: issue.created_at.with_timezone(&Utc),
+            updated_at: super::render_datetime_in(&issue.updated_at, tz),
+            deleted_at: issue
+                .deleted_at
+                .map(|dt| super::render_datetime_in(&dt, tz)),
+            point: issue.point.map(i64::from),
+            name: issue.name.clone(),
+            description_html: issue.description_html.clone(),
+            description_binary: issue.description_binary.clone(),
+            priority: issue.priority.clone(),
+            complexity_score: i64::from(issue.complexity_score),
+            start_date: issue.start_date.map(|date| date.to_string()),
+            target_date: issue.target_date.map(|date| date.to_string()),
+            sequence_id: i64::from(issue.sequence_id),
+            sort_order: issue.sort_order,
+            completed_at: issue
+                .completed_at
+                .map(|dt| super::render_datetime_in(&dt, tz)),
+            archived_at: issue.archived_at.map(|date| date.to_string()),
+            is_draft: issue.is_draft,
+            external_source: issue.external_source.clone(),
+            external_id: issue.external_id.clone(),
+            git_work_branch: issue.git_work_branch.clone(),
+            created_via: issue.created_via.clone(),
+            agent_executor: issue.agent_executor.clone(),
+            work_type: issue.work_type.clone(),
+            created_by: issue.created_by_id.map(|id| id.to_string()),
+            updated_by: issue.updated_by_id.map(|id| id.to_string()),
+            project: issue.project_id.to_string(),
+            workspace: issue.workspace_id.to_string(),
+            parent: issue.parent_id.map(|id| id.to_string()),
+            state: issue.state_id.map(|id| id.to_string()),
+            estimate_point: issue.estimate_point_id.map(|id| id.to_string()),
+            type_id: issue.type_id.map(|id| id.to_string()),
+            assigned_pod: issue.assigned_pod_id.map(|id| id.to_string()),
+            assigned_runner: issue.assigned_runner_id.map(|id| id.to_string()),
+            project_identifier: loaded.refs.project_identifier.clone(),
+            workspace_slug: loaded.refs.workspace_slug.clone(),
+            state_group: loaded.refs.state_group.clone(),
+            state_name: loaded.refs.state_name.clone(),
+        }
+    }
+
     /// The `state_detail` object's parts from the `states` join: `None`
     /// when the issue has no state (LEFT JOIN miss).
     pub fn state_detail(&self) -> Option<shape::StateDetail<'_>> {
@@ -3222,5 +3274,108 @@ mod live {
         // The blocker itself blocks nothing.
         let reverse = fetch_blocker_rows(&db, &blocker_id).await.expect("reads");
         assert!(!reverse.has_open_blockers);
+    }
+}
+
+#[cfg(test)]
+mod from_loaded_tests {
+    use super::*;
+    use crate::read::issue::{IssueRefs, LoadedIssue};
+    use chrono::TimeZone;
+
+    #[test]
+    fn decoded_issue_derives_every_column_and_joined_ref() {
+        let created = Utc
+            .with_ymd_and_hms(2026, 1, 2, 3, 4, 5)
+            .unwrap()
+            .fixed_offset();
+        let tz: Tz = "UTC".parse().unwrap();
+        let loaded = LoadedIssue {
+            model: issues::Model {
+                created_at: created,
+                updated_at: created,
+                id: Uuid::nil(),
+                name: "Work".to_owned(),
+                description_json: serde_json::json!({}),
+                priority: "high".to_owned(),
+                start_date: NaiveDate::from_ymd_opt(2026, 1, 3),
+                target_date: NaiveDate::from_ymd_opt(2026, 1, 4),
+                sequence_id: 7,
+                created_by_id: Some(Uuid::from_u128(1)),
+                parent_id: Some(Uuid::from_u128(2)),
+                project_id: Uuid::from_u128(3),
+                state_id: Some(Uuid::from_u128(4)),
+                updated_by_id: Some(Uuid::from_u128(5)),
+                workspace_id: Uuid::from_u128(6),
+                description_html: "<p>Work</p>".to_owned(),
+                description_stripped: Some("Work".to_owned()),
+                completed_at: None,
+                sort_order: 65535.0,
+                point: Some(3),
+                archived_at: Some(NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()),
+                is_draft: false,
+                external_id: Some("ext".to_owned()),
+                external_source: Some("github".to_owned()),
+                description_binary: Some(vec![1, 2]),
+                estimate_point_id: Some(Uuid::from_u128(7)),
+                type_id: Some(Uuid::from_u128(8)),
+                deleted_at: None,
+                git_work_branch: "branch".to_owned(),
+                assigned_pod_id: Some(Uuid::from_u128(9)),
+                assigned_runner_id: Some(Uuid::from_u128(10)),
+                workpad: "pad".to_owned(),
+                created_via: Some("web".to_owned()),
+                agent_executor: Some("codex".to_owned()),
+                complexity_score: 2,
+                work_type: Some("feature".to_owned()),
+            },
+            refs: IssueRefs {
+                project_identifier: "SEED".to_owned(),
+                workspace_slug: "acme".to_owned(),
+                state_name: Some("Backlog".to_owned()),
+                state_group: Some("backlog".to_owned()),
+            },
+            annotations: None,
+        };
+        let decoded = DecodedIssue::from_loaded(&loaded, &tz);
+        assert_eq!(decoded.id, Uuid::nil().to_string());
+        assert_eq!(decoded.created_at, "2026-01-02T03:04:05Z");
+        assert_eq!(decoded.created_at_dt, created.with_timezone(&Utc));
+        assert_eq!(decoded.updated_at, "2026-01-02T03:04:05Z");
+        assert_eq!(decoded.point, Some(3));
+        assert_eq!(decoded.name, "Work");
+        assert_eq!(decoded.description_html, "<p>Work</p>");
+        assert_eq!(decoded.description_binary, Some(vec![1, 2]));
+        assert_eq!(decoded.priority, "high");
+        assert_eq!(decoded.complexity_score, 2);
+        assert_eq!(decoded.start_date.as_deref(), Some("2026-01-03"));
+        assert_eq!(decoded.target_date.as_deref(), Some("2026-01-04"));
+        assert_eq!(decoded.sequence_id, 7);
+        assert_eq!(decoded.sort_order, 65535.0);
+        assert_eq!(decoded.archived_at.as_deref(), Some("2026-01-05"));
+        assert!(!decoded.is_draft);
+        assert_eq!(decoded.external_source.as_deref(), Some("github"));
+        assert_eq!(decoded.external_id.as_deref(), Some("ext"));
+        assert_eq!(decoded.git_work_branch, "branch");
+        assert_eq!(decoded.created_via.as_deref(), Some("web"));
+        assert_eq!(decoded.agent_executor.as_deref(), Some("codex"));
+        assert_eq!(decoded.work_type.as_deref(), Some("feature"));
+        assert_eq!(decoded.created_by, Some(Uuid::from_u128(1).to_string()));
+        assert_eq!(decoded.updated_by, Some(Uuid::from_u128(5).to_string()));
+        assert_eq!(decoded.project, Uuid::from_u128(3).to_string());
+        assert_eq!(decoded.workspace, Uuid::from_u128(6).to_string());
+        assert_eq!(decoded.parent, Some(Uuid::from_u128(2).to_string()));
+        assert_eq!(decoded.state, Some(Uuid::from_u128(4).to_string()));
+        assert_eq!(decoded.estimate_point, Some(Uuid::from_u128(7).to_string()));
+        assert_eq!(decoded.type_id, Some(Uuid::from_u128(8).to_string()));
+        assert_eq!(decoded.assigned_pod, Some(Uuid::from_u128(9).to_string()));
+        assert_eq!(
+            decoded.assigned_runner,
+            Some(Uuid::from_u128(10).to_string())
+        );
+        assert_eq!(decoded.project_identifier, "SEED");
+        assert_eq!(decoded.workspace_slug, "acme");
+        assert_eq!(decoded.state_group.as_deref(), Some("backlog"));
+        assert_eq!(decoded.state_name.as_deref(), Some("Backlog"));
     }
 }
