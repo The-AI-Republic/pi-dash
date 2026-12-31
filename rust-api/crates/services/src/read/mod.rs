@@ -15,8 +15,10 @@
 
 pub mod comment;
 pub mod identity;
+pub mod issue;
 pub mod issues;
 pub mod pr_links;
+pub mod project;
 pub mod projects;
 pub mod relations;
 pub mod render;
@@ -148,6 +150,7 @@ pub use comment::{
 pub use identity::{
     fetch_asset, fetch_profile, fetch_user, is_user_active, AssetRow, ProfileRow, UserShape,
 };
+pub use issue::{load_issue, IssueAnnotations, IssueRefs, IssueScope, LoadedIssue};
 pub use issues::{
     comment_url, fetch_blocker_summary, fetch_workpad, fetch_workpad_by_id, resolve_workpad_state,
     workpad_stripped, WorkpadDbRow,
@@ -156,6 +159,7 @@ pub use pr_links::{
     fetch_pr_detail_row, fetch_pr_link_by_id, fetch_pr_link_list, PrLinkDbRow, PR_DETAIL_SQL,
     PR_LINK_BY_ID_SQL, PR_LINK_LIST_SQL, PR_LIST_SQL,
 };
+pub use project::{resolve_project, LoadedProject};
 pub use projects::{fetch_project_rows, fetch_state_columns};
 pub use relations::fetch_live_relation_ids;
 pub use render::{render_state, state_row_from, StateRow, StateRowTuple};
