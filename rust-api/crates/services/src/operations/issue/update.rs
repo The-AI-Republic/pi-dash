@@ -1334,11 +1334,12 @@ impl<C: ConnectionTrait + Sync> Probes for DbProbes<'_, C> {
 mod tests {
     use std::future::Future;
     use std::pin::Pin;
+    use std::str::FromStr;
     use std::sync::Arc;
 
     use pidash_db::config::Settings;
     use serde_json::{Map, Value};
-    use sqlx::postgres::PgPoolOptions;
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
     use sqlx::PgPool;
 
     use super::*;
@@ -1414,6 +1415,15 @@ mod tests {
     }
 
     async fn scratch_pool(max_connections: u32) -> Option<PgPool> {
+        scratch_pool_named(max_connections, None).await
+    }
+
+    /// A scratch pool whose sessions carry `application_name` when given, so a
+    /// test can observe its own lock waiters in `pg_stat_activity`.
+    async fn scratch_pool_named(
+        max_connections: u32,
+        application_name: Option<&str>,
+    ) -> Option<PgPool> {
         let url = match std::env::var("DATABASE_URL") {
             Ok(url) => url,
             Err(_) => {
@@ -1421,13 +1431,43 @@ mod tests {
                 return None;
             }
         };
+        let options = match application_name {
+            Some(name) => PgConnectOptions::from_str(&url)
+                .expect("parse scratch DATABASE_URL")
+                .application_name(name),
+            None => PgConnectOptions::from_str(&url).expect("parse scratch DATABASE_URL"),
+        };
         Some(
             PgPoolOptions::new()
                 .max_connections(max_connections)
-                .connect(&url)
+                .connect_with(options)
                 .await
                 .expect("connect to scratch DATABASE_URL"),
         )
+    }
+
+    async fn lock_waiters(pool: &PgPool, application_name: &str) -> i64 {
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = $1 \
+             AND wait_event_type = 'Lock'",
+        )
+        .bind(application_name)
+        .fetch_one(pool)
+        .await
+        .expect("count lock waiters")
+    }
+
+    async fn wait_for_lock_waiters(pool: &PgPool, application_name: &str, expected: i64) {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if lock_waiters(pool, application_name).await >= expected {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("expected {expected} lock waiter(s) for {application_name}"));
     }
 
     fn test_deps(pool: PgPool) -> Deps {
@@ -1726,9 +1766,10 @@ mod tests {
         assert_eq!(row.project_id, other_project);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn two_interleaved_runner_assignments_keep_the_later_one() {
-        let Some(pool) = scratch_pool(5).await else {
+        let application_name = format!("interleaved_{}", Uuid::new_v4().simple());
+        let Some(pool) = scratch_pool_named(5, Some(&application_name)).await else {
             return;
         };
         let (world, deps, actor) = seed_member_world(&pool).await;
@@ -1761,12 +1802,37 @@ mod tests {
             assigned_runner: Patch::Set(Some(runner_b)),
             ..Default::default()
         };
-        apply(&deps, g1, c1, UpdateOptions::default())
+
+        // Hold the issue row lock so both applies are in flight at the same
+        // time: the first grants' apply queues on the lock, then the second's
+        // apply queues behind it. Releasing the gate lets them run in that
+        // interleaved order, and the later assignment must win.
+        let mut gate = pool.begin().await.expect("begin gate");
+        sqlx::query("SELECT id FROM issues WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(world.issue_id)
+            .fetch_one(&mut *gate)
             .await
-            .expect("first assignment");
-        apply(&deps, g2, c2, UpdateOptions::default())
+            .expect("hold issue row lock");
+
+        let first = tokio::spawn({
+            let deps = deps.clone();
+            async move { apply(&deps, g1, c1, UpdateOptions::default()).await }
+        });
+        wait_for_lock_waiters(&pool, &application_name, 1).await;
+        let second = tokio::spawn({
+            let deps = deps.clone();
+            async move { apply(&deps, g2, c2, UpdateOptions::default()).await }
+        });
+        wait_for_lock_waiters(&pool, &application_name, 2).await;
+
+        gate.rollback().await.expect("release issue row lock");
+
+        first.await.expect("first task").expect("first assignment");
+        second
             .await
+            .expect("second task")
             .expect("second assignment");
+
         let row = fetch_issue(&deps, world.issue_id).await;
         assert_eq!(row.assigned_runner_id, Some(runner_b));
         assert_eq!(row.assigned_pod_id, Some(pod_id));
