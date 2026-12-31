@@ -28,7 +28,7 @@ Never move an issue to Done or Cancelled; a person does that. Use Blocked only w
 
 End the run with one command, as your last action:
 
-    {{ cli }} run finish --to "<state>" --result <result> --comment-file .pidash/comment.md
+    {{ cli }} run finish --to "<state>" --result <result> --comment-file {{ work_dir }}/comment.md
 
 - `done` — this stage's work is finished and you moved the issue.
 - `progressed` — you did work and more remains in this stage. A later run continues.
