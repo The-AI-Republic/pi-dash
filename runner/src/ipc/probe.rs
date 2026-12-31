@@ -67,9 +67,10 @@ mod tests {
     #[test]
     fn unreachable_detail_names_socket_and_error() {
         let err = anyhow::anyhow!("No such file or directory (os error 2)")
-            .context("connecting to runner IPC at \"/run/user/1000/pidash/pidash.sock\"");
-        let detail = unreachable_detail(Path::new("/run/user/1000/pidash/pidash.sock"), &err, None);
-        assert!(detail.contains("IPC socket: /run/user/1000/pidash/pidash.sock"));
+            .context("connecting to runner IPC at \"/run/user/1000/pidash/opendash.sock\"");
+        let detail =
+            unreachable_detail(Path::new("/run/user/1000/pidash/opendash.sock"), &err, None);
+        assert!(detail.contains("IPC socket: /run/user/1000/pidash/opendash.sock"));
         // `{:#}` keeps the root cause, which is what tells "no socket" apart
         // from "permission denied" or "connection refused".
         assert!(detail.contains("No such file or directory"));
@@ -79,11 +80,12 @@ mod tests {
     #[test]
     fn unreachable_detail_points_at_a_legacy_daemon() {
         let err = anyhow::anyhow!("connection refused");
-        let legacy = Path::new("/home/u/.local/share/pidash/runtime/pidash.sock");
+        let legacy = Path::new("/home/u/.local/share/pidash/runtime")
+            .join(pidash_ipc::LEGACY_IPC_SOCKET_NAME);
         let detail = unreachable_detail(
-            Path::new("/run/user/1000/pidash/pidash.sock"),
+            Path::new("/run/user/1000/pidash/opendash.sock"),
             &err,
-            Some(legacy),
+            Some(&legacy),
         );
         assert!(detail.contains(&legacy.display().to_string()));
         assert!(detail.contains("opendash restart"));
@@ -92,7 +94,7 @@ mod tests {
     #[tokio::test]
     async fn status_at_a_missing_socket_reports_the_path() {
         let tmp = tempfile::tempdir().unwrap();
-        let socket = tmp.path().join("pidash.sock");
+        let socket = pidash_ipc::socket_path(tmp.path());
         let err = status_at(&socket).await.unwrap_err();
         assert!(format!("{err:#}").contains(&socket.display().to_string()));
     }
