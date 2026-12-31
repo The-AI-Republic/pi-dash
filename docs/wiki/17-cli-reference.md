@@ -8,13 +8,13 @@ For the _guided_ setup walkthrough use [02 — Cloud Quickstart](./02-cloud-quic
 
 Available on every command:
 
-| Flag                  | Env                   | Default        | Purpose                                              |
-| --------------------- | --------------------- | -------------- | ---------------------------------------------------- |
-| `--config-dir <PATH>` | `OPENDASH_CONFIG_DIR` | XDG config dir | Override config location                             |
-| `--data-dir <PATH>`   | `OPENDASH_DATA_DIR`   | XDG data dir   | Override data location                               |
-| `--log <LEVEL>`       | `OPENDASH_LOG`        | `info`         | Log level: `trace`, `debug`, `info`, `warn`, `error` |
-| `--help`              | —                     | —              | Show help for any command                            |
-| `--version`           | —                     | —              | Print version                                        |
+| Flag                  | Env                 | Default        | Purpose                                              |
+| --------------------- | ------------------- | -------------- | ---------------------------------------------------- |
+| `--config-dir <PATH>` | `PIDASH_CONFIG_DIR` | XDG config dir | Override config location                             |
+| `--data-dir <PATH>`   | `PIDASH_DATA_DIR`   | XDG data dir   | Override data location                               |
+| `--log <LEVEL>`       | `PIDASH_LOG`        | `info`         | Log level: `trace`, `debug`, `info`, `warn`, `error` |
+| `--help`              | —                   | —              | Show help for any command                            |
+| `--version`           | —                   | —              | Print version                                        |
 
 ## `pidash` (no subcommand)
 
@@ -263,7 +263,7 @@ directory belongs to and what else exists in the workspace:
   lookup table for "what else exists in this workspace" and the fallback when
   there is no working-dir file. Written on `auth login`, at `runner add`, and
   when the daemon resolves a workspace, and refreshable with
-  `pidash context refresh`. Its location follows `OPENDASH_CONFIG_DIR` when set,
+  `pidash context refresh`. Its location follows `PIDASH_CONFIG_DIR` when set,
   otherwise `~/.pidash`.
 
 Both files carry a `generated_at` RFC 3339 UTC stamp, and each project carries a
@@ -321,7 +321,7 @@ pidash issue create --title <TITLE> [--project <P>]
 | Flag                        | Purpose                                                                                                                         |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `--title <T>`               | **Required.**                                                                                                                   |
-| `--project <P>`             | Project identifier or UUID. If omitted: `OPENDASH_PROJECT_ID` env → local `default_project` → workspace default.                |
+| `--project <P>`             | Project identifier or UUID. If omitted: `PIDASH_PROJECT_ID` env → local `default_project` → workspace default.                  |
 | `--description <D>`         | Description as markdown.                                                                                                        |
 | `--description-file <PATH>` | Read the markdown description from a file; `-` reads stdin. Conflicts with `--description`. Empty input is an error (exit `2`). |
 | `--priority <P>`            | `none` \| `low` \| `medium` \| `high` \| `urgent`.                                                                              |
@@ -608,7 +608,7 @@ pidash page unarchive 550e8400-e29b-41d4-a716-446655440000 --project ENG
 
 ### `pidash state list [PROJECT_OR_ISSUE] [--project <PROJ-or-UUID>]`
 
-List workflow states for a project. Without an argument, uses the current issue context from `OPENDASH_ISSUE_IDENTIFIER`, then `OPENDASH_PROJECT`. A positional argument shaped like `<PROJ>-<number>` is read as a work-item identifier; anything else is a project slug or UUID, so a project whose identifier itself looks like `<PROJ>-<number>` needs `--project`. `--project` takes the same forms as `issue list --project` and wins over the positional argument. An unknown project slug exits 4 with `project '<name>' not found`. A project UUID (hyphenated or compact) you cannot see exits 3 with `project '<uuid>' not found or not accessible`, because the server hides secret projects from non-members and so a missing project and a hidden one look the same; a visible project you cannot access keeps the server's permission error (exit 3). A supplied but blank target exits 2 rather than falling back to the run context.
+List workflow states for a project. Without an argument, uses the current issue context from `PIDASH_ISSUE_IDENTIFIER`, then `PIDASH_PROJECT`. A positional argument shaped like `<PROJ>-<number>` is read as a work-item identifier; anything else is a project slug or UUID, so a project whose identifier itself looks like `<PROJ>-<number>` needs `--project`. `--project` takes the same forms as `issue list --project` and wins over the positional argument. An unknown project slug exits 4 with `project '<name>' not found`. A project UUID (hyphenated or compact) you cannot see exits 3 with `project '<uuid>' not found or not accessible`, because the server hides secret projects from non-members and so a missing project and a hidden one look the same; a visible project you cannot access keeps the server's permission error (exit 3). A supplied but blank target exits 2 rather than falling back to the run context.
 
 ```
 pidash state list             # uses current issue context
@@ -649,13 +649,13 @@ Other commands return `0` on success and surface anyhow errors on failure (non-z
 
 ## Common environment variables
 
-| Variable                    | Used by        | Purpose                                  |
-| --------------------------- | -------------- | ---------------------------------------- |
-| `OPENDASH_CONFIG_DIR`       | All            | Override config dir                      |
-| `OPENDASH_DATA_DIR`         | All            | Override data dir                        |
-| `OPENDASH_LOG`              | All            | Log level                                |
-| `OPENDASH_PROJECT_ID`       | `issue create` | Default project when `--project` omitted |
-| `OPENDASH_ISSUE_IDENTIFIER` | `state list`   | Default issue context                    |
+| Variable                  | Used by        | Purpose                                  |
+| ------------------------- | -------------- | ---------------------------------------- |
+| `PIDASH_CONFIG_DIR`       | All            | Override config dir                      |
+| `PIDASH_DATA_DIR`         | All            | Override data dir                        |
+| `PIDASH_LOG`              | All            | Log level                                |
+| `PIDASH_PROJECT_ID`       | `issue create` | Default project when `--project` omitted |
+| `PIDASH_ISSUE_IDENTIFIER` | `state list`   | Default issue context                    |
 
 ## Common file locations
 

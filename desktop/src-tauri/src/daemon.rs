@@ -9,7 +9,7 @@
 //! service, configured under the standard paths. The app finds it at the
 //! default control socket — the same path an override-less `pidash` CLI
 //! resolves (`runner/src/util/paths.rs`) — and never starts, stops or
-//! re-roots it. Nothing here sets `OPENDASH_CONFIG_DIR` / `OPENDASH_DATA_DIR`.
+//! re-roots it. Nothing here sets `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR`.
 //!
 //! **Discovery** ([`daemon_discover`]) sends `Hello` and classifies the answer:
 //!
