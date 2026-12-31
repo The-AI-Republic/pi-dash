@@ -5,6 +5,7 @@
 //! JSON body or a wire field name.
 
 pub mod change;
+pub mod validate;
 
 pub use change::{
     Description, IssueChange, Patch, Priority, RefCheck, RefTarget, SequenceId, WireBody, WireNames,
