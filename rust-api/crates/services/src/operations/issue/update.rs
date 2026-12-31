@@ -47,7 +47,6 @@ use crate::operations::issue::change::{
 use crate::operations::issue::validate::{
     self, Context, Instance, LockedValues, PodInfo, Policy, ProbeFuture, Probes, Validated,
 };
-use crate::read::project::{resolve_project, LoadedProject};
 use crate::read::{load_issue, load_issue_on, lock_issue_on, IssueScope, LoadedIssue};
 
 /// The issue an update targets: the project reference the route carried,
@@ -102,7 +101,6 @@ impl<'a> IssueRef<'a> {
 /// it. Carries the authorizing actor; `apply` takes no second actor.
 pub struct UpdateGrant {
     authz: ProjectGrant,
-    project: LoadedProject,
     snapshot: LoadedIssue,
     scope: IssueScope,
 }
@@ -290,24 +288,22 @@ pub async fn issue_render_data(
 }
 
 /// Authorize an issue update and load the snapshot to render it.
+///
+/// Authorization runs against the project reference the route carried, as
+/// the old handlers did: an identifier lookup miss is `NotFound(Project)`,
+/// while a UUID pass-through goes through the membership decision first, so
+/// an unknown slug or project id refuses with the denial rather than a 404
+/// that would reveal whether the project exists.
 pub async fn open(
     deps: &Deps,
     actor: &Actor,
     target: IssueRef<'_>,
 ) -> Result<UpdateGrant, OpError> {
-    let project = resolve_project(
-        deps.pool(),
-        target.project.workspace_slug(),
-        &target.project.lookup(),
-    )
-    .await
-    .map_err(|_| OpError::Internal)?
-    .ok_or(OpError::NotFound(Entity::Project))?;
     let authz = authorize_project(
         deps,
         actor,
         Action::IssueUpdate,
-        ProjectRef::by_id(&project.workspace_slug, project.model.id),
+        target.project,
         Some(target.issue_id),
     )
     .await?;
@@ -325,7 +321,6 @@ pub async fn open(
     .ok_or(OpError::NotFound(Entity::Issue))?;
     Ok(UpdateGrant {
         authz,
-        project,
         snapshot,
         scope: target.scope,
     })
@@ -350,7 +345,7 @@ pub async fn apply(
     let actor_id = actor.user_id;
     let workspace_slug = grant.authz.workspace_slug().to_owned();
     let workspace_id = grant.authz.workspace_id();
-    let project_id = grant.project.model.id;
+    let project_id = grant.authz.project_id();
     let scope = grant.scope;
     let ctx = options.context.unwrap_or_else(|| match options.policy {
         Policy::WEB => Context::project(project_id),
