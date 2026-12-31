@@ -35,7 +35,7 @@ use crate::domain::issues::{
 };
 use crate::domain::project_settings::{can_run_issue, stage_switches_for_project};
 use crate::domain::WriteTxn;
-use crate::operations::actor::Actor;
+use crate::operations::actor::{Actor, RunContext};
 use crate::operations::authz::{authorize_project, Action, ProjectGrant, ProjectRef};
 use crate::operations::deps::Deps;
 use crate::operations::error::{
@@ -111,6 +111,12 @@ impl UpdateGrant {
     /// The issue snapshot `open` loaded, for rendering only.
     pub fn issue(&self) -> &LoadedIssue {
         &self.snapshot
+    }
+
+    /// Return this grant with the actor's resolved run context replaced.
+    pub fn with_actor_run(mut self, run: Option<RunContext>) -> Self {
+        self.authz = self.authz.with_actor_run(run);
+        self
     }
 }
 

@@ -36,7 +36,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use crate::operations::actor::Actor;
+use crate::operations::actor::{Actor, RunContext};
 use crate::operations::deps::Deps;
 use crate::operations::error::{ArchivedInfo, Entity, Field, ForbidReason, OpError};
 use crate::read::identity::is_user_active;
@@ -698,6 +698,14 @@ impl ProjectGrant {
     /// The granted actor's user id.
     pub fn actor_id(&self) -> Uuid {
         self.actor.user_id
+    }
+
+    /// Return this grant with the actor's resolved run context replaced.
+    /// Used when the frontend resolves a request-scoped run id after the
+    /// grant was opened (the grant keeps its actor, so `apply` sees it).
+    pub fn with_actor_run(mut self, run: Option<RunContext>) -> Self {
+        self.actor.run = run;
+        self
     }
 
     /// The action the grant covers.
