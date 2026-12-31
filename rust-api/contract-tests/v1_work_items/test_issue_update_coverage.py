@@ -619,6 +619,87 @@ def test_run_header_errors(api, world, states, seeder):
     assert foreign.json() == {"error": "X-Pi-Dash-Run-Id names a run that is not yours"}
 
 
+def test_run_header_after_gate_archived_timezone_and_lookup(
+    api, world, seeder, guest_client, db
+):
+    """I-05 precedence: auth -> project/route gate -> archived -> timezone
+    -> issue lookup -> run header. A malformed or foreign run header on an
+    unauthorized, archived or missing issue keeps that refusal, and a bad
+    stored timezone beats both the missing-issue 404 and the run-header 400."""
+    ws = world["workspace"]["id"]
+    project_id = world["project"]["id"]
+    owner_id = world["owner"]["id"]
+    malformed = {"X-Pi-Dash-Run-Id": "not-a-uuid"}
+    missing_url = issue_url(world, str(uuid.uuid4()))
+
+    # Missing issue: issue lookup precedes run-header parsing -> 404.
+    missing = api.patch(missing_url, headers=malformed, json={"name": "x"})
+    assert missing.status_code == 404, missing.text
+    assert missing.json() == RESOURCE_NOT_FOUND
+
+    # Foreign run header on a missing issue is also an issue-lookup 404.
+    pod = seeder.create_pod(ws, project_id, name=f"prec-{seeder.tag[:6]}")
+    stranger = seeder.create_user()
+    foreign_run = seeder.create_agent_run(
+        ws, stranger["id"], pod["id"], world["issue"]["id"], status="running"
+    )
+    foreign = api.patch(
+        missing_url,
+        headers={"X-Pi-Dash-Run-Id": foreign_run["id"]},
+        json={"name": "x"},
+    )
+    assert foreign.status_code == 404, foreign.text
+    assert foreign.json() == RESOURCE_NOT_FOUND
+
+    # Unauthorized caller (guest, not the creator): route gate 403 first.
+    refused = guest_client.patch(
+        issue_url(world, world["issue"]["id"]), headers=malformed, json={"name": "x"}
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == CLASS_DENIAL
+
+    # Archived project: archived check precedes the run header.
+    db.execute(
+        "UPDATE projects SET archived_at = %s WHERE id = %s",
+        ("2026-11-13T18:57:37Z", project_id),
+    )
+    try:
+        archived = api.patch(
+            issue_url(world, world["issue"]["id"]), headers=malformed, json={"name": "x"}
+        )
+        assert archived.status_code == expect(
+            "DIFF-45", django=200, rust=409
+        ), archived.text
+        if is_rust():
+            assert archived.json()["code"] == "project_archived"
+    finally:
+        db.execute("UPDATE projects SET archived_at = NULL WHERE id = %s", (project_id,))
+
+    # Bad stored timezone: timezone check precedes issue lookup and run header.
+    previous_tz = fetchone(
+        get_database_url(),
+        "SELECT user_timezone FROM users WHERE id = %s",
+        (owner_id,),
+    )["user_timezone"]
+    db.execute(
+        "UPDATE users SET user_timezone = %s WHERE id = %s", ("No/Such", owner_id)
+    )
+    try:
+        tz_missing = api.patch(missing_url, headers=malformed, json={"name": "x"})
+        assert tz_missing.status_code == 400, tz_missing.text
+        assert tz_missing.json() == {"error": "The required key does not exist."}
+        tz_existing = api.patch(
+            issue_url(world, world["issue"]["id"]), headers=malformed, json={"name": "x"}
+        )
+        assert tz_existing.status_code == 400, tz_existing.text
+        assert tz_existing.json() == {"error": "The required key does not exist."}
+    finally:
+        db.execute(
+            "UPDATE users SET user_timezone = %s WHERE id = %s",
+            (previous_tz, owner_id),
+        )
+
+
 # --- DR-11: missing issue vs unreadable body --------------------------------
 
 
