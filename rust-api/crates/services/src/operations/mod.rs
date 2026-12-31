@@ -5,6 +5,7 @@
 //! existing `operations::*` paths and every SDK path unchanged.
 
 pub mod actor;
+pub mod authz;
 pub mod deps;
 pub mod error;
 pub mod legacy;
