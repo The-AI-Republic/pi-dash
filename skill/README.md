@@ -17,8 +17,9 @@ pidash auth login
 pidash workspace me
 ```
 
-The skill uses `.pidash/context.md` in the current workspace to decide which Pi
-Dash project to use. Initialize it when needed:
+The skill uses `.opendash/context.md` (or `.pidash/context.md` on older
+runners) in the current workspace to decide which Open Dash project to use.
+Initialize it when needed:
 
 ```bash
 pidash context init --project <project-id-or-identifier>
@@ -123,9 +124,9 @@ pidash project list
 ```
 
 Then ask the agent to create or inspect an Open Dash issue. If
-`.pidash/context.md` is missing, the agent should list projects, propose the
-best match, ask for confirmation, and initialize workspace context after you
-confirm.
+`.opendash/context.md` (and `.pidash/context.md`) is missing, the agent should
+list projects, propose the best match, ask for confirmation, and initialize
+workspace context after you confirm.
 
 ## Layout
 

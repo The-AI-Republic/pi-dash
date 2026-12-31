@@ -92,6 +92,7 @@ pub fn render_chat_guidance_for(body: &str, rendered_at: &str) -> Result<String,
     env.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
     let ctx = serde_json::json!({
         "cli": CHAT_CLI,
+        "work_dir": crate::util::work_folder::WORK_FOLDER_NAME,
         "run": {
             "kind": "chat",
             "rendered_at": rendered_at,
@@ -202,9 +203,12 @@ mod tests {
         ] {
             assert!(!body.contains(dropped), "chat drops {dropped:?}");
         }
-        // Chat names the CLI `pidash` (see [`CHAT_CLI`]).
+        // Chat names the CLI `pidash` (see [`CHAT_CLI`]) and uses `.opendash/`
+        // on this runner.
         assert!(!body.contains("{{ cli }}"));
-        assert!(!body.contains("opendash"));
+        assert!(!body.contains("{{ work_dir }}"));
+        assert!(!body.contains("`opendash"));
+        assert!(body.contains("`.opendash/`"));
         assert!(
             body.len() <= 6_000,
             "chat guidance stays lean ({} bytes)",

@@ -854,10 +854,12 @@ The-AI-Republic/pi-dash
 "refs/heads/main"
 ```
 
-### C5. Config/data dirs and machine context
+### C5. Config/data dirs
 
 Owner: OSS (`runner`, `desktop`). Reason: moving them loses config and
-credentials. Frozen as the exact constants and the machine-dir join.
+credentials. Frozen as the exact `ProjectDirs` constants. The home-folder
+machine context moved to `~/.opendash/context.md` (with copy-on-first-use
+from `~/.pidash/`) under C12 (OPENDASH-518).
 
 ```frozen
 const QUALIFIER: &str = "so";
@@ -873,10 +875,6 @@ const APP: &str = "pidash";
 
 ```frozen
 ProjectDirs::from(QUALIFIER, ORG, APP)
-```
-
-```frozen
-home_dir().join(".pidash")
 ```
 
 ### C6. Keyring service
@@ -908,15 +906,26 @@ The Windows task name is frozen with its quoting for precision.
 
 ### C8. IPC socket and pipe
 
-Owner: OSS (`pidash-ipc`). Reason: desktop talks to bundled runners across
-versions over this socket/pipe.
+Owner: OSS (`pidash-ipc`). Legacy spelling, allowed only in its seam
+(`pidash-ipc/src/lib.rs`, design §5 P6, OPENDASH-499). The runner listens on
+`<runtime_dir>/opendash.sock` (and `\\.\pipe\opendash-<id>` on Windows, with
+the same owner-only DACL from PIDESKAPP-152) and also dual-listens on the
+legacy `pidash.sock` / `\\.\pipe\pidash-<id>` so older desktop and CLI builds
+keep connecting. `pidash_ipc::Client::connect` tries the Open Dash socket or
+pipe first and falls back to the legacy spelling when the primary endpoint is
+absent, so new desktop and CLI builds talk to both older (e.g. 0.1.39) and new
+runners.
+
+The old spelling is pinned to its seam constants below until P6 step 3
+(`OPENDASH-503`) removes it once runner telemetry (`runner.runner_version`)
+shows no runners left that listen only on the old name:
 
 ```frozen
-pidash.sock
+pub const LEGACY_IPC_SOCKET_NAME: &str = "pidash.sock";
 ```
 
 ```frozen
-\\.\pipe\pidash-
+pub const LEGACY_WINDOWS_PIPE_PREFIX: &str = r"\\.\pipe\pidash-";
 ```
 
 ### C9. MSI identity
@@ -1082,14 +1091,26 @@ deprecation notice).
 
 ### C12. Agent working-tree files
 
-Owner: OSS. Reason: agents' working trees.
+Owner: OSS (`runner`, `rust-api`). Legacy spelling, allowed only in its
+fallback seams (design §5 P6 step 2, OPENDASH-518). Runners from 0.1.44
+write `.opendash/` (and `~/.opendash/context.md`), safely copying `.pidash/`
+into `.opendash/` on first use while leaving `.pidash/` unchanged. Server
+prompts teach `{{ work_dir }}` = `.opendash` for runners `>= 0.1.44` and
+keep `.pidash` for older or unknown runners; `workpad update` still picks
+up edits written to `.pidash/workpad.md` on a prompt mismatch, `run-end-hook`
+still honours `.pidash/run-end-hook` (executing at most once and discarding
+stale hooks from both folders at run start), and `.git/info/exclude` keeps
+both `.opendash/` and `.pidash/`.
+
+The old `.pidash` spelling is pinned to its fallback-seam constants below
+until P6 step 3 removes it:
 
 ```frozen
-.pidash/workpad.md
+pub const LEGACY_WORK_FOLDER_NAME: &str = ".pidash";
 ```
 
 ```frozen
-.pidash/context.md
+pub const LEGACY_WORK_DIR: &str = ".pidash";
 ```
 
 ### C13. Codex provider name
