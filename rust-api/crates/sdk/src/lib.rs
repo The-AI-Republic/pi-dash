@@ -489,6 +489,7 @@ pub mod hooks {
 pub mod operations {
     pub use pidash_services::operations::actor;
     pub use pidash_services::operations::comments;
+    pub use pidash_services::operations::error;
     pub use pidash_services::operations::issues;
     pub use pidash_services::operations::pull_requests;
     pub use pidash_services::operations::relations;
