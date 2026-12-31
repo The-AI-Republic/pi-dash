@@ -19,6 +19,7 @@ export interface ProjectCreateInput {
   name: string;
   identifier: string;
   description?: string;
+  project_context?: string;
   repo_url?: string;
   base_branch?: string;
   /**
@@ -63,6 +64,7 @@ export interface ProjectUpdateInput {
   name?: string;
   identifier?: string;
   description?: string;
+  project_context?: string;
   network?: number;
   project_lead?: string | null;
   /** Default assignee for new work items; null clears the slot (PSET-026). */

@@ -129,8 +129,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1456,
-          "body_sha256": "c6394b6578dbdcb3ae0c01e8b6beefce1b8c37b5aaa68d087ef789b3a0e7af52"
+          "body_len": 1448,
+          "body_sha256": "0c8cc2752b6006e17c4f585210ee6c0bd2c0b8d4b17f6fccfb22fa3199647fa5"
         },
         {
           "key": "lifecycle",
@@ -184,8 +184,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 874,
-          "body_sha256": "3367ea1fe215b184edf781373b56cb96e918e0824628270e67feb6f34b26c7a8"
+          "body_len": 883,
+          "body_sha256": "d39d12da8e643605069e1a8137936d4b1a0c5526f8adcde424313b698a20446f"
         },
         {
           "key": "run-framing",
@@ -218,7 +218,7 @@
           "allows_workspace_override": false,
           "allows_personal_override": false,
           "body_len": 1513,
-          "body_sha256": "79af71ff6b29f0c18df6ffd4ad6ab5d338e026504736e8ca1a12b67ade9f56b9"
+          "body_sha256": "2e50ac50474d19055e744963c8071afe5666215e55fe60ea8125877f6c60832b"
         },
         {
           "key": "scheduler-task",
@@ -305,8 +305,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 868,
-          "body_sha256": "61999c22657bbf941c9c7d95ae696a9e81a9bb9d54377038c29c0813e95376d2"
+          "body_len": 877,
+          "body_sha256": "bb37c5df003ab11a64d88b484fe7631a39acbb43badb317d209b94bfa8673861"
         },
         {
           "key": "this-run",

@@ -6294,6 +6294,10 @@
           "type": "string",
           "title": "Project Description"
         },
+        "project_context": {
+          "type": "string",
+          "title": "Project Context"
+        },
         "project_lead": {
           "type": "string",
           "format": "uuid",
@@ -7044,6 +7048,10 @@
           "type": "string",
           "title": "Project Description"
         },
+        "project_context": {
+          "type": "string",
+          "title": "Project Context"
+        },
         "description_text": {
           "nullable": true,
           "title": "Project Description RT"
@@ -7684,6 +7692,10 @@
         "description": {
           "type": "string",
           "title": "Project Description"
+        },
+        "project_context": {
+          "type": "string",
+          "title": "Project Context"
         },
         "project_lead": {
           "type": "string",

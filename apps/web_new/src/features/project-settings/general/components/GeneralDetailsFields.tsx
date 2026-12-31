@@ -15,6 +15,8 @@ import {
   DESCRIPTION_PLACEHOLDER,
   GENERAL_IDENTIFIER_MAX_LENGTH,
   GENERAL_NAME_MAX_LENGTH,
+  PROJECT_CONTEXT_HINT,
+  PROJECT_CONTEXT_PLACEHOLDER,
   VISIBILITY_OPTIONS,
   type GeneralFieldErrors,
   type GeneralFormValues,
@@ -135,6 +137,21 @@ export function GeneralDetailsFields({
           disabled={disabled}
           rows={5}
           onChange={(event) => onChange({ description: event.target.value })}
+        />
+      </div>
+      <div className="md:col-span-2">
+        <Textarea
+          id="project_context"
+          name="project_context"
+          label="Project context"
+          placeholder={PROJECT_CONTEXT_PLACEHOLDER}
+          hint={PROJECT_CONTEXT_HINT}
+          value={values.projectContext}
+          disabled={disabled}
+          rows={10}
+          autoGrow
+          className="min-h-52 max-h-[640px]"
+          onChange={(event) => onChange({ projectContext: event.target.value })}
         />
       </div>
     </div>

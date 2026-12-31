@@ -62,6 +62,8 @@ export interface IProject extends IPartialProject {
   default_assignee?: IUser | string | null;
   default_state?: string | null;
   description?: string;
+  /** Agent-facing instructions (PDASHOSS01-294); description is human-only. */
+  project_context?: string;
   estimate?: string | null;
   anchor?: string | null;
   is_favorite?: boolean;

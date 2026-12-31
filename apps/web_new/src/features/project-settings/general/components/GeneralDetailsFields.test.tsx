@@ -56,8 +56,11 @@ describe("GeneralDetailsFields", () => {
     setup();
     expect(screen.getByRole("textbox", { name: "Description" })).toHaveAttribute(
       "placeholder",
-      "Project Context (Will be shown to AI agents)"
+      "Enter project description"
     );
+    const context = screen.getByRole("textbox", { name: "Project context" });
+    expect(context).toHaveAttribute("placeholder", "Enter instructions and background for AI agents");
+    expect(screen.getByText("Shown to AI agents on every run in this project.")).toBeInTheDocument();
     expect(screen.getByText("Up to 10 letters and numbers")).toBeInTheDocument();
   });
 
@@ -70,8 +73,10 @@ describe("GeneralDetailsFields", () => {
     const { onChange } = setup();
     fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "Renamed" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Notes" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Project context" }), { target: { value: "Run tests." } });
     expect(onChange).toHaveBeenCalledWith({ name: "Renamed" });
     expect(onChange).toHaveBeenCalledWith({ description: "Notes" });
+    expect(onChange).toHaveBeenCalledWith({ projectContext: "Run tests." });
     // Repository branches live per row in the repositories list now.
     expect(screen.queryByRole("textbox", { name: "Base branch" })).not.toBeInTheDocument();
   });
@@ -102,6 +107,7 @@ describe("GeneralDetailsFields", () => {
     expect(screen.getByRole("textbox", { name: "Project name" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Short code" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Project context" })).toBeDisabled();
     expect(screen.getByTestId("general-visibility-trigger")).toBeDisabled();
     expect(screen.getByTestId("general-timezone-trigger")).toBeDisabled();
   });

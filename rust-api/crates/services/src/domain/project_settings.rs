@@ -91,6 +91,10 @@ pub const KNOWN_KEYS: &[SettingsKey] = &[
         role: SettingsRole::ProjectAdmin,
     },
     SettingsKey {
+        name: "project_context",
+        role: SettingsRole::ProjectAdmin,
+    },
+    SettingsKey {
         name: "agent_stages",
         role: SettingsRole::ProjectAdmin,
     },
@@ -238,6 +242,13 @@ pub struct ProjectSettings {
     /// `creator_and_assignees`, so `{}` (every existing project) is
     /// the strict default mode.
     pub issue_run_policy: IssueRunPolicy,
+    /// Agent-facing project instructions (PDASHOSS01-294). `None` (key
+    /// absent) means unset: prompts and the runner context fall back to
+    /// the project description. `Some("")` is a deliberately cleared
+    /// context and suppresses the description fallback. Omitted from the
+    /// rendered settings while unset so the default bag is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_context: Option<String>,
     /// Which optional stages run an agent (lean agent workflow).
     /// Missing reads as Auto with both stages on.
     pub agent_stages: AgentStages,
@@ -374,6 +385,13 @@ fn check_key_value(key: &str, value: &Value) -> Result<(), SettingsError> {
             _ => Err(SettingsError::InvalidValue {
                 key: key.to_owned(),
                 detail: "must be \"creator_and_assignees\" or \"project_members\"".to_owned(),
+            }),
+        },
+        "project_context" => match value {
+            Value::String(_) => Ok(()),
+            _ => Err(SettingsError::InvalidValue {
+                key: key.to_owned(),
+                detail: "must be a string".to_owned(),
             }),
         },
         "agent_stages" => check_agent_stages(value),
@@ -537,6 +555,22 @@ pub fn parse_row_settings(settings: &Value) -> Result<ParsedSettings, SettingsEr
 /// column (migration default `Value::Object`).
 pub fn empty_bag() -> Value {
     Value::Object(Map::new())
+}
+
+/// The stored `project_context` entry of a settings blob: `Some` when the
+/// key is set (including set to an empty string), `None` while unset so
+/// readers know to fall back to the project description.
+pub fn project_context_of(settings: &Value) -> Option<String> {
+    settings
+        .get("project_context")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+/// The agent-facing project context: the stored `project_context` when
+/// set (including an empty string), else the project description.
+pub fn resolved_project_context(settings: &Value, description: &str) -> String {
+    project_context_of(settings).unwrap_or_else(|| description.to_owned())
 }
 
 /// Machine-readable refusal reason for a human who may not move an
@@ -1101,6 +1135,113 @@ mod tests {
             not_issue_runner_body(),
             r#"{"error":"Only the issue's creator and assignees can do this in this project. Ask the creator to assign you, or ask a project admin to change the project's 'Who can run issues' setting.","reason":"not_issue_runner"}"#
         );
+    }
+
+    #[test]
+    fn project_context_reads_writes_and_falls_back() {
+        // Unset: no key, no rendered settings key, fallback is description.
+        assert_eq!(project_context_of(&empty_bag()), None);
+        assert_eq!(
+            resolved_project_context(&empty_bag(), "Human summary"),
+            "Human summary"
+        );
+        let parsed = parse_stored(&empty_bag()).expect("empty bag parses");
+        assert_eq!(parsed.settings.project_context, None);
+        assert!(!render(&parsed.settings)
+            .as_object()
+            .expect("object")
+            .contains_key("project_context"));
+
+        // Set (including explicitly empty): no description fallback.
+        let stored = obj(&[("project_context", json!("Never push to main."))]);
+        assert_eq!(
+            project_context_of(&stored).as_deref(),
+            Some("Never push to main.")
+        );
+        assert_eq!(
+            resolved_project_context(&stored, "Human summary"),
+            "Never push to main."
+        );
+        let parsed = parse_stored(&stored).expect("stored parses");
+        assert_eq!(
+            parsed.settings.project_context.as_deref(),
+            Some("Never push to main.")
+        );
+        assert_eq!(
+            render(&parsed.settings)["project_context"],
+            json!("Never push to main.")
+        );
+        let empty = obj(&[("project_context", json!(""))]);
+        assert_eq!(project_context_of(&empty).as_deref(), Some(""));
+        assert_eq!(resolved_project_context(&empty, "Human summary"), "");
+
+        // Validation accepts any string and rejects non-strings.
+        for good in [json!("ctx"), json!(""), json!("a\nb")] {
+            let fragment = obj(&[("project_context", good)]);
+            assert_eq!(validate_update(&fragment), Ok(fragment));
+        }
+        for bad in [json!(null), json!(1), json!(true), json!({}), json!([])] {
+            let fragment = obj(&[("project_context", bad.clone())]);
+            assert_eq!(
+                validate_update(&fragment),
+                Err(SettingsError::InvalidValue {
+                    key: "project_context".to_owned(),
+                    detail: "must be a string".to_owned(),
+                }),
+                "{bad}"
+            );
+        }
+        // Same ProjectAdmin permission as issue_run_policy.
+        let fragment = obj(&[("project_context", json!("ctx"))]);
+        let Value::Object(object) = &fragment else {
+            panic!("object");
+        };
+        assert!(check_permissions(object, ROLE_ADMIN, ROLE_GUEST).is_ok());
+        assert!(check_permissions(object, ROLE_GUEST, ROLE_ADMIN).is_ok());
+        assert_eq!(
+            check_permissions(object, ROLE_MEMBER, ROLE_MEMBER),
+            Err(SettingsError::Forbidden {
+                key: "project_context".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn project_template_context_resolves_fallback_and_label() {
+        // Unset: description used, main wording kept.
+        let unset = crate::prompting::context::project_template_context(
+            "p",
+            "SAMPLE",
+            "Project",
+            Some("Human summary"),
+            None,
+        );
+        assert_eq!(unset["description"], json!("Human summary"));
+        assert_eq!(unset["context"], json!("Human summary"));
+        assert_eq!(unset["context_label"], json!("Project description"));
+        assert_eq!(unset["context_phrase"], json!("description"));
+        // Set: context replaces the description in `context`.
+        let set = crate::prompting::context::project_template_context(
+            "p",
+            "SAMPLE",
+            "Project",
+            Some("Human summary"),
+            Some("Never push to main."),
+        );
+        assert_eq!(set["description"], json!("Human summary"));
+        assert_eq!(set["context"], json!("Never push to main."));
+        assert_eq!(set["context_label"], json!("Project context"));
+        assert_eq!(set["context_phrase"], json!("project context"));
+        // Empty string set: never falls back.
+        let empty = crate::prompting::context::project_template_context(
+            "p",
+            "SAMPLE",
+            "Project",
+            Some("Human summary"),
+            Some(""),
+        );
+        assert_eq!(empty["context"], json!(""));
+        assert_eq!(empty["context_label"], json!("Project context"));
     }
 
     #[test]

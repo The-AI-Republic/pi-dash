@@ -68,6 +68,15 @@ pub struct ProjectRow {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Agent-facing project instructions (PDASHOSS01-294). Empty when the
+    /// server does not serve it or the project has none set.
+    #[serde(default)]
+    pub project_context: Option<String>,
+    /// The server's typed settings bag; `project_context` is present here
+    /// only when set (including an empty string), which distinguishes unset
+    /// (fall back to `description`) from explicitly empty.
+    #[serde(default)]
+    pub settings: Option<Value>,
     /// Bound git remote for the project, if any. Lets an agent match a local
     /// checkout to a project. Empty when the project has no repository bound.
     #[serde(default)]
@@ -78,6 +87,27 @@ pub struct ProjectRow {
     pub repos: Vec<ProjectRepo>,
     #[serde(default)]
     pub is_default: bool,
+}
+
+impl ProjectRow {
+    /// The context text the runner writes into `context.md`: the stored
+    /// `project_context` when set (including an empty string), else the
+    /// description fallback for projects that have none.
+    pub fn agent_context(&self) -> String {
+        if let Some(settings) = &self.settings {
+            if let Some(context) = settings
+                .get("project_context")
+                .and_then(serde_json::Value::as_str)
+            {
+                return context.to_owned();
+            }
+            return self.description.clone();
+        }
+        match self.project_context.as_deref() {
+            Some(context) if !context.is_empty() => context.to_owned(),
+            _ => self.description.clone(),
+        }
+    }
 }
 
 pub async fn run(args: ProjectArgs, paths: &crate::util::paths::Paths) -> i32 {

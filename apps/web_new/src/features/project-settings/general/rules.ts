@@ -30,8 +30,12 @@ const BASE_BRANCH_CHARS = /^[A-Za-z0-9._/-]*$/;
 /** Alphanumerics of any script; the server uppercases the stored code. */
 const NON_ALPHANUMERIC = /[^\p{L}\p{N}]/gu;
 
-/** Guidance text the description field shows while empty (target main#503). */
-export const DESCRIPTION_PLACEHOLDER = "Project Context (Will be shown to AI agents)";
+/** Guidance text the human-facing description field shows while empty. */
+export const DESCRIPTION_PLACEHOLDER = "Enter project description";
+
+/** Helper text under the agent-facing Project context field. */
+export const PROJECT_CONTEXT_HINT = "Shown to AI agents on every run in this project.";
+export const PROJECT_CONTEXT_PLACEHOLDER = "Enter instructions and background for AI agents";
 
 /** Field-level messages the form renders inline. */
 export const NAME_REQUIRED_MESSAGE = "A project name is required";
@@ -106,6 +110,7 @@ export interface GeneralFormValues {
   name: string;
   identifier: string;
   description: string;
+  projectContext: string;
   network: number;
   timezone: string;
   repos: RepoRow[];
@@ -131,6 +136,7 @@ export function generalFormFrom(project: ProjectSettingsDetail): GeneralFormValu
     name: project.name,
     identifier: project.identifier,
     description: project.description,
+    projectContext: project.project_context ?? "",
     network: project.network === 2 ? 2 : 0,
     timezone: project.timezone,
     repos: reposRowsFrom(project),
@@ -224,6 +230,7 @@ export function buildGeneralPayload({ values }: BuildPayloadInput): ProjectUpdat
     name: values.name,
     identifier: values.identifier,
     description: values.description,
+    project_context: values.projectContext,
     network: values.network,
     timezone: values.timezone,
     logo_props: values.logoProps,

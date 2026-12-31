@@ -318,12 +318,15 @@ fn project_view_from_row(row: ProjectRow) -> ProjectView {
         row.repo_url.as_deref().unwrap_or(""),
         row.base_branch.as_deref().unwrap_or(""),
     );
+    let project_context =
+        pidash_services::domain::project_settings::project_context_of(&row.settings);
     ProjectView {
         id: row.id,
         workspace_id: row.workspace_id,
         identifier: row.identifier,
         name: row.name,
         description: row.description,
+        project_context,
         repo_url: row.repo_url,
         base_branch: row.base_branch,
         repos,

@@ -44,8 +44,12 @@ export const CREATE_REPO_BRANCH_TOO_LONG_MESSAGE = `Keep the base branch to ${CR
 export const CREATE_REPO_PROVIDER_MESSAGE = "Choose GitHub, GitLab or Other.";
 export const CREATE_REPO_DUPLICATE_MESSAGE = "This repository is already in the list.";
 
-/** Guidance the description field carries on the create form (target main#503). */
-export const CREATE_DESCRIPTION_PLACEHOLDER = "Project Context (Will be shown to AI agents)";
+/** Guidance the human-facing description field carries on the create form. */
+export const CREATE_DESCRIPTION_PLACEHOLDER = "Description";
+
+/** Placeholder and helper text for the agent-facing Project context field. */
+export const CREATE_PROJECT_CONTEXT_PLACEHOLDER = "Enter instructions and background for AI agents";
+export const CREATE_PROJECT_CONTEXT_HINT = "Shown to AI agents on every run in this project.";
 
 /** Reserved identifier shape: one to ten uppercase ASCII letters or digits. */
 export const IDENTIFIER_PATTERN = /^[\p{L}\p{N}]{1,10}$/u;
@@ -313,6 +317,7 @@ export function selectCreateFieldErrors(error: unknown): CreateFieldErrors {
 
 export interface CreatePayloadValues extends CreateFieldValues {
   description: string;
+  projectContext?: string;
   network: number;
   projectLead: string | null;
   icon: string;
@@ -347,6 +352,11 @@ export function buildCreatePayload(values: CreatePayloadValues): ProjectCreateIn
     name: values.name.trim(),
     identifier: values.identifier.toUpperCase(),
     description: values.description,
+    // Omit an empty context so a project created without one stays unset and
+    // keeps the description fallback in prompts (PDASHOSS01-294).
+    ...(values.projectContext === undefined || values.projectContext.trim() === ""
+      ? {}
+      : { project_context: values.projectContext }),
     ...(repos.length === 0 ? {} : { settings: { repos: buildCreateReposPayload(repos) } }),
     network: values.network,
     project_lead: values.projectLead,

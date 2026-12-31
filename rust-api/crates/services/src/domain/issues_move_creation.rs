@@ -695,12 +695,14 @@ fn twin_map_project(row: &QueryResult) -> Result<ProjectView, CreationError> {
     let settings: Value = row.try_get("", "settings").map_err(twin_db)?;
     let repos =
         crate::domain::project_repos::rendered_merged_repos(&settings, &repo_url, &base_branch);
+    let project_context = crate::domain::project_settings::project_context_of(&settings);
     Ok(ProjectView {
         id: get(row, "id")?,
         workspace_id: get(row, "workspace_id")?,
         identifier: get(row, "identifier")?,
         name: get(row, "name")?,
         description: get(row, "description")?,
+        project_context,
         repo_url: Some(repo_url),
         base_branch: Some(base_branch),
         repos,

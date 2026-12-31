@@ -79,6 +79,7 @@ function projectRow(overrides: Record<string, unknown> = {}) {
     workspace: "123e4567-e89b-12d3-a456-426614174000",
     name: "Website relaunch",
     description: "Public site work",
+    project_context: "Never push to main.",
     description_text: null,
     description_html: null,
     network: 2,
@@ -338,6 +339,8 @@ describe("PSET-005 read view", () => {
       "placeholder",
       DESCRIPTION_PLACEHOLDER
     );
+    expect(screen.getByRole("textbox", { name: "Project context" })).toHaveValue("Never push to main.");
+    expect(screen.getByText("Shown to AI agents on every run in this project.")).toBeInTheDocument();
     // Branches live per row now; a project with no repository renders the
     // empty list state.
     expect(screen.queryByRole("textbox", { name: "Base branch" })).not.toBeInTheDocument();

@@ -1481,6 +1481,9 @@ pub struct ProjectView {
     pub identifier: String,
     pub name: String,
     pub description: Option<String>,
+    /// Stored `projects.settings.project_context` (PDASHOSS01-294):
+    /// `None` while unset, so prompts fall back to the description.
+    pub project_context: Option<String>,
     pub repo_url: Option<String>,
     pub base_branch: Option<String>,
     /// The merged repository list (NEWPIDASH-409 `settings.repos`
@@ -2370,6 +2373,7 @@ pub fn render_first_turn(
         project_id: project.id.to_string(),
         project_name: project.name.clone(),
         project_description: project.description.clone(),
+        project_context: project.project_context.clone(),
         issue_work_type: issue.work_type.clone(),
         project_default_work_type: Some(project.default_work_type.clone()),
         repo,
@@ -3754,6 +3758,7 @@ mod tests {
             identifier: "FX6".to_owned(),
             name: "FX6".to_owned(),
             description: None,
+            project_context: None,
             repo_url: Some("https://example.com/fx6.git".to_owned()),
             base_branch: Some("main".to_owned()),
             repos: vec![],

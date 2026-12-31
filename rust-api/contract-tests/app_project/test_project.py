@@ -40,6 +40,11 @@ if is_rust():
     # columns list. Django renders no `repos` key.
     DETAIL_KEYS = DETAIL_KEYS + ["repos"]
 
+# DIFF-85 (PDASHOSS01-294): create/retrieve/update carry the top-level
+# `project_context` on Rust; the `/details/` list payload (and lite)
+# deliberately omits it, like Django.
+RETRIEVE_KEYS = DETAIL_KEYS + (["project_context"] if is_rust() else [])
+
 INVITE_KEYS = [
     "accepted", "created_at", "created_by", "deleted_at", "email", "id",
     "message", "project", "responded_at", "role", "token", "updated_at",
@@ -140,7 +145,7 @@ def test_retrieve_project_shape(world):
     client, _, ws, project = world.full_stack()
     resp = client.get(f"/api/workspaces/{ws['slug']}/projects/{project['id']}/")
     assert resp.status_code == 200
-    assert_keys(resp.json(), DETAIL_KEYS, "retrieve")
+    assert_keys(resp.json(), RETRIEVE_KEYS, "retrieve")
 
 
 def test_retrieve_missing_project_404(world):
@@ -172,7 +177,7 @@ def test_create_project_shape_and_side_effects(world, db):
     resp = client.post(f"/api/workspaces/{ws['slug']}/projects/",
                        json={"name": "Shaped %s" % tag, "identifier": ident})
     assert resp.status_code == 201
-    assert_keys(resp.json(), DETAIL_KEYS, "create")
+    assert_keys(resp.json(), RETRIEVE_KEYS, "create")
     pid = resp.json()["id"]
     with db.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT COUNT(*) AS n FROM states WHERE project_id=%s", (pid,))
@@ -258,7 +263,7 @@ def test_partial_update_project(world):
     resp = client.patch(f"/api/workspaces/{ws['slug']}/projects/{project['id']}/",
                         json={"name": "Renamed Project", "description": "new desc"})
     assert resp.status_code == 200
-    assert_keys(resp.json(), DETAIL_KEYS, "partial_update")
+    assert_keys(resp.json(), RETRIEVE_KEYS, "partial_update")
     assert resp.json()["name"] == "Renamed Project"
 
 
