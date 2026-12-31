@@ -65,6 +65,7 @@ pub mod space;
 pub mod sse_body;
 pub mod startup;
 pub mod state;
+pub mod surface;
 pub mod turn;
 pub mod uuid_path;
 pub mod v1_assets;
