@@ -8,6 +8,7 @@ pub mod actor;
 pub mod authz;
 pub mod deps;
 pub mod error;
+pub mod fields;
 pub mod legacy;
 
 pub use legacy::comments;
