@@ -3215,6 +3215,16 @@ impl RunnerLoop {
                                     new_version,
                                     ..
                                 }) => {
+                                    match crate::service::detect().migrate_legacy_unit().await {
+                                        Ok(true) => tracing::info!(
+                                            "auto-update: migrated service unit env vars to OPENDASH_*",
+                                        ),
+                                        Ok(false) => {}
+                                        Err(e) => tracing::warn!(
+                                            error = %e,
+                                            "auto-update: could not migrate legacy service unit env vars",
+                                        ),
+                                    }
                                     tracing::info!(
                                         %new_version,
                                         "auto-update: swap complete; restart to apply",

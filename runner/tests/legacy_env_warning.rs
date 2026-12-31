@@ -4,8 +4,8 @@
 
 use std::process::Command;
 
-fn clean_command() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pidash"));
+fn clean_command_for(bin: &str) -> Command {
+    let mut cmd = Command::new(bin);
     for (name, _) in std::env::vars_os() {
         let s = name.to_string_lossy();
         if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
@@ -15,39 +15,49 @@ fn clean_command() -> Command {
     cmd
 }
 
+fn clean_command() -> Command {
+    clean_command_for(env!("CARGO_BIN_EXE_pidash"))
+}
+
 #[test]
 fn lone_legacy_run_id_warns_once_and_is_ignored() {
-    let tmp = tempfile::tempdir().unwrap();
-    let out = clean_command()
-        .env("OPENDASH_CONFIG_DIR", tmp.path().join("cfg"))
-        .env("OPENDASH_DATA_DIR", tmp.path().join("data"))
-        .env("PIDASH_RUN_ID", "secret-legacy-run-value")
-        .arg("--help")
-        .output()
-        .expect("spawn pidash");
+    for bin in [env!("CARGO_BIN_EXE_pidash"), env!("CARGO_BIN_EXE_opendash")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = clean_command_for(bin)
+            .env("OPENDASH_CONFIG_DIR", tmp.path().join("cfg"))
+            .env("OPENDASH_DATA_DIR", tmp.path().join("data"))
+            .env("PIDASH_RUN_ID", "secret-legacy-run-value")
+            .arg("--help")
+            .output()
+            .expect("spawn runner binary");
 
-    assert!(out.status.success());
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "bin={bin}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
 
-    // Operator commands appear in full help; if `PIDASH_RUN_ID` had been
-    // honoured, `wants_filtered_help` would have hidden `runner`.
-    assert!(
-        stdout.contains("runner"),
-        "expected full help (legacy PIDASH_RUN_ID ignored), got:\n{stdout}"
-    );
+        // Operator commands appear in full help; if `PIDASH_RUN_ID` had been
+        // honoured, `wants_filtered_help` would have hidden `runner`.
+        assert!(
+            stdout.contains("runner"),
+            "bin={bin}: expected full help (legacy PIDASH_RUN_ID ignored), got:\n{stdout}"
+        );
 
-    let warnings: Vec<&str> = stderr
-        .lines()
-        .filter(|line| line.starts_with("warning:"))
-        .collect();
-    assert_eq!(warnings.len(), 1, "expected exactly one warning line: {stderr:?}");
-    assert!(warnings[0].contains("PIDASH_RUN_ID"), "{stderr:?}");
-    assert!(warnings[0].contains("OPENDASH_RUN_ID"), "{stderr:?}");
-    assert!(
-        !stderr.contains("secret-legacy-run-value"),
-        "warning must never print the variable value: {stderr:?}"
-    );
+        let warnings: Vec<&str> = stderr
+            .lines()
+            .filter(|line| line.starts_with("warning:"))
+            .collect();
+        assert_eq!(
+            warnings.len(),
+            1,
+            "bin={bin}: expected exactly one warning line: {stderr:?}"
+        );
+        assert!(warnings[0].contains("PIDASH_RUN_ID"), "{stderr:?}");
+        assert!(warnings[0].contains("OPENDASH_RUN_ID"), "{stderr:?}");
+        assert!(
+            !stderr.contains("secret-legacy-run-value"),
+            "warning must never print the variable value: {stderr:?}"
+        );
+    }
 }
 
 #[test]
@@ -72,13 +82,20 @@ fn lone_legacy_api_credentials_warn_once_and_are_ignored() {
         .lines()
         .filter(|line| line.starts_with("warning:"))
         .collect();
-    assert_eq!(warnings.len(), 1, "expected exactly one warning line: {stderr:?}");
+    assert_eq!(
+        warnings.len(),
+        1,
+        "expected exactly one warning line: {stderr:?}"
+    );
     assert!(warnings[0].contains("PIDASH_API_URL"), "{stderr:?}");
     assert!(warnings[0].contains("OPENDASH_API_URL"), "{stderr:?}");
     assert!(warnings[0].contains("PIDASH_TOKEN"), "{stderr:?}");
     assert!(warnings[0].contains("OPENDASH_TOKEN"), "{stderr:?}");
     assert!(warnings[0].contains("PIDASH_WORKSPACE_SLUG"), "{stderr:?}");
-    assert!(warnings[0].contains("OPENDASH_WORKSPACE_SLUG"), "{stderr:?}");
+    assert!(
+        warnings[0].contains("OPENDASH_WORKSPACE_SLUG"),
+        "{stderr:?}"
+    );
     assert!(
         !stderr.contains("secret-legacy-token"),
         "warning must never print the token value: {stderr:?}"

@@ -1129,7 +1129,10 @@ mod tests {
             .unwrap();
         assert!(migrate_plist_file(&path).await.unwrap());
         let after = tokio::fs::read_to_string(&path).await.unwrap();
-        assert_eq!(after, "<key>OPENDASH_CONFIG_DIR</key><string>/cfg</string>\n");
+        assert_eq!(
+            after,
+            "<key>OPENDASH_CONFIG_DIR</key><string>/cfg</string>\n"
+        );
         assert!(!migrate_plist_file(&path).await.unwrap());
     }
 }

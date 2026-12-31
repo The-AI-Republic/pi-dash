@@ -64,7 +64,9 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     let command = crate::util::self_exe::install_line().command();
     match check_or_swap(args.check, paths).await? {
         SwapOutcome::AlreadyLatest => {
-            migrate_service_unit_env_best_effort().await;
+            if !args.check {
+                migrate_service_unit_env_best_effort().await;
+            }
             println!("{command} is already on the latest version (v{RUNNER_VERSION}).");
         }
         SwapOutcome::Repaired { commands } => {
@@ -86,8 +88,18 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         } => {
             let old = old_version.unwrap_or_else(|| RUNNER_VERSION.to_string());
             println!("installed v{new_version} (was v{old}).");
-            migrate_service_unit_env_best_effort().await;
+            let migrated = migrate_service_unit_env_best_effort().await;
             if args.restart {
+                // On macOS, `launchd::start` falls back to `launchctl kickstart -k`
+                // when the label is already loaded, which reuses launchd's cached
+                // plist instead of re-reading it from disk. Bootout first when we
+                // just rewrote the plist so the restarted daemon gets `OPENDASH_*`.
+                #[cfg(target_os = "macos")]
+                if migrated {
+                    let _ = crate::service::detect().stop().await;
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = migrated;
                 println!("restarting daemon to apply...");
                 let outcome =
                     crate::service::reload::restart_and_verify_with_progress(paths, |msg| {
@@ -114,15 +126,17 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
 
 /// Rewrite any legacy `PIDASH_*` variables in the installed service unit to
 /// `OPENDASH_*` (OPENDASH-522). Best-effort: an absent or unreadable unit
-/// never fails `update`.
-async fn migrate_service_unit_env_best_effort() {
+/// never fails `update`. Returns `true` when the unit file was rewritten.
+async fn migrate_service_unit_env_best_effort() -> bool {
     match crate::service::detect().migrate_legacy_unit().await {
         Ok(true) => {
             println!("updated service unit environment variables to OPENDASH_*.");
+            true
         }
-        Ok(false) => {}
+        Ok(false) => false,
         Err(e) => {
             tracing::warn!(error = %e, "could not migrate legacy service unit env vars");
+            false
         }
     }
 }

@@ -20,14 +20,14 @@ pub fn legacy_warning_line<'a>(names: impl IntoIterator<Item = &'a str>) -> Opti
     let mut opendash_suffixes: BTreeSet<&'a str> = BTreeSet::new();
     let mut legacy_suffixes: BTreeSet<&'a str> = BTreeSet::new();
     for name in names {
-        if let Some(rest) = name.strip_prefix(PREFIX) {
-            if !rest.is_empty() {
-                opendash_suffixes.insert(rest);
-            }
-        } else if let Some(rest) = name.strip_prefix(RETIRED_PREFIX) {
-            if !rest.is_empty() {
-                legacy_suffixes.insert(rest);
-            }
+        if let Some(rest) = name.strip_prefix(PREFIX)
+            && !rest.is_empty()
+        {
+            opendash_suffixes.insert(rest);
+        } else if let Some(rest) = name.strip_prefix(RETIRED_PREFIX)
+            && !rest.is_empty()
+        {
+            legacy_suffixes.insert(rest);
         }
     }
     let lone: Vec<&str> = legacy_suffixes
@@ -115,7 +115,10 @@ mod tests {
         ])
         .expect("warning");
         assert!(!line.contains('\n'), "must be one line: {line:?}");
-        assert!(line.contains("PIDASH_API_URL -> OPENDASH_API_URL"), "{line}");
+        assert!(
+            line.contains("PIDASH_API_URL -> OPENDASH_API_URL"),
+            "{line}"
+        );
         assert!(line.contains("PIDASH_TOKEN -> OPENDASH_TOKEN"), "{line}");
         assert!(
             !line.contains("PIDASH_RUN_ID"),
