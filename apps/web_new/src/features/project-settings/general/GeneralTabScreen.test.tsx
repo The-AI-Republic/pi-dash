@@ -396,6 +396,27 @@ describe("PSET-006 save and validation", () => {
     expect("repo_url" in patchBodyAt(calls)).toBe(false);
   });
 
+  it("omits project_context on a save that leaves an unset context empty", async () => {
+    const { calls } = await renderLoaded({
+      row: () => projectRow({ project_context: "", settings: { repos: [] } }),
+    });
+    expect(screen.getByRole("textbox", { name: "Project context" })).toHaveValue("");
+    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
+    save();
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect("project_context" in patchBodyAt(calls)).toBe(false);
+  });
+
+  it("sends an empty project_context when clearing one that was set", async () => {
+    const { calls } = await renderLoaded({
+      row: () => projectRow({ project_context: "", settings: { project_context: "" } }),
+    });
+    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
+    save();
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect(patchBodyAt(calls).project_context).toBe("");
+  });
+
   it("maps a write-time identifier collision onto its field", async () => {
     const { calls } = await renderLoaded({
       patchStatus: 400,

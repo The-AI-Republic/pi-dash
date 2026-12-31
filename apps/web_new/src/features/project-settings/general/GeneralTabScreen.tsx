@@ -40,6 +40,7 @@ import {
   generalFormFrom,
   IDENTIFIER_CHECK_FAILED_MESSAGE,
   identifierUnavailable,
+  projectContextWasSet,
   reposServerErrors,
   reposToPayload,
   reseatGeneralForm,
@@ -177,7 +178,7 @@ function GeneralTabBody({
           return;
         }
       }
-      await save.mutateAsync(buildGeneralPayload({ values })).then(
+      await save.mutateAsync(buildGeneralPayload({ values, projectContextSet: projectContextWasSet(stored) })).then(
         (saved) => {
           lastStored.current = saved;
           setValues(reseatGeneralForm(saved));
