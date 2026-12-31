@@ -112,10 +112,12 @@ impl DaemonPaths {
         (!url.is_empty()).then(|| url.to_string())
     }
 
-    /// `<runtime_dir>/pidash.sock`, byte-identical to the daemon's
-    /// `Paths::ipc_socket_path` (a named pipe derived from it on Windows).
+    /// `<runtime_dir>/opendash.sock`, byte-identical to the daemon's
+    /// `Paths::ipc_socket_path` (a named pipe derived from it on Windows;
+    /// `opendash_ipc::Client::connect` falls back to the legacy Pi Dash socket
+    /// or pipe when an older runner is listening).
     pub fn socket(&self) -> PathBuf {
-        self.runtime_dir.join("pidash.sock")
+        opendash_ipc::socket_path(&self.runtime_dir)
     }
 
     /// The daemon's engine home for `account`:
@@ -1134,7 +1136,7 @@ mod tests {
             paths.opendash_agent_home(Some("u-1")),
             PathBuf::from("/d/engine/u-1/codex-home")
         );
-        assert_eq!(paths.socket(), PathBuf::from("/r/pidash.sock"));
+        assert_eq!(paths.socket(), PathBuf::from("/r/opendash.sock"));
     }
 
     #[test]
@@ -1294,5 +1296,69 @@ mod tests {
             reconnect_at(&err).await,
             Err(CallError::Failed(_))
         ));
+    }
+
+    /// A new desktop connects to both a new runner (`opendash.sock`) and an
+    /// older runner such as 0.1.39 listening only on the legacy socket
+    /// (OPENDASH-499).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_hello_connects_to_new_and_legacy_runner_sockets() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::UnixListener;
+
+        async fn serve_hello(socket: PathBuf, info: HelloInfo) {
+            let listener = UnixListener::bind(&socket).unwrap();
+            tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                let mut bytes = serde_json::to_vec(&Response::Hello(info)).unwrap();
+                bytes.push(b'\n');
+                reader.get_mut().write_all(&bytes).await.unwrap();
+            });
+        }
+
+        // Neither socket present -> Unreachable.
+        let empty = tempfile::tempdir().unwrap();
+        let empty_paths = DaemonPaths {
+            config_dir: empty.path().into(),
+            data_dir: empty.path().into(),
+            runtime_dir: empty.path().into(),
+        };
+        assert_eq!(
+            probe_hello(&empty_paths.socket()).await,
+            HelloProbe::Unreachable
+        );
+
+        // Old runner (0.1.39) listening only on the legacy socket.
+        let old_dir = tempfile::tempdir().unwrap();
+        let old_paths = DaemonPaths {
+            config_dir: old_dir.path().into(),
+            data_dir: old_dir.path().into(),
+            runtime_dir: old_dir.path().into(),
+        };
+        let legacy_sock = opendash_ipc::legacy_socket_path(&old_paths.socket()).unwrap();
+        let old_info = hello(MAX_DAEMON_IPC, None);
+        serve_hello(legacy_sock, old_info.clone()).await;
+        assert_eq!(
+            probe_hello(&old_paths.socket()).await,
+            HelloProbe::Answered(Box::new(old_info))
+        );
+
+        // New runner listening on opendash.sock.
+        let new_dir = tempfile::tempdir().unwrap();
+        let new_paths = DaemonPaths {
+            config_dir: new_dir.path().into(),
+            data_dir: new_dir.path().into(),
+            runtime_dir: new_dir.path().into(),
+        };
+        let new_info = hello(MAX_DAEMON_IPC, None);
+        serve_hello(new_paths.socket(), new_info.clone()).await;
+        assert_eq!(
+            probe_hello(&new_paths.socket()).await,
+            HelloProbe::Answered(Box::new(new_info))
+        );
     }
 }

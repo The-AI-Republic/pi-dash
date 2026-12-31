@@ -65,6 +65,7 @@ use std::str::FromStr;
 pub enum InstanceEdition {
     /// The only edition Django knows today.
     #[default]
+    #[serde(rename = "PiDashCommunity")]
     OpenDashCommunity,
 }
 
@@ -508,6 +509,14 @@ mod tests {
         assert!("ENTERPRISE".parse::<InstanceEdition>().is_err());
         let default_edition = instance::DEFAULT_EDITION;
         assert_eq!(default_edition.as_str(), "PI_DASH_COMMUNITY");
+        assert_eq!(
+            serde_json::to_value(InstanceEdition::OpenDashCommunity).unwrap(),
+            serde_json::json!("PiDashCommunity")
+        );
+        assert_eq!(
+            serde_json::from_str::<InstanceEdition>("\"PiDashCommunity\"").unwrap(),
+            InstanceEdition::OpenDashCommunity
+        );
     }
 
     #[test]

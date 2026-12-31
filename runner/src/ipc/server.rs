@@ -4,6 +4,8 @@ use opendash_ipc::windows_pipe::create_owner_only_pipe;
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufStream};
@@ -42,43 +44,107 @@ pub struct IpcServer {
     pub run_coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
 }
 
+#[cfg(unix)]
+async fn bind_unix_socket(path: &Path) -> Result<UnixListener> {
+    // Clean up stale socket.
+    let _ = tokio::fs::remove_file(path).await;
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .with_context(|| format!("creating {parent:?}"))?;
+        // Best-effort: tighten the runtime dir to 0700 so even if the
+        // socket bind racewindow is exploited, no peer can reach it.
+        let mut p = std::fs::metadata(parent)?.permissions();
+        p.set_mode(0o700);
+        let _ = std::fs::set_permissions(parent, p);
+    }
+    // Restrict the file mode of files (including the socket) we create
+    // until after bind, then restore. Closes the TOCTOU window where the
+    // socket exists with the process umask before set_permissions runs.
+    let prev_umask = nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
+    let bind_result = UnixListener::bind(path);
+    nix::sys::stat::umask(prev_umask);
+    let listener = bind_result.with_context(|| format!("binding unix socket {path:?}"))?;
+    // Belt-and-braces: enforce 0600 on the socket explicitly.
+    let mut perm = std::fs::metadata(path)?.permissions();
+    perm.set_mode(0o600);
+    std::fs::set_permissions(path, perm)?;
+    Ok(listener)
+}
+
+#[cfg(unix)]
+async fn accept_unix_loop(listener: UnixListener, server: Arc<IpcServer>) -> Result<()> {
+    loop {
+        let (stream, _) = listener.accept().await?;
+        let me = server.clone();
+        tokio::spawn(async move {
+            if let Err(e) = me.handle_conn(stream).await {
+                tracing::warn!("ipc conn error: {e:#}");
+            }
+        });
+    }
+}
+
+#[cfg(windows)]
+async fn accept_windows_pipe_loop(
+    pipe_name: String,
+    mut pipe: IpcStream,
+    server: Arc<IpcServer>,
+) -> Result<()> {
+    loop {
+        pipe.connect()
+            .await
+            .with_context(|| format!("accepting named-pipe client at {pipe_name}"))?;
+        let connected = pipe;
+        pipe = create_owner_only_pipe(&pipe_name, false)
+            .with_context(|| format!("creating next named pipe {pipe_name}"))?;
+        let me = server.clone();
+        tokio::spawn(async move {
+            if let Err(e) = me.handle_conn(connected).await {
+                tracing::warn!("ipc conn error: {e:#}");
+            }
+        });
+    }
+}
+
 impl IpcServer {
     #[cfg(unix)]
     pub async fn run(self) -> Result<()> {
-        // Clean up stale socket.
-        let _ = tokio::fs::remove_file(&self.path).await;
-        if let Some(parent) = self.path.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .with_context(|| format!("creating {parent:?}"))?;
-            // Best-effort: tighten the runtime dir to 0700 so even if the
-            // socket bind racewindow is exploited, no peer can reach it.
-            let mut p = std::fs::metadata(parent)?.permissions();
-            p.set_mode(0o700);
-            let _ = std::fs::set_permissions(parent, p);
-        }
-        // Restrict the file mode of files (including the socket) we create
-        // until after bind, then restore. Closes the TOCTOU window where the
-        // socket exists with the process umask before set_permissions runs.
-        let prev_umask = nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
-        let bind_result = UnixListener::bind(&self.path);
-        nix::sys::stat::umask(prev_umask);
-        let listener =
-            bind_result.with_context(|| format!("binding unix socket {:?}", self.path))?;
-        // Belt-and-braces: enforce 0600 on the socket explicitly.
-        let mut perm = std::fs::metadata(&self.path)?.permissions();
-        perm.set_mode(0o600);
-        std::fs::set_permissions(&self.path, perm)?;
+        let primary = bind_unix_socket(&self.path).await?;
+        // Dual-listen during the P6 transition (OPENDASH-499) so older desktop
+        // and CLI builds that only know the legacy socket keep connecting to a
+        // new runner. Failure on the legacy socket is non-fatal so a problem
+        // there cannot prevent the primary Open Dash socket from serving.
+        let legacy = match opendash_ipc::legacy_socket_path(&self.path) {
+            Some(legacy_path) => match bind_unix_socket(&legacy_path).await {
+                Ok(listener) => Some(listener),
+                Err(e) => {
+                    tracing::warn!(
+                        path = %legacy_path.display(),
+                        "could not bind legacy IPC socket; older desktop/CLI builds will not connect: {e:#}"
+                    );
+                    None
+                }
+            },
+            None => None,
+        };
 
         let me = Arc::new(self);
-        loop {
-            let (stream, _) = listener.accept().await?;
-            let server = me.clone();
-            tokio::spawn(async move {
-                if let Err(e) = server.handle_conn(stream).await {
-                    tracing::warn!("ipc conn error: {e:#}");
+        match legacy {
+            Some(legacy_listener) => {
+                let primary_loop = accept_unix_loop(primary, me.clone());
+                let legacy_loop = async move {
+                    if let Err(e) = accept_unix_loop(legacy_listener, me).await {
+                        tracing::warn!("legacy ipc accept loop exited: {e:#}");
+                    }
+                    std::future::pending::<Result<()>>().await
+                };
+                tokio::select! {
+                    res = primary_loop => res,
+                    res = legacy_loop => res,
                 }
-            });
+            }
+            None => accept_unix_loop(primary, me).await,
         }
     }
 
@@ -88,24 +154,42 @@ impl IpcServer {
         // Owner-only DACL on every instance: the pipe namespace is
         // machine-wide, so this is Windows' stand-in for the Unix 0700 dir
         // + 0600 socket above (PIDESKAPP-152).
-        let mut server = create_owner_only_pipe(&pipe_name, true)
+        let primary = create_owner_only_pipe(&pipe_name, true)
             .with_context(|| format!("creating named pipe {pipe_name}"))?;
 
-        let me = Arc::new(self);
-        loop {
-            server
-                .connect()
-                .await
-                .with_context(|| format!("accepting named-pipe client at {pipe_name}"))?;
-            let connected = server;
-            server = create_owner_only_pipe(&pipe_name, false)
-                .with_context(|| format!("creating next named pipe {pipe_name}"))?;
-            let server = me.clone();
-            tokio::spawn(async move {
-                if let Err(e) = server.handle_conn(connected).await {
-                    tracing::warn!("ipc conn error: {e:#}");
+        // Dual-listen on the legacy Pi Dash pipe during the P6 transition
+        // (OPENDASH-499) with the same owner-only DACL (PIDESKAPP-152), so
+        // older desktop and CLI builds keep connecting to a new runner.
+        let legacy = opendash_ipc::legacy_socket_path(&self.path).and_then(|legacy_path| {
+            let legacy_name = crate::ipc::windows_pipe_name(&legacy_path);
+            match create_owner_only_pipe(&legacy_name, true) {
+                Ok(pipe) => Some((legacy_name, pipe)),
+                Err(e) => {
+                    tracing::warn!(
+                        pipe = %legacy_name,
+                        "could not create legacy named pipe; older desktop/CLI builds will not connect: {e:#}"
+                    );
+                    None
                 }
-            });
+            }
+        });
+
+        let me = Arc::new(self);
+        match legacy {
+            Some((legacy_name, legacy_pipe)) => {
+                let primary_loop = accept_windows_pipe_loop(pipe_name, primary, me.clone());
+                let legacy_loop = async move {
+                    if let Err(e) = accept_windows_pipe_loop(legacy_name, legacy_pipe, me).await {
+                        tracing::warn!("legacy named-pipe accept loop exited: {e:#}");
+                    }
+                    std::future::pending::<Result<()>>().await
+                };
+                tokio::select! {
+                    res = primary_loop => res,
+                    res = legacy_loop => res,
+                }
+            }
+            None => accept_windows_pipe_loop(pipe_name, primary, me).await,
         }
     }
 
@@ -1960,5 +2044,119 @@ done
             other => panic!("unexpected: {other:?}"),
         }
         assert_eq!(std::fs::read(paths.config_path()).unwrap(), config_before);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dual_listens_on_opendash_and_legacy_sockets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("c"),
+            data_dir: tmp.path().join("d"),
+            runtime_dir: tmp.path().join("r"),
+            machine_context_dir: tmp.path().join("c"),
+        };
+        let cfg = Config {
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        };
+        let spawn_ctx = RunnerSpawnCtx::for_tests(None, WorkspaceTokens::default(), &paths, &[]);
+        let primary = paths.ipc_socket_path();
+        let legacy =
+            opendash_ipc::legacy_socket_path(&primary).expect("standard socket has legacy");
+        let server = IpcServer {
+            path: primary.clone(),
+            primary_state: crate::daemon::state::StateHandle::new(cfg),
+            paths: paths.clone(),
+            instances: Arc::new(std::sync::RwLock::new(HashMap::new())),
+            spawn_ctx,
+            run_coordinator: None,
+        };
+        let handle = tokio::spawn(async move {
+            let _ = server.run().await;
+        });
+        for _ in 0..200 {
+            if primary.exists() && legacy.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(primary.exists(), "primary socket not bound");
+        assert!(legacy.exists(), "legacy socket not bound");
+
+        // Both sockets must be owner-only (0600).
+        for sock in [&primary, &legacy] {
+            let mode = std::fs::metadata(sock).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "unexpected mode for {sock:?}");
+        }
+
+        // New desktop/CLI connects to opendash.sock.
+        let mut new_client = crate::ipc::client::Client::connect(&primary).await.unwrap();
+        assert!(matches!(
+            new_client.call(Request::Hello).await.unwrap(),
+            Response::Hello(_)
+        ));
+
+        // Older desktop/CLI connects directly to the legacy socket.
+        let mut old_client = crate::ipc::client::Client::connect(&legacy).await.unwrap();
+        assert!(matches!(
+            old_client.call(Request::Hello).await.unwrap(),
+            Response::Hello(_)
+        ));
+
+        handle.abort();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn custom_socket_path_does_not_create_legacy_socket() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("c"),
+            data_dir: tmp.path().join("d"),
+            runtime_dir: tmp.path().join("r"),
+            machine_context_dir: tmp.path().join("c"),
+        };
+        let custom = paths.runtime_dir.join("custom.sock");
+        let cfg = Config {
+            version: 2,
+            daemon: Default::default(),
+            runners: vec![],
+            cli: None,
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+        };
+        let spawn_ctx = RunnerSpawnCtx::for_tests(None, WorkspaceTokens::default(), &paths, &[]);
+        let server = IpcServer {
+            path: custom.clone(),
+            primary_state: crate::daemon::state::StateHandle::new(cfg),
+            paths: paths.clone(),
+            instances: Arc::new(std::sync::RwLock::new(HashMap::new())),
+            spawn_ctx,
+            run_coordinator: None,
+        };
+        let handle = tokio::spawn(async move {
+            let _ = server.run().await;
+        });
+        for _ in 0..200 {
+            if custom.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(custom.exists());
+        assert!(
+            !paths
+                .runtime_dir
+                .join(opendash_ipc::LEGACY_IPC_SOCKET_NAME)
+                .exists()
+        );
+        handle.abort();
     }
 }
