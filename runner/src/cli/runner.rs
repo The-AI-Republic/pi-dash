@@ -517,14 +517,14 @@ async fn add_engine(args: &AddArgs, paths: &Paths) -> Result<RunnerConfig> {
             }
         }
         Err(_) => {
-            let status = crate::pidash_agent::provision::status_without_daemon(paths).await?;
-            let req = crate::pidash_agent::provision::AddPidashAgentRunner {
+            let status = crate::opendash_agent::provision::status_without_daemon(paths).await?;
+            let req = crate::opendash_agent::provision::AddPidashAgentRunner {
                 workspace: workspace.clone(),
                 project: args.project.clone(),
                 working_dir,
             };
             let (_, info) =
-                crate::pidash_agent::provision::add_engine_runner(paths, &req, &status).await?;
+                crate::opendash_agent::provision::add_engine_runner(paths, &req, &status).await?;
             let first = file::load_config(paths)?.runners.len() == 1;
             if first {
                 println!("Installing the service so the daemon starts automatically.");
@@ -787,7 +787,7 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
     // the runner (it would otherwise see a live engine row with no block).
     if !matches!(mode, RemoveMode::Cascade) && cfg.runners[idx].agent.kind == AgentKind::PidashAgent
     {
-        crate::pidash_agent::tombstones::add(
+        crate::opendash_agent::tombstones::add(
             paths,
             runner_id,
             cfg.runners[idx].workspace_slug.as_deref(),

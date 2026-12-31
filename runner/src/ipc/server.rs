@@ -967,7 +967,7 @@ mod tests {
     use crate::config::schema::{CliSection, Config, PidashAgentCredential, WorkspaceCredential};
     use crate::daemon::supervisor::RunnerSpawnCtx;
     use crate::daemon::workspace_tokens::WorkspaceTokens;
-    use crate::pidash_agent::test_server::{self, Handler};
+    use crate::opendash_agent::test_server::{self, Handler};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     async fn daemon_with(
@@ -1041,11 +1041,11 @@ mod tests {
         let (_tmp, paths) = daemon_with(cli(true), &server.url).await;
 
         // What `pidash __engine model-token` prints.
-        let token = crate::cli::pidash_agent_cmd::fetch_model_token(&paths)
+        let token = crate::cli::opendash_agent_cmd::fetch_model_token(&paths)
             .await
             .unwrap();
         assert_eq!(token, "gw_token");
-        let again = crate::cli::pidash_agent_cmd::fetch_model_token(&paths)
+        let again = crate::cli::opendash_agent_cmd::fetch_model_token(&paths)
             .await
             .unwrap();
         assert_eq!(again, "gw_token");
@@ -1070,7 +1070,7 @@ mod tests {
         let handler: Handler = Arc::new(|_| (500, String::new()));
         let server = test_server::start(handler).await;
         let (_tmp, paths) = daemon_with(cli(false), &server.url).await;
-        let err = crate::cli::pidash_agent_cmd::fetch_model_token(&paths)
+        let err = crate::cli::opendash_agent_cmd::fetch_model_token(&paths)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("engine_sign_in_required"), "{err}");
@@ -1080,7 +1080,7 @@ mod tests {
     // ---- Local chat on the daemon's engine profile (design §12.1) -------
 
     use crate::config::schema::{AgentSection, DaemonConfig, RunnerConfig, WorkspaceSection};
-    use crate::ipc::pidash_agent_chat::PidashAgentChatProfile;
+    use crate::ipc::opendash_agent_chat::PidashAgentChatProfile;
 
     /// A fake `pidash-agent-engine app-server` for the shared server: it
     /// records each thread's `cwd` under `$CODEX_HOME/cwd` (the last one
@@ -1614,7 +1614,7 @@ done
             Response::EngineStatus(st) => assert_eq!(st.paused_by_owner, Some(true)),
             other => panic!("unexpected {other:?}"),
         }
-        let sent = server.requests_to(&crate::pidash_agent::api::dev_machine_path(machine_id));
+        let sent = server.requests_to(&crate::opendash_agent::api::dev_machine_path(machine_id));
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].json()["engine_paused_by_owner"], true);
     }

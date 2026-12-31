@@ -973,7 +973,7 @@ impl DevMachineRender {
 fn render_machine(machine: &DevMachineOwned) -> Result<String, Response> {
     let now = Utc::now();
     let sign_in_state =
-        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
             &machine.engine_sign_in_state,
             machine.engine_credential_expires_at,
             now,
@@ -1087,7 +1087,7 @@ impl RunnerRender {
         let dev_machine = match self.dev_machine_detail.as_ref() {
             Some(detail) => {
                 dev_mini_state =
-                    opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                         &detail.engine_sign_in_state,
                         detail.engine_credential_expires_at,
                         now,
@@ -1674,7 +1674,7 @@ pub async fn dev_machine_patch(
             };
             let now = Utc::now();
             let sign_in_state =
-                opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                     &updated.model.engine_sign_in_state,
                     updated
                         .model

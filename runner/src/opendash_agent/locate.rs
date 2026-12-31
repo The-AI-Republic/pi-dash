@@ -281,7 +281,7 @@ mod tests {
         const CHILD: &str = "PIDASH_TEST_BACKGROUND_ENGINE_DISCOVERY";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "pidash_agent::locate::tests::background_discovery_finds_a_late_install_without_client_requests"])
+                .args(["--exact", "opendash_agent::locate::tests::background_discovery_finds_a_late_install_without_client_requests"])
                 .env(CHILD, "1")
                 .output()
                 .unwrap();

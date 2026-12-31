@@ -1873,7 +1873,7 @@ async fn executor_options(
     use opendash_services::run_creation::executor_policy::{
         local_runner_available_exists, local_runner_exists,
     };
-    use opendash_services::run_creation::pidash_agent_availability::{
+    use opendash_services::run_creation::opendash_agent_availability::{
         pidash_agent_availability, HEARTBEAT_GRACE_SECS,
     };
     // `agent_execution.py:112-121`: the unpaused leg always runs; the
@@ -1911,7 +1911,7 @@ async fn executor_options(
             (
                 Some(&user.flags),
                 llm_usable,
-                opendash_services::run_creation::pidash_agent_availability::LlmProfile {
+                opendash_services::run_creation::opendash_agent_availability::LlmProfile {
                     available: seam_profile.available,
                     reason_code: seam_profile.reason_code,
                 },
@@ -1920,7 +1920,7 @@ async fn executor_options(
         None => (
             None,
             false,
-            opendash_services::run_creation::pidash_agent_availability::LlmProfile {
+            opendash_services::run_creation::opendash_agent_availability::LlmProfile {
                 available: false,
                 reason_code: String::new(),
             },

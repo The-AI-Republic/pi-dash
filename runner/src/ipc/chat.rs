@@ -4,7 +4,7 @@
 //! The desktop host drives the Open Dash Agent engine *directly* over the
 //! daemon's local IPC socket rather than relaying chat through the Open Dash
 //! cloud. This module is the runner-side of that surface: it services the
-//! `Chat{Warm,Send,Cancel,Close,Decide}` requests added to `pidash-ipc` in
+//! `Chat{Warm,Send,Cancel,Close,Decide}` requests added to `opendash-ipc` in
 //! slice 1a, spawning/driving an [`AgentBridge`] and streaming the turn's
 //! events back as `Response::Chat*` frames on the same connection.
 //!
@@ -37,7 +37,7 @@
 //!
 //! - **A project runner** — the request names one (`runner`), or carries no
 //!   absolute `cwd`: the runner's agent, its folder and the AC6 guard above.
-//! - **The daemon's engine profile** ([`super::pidash_agent_chat::PidashAgentChatProfile`])
+//! - **The daemon's engine profile** ([`super::opendash_agent_chat::PidashAgentChatProfile`])
 //!   — no `runner` selector and an absolute `cwd`: the machine-level built-in
 //!   engine, with no project runner and no shared busy flag, so it works with
 //!   zero or many runners and is never blocked by a run. Its folder must not
@@ -56,7 +56,7 @@ use tokio::io::{AsyncWriteExt, BufStream};
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
-use super::pidash_agent_chat::PidashAgentChatProfile;
+use super::opendash_agent_chat::PidashAgentChatProfile;
 use super::protocol::Response;
 use crate::agent::{AgentBridge, BridgeEvent, RunPayload, within_startup_deadline};
 use crate::approval::policy::Policy;
@@ -70,7 +70,7 @@ use crate::codex::gateway::{
 use crate::codex::gateway::{CHAT_MODEL_AUTH_FAILED, CHAT_MODEL_CREDIT_EXHAUSTED};
 use crate::config::schema::RunnerConfig;
 use crate::daemon::runner_instance::RunnerInstance;
-use crate::pidash_agent::chat_server::{
+use crate::opendash_agent::chat_server::{
     ApprovalOutcome, ApprovalRequest as SharedApprovalRequest, SendSpec, TurnSink, TurnTerminal,
     WarmSpec,
 };
@@ -347,7 +347,7 @@ pub(crate) struct EngineCtx<'a> {
 
 impl<'a> EngineCtx<'a> {
     fn resolve_workspace(&self, cwd: Option<&str>) -> Result<PathBuf> {
-        super::pidash_agent_chat::resolve_engine_chat_folder(cwd, &self.runner_dirs)
+        super::opendash_agent_chat::resolve_engine_chat_folder(cwd, &self.runner_dirs)
     }
 }
 

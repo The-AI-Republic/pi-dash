@@ -62,9 +62,9 @@ use sqlx::{Connection as _, Transaction};
 use uuid::Uuid;
 
 use opendash_db::runner_enroll::columns::enums;
-use opendash_services::domain::pidash_agent_credential as engine_cred;
+use opendash_services::domain::opendash_agent_credential as engine_cred;
 use opendash_services::domain::tokens::cli_token::deactivate_api_token;
-use opendash_services::runner_enroll::pidash_agent_naming;
+use opendash_services::runner_enroll::opendash_agent_naming;
 use opendash_services::runner_enroll::queries::enroll_reads as enroll_sql;
 use opendash_services::runner_enroll::serializers::shapes as enroll_shapes;
 use opendash_services::runner_enroll::tokens as enroll_tokens;
@@ -1726,7 +1726,7 @@ async fn create_attempt(
                         Ok(taken) => taken,
                         Err(_) => return Attempt::Server,
                     };
-                    let base = pidash_agent_naming::pidash_agent_runner_base_name(
+                    let base = opendash_agent_naming::pidash_agent_runner_base_name(
                         machine_id,
                         &machine.host_label,
                         &machine.label,
@@ -1784,7 +1784,7 @@ async fn create_attempt(
             let Some(machine) = fetch_dev_machine_full(tx, machine_id).await else {
                 return Attempt::Server;
             };
-            let base = pidash_agent_naming::pidash_agent_runner_base_name(
+            let base = opendash_agent_naming::pidash_agent_runner_base_name(
                 machine_id,
                 &machine.host_label,
                 &machine.label,
@@ -2153,7 +2153,7 @@ async fn create_runner_inner(
     // transaction: it needs its own pool connection (and may call the
     // edition seam), which must not be acquired while `tx` holds one.
     let engine_profile = if agent_kind == "engine" {
-        match crate::pidash_agent::endpoints::account_agent_profile(&state, user_id).await {
+        match crate::opendash_agent::endpoints::account_agent_profile(&state, user_id).await {
             Ok(profile) => Some(profile),
             Err(response) => return response,
         }

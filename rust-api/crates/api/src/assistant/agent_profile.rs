@@ -186,7 +186,7 @@ async fn get_profile(
     {
         let sea = opendash_db::pool::sea_orm_connection(&pool);
         let effects =
-            opendash_services::domain::pidash_agent_state::apply_profile_outcome_to_legacy_machines(
+            opendash_services::domain::opendash_agent_state::apply_profile_outcome_to_legacy_machines(
                 &sea,
                 actor.id,
                 if available {
@@ -272,7 +272,7 @@ async fn post_token(
     } {
         let sea = opendash_db::pool::sea_orm_connection(&pool);
         let effects =
-            opendash_services::domain::pidash_agent_state::apply_profile_outcome_to_legacy_machines(
+            opendash_services::domain::opendash_agent_state::apply_profile_outcome_to_legacy_machines(
                 &sea,
                 actor.id,
                 legacy_reason,

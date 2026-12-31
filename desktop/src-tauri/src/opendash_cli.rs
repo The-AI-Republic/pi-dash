@@ -1697,7 +1697,7 @@ mod tests {
     fn the_app_carries_no_network_installer() {
         // Every line outside the `#[cfg(test)] mod` blocks, wherever they
         // sit in the file.
-        let source = include_str!("pidash_cli.rs");
+        let source = include_str!("opendash_cli.rs");
         let mut code = String::new();
         let mut lines = source.lines().peekable();
         while let Some(line) = lines.next() {
@@ -1727,7 +1727,7 @@ mod tests {
         ] {
             assert!(
                 !code.contains(needle),
-                "pidash_cli.rs still contains {needle:?}"
+                "opendash_cli.rs still contains {needle:?}"
             );
         }
     }
@@ -1768,12 +1768,12 @@ mod hidden_command_regression {
     #[test]
     fn all_child_spawns_go_through_hidden_command() {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let src = std::fs::read_to_string(manifest.join("src").join("pidash_cli.rs"))
-            .expect("reading pidash_cli.rs");
+        let src = std::fs::read_to_string(manifest.join("src").join("opendash_cli.rs"))
+            .expect("reading opendash_cli.rs");
         // Helper must exist.
         assert!(
             src.contains("fn hidden_command"),
-            "missing shared hidden_command helper — add it in pidash_cli.rs"
+            "missing shared hidden_command helper — add it in opendash_cli.rs"
         );
         // The helper itself must construct the Command.
         let helper = slice_fn(&src, "fn hidden_command");

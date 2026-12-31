@@ -609,7 +609,7 @@ impl PidashAgentManager {
 mod tests {
     use super::*;
     use crate::config::schema::{CliSection, PidashAgentCredential};
-    use crate::pidash_agent::test_server::{self, Handler};
+    use crate::opendash_agent::test_server::{self, Handler};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn paths(root: &std::path::Path) -> Paths {
@@ -1021,7 +1021,7 @@ mod tests {
         const CHILD: &str = "PIDASH_TEST_LATE_ENGINE_INSTALL";
         if std::env::var_os(CHILD).is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "pidash_agent::manager::tests::a_binary_installed_after_startup_makes_the_engine_available"])
+                .args(["--exact", "opendash_agent::manager::tests::a_binary_installed_after_startup_makes_the_engine_available"])
                 .env(CHILD, "1")
                 .output()
                 .unwrap();

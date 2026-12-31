@@ -6,7 +6,7 @@ use tokio::sync::{Mutex, Notify, broadcast};
 use crate::cloud::protocol::ApprovalDecision;
 
 // `ApprovalRecord`, `ApprovalStatus` and `DecisionSource` moved to the shared
-// `pidash-ipc` crate (PDASHOSS01-158); re-exported here so every
+// `opendash-ipc` crate (PDASHOSS01-158); re-exported here so every
 // `approval::router::{ApprovalRecord, ApprovalStatus, DecisionSource}` call
 // site is unchanged.
 pub use opendash_ipc::dto::{ApprovalRecord, ApprovalStatus, DecisionSource};

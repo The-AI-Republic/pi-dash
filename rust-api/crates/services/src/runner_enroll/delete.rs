@@ -550,7 +550,7 @@ pub trait RunnerDeleteStore: RevokeStore {
     ) -> Result<(), RevokeError>;
 
     /// D2a: revoke the machine's engine credential
-    /// (`crate::domain::pidash_agent_credential::revoke_pidash_agent_credential`,
+    /// (`crate::domain::opendash_agent_credential::revoke_pidash_agent_credential`,
     /// `machine_removed`): the cascade step Django runs between the
     /// token revoke and the runner frames (`runner_delete.py:138`).
     async fn revoke_machine_engine_credential(

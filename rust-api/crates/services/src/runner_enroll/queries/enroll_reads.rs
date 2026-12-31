@@ -1052,7 +1052,7 @@ pub async fn taken_names(
 
 /// `unique_runner_name` (#2910) over the ORM taken set.
 pub fn unique_runner_name(base: &str, taken: &std::collections::HashSet<String>) -> String {
-    use crate::runner_enroll::pidash_agent_naming::with_suffix;
+    use crate::runner_enroll::opendash_agent_naming::with_suffix;
     if !taken.contains(base) {
         return base.to_owned();
     }

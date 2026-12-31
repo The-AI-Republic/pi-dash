@@ -714,7 +714,7 @@ impl AgentBridge {
             AgentKind::PidashAgent => {
                 // The Open Dash Agent is Codex: the daemon supplies its
                 // binary, CODEX_HOME and auth helper (`engine::agent`).
-                let prepared = crate::pidash_agent::agent::prepare(runner)?;
+                let prepared = crate::opendash_agent::agent::prepare(runner)?;
                 let engine_settings = mode
                     .map(crate::approval::engine_thread_settings)
                     .unwrap_or_default();

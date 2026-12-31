@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use crate::cli::runner_ops;
 use crate::config::file;
-use crate::pidash_agent::api::{EngineSignInState, IssuedPidashAgentCredential, PidashAgentApi};
+use crate::opendash_agent::api::{EngineSignInState, IssuedPidashAgentCredential, PidashAgentApi};
 use crate::util::paths::Paths;
 
 #[derive(Debug, ClapArgs)]
@@ -106,7 +106,7 @@ struct TokenSuccess {
     engine_credential: Option<IssuedPidashAgentCredential>,
     #[serde(
         default,
-        deserialize_with = "crate::pidash_agent::api::lenient_sign_in_state"
+        deserialize_with = "crate::opendash_agent::api::lenient_sign_in_state"
     )]
     engine_sign_in_state: Option<EngineSignInState>,
     // The server also returns `workspace_slug` here (the workspace the
@@ -131,7 +131,7 @@ struct MachineTokenResponse {
     engine_credential: Option<IssuedPidashAgentCredential>,
     #[serde(
         default,
-        deserialize_with = "crate::pidash_agent::api::lenient_sign_in_state"
+        deserialize_with = "crate::opendash_agent::api::lenient_sign_in_state"
     )]
     engine_sign_in_state: Option<EngineSignInState>,
 }
@@ -571,8 +571,8 @@ pub(crate) async fn poll_engine_grant(
     machine_token: &str,
     interval: Duration,
     within: Duration,
-) -> Result<crate::pidash_agent::api::PidashAgentGrantResponse> {
-    use crate::pidash_agent::api::GrantPoll;
+) -> Result<crate::opendash_agent::api::PidashAgentGrantResponse> {
+    use crate::opendash_agent::api::GrantPoll;
     let deadline = std::time::Instant::now() + within;
     let mut interval = interval;
     loop {
@@ -782,7 +782,7 @@ async fn poll_for_token(
             return serde_json::from_str::<TokenSuccess>(&body_text).map_err(|e| {
                 anyhow::anyhow!(
                     "parsing device-code token response: {}",
-                    crate::pidash_agent::api::unparsable(&e)
+                    crate::opendash_agent::api::unparsable(&e)
                 )
             });
         }
@@ -969,7 +969,7 @@ fn parse_machine_token_response(body: &str) -> Result<MachineTokenResponse> {
     serde_json::from_str::<MachineTokenResponse>(body).map_err(|e| {
         anyhow::anyhow!(
             "parsing machine-token exchange response: {}",
-            crate::pidash_agent::api::unparsable(&e)
+            crate::opendash_agent::api::unparsable(&e)
         )
     })
 }
@@ -1151,13 +1151,13 @@ mod tests {
 
     #[tokio::test]
     async fn engine_login_redeems_the_grant_with_the_machine_token() {
-        use crate::pidash_agent::test_server::{self, Handler};
+        use crate::opendash_agent::test_server::{self, Handler};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
         let polls = Arc::new(AtomicUsize::new(0));
         let p = polls.clone();
         let handler: Handler = Arc::new(move |req| {
-            assert_eq!(req.path, crate::pidash_agent::api::DEVICE_TOKEN_PATH);
+            assert_eq!(req.path, crate::opendash_agent::api::DEVICE_TOKEN_PATH);
             // The machine token binds the credential to this machine.
             if req.bearer() != Some("mt_acme") {
                 return (401, r#"{"error":"machine_token_required"}"#.into());
@@ -1233,13 +1233,13 @@ mod tests {
     /// grant, so a sign-in stops right after the browser hand-off.
     async fn device_server(
         page: fn(&str) -> String,
-    ) -> crate::pidash_agent::test_server::MockServer {
-        use crate::pidash_agent::test_server::{self, Handler};
+    ) -> crate::opendash_agent::test_server::MockServer {
+        use crate::opendash_agent::test_server::{self, Handler};
         use std::sync::{Arc, OnceLock};
         let base: Arc<OnceLock<String>> = Arc::default();
         let b = base.clone();
         let handler: Handler = Arc::new(move |req| {
-            if req.path == crate::pidash_agent::api::DEVICE_START_PATH {
+            if req.path == crate::opendash_agent::api::DEVICE_START_PATH {
                 let uri = page(b.get().map(String::as_str).unwrap_or_default());
                 let body = serde_json::json!({
                     "device_code": "DEV-1",
@@ -1331,7 +1331,7 @@ mod tests {
         assert!(err.to_string().contains("not on"), "{err:#}");
         assert!(
             server
-                .requests_to(crate::pidash_agent::api::DEVICE_TOKEN_PATH)
+                .requests_to(crate::opendash_agent::api::DEVICE_TOKEN_PATH)
                 .is_empty(),
             "a refused sign-in must not poll for a token"
         );
@@ -1356,7 +1356,7 @@ mod tests {
         assert!(err.to_string().contains("not on"), "{err:#}");
         assert!(
             server
-                .requests_to(crate::pidash_agent::api::DEVICE_TOKEN_PATH)
+                .requests_to(crate::opendash_agent::api::DEVICE_TOKEN_PATH)
                 .is_empty(),
             "a refused sign-in must not poll for a token"
         );

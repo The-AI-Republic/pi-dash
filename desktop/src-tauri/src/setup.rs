@@ -10,9 +10,9 @@
 //! identical to a terminal install:
 //!
 //! 1. install the CLI the app carries into the official installer's location
-//!    (`pidash_cli::install_pidash_cli`);
+//!    (`opendash_cli::install_pidash_cli`);
 //! 2. sign it in with a device grant the app approved
-//!    (`pidash_cli::pidash_cli_login`);
+//!    (`opendash_cli::pidash_cli_login`);
 //! 3. `pidash install` with the user's **login-shell** `PATH` — the service
 //!    unit records the caller's `PATH`, and own-agent runners resolve their
 //!    agents through it, while a GUI app's own `PATH` lacks the user's shell
@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::daemon::{DaemonPaths, HelloProbe};
-use crate::pidash_cli;
+use crate::opendash_cli;
 
 /// How long `pidash start` may take before the daemon answers `Hello`.
 const START_WAIT: Duration = Duration::from_secs(30);
@@ -52,7 +52,7 @@ const PATH_END: &str = "__PIDASH_PATH_END__";
 /// be run, takes no `-lc` (tcsh/csh, nushell), or prints nothing in time.
 pub fn login_shell_path_with(shell: &Path) -> Option<String> {
     let script = format!("printf '{PATH_BEGIN}%s{PATH_END}' \"$PATH\"");
-    let mut child = crate::pidash_cli::hidden_command(shell)
+    let mut child = crate::opendash_cli::hidden_command(shell)
         .args(["-lc", &script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -172,7 +172,7 @@ pub fn service_steps() -> Vec<Vec<String>> {
 }
 
 fn installed_cli() -> Result<PathBuf, String> {
-    pidash_cli::detect_pidash_cli_sync()
+    opendash_cli::detect_pidash_cli_sync()
         .path
         .ok_or_else(|| "The Open Dash CLI is not installed yet.".to_string())
 }
@@ -194,9 +194,9 @@ fn run_cli<R: Runtime>(
 ) -> Result<(), String> {
     log(
         app,
-        format!("$ {} {}", pidash_cli::command_of(cli), args.join(" ")),
+        format!("$ {} {}", opendash_cli::command_of(cli), args.join(" ")),
     );
-    pidash_cli::run_streaming(app, cli, args, stdin, path)
+    opendash_cli::run_streaming(app, cli, args, stdin, path)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -272,7 +272,7 @@ async fn wait_until_running<R: Runtime>(app: &AppHandle<R>, cli: &Path) -> Resul
     if !wait_for_hello(&socket, START_WAIT).await {
         return Err(format!(
             "Open Dash was installed as a service but did not start. Run `{} status` in a terminal to see why.",
-            pidash_cli::command_of(cli)
+            opendash_cli::command_of(cli)
         ));
     }
     log(app, "Open Dash is running on this computer.");
@@ -305,7 +305,7 @@ pub async fn daemon_ensure_engine<R: Runtime>(app: AppHandle<R>) -> Result<(), S
 /// installer put there is left to `pidash update`.
 #[tauri::command]
 pub async fn daemon_update_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    let bundled = pidash_cli::bundled_cli(&app);
+    let bundled = opendash_cli::bundled_cli(&app);
     let cli = blocking({
         let app = app.clone();
         move || update_cli_blocking(&app, bundled)
@@ -323,7 +323,7 @@ fn update_cli_blocking<R: Runtime>(
     app: &AppHandle<R>,
     bundled: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, String> {
-    let status = pidash_cli::detect_pidash_cli_sync();
+    let status = opendash_cli::detect_pidash_cli_sync();
     let cli = status
         .path
         .clone()
@@ -332,18 +332,18 @@ fn update_cli_blocking<R: Runtime>(
     if !updatable {
         return Err(hint.unwrap_or_else(|| "This app cannot update Open Dash here.".into()));
     }
-    let plan = pidash_cli::check_update(&status, bundled.as_deref()).map_err(|b| b.message)?;
+    let plan = opendash_cli::check_update(&status, bundled.as_deref()).map_err(|b| b.message)?;
     let bundled = bundled.ok_or("This build of the app carries no Open Dash CLI.")?;
     let dir = cli.parent().ok_or("the installed CLI has no directory")?;
     match plan {
-        pidash_cli::UpdatePlan::SameLine => {
+        opendash_cli::UpdatePlan::SameLine => {
             log(app, format!("Updating {}", cli.display()));
-            pidash_cli::copy_bundled_cli(&bundled, dir)?;
+            opendash_cli::copy_bundled_cli(&bundled, dir)?;
             run_cli(app, &cli, &["restart".into()], None, None)?;
             ensure_engine(app, &cli)?;
             Ok(None)
         }
-        pidash_cli::UpdatePlan::Takeover => {
+        opendash_cli::UpdatePlan::Takeover => {
             let new = take_over(app, &cli, &bundled)?;
             ensure_engine(app, &new)?;
             Ok(Some(new))
@@ -381,7 +381,7 @@ pub(crate) fn take_over_with(
     mut run: impl FnMut(&Path, &[String], Option<&str>) -> Result<(), String>,
     mut log: impl FnMut(String),
 ) -> Result<PathBuf, String> {
-    let old = pidash_cli::line_command(cli, pidash_cli::Line::Pidash);
+    let old = opendash_cli::line_command(cli, opendash_cli::Line::Pidash);
     let dir = old.parent().ok_or("the installed CLI has no directory")?;
     log(
         "Open Dash's command is now `opendash`: replacing `pidash` on this computer. \
@@ -390,7 +390,7 @@ pub(crate) fn take_over_with(
     );
     // Beside the running pidash (it replaces only an `opendash` file or
     // alias link there, never `pidash`).
-    let new = pidash_cli::copy_bundled_cli(bundled, dir)?;
+    let new = opendash_cli::copy_bundled_cli(bundled, dir)?;
     log(format!("Installed {}", new.display()));
     let path = service_path(&new);
     // One daemon per computer: pidash stops before opendash's starts.
@@ -400,7 +400,7 @@ pub(crate) fn take_over_with(
     // Moved aside first: with `pidash` beside it, `opendash install` would
     // count the install as the pidash line and write the service for
     // `pidash`, the file removed below.
-    let aside = pidash_cli::takeover_aside(&old);
+    let aside = opendash_cli::takeover_aside(&old);
     if let Err(e) = std::fs::rename(&old, &aside) {
         let _ = run(&old, &["start".into()], None);
         return Err(format!(
@@ -422,7 +422,7 @@ pub(crate) fn take_over_with(
             "{e}. The service could not be moved to opendash, so pidash was started again; nothing else changed."
         ));
     }
-    match pidash_cli::remove_replaced_cli(&aside) {
+    match opendash_cli::remove_replaced_cli(&aside) {
         Ok(()) => log(format!("Removed {}", old.display())),
         Err(e) => log(format!(
             "Warning: opendash now runs the service, but {e}; delete it by hand."
@@ -435,7 +435,7 @@ pub(crate) fn take_over_with(
 
 /// `<cli> engine install` unless `<cli> engine path` finds one.
 fn ensure_engine<R: Runtime>(app: &AppHandle<R>, cli: &Path) -> Result<(), String> {
-    let has_engine = pidash_cli::spawn_piped(cli, &["engine".into(), "path".into()], None, None)
+    let has_engine = opendash_cli::spawn_piped(cli, &["engine".into(), "path".into()], None, None)
         .and_then(|c| c.wait_with_output().map_err(|e| e.to_string()))
         .is_ok_and(|out| out.status.success());
     if !has_engine {
@@ -727,8 +727,12 @@ mod tests {
         }
         for step in service_steps() {
             let mut child = loop {
-                match pidash_cli::spawn_piped(&fake, &step, None, Some("/login/shell/bin:/usr/bin"))
-                {
+                match opendash_cli::spawn_piped(
+                    &fake,
+                    &step,
+                    None,
+                    Some("/login/shell/bin:/usr/bin"),
+                ) {
                     Err(e) if e.contains("Text file busy") => {
                         std::thread::sleep(Duration::from_millis(20))
                     }

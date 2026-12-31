@@ -214,9 +214,9 @@ crates/api/src/loop/user.rs | R1_DB | 7
 crates/api/src/orchestration.rs | R1_DB | 9
 crates/api/src/orchestration.rs | R2_DOMAIN | 2
 crates/api/src/orchestration.rs | R4_OUTSIDE | 4
-crates/api/src/pidash_agent/endpoints.rs | R1_DB | 8
-crates/api/src/pidash_agent/endpoints.rs | R2_DOMAIN | 6
-crates/api/src/pidash_agent/endpoints.rs | R4_OUTSIDE | 1
+crates/api/src/opendash_agent/endpoints.rs | R1_DB | 8
+crates/api/src/opendash_agent/endpoints.rs | R2_DOMAIN | 6
+crates/api/src/opendash_agent/endpoints.rs | R4_OUTSIDE | 1
 crates/api/src/project_archived.rs | R1_DB | 4
 crates/api/src/project_move_handoff.rs | R4_OUTSIDE | 1
 crates/api/src/prompting/mod.rs | R1_DB | 43

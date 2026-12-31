@@ -138,7 +138,7 @@ use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
 use opendash_services::orchestration::clock::ProjectClockPolicy;
 use opendash_services::read;
 use opendash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
-use opendash_services::run_creation::pidash_agent_availability::{
+use opendash_services::run_creation::opendash_agent_availability::{
     pidash_agent_availability, pidash_agent_probe, LlmProfile, PidashAgentProbe,
     HEARTBEAT_GRACE_SECS,
 };

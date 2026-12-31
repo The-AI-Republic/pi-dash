@@ -96,18 +96,18 @@ pub type AvailabilitySource = Arc<dyn Fn() -> ChatAvailability + Send + Sync>;
 pub(crate) type SpawnFuture = Pin<Box<dyn Future<Output = Result<AppServer>> + Send>>;
 
 /// Spawns the shared child. Production spawns `pidash-agent-engine
-/// app-server` the way `pidash_agent::agent::launch` does (binary, CODEX_HOME,
+/// app-server` the way `opendash_agent::agent::launch` does (binary, CODEX_HOME,
 /// auth helper); tests substitute a fake app-server.
 pub type SpawnSource = Arc<dyn Fn() -> SpawnFuture + Send + Sync>;
 
 /// Spawn the production shared child: the pinned engine binary with the
 /// daemon-supplied `CODEX_HOME` and auth helper, exactly as an engine runner
-/// launches (via [`crate::pidash_agent::agent::prepare`]).
+/// launches (via [`crate::opendash_agent::agent::prepare`]).
 pub fn spawn_production_child(config: crate::config::schema::RunnerConfig) -> SpawnSource {
     Arc::new(move || {
         let config = config.clone();
         Box::pin(async move {
-            let prepared = crate::pidash_agent::agent::prepare(&config).with_context(|| {
+            let prepared = crate::opendash_agent::agent::prepare(&config).with_context(|| {
                 format!(
                     "{}: the Open Dash Agent cannot start shared chat",
                     super::api::reason::PROFILE_PENDING

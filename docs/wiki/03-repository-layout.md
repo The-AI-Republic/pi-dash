@@ -24,7 +24,7 @@ pi-dash/
 │
 ├── rust-api/            ← current backend: axum routers + services + jobs
 │   ├── crates/{types,db,auth,services,api,jobs,storage,sdk}
-│   ├── bin/pidash-api/  ← `serve` (HTTP :8000) + `worker` (job queue)
+│   ├── bin/opendash-api/  ← `serve` (HTTP :8000) + `worker` (job queue)
 │   ├── contract-tests/  ← pytest suites (Rust binary + Django oracle)
 │   └── Dockerfile.api + bin/docker-entrypoint-*.sh
 │
@@ -60,7 +60,7 @@ pi-dash/
 | ------------------------------------- | -------------------------------------------------------------------- | ---------------- | ------------------------------- |
 | TS workspace (web_new, live, kit, api-client) | `package.json`, `pnpm-workspace.yaml`, `turbo.json` | pnpm + Turborepo | `pnpm-lock.yaml`  |
 | Rust backend (`rust-api/`, own workspace)        | `rust-api/Cargo.toml`                               | cargo            | `rust-api/Cargo.lock` |
-| Rust runner + ipc (root workspace)               | `runner/`, `pidash-ipc/`, `Cargo.toml`, `rust-toolchain.toml` | cargo | `Cargo.lock` |
+| Rust runner + ipc (root workspace)               | `runner/`, `opendash-ipc/`, `Cargo.toml`, `rust-toolchain.toml` | cargo | `Cargo.lock` |
 
 **Important:** `pnpm-workspace.yaml` explicitly excludes `apps/api` (frozen Django) and `apps/proxy` (Caddy). They live inside `apps/` for proximity, but they are **not** in the pnpm workspace — root `pnpm` commands skip them. Never add the frozen paths back.
 

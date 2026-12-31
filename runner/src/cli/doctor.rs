@@ -21,7 +21,7 @@ pub struct Args {
     pub runner: Option<String>,
 }
 
-// The doctor `Report`/`Check` DTOs moved to the shared `pidash-ipc` crate
+// The doctor `Report`/`Check` DTOs moved to the shared `opendash-ipc` crate
 // (PDASHOSS01-158) because the IPC `Response::Doctor` variant carries a
 // `Report`. Re-exported here so `cli::doctor::{Report, Check}` call sites are
 // unchanged.
@@ -240,7 +240,7 @@ pub async fn execute_until(
             .iter()
             .any(|r| r.agent.kind == crate::config::schema::AgentKind::PidashAgent)
         {
-            match crate::pidash_agent::locate::resolve(&cfg.engine) {
+            match crate::opendash_agent::locate::resolve(&cfg.engine) {
                 Ok(engine) => checks.push(Check {
                     name: "engine".to_string(),
                     ok: true,
@@ -324,7 +324,7 @@ pub async fn readiness_checks(
     )
     .await;
     if r.agent.kind == crate::config::schema::AgentKind::PidashAgent {
-        let engine = crate::pidash_agent::locate::resolve(&cfg.engine);
+        let engine = crate::opendash_agent::locate::resolve(&cfg.engine);
         checks.push(Check {
             name: "engine".to_string(),
             ok: engine.is_ok(),

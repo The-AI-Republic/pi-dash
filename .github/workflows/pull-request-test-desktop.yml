@@ -16,7 +16,7 @@ on:
       - "desktop/**"
       # Path dependency of desktop/src-tauri (the daemon wire protocol);
       # editing it changes no lockfile under desktop/.
-      - "pidash-ipc/**"
+      - "opendash-ipc/**"
       # Windows IPC server arm, checked on the Windows leg below.
       - "runner/src/ipc/**"
       # The release verifier bundle_agents.py runs, and its test fixtures.
@@ -32,7 +32,7 @@ on:
       - "main-test"
     paths:
       - "desktop/**"
-      - "pidash-ipc/**"
+      - "opendash-ipc/**"
       # Windows IPC server arm, checked on the Windows leg below.
       - "runner/src/ipc/**"
       - "release/verify/**"
@@ -97,11 +97,11 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --all-targets --locked
 
-      # pidash-ipc's #[cfg(windows)] named-pipe transport (owner-only DACL,
+      # opendash-ipc's #[cfg(windows)] named-pipe transport (owner-only DACL,
       # server-owner check: PIDESKAPP-152) only compiles on a Windows target,
       # and the runner workflow tests on Linux only. Test it here, from the
-      # root workspace that owns pidash-ipc, with the desktop's pinned toolchain.
-      - name: Test pidash-ipc (Windows)
+      # root workspace that owns opendash-ipc, with the desktop's pinned toolchain.
+      - name: Test opendash-ipc (Windows)
         if: runner.os == 'Windows'
         # bash runs with -e: a pwsh multi-line script would ignore a failing
         # cargo command and report only the last one's exit code.

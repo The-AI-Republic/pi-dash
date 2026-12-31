@@ -5,7 +5,7 @@
 """The Rust CI workflows must fire for the crates they build from source.
 
 `pull-request-test-runner.yml` and `pull-request-test-desktop.yml` are gated
-by `paths:` filters. Both crates take `pidash-ipc` — the desktop <-> daemon
+by `paths:` filters. Both crates take `opendash-ipc` — the desktop <-> daemon
 wire protocol — as a path dependency, and editing a path dependency's source
 changes neither lockfile, so a filter that names only the crate's own
 directory lets a protocol change merge with no Rust CI at all.
@@ -70,8 +70,8 @@ class RustWorkflowPathFilterTests(unittest.TestCase):
             self.assertEqual(len(filters), 2, f"{workflow}: pull_request + push")
             for globs in filters:
                 self.assertTrue(covers(globs, crate), f"{workflow}: {globs}")
-        self.assertIn("pidash-ipc", path_dependencies("desktop/src-tauri"))
-        self.assertIn("pidash-ipc", path_dependencies("runner"))
+        self.assertIn("opendash-ipc", path_dependencies("desktop/src-tauri"))
+        self.assertIn("opendash-ipc", path_dependencies("runner"))
 
     def test_path_dependencies_trigger_the_workflow(self):
         for workflow, crate in CRATES.items():
@@ -87,7 +87,7 @@ class RustWorkflowPathFilterTests(unittest.TestCase):
 
     def test_runner_workflow_tests_every_workspace_member(self):
         # The job runs from runner/, where a bare `cargo test` only compiles
-        # pidash-ipc as a dependency and never runs its own #[cfg(test)]
+        # opendash-ipc as a dependency and never runs its own #[cfg(test)]
         # suite.
         text = (WORKFLOWS / "pull-request-test-runner.yml").read_text()
         commands = re.findall(r"^ +run: (cargo (?:test|clippy) .*)$", text, re.M)

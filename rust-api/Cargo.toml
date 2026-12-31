@@ -12,7 +12,7 @@ members = [
     "crates/ops",
     "crates/sdk",
     "crates/migration",
-    "bin/pidash-api",
+    "bin/opendash-api",
 ]
 
 [workspace.package]
