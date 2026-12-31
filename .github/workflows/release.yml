@@ -833,6 +833,8 @@ jobs:
       - name: Publish latest runner version to Cloud SSM
         if: ${{ fromJson(needs.plan.outputs.val).announcement_is_prerelease == false }}
         shell: bash
+        env:
+          SSM_CONFIG_PREFIX: ${{ vars.SSM_CONFIG_PREFIX || '/pidash/config' }}
         run: |
           set -euo pipefail
           VERSION="${TAG#pidash-v}"
@@ -841,12 +843,13 @@ jobs:
             exit 1
           fi
 
+          PREFIX="${SSM_CONFIG_PREFIX%/}"
           for target in test prod; do
             aws ssm put-parameter \
               --region "$AWS_REGION" \
-              --name "/pidash/config/${target}/LATEST_RUNNER_VERSION" \
+              --name "${PREFIX}/${target}/LATEST_RUNNER_VERSION" \
               --type String \
               --value "$VERSION" \
               --overwrite
-            echo "Published LATEST_RUNNER_VERSION=$VERSION to /pidash/config/${target}/"
+            echo "Published LATEST_RUNNER_VERSION=$VERSION to ${PREFIX}/${target}/"
           done

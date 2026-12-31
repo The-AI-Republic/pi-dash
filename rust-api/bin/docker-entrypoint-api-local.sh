@@ -1,9 +1,14 @@
 #!/bin/bash
 set -e
-pidash-api ops wait_for_db
+if command -v opendash-api >/dev/null 2>&1; then
+  API_BIN=opendash-api
+else
+  API_BIN=pidash-api
+fi
+"$API_BIN" ops wait_for_db
 # Fail fast when the schema is not current (NEWPIDASH-380): the release
 # migrator owns upgrades; services never wait for migrations and never run DDL.
-pidash-api migrate check
+"$API_BIN" migrate check
 
 # Create the default bucket
 #!/bin/bash
@@ -22,15 +27,15 @@ SIGNATURE=$(echo "$HOSTNAME$MAC_ADDRESS$CPU_INFO$MEMORY_INFO$DISK_INFO" | sha256
 export MACHINE_SIGNATURE=$SIGNATURE
 
 # Register instance
-pidash-api ops instance register-instance "$MACHINE_SIGNATURE"
+"$API_BIN" ops instance register-instance "$MACHINE_SIGNATURE"
 # Load the configuration variable
-pidash-api ops instance configure-instance
+"$API_BIN" ops instance configure-instance
 
 # Create the default bucket
-pidash-api ops create_bucket
+"$API_BIN" ops create_bucket
 
 # Clear Cache before starting to remove stale values
-pidash-api ops clear_cache
+"$API_BIN" ops clear_cache
 
 # `runserver` is WSGI-only, which drops Channels WebSocket routes (the runner
 # ↔ cloud link at /ws/runner/ returns 404). Use uvicorn directly so local dev
@@ -39,4 +44,4 @@ export DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-pi_dash.settings.local}
 # uvicorn --reload has no equivalent here (local autoreload is `cargo watch`
 # outside the image); `serve` speaks HTTP directly. Port stays hardcoded
 # 8000, like Python.
-exec pidash-api serve --bind 0.0.0.0:8000
+exec "$API_BIN" serve --bind 0.0.0.0:8000

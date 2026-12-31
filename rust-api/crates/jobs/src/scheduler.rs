@@ -249,10 +249,17 @@ pub fn default_schedule() -> Vec<BeatEntry> {
     beat_schedule()
 }
 
-/// Scheduler allowlist from `PIDASH_BEAT_ONLY` (Phase 2, 2.2).
-/// Unset (var absent) means all entries. Set — even to an empty string —
-/// means an allowlist: an empty/whitespace-only value yields `Some(empty)`
-/// and fires nothing. This fail-closed choice matters during
+/// Preferred env var for the scheduler allowlist; falls back to
+/// [`LEGACY_BEAT_ONLY_ENV`] during the Open Dash cloud rename.
+pub const BEAT_ONLY_ENV: &str = "OPENDASH_BEAT_ONLY";
+/// Legacy spelling of [`BEAT_ONLY_ENV`], kept as fallback in its seam.
+pub const LEGACY_BEAT_ONLY_ENV: &str = "PIDASH_BEAT_ONLY";
+
+/// Scheduler allowlist from `OPENDASH_BEAT_ONLY` (falling back to
+/// `PIDASH_BEAT_ONLY`) (Phase 2, 2.2).
+/// Unset (both vars absent) means all entries. Set — even to an empty
+/// string — means an allowlist: an empty/whitespace-only value yields
+/// `Some(empty)` and fires nothing. This fail-closed choice matters during
 /// coexistence: a blank SSM value left from an earlier overlay must not
 /// silently re-enable all 30 entries next to Python beat (Finding 7 review).
 /// Set to a comma-separated list of exact `BeatEntry::name` values to
@@ -261,10 +268,18 @@ pub fn default_schedule() -> Vec<BeatEntry> {
 /// schedule filtering; queue maintenance (reclaim, purge) always runs
 /// even when the allowlist is empty or the scheduler is off.
 pub fn scheduler_allowlist() -> Option<std::collections::HashSet<String>> {
-    let raw = match std::env::var("PIDASH_BEAT_ONLY") {
-        Ok(value) => value,
-        Err(_) => return None,
-    };
+    scheduler_allowlist_from_lookup(|name| std::env::var(name).ok())
+}
+
+/// Pure lookup seam for [`scheduler_allowlist`]: reads `OPENDASH_BEAT_ONLY`
+/// first, then falls back to `PIDASH_BEAT_ONLY`.
+pub fn scheduler_allowlist_from_lookup<F>(
+    mut lookup: F,
+) -> Option<std::collections::HashSet<String>>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    let raw = lookup(BEAT_ONLY_ENV).or_else(|| lookup(LEGACY_BEAT_ONLY_ENV))?;
     // Set (even empty) stays an allowlist: an empty string fires nothing.
     let set: std::collections::HashSet<String> = raw
         .split(',')
@@ -433,5 +448,43 @@ mod tests {
             "upsert overwrites last_run_at from excluded: {sql}"
         );
         assert!(sql.contains("prune-failed"), "entry name binds: {sql}");
+    }
+
+    #[test]
+    fn beat_only_seam_prefers_opendash_with_legacy_fallback() {
+        let lookup = |entries: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> = entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            scheduler_allowlist_from_lookup(|k| map.get(k).cloned())
+        };
+
+        // 1. Only new name present.
+        let new_only = lookup(&[(BEAT_ONLY_ENV, "entry-a, entry-b")]).unwrap();
+        assert_eq!(new_only.len(), 2);
+        assert!(new_only.contains("entry-a"));
+        assert!(new_only.contains("entry-b"));
+
+        // 2. Only old name present.
+        let old_only = lookup(&[(LEGACY_BEAT_ONLY_ENV, "entry-legacy")]).unwrap();
+        assert_eq!(old_only.len(), 1);
+        assert!(old_only.contains("entry-legacy"));
+
+        // 3. Both present: new wins (including explicit empty new over non-empty old).
+        let both = lookup(&[
+            (BEAT_ONLY_ENV, "entry-new"),
+            (LEGACY_BEAT_ONLY_ENV, "entry-old"),
+        ])
+        .unwrap();
+        assert_eq!(both.len(), 1);
+        assert!(both.contains("entry-new"));
+
+        let both_empty_new =
+            lookup(&[(BEAT_ONLY_ENV, ""), (LEGACY_BEAT_ONLY_ENV, "entry-old")]).unwrap();
+        assert!(both_empty_new.is_empty());
+
+        // 4. Neither present: None (full schedule).
+        assert!(lookup(&[]).is_none());
     }
 }

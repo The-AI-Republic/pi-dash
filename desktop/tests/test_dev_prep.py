@@ -118,6 +118,18 @@ class DevPrepBakedOriginTests(unittest.TestCase):
         self.prep(PI_DASH_URL="https://pidash.example.com")
         self.assertEqual(self.baked_web_base(), "https://pidash.example.com")
 
+    def test_server_url_seam_prefers_opendash_url_over_pi_dash_url(self):
+        # 1. Only new name present.
+        self.prep(OPENDASH_URL="https://opendash.example.com")
+        self.assertEqual(self.baked_web_base(), "https://opendash.example.com")
+
+        # 2. Both present: new wins.
+        self.prep(
+            OPENDASH_URL="https://opendash.example.com",
+            PI_DASH_URL="https://pidash.example.com",
+        )
+        self.assertEqual(self.baked_web_base(), "https://opendash.example.com")
+
     def test_explicit_web_base_wins_over_pi_dash_url(self):
         self.prep(PI_DASH_URL="https://api.example.com", VITE_WEB_BASE_URL="https://app.example.com")
         self.assertEqual(self.baked_web_base(), "https://app.example.com")

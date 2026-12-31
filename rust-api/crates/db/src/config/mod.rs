@@ -25,7 +25,8 @@ pub use accessor::{
 pub use encryption::{derive_fernet_key, Keyring};
 pub use legacy::{get_configuration_values, LegacyItem};
 pub use registry::{
-    global, try_init_global, ConfigEntry, ConfigRegistry, ConfigSource, ENV_KEYS_OVERRIDE_VAR,
+    global, parse_env_keys_override, try_init_global, ConfigEntry, ConfigRegistry, ConfigSource,
+    ENV_KEYS_OVERRIDE_VAR, LEGACY_ENV_KEYS_OVERRIDE_VAR,
 };
 pub use settings::{
     is_valid_region_name, AssistantSettings, DatabaseSettings, LoopSettings, NoOverlay,

@@ -573,21 +573,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg!(debug_assertions) && matches!(option_env!("PIDASH_DESKTOP_HOT_RELOAD"), Some("1"));
 
     #[cfg(debug_assertions)]
-    let target_url_str: &str = if let Some(v) = option_env!("PI_DASH_URL") {
+    let target_url_str: &str = if let Some(v) = option_env!("OPENDASH_SERVER_URL") {
         v
     } else if hot_reload {
         "http://localhost:3000"
     } else {
         // Bundled-dev default: a local API server (apps/api on :8000), so
         // the bundled SPA has a backend without forcing every dev to export
-        // PI_DASH_URL. Override via PI_DASH_URL at build time for any other
-        // server.
+        // OPENDASH_URL / PI_DASH_URL. Override via OPENDASH_URL (or legacy
+        // PI_DASH_URL) at build time for any other server.
         "http://localhost:8000"
     };
     #[cfg(not(debug_assertions))]
     let target_url_str: &str = env!(
-        "PI_DASH_URL",
-        "PI_DASH_URL must be set when building in release mode \
+        "OPENDASH_SERVER_URL",
+        "OPENDASH_URL (or legacy PI_DASH_URL) must be set when building in release mode \
          (the workflow sets it; for local release builds, export it manually)"
     );
 

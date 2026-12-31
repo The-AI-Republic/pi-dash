@@ -84,5 +84,29 @@ describe("resolveEditionModule", () => {
     expect(() => resolveEditionModule({ PIDASH_EDITION_MODULE: missing }, appDir)).toThrow(
       `[edition] PIDASH_EDITION_MODULE points at a missing file: ${missing}`
     );
+    expect(() => resolveEditionModule({ OPENDASH_EDITION_MODULE: missing }, appDir)).toThrow(
+      `[edition] OPENDASH_EDITION_MODULE points at a missing file: ${missing}`
+    );
+  });
+
+  it("prefers OPENDASH_EDITION_MODULE over PIDASH_EDITION_MODULE when both are set", () => {
+    const appDir = scratchApp();
+    const newMod = join(appDir, "src", "core", "edition", "new-edition.ts");
+    const oldMod = join(appDir, "src", "core", "edition", "old-edition.ts");
+    writeFileSync(newMod, "export const edition = {};\n");
+    writeFileSync(oldMod, "export const edition = {};\n");
+
+    expect(resolveEditionModule({ OPENDASH_EDITION_MODULE: newMod }, appDir)).toEqual({
+      modulePath: newMod,
+      fsAllow: null,
+    });
+    expect(resolveEditionModule({ OPENDASH_EDITION_MODULE: newMod, PIDASH_EDITION_MODULE: oldMod }, appDir)).toEqual({
+      modulePath: newMod,
+      fsAllow: null,
+    });
+    expect(resolveEditionModule({ OPENDASH_EDITION_MODULE: "  ", PIDASH_EDITION_MODULE: oldMod }, appDir)).toEqual({
+      modulePath: oldMod,
+      fsAllow: null,
+    });
   });
 });

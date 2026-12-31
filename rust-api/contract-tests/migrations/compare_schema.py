@@ -32,7 +32,7 @@ import sys
 import psycopg
 
 # Tables owned by the migrator run itself, not the schema.
-SKIP_TABLES = {"pidash_schema_migrations"}
+SKIP_TABLES = {"opendash_schema_migrations", "pidash_schema_migrations"}
 # Rust-only tables from the native `ensure_schema` migration (m000002):
 # boot-time DDL folded into the migration set (NEWPIDASH-380). Django never
 # creates them, and a fallback Django runs fine with them present, so the

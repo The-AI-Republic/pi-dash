@@ -1,10 +1,15 @@
 #!/bin/bash
 set -e
 
-pidash-api ops wait_for_db
+if command -v opendash-api >/dev/null 2>&1; then
+  API_BIN=opendash-api
+else
+  API_BIN=pidash-api
+fi
+"$API_BIN" ops wait_for_db
 # Fail fast when the schema is not current (NEWPIDASH-380): the release
 # migrator owns upgrades; services never wait for migrations and never run DDL.
-pidash-api migrate check
+"$API_BIN" migrate check
 # Run the processes
 #
 # ``--concurrency`` bounds the prefork pool. Left unset, Celery forks one child
@@ -47,4 +52,4 @@ fi
 # ``exec`` so celery is PID 1 of the container and receives SIGTERM directly:
 # as a bash child it does not, and a redeploy then leaves its connections to be
 # reaped by timeout instead of closed on shutdown.
-exec pidash-api worker "${worker_args[@]}"
+exec "$API_BIN" worker "${worker_args[@]}"
