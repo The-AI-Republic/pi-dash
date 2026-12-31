@@ -487,6 +487,7 @@ pub mod hooks {
 /// handlers are thin callers of the same functions, and overlay tools
 /// (notably MCP) call them instead of re-porting the serializers.
 pub mod operations {
+    pub use pidash_services::operations::actor;
     pub use pidash_services::operations::comments;
     pub use pidash_services::operations::issues;
     pub use pidash_services::operations::pull_requests;
