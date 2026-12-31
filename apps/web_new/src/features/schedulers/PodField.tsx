@@ -43,6 +43,7 @@ export interface PodFieldProps {
   projectId: string;
   value: string | null;
   disabled?: boolean;
+  error?: string | undefined;
   onChange: (pod: string | null) => void;
 }
 
@@ -51,6 +52,7 @@ export function PodField({
   projectId,
   value,
   disabled = false,
+  error,
   onChange,
 }: PodFieldProps): React.ReactElement {
   const pods = useQuery(projectPodsQueryOptions(getAppClient(), workspaceSlug, projectId));
@@ -91,6 +93,11 @@ export function PodField({
           ? "The project's pods could not be loaded. Runs fall back to the project default."
           : "The runner pool this install's runs land on."}
       </p>
+      {error === undefined ? null : (
+        <p role="alert" className="text-meta text-(--danger)">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
