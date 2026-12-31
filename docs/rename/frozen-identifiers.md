@@ -515,11 +515,11 @@ pi_dash_wh_
 
 ### A11. Wire values: error source, error code, reserved slugs
 
-Owner: OSS. Error sources (`opendash_runner`, `opendash_cloud`) and the
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Error sources (`opendash_runner`, `opendash_cloud`) and the
 reconfigure error code (`opendash_agent_not_editable`) are now emitted under
-the Open Dash spelling (design §5 P6, OPENDASH-502). Legacy spellings are
-allowed only in their client-acceptance and serde-alias seams until P6 step 3
-(`OPENDASH-503`):
+the Open Dash spelling; legacy spellings are allowed only in their
+client-acceptance and serde-alias seams until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
 #[serde(rename = "opendash_cloud", alias = "pidash_cloud")]
