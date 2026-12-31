@@ -676,7 +676,10 @@ mod tests {
             None,
         );
         let daemon = daemon_paths_under(&body);
-        assert_eq!(daemon.ipc_socket_path(), custom.join("runtime/pidash.sock"));
+        assert_eq!(
+            daemon.ipc_socket_path(),
+            pidash_ipc::socket_path(&custom.join("runtime"))
+        );
         assert_ne!(
             daemon.ipc_socket_path(),
             Paths::resolve(None, None).unwrap().ipc_socket_path()
