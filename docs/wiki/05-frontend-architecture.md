@@ -35,7 +35,7 @@ codemods/        ← jscodeshift transforms for repo-wide refactors
 
 `ui/`, `shared-state/`, `services/` and `decorators/` are the frozen legacy packages consumed by `apps/web|admin|space` — do not import them into `web_new` (see `check:boundaries`).
 
-Apps consume packages via `"@pidash/<name>": "workspace:*"`. **External** deps go through the `catalog:` block in `pnpm-workspace.yaml` — see [03 — Repository layout](./03-repository-layout.md).
+Apps consume packages via `"@open-dash/<name>": "workspace:*"`. **External** deps go through the `catalog:` block in `pnpm-workspace.yaml` — see [03 — Repository layout](./03-repository-layout.md).
 
 ## State: server state + local state
 

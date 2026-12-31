@@ -12,7 +12,7 @@ import { createQueryClient } from "./core/query/index.js";
 import { AppRoot, createAppCachePersistor } from "./features/instance/entry.js";
 import { bootstrapIssuesEdition } from "./features/issues/edition/cloudProviders.js";
 import { routeTree } from "./routeTree.gen";
-import { PIDASH_TARGET } from "./target";
+import { OPENDASH_TARGET } from "./target";
 import "./styles/app.css";
 
 // Bootstrap order: platform → HTTP client (also points the session hooks
@@ -24,7 +24,7 @@ const apiClient = createAppClient();
 // out of parity scope (NEWFRONT-1038), so no edition supplies any.
 bootstrapIssuesEdition(edition);
 const queryClient = createQueryClient();
-const persistor = createAppCachePersistor(PIDASH_TARGET, queryClient, platform.storage);
+const persistor = createAppCachePersistor(OPENDASH_TARGET, queryClient, platform.storage);
 await persistor.restore().catch(() => undefined);
 
 const router = createRouter({
@@ -53,7 +53,7 @@ if (rootElement === null) {
 // tests can assert which bundle is being served.
 if (import.meta.env.DEV) {
   // eslint-disable-next-line no-console
-  console.info(`[web_new] target=${PIDASH_TARGET}`);
+  console.info(`[web_new] target=${OPENDASH_TARGET}`);
 }
 
 createRoot(rootElement).render(

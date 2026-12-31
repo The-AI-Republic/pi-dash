@@ -10,7 +10,7 @@ Vitest runs per-app and per-package where tests exist.
 # Per app / package:
 pnpm --filter web_new test
 pnpm --filter live test
-pnpm --filter @pidash/kit test
+pnpm --filter @open-dash/kit test
 
 # Across workspace via Turbo:
 pnpm turbo run test

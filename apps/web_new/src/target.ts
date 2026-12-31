@@ -5,7 +5,7 @@
 export type OpenDashTarget = "web" | "desktop";
 
 /** Build target for this bundle. Set at build time via PIDASH_TARGET. */
-export const PIDASH_TARGET: OpenDashTarget =
+export const OPENDASH_TARGET: OpenDashTarget =
   typeof __OPENDASH_TARGET__ === "string" && __OPENDASH_TARGET__ === "desktop" ? "desktop" : "web";
 
 /** Parse a raw PIDASH_TARGET value (env, CLI) into a build target. */
