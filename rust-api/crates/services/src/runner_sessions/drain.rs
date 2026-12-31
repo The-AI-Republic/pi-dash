@@ -1524,20 +1524,27 @@ mod tests {
 
     // -- assignment plan ----------------------------------------------------
 
-    /// The assign frame carries the `opendash` render only to runners
-    /// from 0.1.38 (`prompting::cli`); older, pre-release-of-threshold and
-    /// unknown versions get the stored `pidash` prompt.
+    /// The assign frame carries the `(opendash, .pidash)` render for runners
+    /// in `0.1.38..0.1.44` and `(opendash, .opendash)` from `0.1.44`
+    /// (`prompting::cli`); older, pre-release-of-threshold and unknown
+    /// versions get the stored `(pidash, .pidash)` prompt.
     #[test]
     fn assignment_plan_picks_the_prompt_by_runner_version() {
-        let prompt = "Run `pidash issue get`.";
-        let config = crate::prompting::cli::stamp_opendash_prompt(
+        let prompt = "Run `pidash issue get` in `.pidash/workpad.md`.";
+        let opendash = "Run `opendash issue get` in `.pidash/workpad.md`.";
+        let opendash_wd = "Run `opendash issue get` in `.opendash/workpad.md`.";
+        let config = crate::prompting::cli::stamp_runner_prompts(
             &serde_json::json!({"model": "m"}),
             prompt,
-            Some("Run `opendash issue get`."),
+            Some(opendash),
+            Some(opendash_wd),
         );
         for (version, want) in [
-            ("0.1.38", "Run `opendash issue get`."),
-            ("0.2.0", "Run `opendash issue get`."),
+            ("0.1.44", opendash_wd),
+            ("0.2.0", opendash_wd),
+            ("0.1.44-rc.1", opendash),
+            ("0.1.43", opendash),
+            ("0.1.38", opendash),
             ("0.1.37", prompt),
             ("0.1.38-rc.1", prompt),
             ("", prompt),
@@ -1559,6 +1566,12 @@ mod tests {
                     .get(crate::prompting::cli::PROMPT_OPENDASH_KEY)
                     .is_none(),
                 "the stored render never rides the frame"
+            );
+            assert!(
+                plan.message
+                    .get(crate::prompting::cli::PROMPT_OPENDASH_WORK_DIR_KEY)
+                    .is_none(),
+                "the stored work_dir render never rides the frame"
             );
             assert_eq!(plan.message["expected_codex_model"], "m");
         }
