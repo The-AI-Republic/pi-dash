@@ -348,8 +348,8 @@ crates/api/src/v1_work_items/handlers_activity.rs | R1_DB | 47
 crates/api/src/v1_work_items/handlers_activity.rs | R2_DOMAIN | 3
 crates/api/src/v1_work_items/handlers_activity.rs | R3_READ | 4
 crates/api/src/v1_work_items/handlers_activity.rs | R4_OUTSIDE | 8
-crates/api/src/v1_work_items/handlers_core.rs | R1_DB | 23
-crates/api/src/v1_work_items/handlers_core.rs | R2_DOMAIN | 12
+crates/api/src/v1_work_items/handlers_core.rs | R1_DB | 16
+crates/api/src/v1_work_items/handlers_core.rs | R2_DOMAIN | 9
 crates/api/src/v1_work_items/handlers_core.rs | R3_READ | 6
 crates/api/src/v1_work_items/handlers_finish.rs | R1_DB | 10
 crates/api/src/v1_work_items/handlers_finish.rs | R2_DOMAIN | 3

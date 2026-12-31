@@ -62,7 +62,7 @@ pub const CONTEXT_MISSING_MESSAGE: &str = "The required key does not exist.";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Policy {
     /// DR-05: refuse edits to the git-synced fields when the issue is
-    /// actively synced. Web enables it; v1 does not.
+    /// actively synced. Every frontend enables it (the stricter rule).
     pub git_sync_lock: bool,
     /// DR-23: how HTML is checked.
     pub html_check: HtmlCheck,
@@ -90,9 +90,10 @@ impl Policy {
         deleted_pod_message: true,
     };
 
-    /// The former v1 rule set (shared by MCP).
+    /// The former v1 rule set (shared by MCP). The git-sync lock now
+    /// applies here too (DR-05).
     pub const V1: Self = Self {
-        git_sync_lock: false,
+        git_sync_lock: true,
         html_check: HtmlCheck::RoundTripThenSanitizer,
         deleted_pod_message: false,
     };
@@ -281,7 +282,7 @@ pub async fn validate<P: Probes + ?Sized>(
     policy: Policy,
     probes: &P,
 ) -> Result<Validated, OpError> {
-    // 1. Git-sync lock (web policy, DR-05): only when the issue is
+    // 1. Git-sync lock (DR-05, on every frontend): only when the issue is
     // actively synced.
     if policy.git_sync_lock {
         if let Some(current) = instance {
@@ -925,7 +926,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v1_policy_skips_the_sync_lock_without_probing() {
+    async fn v1_policy_applies_the_sync_lock() {
         let probes = Stub {
             git_sync: true,
             ..Stub::default()
@@ -935,7 +936,28 @@ mod tests {
         current.external_source = Some("github");
         let mut change = IssueChange::default();
         change.name = Patch::Set("New".to_owned());
-        assert!(run(&change, project(), Some(&current), Policy::V1, &probes)
+        let error = run(&change, project(), Some(&current), Policy::V1, &probes)
+            .await
+            .expect_err("v1 refuses edits to a synced field");
+        let OpError::Invalid(violations) = error else {
+            panic!("expected invalid field");
+        };
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].field, Field::Name);
+        assert_eq!(violations[0].message.as_deref(), Some(SYNC_LOCKED_MESSAGE));
+        assert_eq!(probes.calls(), vec![Call::GitSync(uid(100))]);
+
+        // The lock is now shared by both frontends, so only an explicit
+        // policy opt-out turns it off.
+        let unlocked = Policy {
+            git_sync_lock: false,
+            ..Policy::V1
+        };
+        let probes = Stub {
+            git_sync: true,
+            ..Stub::default()
+        };
+        assert!(run(&change, project(), Some(&current), unlocked, &probes)
             .await
             .is_ok());
         assert!(probes.calls().is_empty());
@@ -1628,8 +1650,14 @@ mod tests {
             Err(OpError::Rule(RuleViolation::UnknownWorkType))
         );
         // 7. HTML (v1 lxml round-trip rejects empty HTML) before
-        // assignees; the v1 policy has no sync lock.
+        // assignees. The name was restored and the description reset to
+        // the locked value, so the shared sync lock passes without a
+        // probe.
         change.work_type = Patch::Absent;
+        let saved_source = current.external_source;
+        let saved_html = current.locked.description_html;
+        current.external_source = None;
+        current.locked.description_html = "";
         let probes_v1 = Stub {
             filter_assignees: Some(vec![]),
             filter_labels: Some(vec![]),
@@ -1643,6 +1671,8 @@ mod tests {
             Err(OpError::Rule(RuleViolation::InvalidHtml))
         );
         assert!(probes_v1.calls().is_empty());
+        current.external_source = saved_source;
+        current.locked.description_html = saved_html;
         // 8. assignees before labels/state: a missing context project is
         // the step-8 error and runs no filter probe.
         let probes_missing = Stub::default();

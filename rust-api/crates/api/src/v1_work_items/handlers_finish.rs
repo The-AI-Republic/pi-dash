@@ -65,10 +65,7 @@ use super::handlers_actions::{
     activate_timezone, db_error, fetch_project, fetch_yield_run, is_workspace_member, isoformat,
     preamble, truncate_note, Denial, HEADER_MISMATCH_BODY,
 };
-use super::handlers_core::{
-    app_origin, drain_outcome_pod, fetch_issue_for_write, fetch_project_for_write, now_utc,
-    render_current_instance, require_gate,
-};
+use super::handlers_core::{app_origin, now_utc, require_gate};
 use super::perms::{run_belongs_to, run_id_header, V1WorkItemsRoute};
 
 /// The hand-off cap, in characters (§8.2).
@@ -615,30 +612,13 @@ async fn finish_inner(
         clock,
     );
 
-    // The gates the composed handler inners used to run, kept now that
-    // `finish` calls the operations directly (NEWPIDASH-338 item 7). The
-    // move is gated exactly like the issue-patch path (its gate plus the
-    // archived check); each posted comment like the comment-create path.
+    // The comment gate the composed handler inners used to run, kept now
+    // that `finish` posts through the comment operation directly
+    // (NEWPIDASH-338 item 7). The move's gate and archived check now live
+    // in the shared issue-update operation's `open`.
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
     // The core helpers answer the core `Denial`: render it directly, as
     // the handler inners did, instead of converting into this module's.
-    if plan.move_to.is_some() {
-        if let Err(denial) = require_gate(
-            &pre.pool,
-            &workspace_id,
-            slug,
-            &pre.actor.id,
-            Some(&project_id),
-            None,
-            V1WorkItemsRoute::IssueDetail,
-            "PATCH",
-        )
-        .await
-        {
-            return Ok(denial.into_response());
-        }
-        refuse_if_archived(&pre.pool, project_id).await?;
-    }
     if plan.comment.is_some() || plan.handoff_comment.is_some() {
         if let Err(denial) = require_gate(
             &pre.pool,
@@ -695,67 +675,82 @@ async fn finish_inner(
             Ok((now, rendered_now.clone()))
         };
 
-    // Step 2: the move, through the issue-update operation with the run as
-    // mover, before anything that says the issue moved. A refused move
-    // leaves no comment behind.
+    // Step 2: the move, through the shared issue-update operation with the
+    // run as mover, before anything that says the issue moved. A refused
+    // move leaves no comment behind.
     //
-    // Attribution and gates preserved from the patch path: `moved_by_run`
-    // is this run (the inner path inferred the same id from the forwarded
-    // run header); the work-type lock cannot fire (`finish` never sends
-    // `work_type`); the `issue_run_policy` gate skips agent self-actions
-    // exactly as before (`moved_by_run` set); and `resolve_target` above
-    // enforces the same rule as the agent-move gate on the same switches.
+    // The operation's `open` authorizes the actor, refuses an archived
+    // project and loads the snapshot; `apply` locks the issue and runs the
+    // same ordered rules the patch path does. The actor carries this run
+    // explicitly, so the work-type lock (never sent here) and the
+    // run-policy gate behave as before, and `resolve_target` above already
+    // enforced the agent-move rule on the same switches.
     if let Some(target_id) = plan.move_to {
-        let current =
-            match fetch_issue_for_write(&pre.pool, slug, &project_id, &issue_id, &tz).await {
-                Ok(current) => current,
-                Err(denial) => return Ok(denial.into_response()),
-            };
-        let write_project = match fetch_project_for_write(&pre.pool, &project_id).await {
-            Ok(project) => project,
-            Err(denial) => return Ok(denial.into_response()),
+        use pidash_services::operations::actor::{Actor, RunContext, Surface};
+        use pidash_services::operations::issue::update::{
+            self as issue_update, ActivityMode, ActivityPayload, IssueRef, UpdateOptions,
         };
-        let current_rendered =
-            match render_current_instance(&pre.pool, &current, &tz, web_base.as_deref()).await {
-                Ok(rendered) => rendered,
-                Err(denial) => return Ok(denial.into_response()),
-            };
-        let current_text =
-            pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
-        let move_body = json!({ "state": target_id.to_string() });
-        let write = operations::issues::IssueWrite {
-            slug,
-            project_id,
-            workspace_id,
-            project: write_project,
-            body: &move_body,
-            from_form: false,
-            origin: origin.clone(),
-            web_base: web_base.clone(),
+        use pidash_services::operations::issue::WireBody;
+        use pidash_services::read::IssueScope;
+        use pidash_services::v1_work_items::{render as v1_render, wire};
+
+        let v1_deps = state.v1_deps().ok_or(Denial::ServerError)?;
+        let actor = Actor {
+            user_id: pre.actor.id,
+            timezone: pre.actor.timezone.clone(),
+            credential: crate::surface::v1::credential_from_headers(headers),
+            surface: Surface::V1,
+            run: Some(RunContext {
+                run_id: run.facts.id,
+                explicit: true,
+            }),
         };
-        let update_target = operations::issues::UpdateTarget {
-            current: &current,
-            current_instance: current_text,
-            moved_by_run: Some(run.facts.id),
-        };
-        let outcome = match operations::issues::update(
-            &deps,
-            &ctx,
-            issue_id,
-            &write,
-            &update_target,
-            operations::issues::UpdateOptions {
-                emit_activity: true,
-                pod_once: pidash_services::orchestration::creation::pod_once_requested(&move_body),
-            },
+        let grant = match issue_update::open(
+            &v1_deps,
+            &actor,
+            IssueRef::by_id(slug, project_id, issue_id, IssueScope::Live),
         )
         .await
         {
-            Ok(outcome) => outcome,
-            Err(error) => return Ok(op_failure(error)),
+            Ok(grant) => grant,
+            Err(error) => return Ok(crate::surface::v1::render_error(error)),
         };
-        if let Err(denial) = drain_outcome_pod(state, &outcome).await {
-            return Ok(denial.into_response());
+        let current_rendered = match v1_render::current_instance(
+            v1_deps.pool(),
+            grant.issue(),
+            &tz,
+            web_base.as_deref(),
+        )
+        .await
+        {
+            Ok(rendered) => rendered,
+            Err(error) => return Ok(crate::surface::v1::render_error(error)),
+        };
+        let current_text =
+            pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
+        let move_body = json!({ "state": target_id.to_string() });
+        let wire_body = WireBody {
+            value: &move_body,
+            is_html: false,
+            upload_keys: &[],
+        };
+        let activity_body = wire::activity_body(&wire_body);
+        let activity_text =
+            pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&activity_body);
+        let change = wire::issue_change(
+            &wire_body,
+            &tz,
+            pre.actor.timezone.as_deref().unwrap_or("UTC"),
+        );
+        let payload = ActivityPayload::new(activity_text, activity_body, current_text);
+        let mut options = UpdateOptions::new(ActivityMode::Standard(payload)).with_pod_once(
+            pidash_services::orchestration::creation::pod_once_requested(&move_body),
+        );
+        if let Some(origin) = origin.clone() {
+            options = options.with_origin(origin);
+        }
+        if let Err(error) = issue_update::apply(&v1_deps, grant, change, options).await {
+            return Ok(crate::surface::v1::render_error(error));
         }
     }
 

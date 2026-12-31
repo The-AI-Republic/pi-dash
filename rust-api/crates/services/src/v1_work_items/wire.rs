@@ -2,11 +2,13 @@
 //!
 //! Maps `IssueSerializer` field names onto [`IssueChange`] with the same
 //! shapes and messages as the legacy v1 field pass (`parse_issue_write`):
-//! the form body's list-scalar projection and `skip_blank_fields`, the
-//! markdown/legacy/HTML description precedence (the markdown channel is
-//! tagged [`Description::Markdown`] for the operation to convert), twin
-//! `type_id`/`type` keys, DRF-compatible scalar messages and the parsed
-//! references [`IssueChange::refs`] for the operation's lazy probes.
+//! `skip_blank_fields`, the markdown/legacy/HTML description precedence
+//! (the markdown channel is tagged [`Description::Markdown`] for the
+//! operation to convert), twin `type_id`/`type` keys, DRF-compatible
+//! scalar messages and the parsed references [`IssueChange::refs`] for the
+//! operation's lazy probes. Form list fields reach validation as arrays
+//! (DR-32): only [`activity_body`] projects them to the QueryDict
+//! last-wins scalar the old activity job stored.
 
 use std::collections::BTreeMap;
 
@@ -48,9 +50,9 @@ pub fn issue_change(body: &WireBody<'_>, timezone: &Tz, timezone_name: &str) -> 
         return change;
     };
 
-    // `form_dict_for_normalize` + `WRITE_BODY_SPEC`: the form body
-    // `assignees`/`labels` arrays collapse to their last scalar, and blank
-    // non-`allow_blank` scalars were skipped by negotiation.
+    // `WRITE_BODY_SPEC`: blank non-`allow_blank` scalars were skipped by
+    // negotiation. Form list fields are NOT projected here (DR-32):
+    // validation sees the arrays, exactly as web does.
     let mut body_map = original.clone();
     if from_form {
         for key in SKIP_BLANK_FIELDS {
@@ -58,7 +60,6 @@ pub fn issue_change(body: &WireBody<'_>, timezone: &Tz, timezone_name: &str) -> 
                 body_map.remove(*key);
             }
         }
-        pidash_compat::http::project_list_scalars(&mut body_map, &["assignees", "labels"]);
     }
     let map = &body_map;
     let mut refs: Vec<RefCheck> = Vec::new();
@@ -578,6 +579,71 @@ fn parse_pk_list(value: &Value) -> ListParse {
     }
 }
 
+/// The normalized activity body for one v1 write: form `assignees`/`labels`
+/// arrays project to their last scalar (what `QueryDict.dict()` exposed to
+/// the old serializer), then markdown/legacy description inputs are
+/// converted the way the views normalized them before saving. Validation
+/// and the write itself consume [`issue_change`]; this image is only what
+/// the activity jobs store.
+pub fn activity_body(body: &WireBody<'_>) -> Value {
+    use crate::operations::legacy::issues::markdown_to_html_port;
+    use crate::v1_work_items::shape_issue::{
+        normalize_description_input, LegacyInput, MarkdownInput, NormalizeAction,
+    };
+
+    let mut data = body.value.clone();
+    if body.is_html {
+        if let Value::Object(map) = &mut data {
+            for key in SKIP_BLANK_FIELDS {
+                if map.get(*key) == Some(&Value::String(String::new())) {
+                    map.remove(*key);
+                }
+            }
+            pidash_compat::http::project_list_scalars(map, &["assignees", "labels"]);
+        }
+    }
+    let Value::Object(map) = &data else {
+        return data;
+    };
+    let markdown = match map.get("description_markdown") {
+        None => MarkdownInput::Absent,
+        Some(Value::Null) => MarkdownInput::Null,
+        Some(Value::String(text)) => MarkdownInput::Text(text),
+        Some(_) => MarkdownInput::NonString,
+    };
+    let legacy = match map.get("description") {
+        None => LegacyInput::Absent,
+        Some(Value::Null) => LegacyInput::Null,
+        Some(Value::String(text)) => LegacyInput::Text(text),
+        Some(_) => LegacyInput::NonString,
+    };
+    let html_present = map.contains_key("description_html");
+    match normalize_description_input(markdown, legacy, html_present, &markdown_to_html_port) {
+        Ok(outcome) => {
+            let Value::Object(next) = &mut data else {
+                return data;
+            };
+            match outcome.action {
+                NormalizeAction::Unchanged => {}
+                NormalizeAction::DropKeys => {
+                    next.shift_remove("description_markdown");
+                    next.shift_remove("description");
+                }
+                NormalizeAction::SetHtml(html) => {
+                    next.shift_remove("description_markdown");
+                    next.shift_remove("description");
+                    next.insert("description_html".to_owned(), Value::String(html));
+                }
+            }
+            data
+        }
+        // The operation's description validation reports the same error
+        // before any activity is written; keep the projected body for the
+        // caller's payload construction.
+        Err(_) => data,
+    }
+}
+
 fn list_field(
     map: &Map<String, Value>,
     field: Field,
@@ -870,25 +936,81 @@ mod tests {
     }
 
     #[test]
-    fn form_list_fields_collapse_to_last_scalar_and_fail_not_a_list() {
+    fn form_list_fields_reach_the_list_parser() {
+        // DR-32: form `assignees`/`labels` arrays reach validation as
+        // arrays, exactly like JSON; invalid items are indexed errors.
         let c = form(json!({
             "assignees": ["a", "b"],
             "labels": [],
         }));
+        let indexed: Vec<_> = c
+            .assignees
+            .violations()
+            .iter()
+            .map(|v| (v.index, v.wire.as_deref(), v.message.as_deref()))
+            .collect();
         assert_eq!(
-            errors(&c.assignees),
-            vec!["Expected a list of items but got type \"str\"."]
+            indexed,
+            vec![
+                (
+                    Some(0),
+                    Some("assignees"),
+                    Some("\u{201c}a\u{201d} is not a valid UUID.")
+                ),
+                (
+                    Some(1),
+                    Some("assignees"),
+                    Some("\u{201c}b\u{201d} is not a valid UUID.")
+                ),
+            ]
         );
-        assert!(c.labels.is_absent());
-        // Form arrays do not reach the list parser: even a UUID string is
-        // a scalar after the QueryDict projection.
+        assert_eq!(c.labels, Patch::Set(Vec::new()));
+
+        let id = Uuid::from_u128(1);
+        let c = form(json!({"labels": [id.to_string()]}));
+        assert_eq!(c.labels, Patch::Set(vec![id]));
+        assert_eq!(c.refs.len(), 1);
+        assert_eq!(c.refs[0].field, Field::Labels);
+        assert_eq!(c.refs[0].wire, "labels");
+        assert_eq!(c.refs[0].index, Some(0));
+    }
+
+    #[test]
+    fn activity_body_projects_form_lists_and_normalizes_descriptions() {
         let id = Uuid::from_u128(1).to_string();
-        let c = form(json!({"labels": [id]}));
+        let value = json!({
+            "labels": [id],
+            "description_markdown": "hello markdown",
+        });
+        let form_body = activity_body(&WireBody::form(&value));
+        assert_eq!(form_body["labels"], Value::String(id.clone()));
         assert_eq!(
-            errors(&c.labels),
-            vec!["Expected a list of items but got type \"str\"."]
+            form_body["description_html"],
+            Value::String(
+                crate::operations::legacy::issues::markdown_to_html_port("hello markdown")
+                    .expect("converts")
+            )
         );
-        assert!(c.refs.is_empty());
+        assert!(form_body.get("description_markdown").is_none());
+
+        // JSON keeps the array and still normalizes the markdown channel.
+        let json_body = activity_body(&WireBody::json(&value));
+        assert_eq!(json_body["labels"], json!([id]));
+        assert!(json_body.get("description_markdown").is_none());
+        assert!(json_body["description_html"]
+            .as_str()
+            .is_some_and(|html| html.contains("hello markdown")));
+
+        // Legacy `description` converts only without `description_html`;
+        // null markdown drops the keys.
+        let legacy = activity_body(&WireBody::json(&json!({"description": "legacy"})));
+        assert!(legacy.get("description").is_none());
+        assert!(legacy["description_html"].as_str().is_some());
+        let dropped = activity_body(&WireBody::json(&json!({
+            "description_markdown": null,
+            "description": 5,
+        })));
+        assert_eq!(dropped, json!({}));
     }
 
     #[test]
