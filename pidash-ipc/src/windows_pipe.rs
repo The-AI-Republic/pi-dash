@@ -2,7 +2,7 @@
 //!
 //! The Windows pipe namespace (`\\.\pipe\`) is machine-wide and every
 //! account can list it, so the pipe name alone proves nothing: another local
-//! user can create `\\.\pipe\pidash-<id>` while our daemon is down and then
+//! user can create `\\.\pipe\opendash-<id>` while our daemon is down and then
 //! receive whatever the desktop app sends. Unix gets the equivalent
 //! protection from a 0700 runtime dir and a 0600 socket; here both ends
 //! enforce it explicitly:
@@ -265,7 +265,7 @@ mod tests {
     }
 
     fn unique_name() -> String {
-        format!(r"\\.\pipe\pidash-test-{}", uuid::Uuid::new_v4())
+        format!(r"\\.\pipe\opendash-test-{}", uuid::Uuid::new_v4())
     }
 
     #[tokio::test]
