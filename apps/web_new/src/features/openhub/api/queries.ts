@@ -6,7 +6,13 @@
 // marketplace window per settled query plus cursor. Both stay disabled
 // without a workspace so no request fires.
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
-import { getOpenhubStatus, listMarketplaceApps, type ApiClient } from "@open-dash/api-client";
+import {
+  getAppManifest,
+  getOpenhubStatus,
+  listInstalledApps,
+  listMarketplaceApps,
+  type ApiClient,
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { LIST_STALE_TIME_MS } from "../../../core/query/client.js";
@@ -66,4 +72,55 @@ export function marketplacePageQueryOptions(client: ApiClient, workspaceSlug: st
 /** One catalog window; components read through this hook. */
 export function useMarketplacePage(workspaceSlug: string, params: MarketplacePageParams) {
   return useQuery(marketplacePageQueryOptions(getAppClient(), workspaceSlug, params));
+}
+
+export function manifestQueryOptions(client: ApiClient, workspaceSlug: string, appId: string) {
+  return queryOptions({
+    queryKey: openhubKeys.manifest(workspaceSlug, appId),
+    queryFn: () => getAppManifest(client, appId),
+    staleTime: LIST_STALE_TIME_MS,
+    // A missing manifest (404) must surface as not-found, never as a
+    // silent retry loop; other failures keep the inline retry action.
+    retry: false,
+    enabled: workspaceSlug.length > 0 && appId.length > 0,
+  });
+}
+
+/** One app's display manifest; components read through this hook. */
+export function useAppManifest(workspaceSlug: string, appId: string) {
+  return useQuery(manifestQueryOptions(getAppClient(), workspaceSlug, appId));
+}
+
+export function installedAppsQueryOptions(client: ApiClient, workspaceSlug: string) {
+  return queryOptions({
+    queryKey: openhubKeys.installations(workspaceSlug),
+    queryFn: () => listInstalledApps(client),
+    staleTime: LIST_STALE_TIME_MS,
+    retry: false,
+    enabled: workspaceSlug.length > 0,
+  });
+}
+
+/** The caller's own installed apps; the detail page reads install state here. */
+export function useInstalledApps(workspaceSlug: string) {
+  return useQuery(installedAppsQueryOptions(getAppClient(), workspaceSlug));
+}
+
+/**
+ * Related apps for the detail page: an ordinary catalog search on the
+ * app's first category (or tag), reusing the catalog window shape.
+ */
+export function relatedAppsQueryOptions(client: ApiClient, workspaceSlug: string, term: string) {
+  return queryOptions({
+    queryKey: openhubKeys.marketplacePage(workspaceSlug, term, null),
+    queryFn: () => listMarketplaceApps(client, { q: term, limit: APPS_CATALOG_PAGE_SIZE }),
+    staleTime: LIST_STALE_TIME_MS,
+    retry: false,
+    enabled: workspaceSlug.length > 0 && term.length > 0,
+  });
+}
+
+/** Related catalog rows; disabled until there is a category or tag to search. */
+export function useRelatedApps(workspaceSlug: string, term: string) {
+  return useQuery(relatedAppsQueryOptions(getAppClient(), workspaceSlug, term));
 }

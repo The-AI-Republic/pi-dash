@@ -6757,12 +6757,92 @@ describe("openhub contracts", () => {
 
   it("reads an app manifest and encodes the app id", async () => {
     const transport = recordingTransport(() =>
-      fakeResponse({ body: JSON.stringify({ version: "3", tools: ["search"] }) })
+      fakeResponse({
+        body: JSON.stringify({
+          name: "Linear",
+          version: "3",
+          tools: [{ name: "search", actionType: "read", description: "Search issues" }],
+        }),
+      })
     );
     const client = createClient({ baseUrl: "https://api.test", transport });
     const manifest = await getAppManifest(client, "com.linear/linear");
-    expect(manifest).toEqual({ version: "3", tools: ["search"] });
+    expect(manifest.name).toBe("Linear");
+    expect(manifest.version).toBe("3");
+    expect(manifest.tools).toEqual([{ name: "search", actionType: "read", description: "Search issues" }]);
     expect(transport.calls[0]?.url).toBe("https://api.test/api/openhub/apps/com.linear%2Flinear/manifest/");
+  });
+
+  it("parses the full display manifest and keeps internal addresses out of the UI contract", async () => {
+    const full = {
+      name: "Linear",
+      slug: "linear",
+      appId: "com.linear/linear",
+      description: "Track issues and projects.",
+      publisher: { name: "Linear" },
+      trust: { tier: "first_party", namespaceVerified: true },
+      auth: { type: "oauth2", scopes: ["issues:read", "issues:write"], redirect: { uri: "https://hub.test/cb" } },
+      tools: [
+        {
+          name: "create_issue",
+          actionType: "write",
+          description: "Create an issue",
+          inputSchema: { type: "object", properties: { title: { type: "string" } } },
+        },
+        { name: "list_issues", actionType: "read", description: "List issues" },
+      ],
+      categories: ["Productivity", "Issue tracking"],
+      tags: ["issues", "projects"],
+      capabilities: ["read", "write"],
+      permissions: [{ type: "network", risk: "low" }],
+      version: "1.2.0",
+      iconUrl: "https://cdn.example.com/linear.png",
+      runtime: { endpoint: "http://localhost:18081/linear", serverName: "linear-mcp" },
+      unknownExtraKey: { anything: true },
+    };
+    const client = createClient({ baseUrl: "https://api.test", transport: json(full) });
+    const manifest = await getAppManifest(client, "com.linear/linear");
+    expect(manifest.publisher?.name).toBe("Linear");
+    expect(manifest.trust?.namespaceVerified).toBe(true);
+    expect(manifest.auth?.type).toBe("oauth2");
+    expect(manifest.auth?.scopes).toEqual(["issues:read", "issues:write"]);
+    expect(manifest.tools).toHaveLength(2);
+    expect(manifest.tools?.[0]?.inputSchema).toEqual({ type: "object", properties: { title: { type: "string" } } });
+    expect(manifest.categories).toEqual(["Productivity", "Issue tracking"]);
+    expect(manifest.permissions).toEqual([{ type: "network", risk: "low" }]);
+    expect(manifest.iconUrl).toBe("https://cdn.example.com/linear.png");
+  });
+
+  it("parses a sparse manifest with missing and null fields", async () => {
+    const sparse = {
+      name: "Sparse App",
+      description: null,
+      publisher: null,
+      trust: null,
+      auth: { type: null, scopes: null },
+      tools: null,
+      categories: null,
+      tags: null,
+      permissions: null,
+      version: null,
+      iconUrl: null,
+      runtime: null,
+    };
+    const client = createClient({ baseUrl: "https://api.test", transport: json(sparse) });
+    const manifest = await getAppManifest(client, "app-sparse");
+    expect(manifest.name).toBe("Sparse App");
+    expect(manifest.description).toBeNull();
+    expect(manifest.publisher).toBeNull();
+    expect(manifest.trust).toBeNull();
+    expect(manifest.auth?.type).toBeNull();
+    expect(manifest.auth?.scopes).toBeNull();
+    expect(manifest.tools).toBeNull();
+    expect(manifest.categories).toBeNull();
+    expect(manifest.permissions).toBeNull();
+    expect(manifest.iconUrl).toBeNull();
+
+    const empty = createClient({ baseUrl: "https://api.test", transport: json({}) });
+    await expect(getAppManifest(empty, "app-empty")).resolves.toEqual({});
   });
 
   it("rejects a manifest that is not an object", async () => {

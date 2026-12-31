@@ -116,6 +116,7 @@ export function AppsCatalog({ workspaceSlug }: { workspaceSlug: string }): React
             {marketplace.data.items.map((app) => (
               <AppCard
                 key={app.appId}
+                workspaceSlug={workspaceSlug}
                 app={app}
                 onInstall={cardActions.install}
                 onConnect={cardActions.connect}

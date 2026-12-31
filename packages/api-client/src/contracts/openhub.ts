@@ -54,6 +54,10 @@ export const OpenhubApp = z.object({
   suggestedAction: z.optional(z.nullable(z.string())),
   iconSvgFallback: z.optional(z.nullable(z.string())),
   iconUrl: z.optional(z.nullable(z.string())),
+  // Taxonomy the detail page's related-apps filter reads; optional so a
+  // catalog row that omits it still parses.
+  categories: z.optional(z.nullable(z.array(z.string()))),
+  tags: z.optional(z.nullable(z.array(z.string()))),
 });
 export type OpenhubApp = z.infer<typeof OpenhubApp>;
 
@@ -93,10 +97,74 @@ export async function listInstalledApps(client: ApiClient): Promise<OpenhubMarke
 }
 
 /**
- * One app's Hub manifest. Hub-defined and opaque to this UI (no surface
- * reads it); parsed as an object so a non-JSON answer still fails loudly.
+ * One app's Hub manifest, typed for the fields the detail page displays.
+ * The Hub payload is sparse and grows over time: every field is optional
+ * and accepts null, and unknown keys are stripped rather than rejected so
+ * a manifest that omits any piece still parses. Internal gateway and
+ * redirect addresses (`runtime.*`, `auth.redirect.uri`) are parsed only
+ * so they stay out of the contract's error paths — no surface renders
+ * them.
  */
-export const OpenhubAppManifest = z.record(z.string(), z.unknown());
+export const OpenhubManifestPublisher = z.object({
+  name: z.optional(z.nullable(z.string())),
+});
+export type OpenhubManifestPublisher = z.infer<typeof OpenhubManifestPublisher>;
+
+export const OpenhubManifestTrust = z.object({
+  tier: z.optional(z.nullable(z.string())),
+  namespaceVerified: z.optional(z.nullable(z.boolean())),
+});
+export type OpenhubManifestTrust = z.infer<typeof OpenhubManifestTrust>;
+
+export const OpenhubManifestRedirect = z.object({
+  uri: z.optional(z.nullable(z.string())),
+});
+export type OpenhubManifestRedirect = z.infer<typeof OpenhubManifestRedirect>;
+
+export const OpenhubManifestAuth = z.object({
+  type: z.optional(z.nullable(z.string())),
+  scopes: z.optional(z.nullable(z.array(z.string()))),
+  redirect: z.optional(z.nullable(OpenhubManifestRedirect)),
+});
+export type OpenhubManifestAuth = z.infer<typeof OpenhubManifestAuth>;
+
+export const OpenhubManifestTool = z.object({
+  name: z.optional(z.nullable(z.string())),
+  actionType: z.optional(z.nullable(z.string())),
+  description: z.optional(z.nullable(z.string())),
+  inputSchema: z.optional(z.nullable(z.unknown())),
+});
+export type OpenhubManifestTool = z.infer<typeof OpenhubManifestTool>;
+
+export const OpenhubManifestPermission = z.object({
+  type: z.optional(z.nullable(z.string())),
+  risk: z.optional(z.nullable(z.string())),
+});
+export type OpenhubManifestPermission = z.infer<typeof OpenhubManifestPermission>;
+
+export const OpenhubManifestRuntime = z.object({
+  endpoint: z.optional(z.nullable(z.string())),
+  serverName: z.optional(z.nullable(z.string())),
+});
+export type OpenhubManifestRuntime = z.infer<typeof OpenhubManifestRuntime>;
+
+export const OpenhubAppManifest = z.object({
+  appId: z.optional(z.nullable(z.string())),
+  slug: z.optional(z.nullable(z.string())),
+  name: z.optional(z.nullable(z.string())),
+  description: z.optional(z.nullable(z.string())),
+  publisher: z.optional(z.nullable(OpenhubManifestPublisher)),
+  trust: z.optional(z.nullable(OpenhubManifestTrust)),
+  auth: z.optional(z.nullable(OpenhubManifestAuth)),
+  tools: z.optional(z.nullable(z.array(OpenhubManifestTool))),
+  categories: z.optional(z.nullable(z.array(z.string()))),
+  tags: z.optional(z.nullable(z.array(z.string()))),
+  capabilities: z.optional(z.nullable(z.array(z.string()))),
+  permissions: z.optional(z.nullable(z.array(OpenhubManifestPermission))),
+  version: z.optional(z.nullable(z.string())),
+  iconUrl: z.optional(z.nullable(z.string())),
+  runtime: z.optional(z.nullable(OpenhubManifestRuntime)),
+});
 export type OpenhubAppManifest = z.infer<typeof OpenhubAppManifest>;
 
 export async function getAppManifest(client: ApiClient, appId: string): Promise<OpenhubAppManifest> {

@@ -21,14 +21,29 @@ export { openhubKeys } from "./api/keys.js";
 export {
   APPS_CATALOG_PAGE_SIZE,
   APPS_SEARCH_DEBOUNCE_MS,
+  installedAppsQueryOptions,
+  manifestQueryOptions,
   marketplacePageQueryOptions,
   openhubStatusQueryOptions,
+  relatedAppsQueryOptions,
+  useAppManifest,
+  useInstalledApps,
   useMarketplacePage,
   useOpenhubStatus,
+  useRelatedApps,
 } from "./api/queries.js";
 export type { MarketplacePageParams } from "./api/queries.js";
 export { APP_INSTALLED_BADGE, APP_NEEDS_CONNECTION_BADGE, AppCard } from "./components/AppCard.js";
 export type { AppCardProps } from "./components/AppCard.js";
+export {
+  APP_DETAIL_BACK_LABEL,
+  APP_DETAIL_NO_TOOLS,
+  APP_DETAIL_NOT_FOUND_BODY,
+  APP_DETAIL_NOT_FOUND_TITLE,
+  APP_DETAIL_RELATED_HEADING,
+  APP_DETAIL_TOOLS_HEADING,
+  AppDetailView,
+} from "./components/AppDetailView.js";
 export {
   APPS_CATALOG_INTRO,
   APPS_EMPTY_DESCRIPTION,
@@ -44,10 +59,15 @@ export {
   APPS_STALE_BODY,
   APPS_STALE_HEADING,
   APPS_UNAVAILABLE_HEADING,
-  AppsView,
+  AppsPage,
+  AppsStatusGate,
   CONNECTION_FAILED_MESSAGE,
   CONNECTION_FAILED_TITLE,
-} from "./components/AppsView.js";
+  StatusErrorPanel,
+} from "./components/AppsStatusGate.js";
+export { AppsView } from "./components/AppsView.js";
+export type { AppIconProps } from "./components/AppIcon.js";
+export { AppIcon } from "./components/AppIcon.js";
 export {
   CONNECT_DIALOG_CANCEL,
   CONNECT_DIALOG_SETUP_LINK,
@@ -85,12 +105,23 @@ export {
   appIconSource,
   appLetter,
   appNeedsConnection,
+  appAuthLabel,
   firstIconStage,
   isAppInstalled,
   nextIconStage,
   svgGraphicSource,
 } from "./lib/cards.js";
 export type { AppCardAction, AppCardBadge, AppIconStage } from "./lib/cards.js";
+export {
+  detailApp,
+  filterRelatedApps,
+  findCatalogApp,
+  firstText,
+  isManifestNotFound,
+  relatedSearchTerm,
+  toolActionLabel,
+} from "./lib/detail.js";
+export type { DetailAppSources } from "./lib/detail.js";
 export { catalogFailureMessage, writeFailureMessage } from "./lib/errors.js";
 export {
   createCatalogPager,

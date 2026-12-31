@@ -13,4 +13,8 @@ export const openhubKeys = {
   marketplace: (workspaceSlug: string) => [...openhubKeys.all(workspaceSlug), "marketplace"] as const,
   marketplacePage: (workspaceSlug: string, query: string, cursor: string | null) =>
     [...openhubKeys.marketplace(workspaceSlug), query, cursor] as const,
+  /** Prefix shared by every app manifest of the workspace. */
+  manifests: (workspaceSlug: string) => [...openhubKeys.all(workspaceSlug), "manifest"] as const,
+  manifest: (workspaceSlug: string, appId: string) => [...openhubKeys.manifests(workspaceSlug), appId] as const,
+  installations: (workspaceSlug: string) => [...openhubKeys.all(workspaceSlug), "installations"] as const,
 };

@@ -63,6 +63,7 @@ import { Route as WsGatedAiDevMachinesIndexRouteImport } from './routes/$ws/_gat
 import { Route as WsGatedAnalyticsIndexRouteImport } from './routes/$ws/_gated/analytics/index'
 import { Route as WsGatedAnalyticsTabIdRouteImport } from './routes/$ws/_gated/analytics/$tabId'
 import { Route as WsGatedAppsIndexRouteImport } from './routes/$ws/_gated/apps/index'
+import { Route as WsGatedAppsAppIdRouteImport } from './routes/$ws/_gated/apps/$appId'
 import { Route as WsGatedAssistantIndexRouteImport } from './routes/$ws/_gated/assistant/index'
 import { Route as WsGatedAssistantThreadIdRouteImport } from './routes/$ws/_gated/assistant/$threadId'
 import { Route as WsGatedBrowseIssueKeyRouteImport } from './routes/$ws/_gated/browse/$issueKey'
@@ -430,6 +431,11 @@ const WsGatedAnalyticsTabIdRoute = WsGatedAnalyticsTabIdRouteImport.update({
 const WsGatedAppsIndexRoute = WsGatedAppsIndexRouteImport.update({
   id: '/apps/',
   path: '/apps/',
+  getParentRoute: () => WsGatedRouteRoute,
+} as any)
+const WsGatedAppsAppIdRoute = WsGatedAppsAppIdRouteImport.update({
+  id: '/apps/$appId',
+  path: '/apps/$appId',
   getParentRoute: () => WsGatedRouteRoute,
 } as any)
 const WsGatedAssistantIndexRoute = WsGatedAssistantIndexRouteImport.update({
@@ -1038,6 +1044,7 @@ export interface FileRoutesByFullPath {
   '/$ws/settings': typeof WsGatedSettingsWorkspaceRouteRouteWithChildren
   '/$ws/settings/account': typeof WsGatedSettingsAccountRouteRouteWithChildren
   '/$ws/analytics/$tabId': typeof WsGatedAnalyticsTabIdRoute
+  '/$ws/apps/$appId': typeof WsGatedAppsAppIdRoute
   '/$ws/assistant/$threadId': typeof WsGatedAssistantThreadIdRoute
   '/$ws/browse/$issueKey': typeof WsGatedBrowseIssueKeyRoute
   '/$ws/drafts/$': typeof WsGatedDraftsSplatRoute
@@ -1173,6 +1180,7 @@ export interface FileRoutesByTo {
   '/spaces/$workspaceSlug/$projectId': typeof SpacesWorkspaceSlugProjectIdRoute
   '/spaces/issues/$anchor': typeof SpacesIssuesAnchorRoute
   '/$ws/analytics/$tabId': typeof WsGatedAnalyticsTabIdRoute
+  '/$ws/apps/$appId': typeof WsGatedAppsAppIdRoute
   '/$ws/assistant/$threadId': typeof WsGatedAssistantThreadIdRoute
   '/$ws/browse/$issueKey': typeof WsGatedBrowseIssueKeyRoute
   '/$ws/drafts/$': typeof WsGatedDraftsSplatRoute
@@ -1322,6 +1330,7 @@ export interface FileRoutesById {
   '/$ws/_gated/settings/_workspace': typeof WsGatedSettingsWorkspaceRouteRouteWithChildren
   '/$ws/_gated/settings/account': typeof WsGatedSettingsAccountRouteRouteWithChildren
   '/$ws/_gated/analytics/$tabId': typeof WsGatedAnalyticsTabIdRoute
+  '/$ws/_gated/apps/$appId': typeof WsGatedAppsAppIdRoute
   '/$ws/_gated/assistant/$threadId': typeof WsGatedAssistantThreadIdRoute
   '/$ws/_gated/browse/$issueKey': typeof WsGatedBrowseIssueKeyRoute
   '/$ws/_gated/drafts/$': typeof WsGatedDraftsSplatRoute
@@ -1471,6 +1480,7 @@ export interface FileRouteTypes {
     | '/$ws/settings'
     | '/$ws/settings/account'
     | '/$ws/analytics/$tabId'
+    | '/$ws/apps/$appId'
     | '/$ws/assistant/$threadId'
     | '/$ws/browse/$issueKey'
     | '/$ws/drafts/$'
@@ -1606,6 +1616,7 @@ export interface FileRouteTypes {
     | '/spaces/$workspaceSlug/$projectId'
     | '/spaces/issues/$anchor'
     | '/$ws/analytics/$tabId'
+    | '/$ws/apps/$appId'
     | '/$ws/assistant/$threadId'
     | '/$ws/browse/$issueKey'
     | '/$ws/drafts/$'
@@ -1754,6 +1765,7 @@ export interface FileRouteTypes {
     | '/$ws/_gated/settings/_workspace'
     | '/$ws/_gated/settings/account'
     | '/$ws/_gated/analytics/$tabId'
+    | '/$ws/_gated/apps/$appId'
     | '/$ws/_gated/assistant/$threadId'
     | '/$ws/_gated/browse/$issueKey'
     | '/$ws/_gated/drafts/$'
@@ -2255,6 +2267,13 @@ declare module '@tanstack/react-router' {
       path: '/apps'
       fullPath: '/$ws/apps/'
       preLoaderRoute: typeof WsGatedAppsIndexRouteImport
+      parentRoute: typeof WsGatedRouteRoute
+    }
+    '/$ws/_gated/apps/$appId': {
+      id: '/$ws/_gated/apps/$appId'
+      path: '/apps/$appId'
+      fullPath: '/$ws/apps/$appId'
+      preLoaderRoute: typeof WsGatedAppsAppIdRouteImport
       parentRoute: typeof WsGatedRouteRoute
     }
     '/$ws/_gated/assistant/': {
@@ -3173,6 +3192,7 @@ interface WsGatedRouteRouteChildren {
   WsGatedSettingsWorkspaceRouteRoute: typeof WsGatedSettingsWorkspaceRouteRouteWithChildren
   WsGatedSettingsAccountRouteRoute: typeof WsGatedSettingsAccountRouteRouteWithChildren
   WsGatedAnalyticsTabIdRoute: typeof WsGatedAnalyticsTabIdRoute
+  WsGatedAppsAppIdRoute: typeof WsGatedAppsAppIdRoute
   WsGatedBrowseIssueKeyRoute: typeof WsGatedBrowseIssueKeyRoute
   WsGatedDraftsSplatRoute: typeof WsGatedDraftsSplatRoute
   WsGatedSettingsApiTokensRoute: typeof WsGatedSettingsApiTokensRoute
@@ -3220,6 +3240,7 @@ const WsGatedRouteRouteChildren: WsGatedRouteRouteChildren = {
   WsGatedSettingsAccountRouteRoute:
     WsGatedSettingsAccountRouteRouteWithChildren,
   WsGatedAnalyticsTabIdRoute: WsGatedAnalyticsTabIdRoute,
+  WsGatedAppsAppIdRoute: WsGatedAppsAppIdRoute,
   WsGatedBrowseIssueKeyRoute: WsGatedBrowseIssueKeyRoute,
   WsGatedDraftsSplatRoute: WsGatedDraftsSplatRoute,
   WsGatedSettingsApiTokensRoute: WsGatedSettingsApiTokensRoute,
