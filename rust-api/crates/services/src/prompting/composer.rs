@@ -467,9 +467,10 @@ pub fn compose(
         }
     }
     let (template_body, manifest) = assemble(&resolved);
-    // Every section names the CLI through `{{ cli }}`; a caller that does
-    // not pick one (previews, validation, the tests) gets the default.
-    let context = with_default_cli(context);
+    // Every section names the CLI through `{{ cli }}` and the work folder
+    // through `{{ work_dir }}`; a caller that does not pick them (previews,
+    // validation, the tests) gets the legacy defaults.
+    let context = with_default_runner_vars(context);
     match renderer::render(&template_body, &context) {
         Ok(text) => Ok(ComposedPrompt {
             text,
@@ -486,12 +487,27 @@ pub fn compose(
     }
 }
 
-/// `context` with `cli` defaulted to [`cli::LEGACY_CLI`] when the caller
-/// set none (see [`cli`]); borrowed when it is already there.
-fn with_default_cli(context: &serde_json::Value) -> std::borrow::Cow<'_, serde_json::Value> {
+/// `context` with `cli` defaulted to [`cli::LEGACY_CLI`] and `work_dir`
+/// defaulted to [`cli::LEGACY_WORK_DIR`] when the caller omitted either
+/// (see [`cli`]); borrowed when both are already present.
+fn with_default_runner_vars(
+    context: &serde_json::Value,
+) -> std::borrow::Cow<'_, serde_json::Value> {
     match context {
-        serde_json::Value::Object(map) if !map.contains_key(cli::CLI_CONTEXT_KEY) => {
-            std::borrow::Cow::Owned(cli::with_cli(context, cli::LEGACY_CLI))
+        serde_json::Value::Object(map)
+            if !map.contains_key(cli::CLI_CONTEXT_KEY)
+                || !map.contains_key(cli::WORK_DIR_CONTEXT_KEY) =>
+        {
+            let mut out = context.clone();
+            if let serde_json::Value::Object(out_map) = &mut out {
+                out_map
+                    .entry(cli::CLI_CONTEXT_KEY.to_owned())
+                    .or_insert_with(|| serde_json::Value::String(cli::LEGACY_CLI.to_owned()));
+                out_map
+                    .entry(cli::WORK_DIR_CONTEXT_KEY.to_owned())
+                    .or_insert_with(|| serde_json::Value::String(cli::LEGACY_WORK_DIR.to_owned()));
+            }
+            std::borrow::Cow::Owned(out)
         }
         _ => std::borrow::Cow::Borrowed(context),
     }
@@ -1784,6 +1800,7 @@ mod tests {
             .default_body;
         let ctx = serde_json::json!({
             "cli": "pidash",
+            "work_dir": ".pidash",
             "run": {
                 "kind": "chat",
                 "rendered_at": "2026-11-25T08:05:46Z",
