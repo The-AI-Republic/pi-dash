@@ -90,12 +90,56 @@ describe("session-expired middleware", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
-  it("wires 401s into the session store", async () => {
+  it("wires 401s into the session store for a live session", async () => {
     const middleware = createSessionMiddleware();
+    useSessionStore.getState().markAuthenticated();
     await middleware({ method: "GET", url: "https://example.test/api/x/", headers: {} }, () =>
       Promise.resolve(okResponse(401))
     );
     expect(useSessionStore.getState().status).toBe("expired");
+  });
+
+  it("does not treat a 401 before the first sign-in as an expired session", async () => {
+    const middleware = createSessionMiddleware();
+    await middleware({ method: "GET", url: "https://example.test/api/x/", headers: {} }, () =>
+      Promise.resolve(okResponse(401))
+    );
+    expect(useSessionStore.getState().status).toBe("unknown");
+  });
+
+  it("ignores a 401 from a request sent before the sign-in completed", async () => {
+    const middleware = createSessionMiddleware();
+    let answer: (response: TransportResponse) => void = () => undefined;
+    const pending = middleware(
+      { method: "GET", url: "https://example.test/api/x/", headers: {} },
+      () =>
+        new Promise<TransportResponse>((resolve) => {
+          answer = resolve;
+        })
+    );
+    // The desktop CLI hand-off signs the app in while the start-up read is
+    // still in flight; its later 401 belongs to the signed-out start.
+    useSessionStore.getState().markAuthenticated();
+    answer(okResponse(401));
+    await pending;
+    expect(useSessionStore.getState().status).toBe("authenticated");
+  });
+
+  it("ignores a 401 from a request sent before the user signed out", async () => {
+    const middleware = createSessionMiddleware();
+    useSessionStore.getState().markAuthenticated();
+    let answer: (response: TransportResponse) => void = () => undefined;
+    const pending = middleware(
+      { method: "GET", url: "https://example.test/api/x/", headers: {} },
+      () =>
+        new Promise<TransportResponse>((resolve) => {
+          answer = resolve;
+        })
+    );
+    useSessionStore.getState().markSignedOut();
+    answer(okResponse(401));
+    await pending;
+    expect(useSessionStore.getState().status).toBe("signed-out");
   });
 });
 

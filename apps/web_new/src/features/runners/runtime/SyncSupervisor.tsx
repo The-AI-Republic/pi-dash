@@ -190,8 +190,11 @@ function AuthSyncSupervisorInner({ runtime }: { runtime: AgentRuntimeApi }): Rea
             await releaseRuntimeForAccountSwitch({ runtime });
             resetRegisteredStores();
             queryClient.clear();
-            useSessionStore.getState().markAuthenticated();
           }
+          // The web session just landed in the cookie store: the app is
+          // signed in now, even when a start-up read 401'd before the
+          // hand-off finished.
+          useSessionStore.getState().markAuthenticated();
           const account = hello.account;
           await writeRecord({
             own_event: {

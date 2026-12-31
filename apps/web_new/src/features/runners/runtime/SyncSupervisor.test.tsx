@@ -87,6 +87,8 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
 });
 
 import { AuthSyncSupervisor } from "./SyncSupervisor.js";
+import { createSessionMiddleware } from "../../../core/session/middleware.js";
+import { useSessionStore } from "../../../core/session/store.js";
 
 const CLOUD = "https://cloud.test";
 
@@ -117,6 +119,7 @@ beforeEach(() => {
   harness.me = null;
   harness.agentRuntime = undefined;
   harness.focusListeners = [];
+  useSessionStore.setState({ status: "unknown", returnUrl: null });
 });
 
 afterEach(() => {
@@ -166,8 +169,21 @@ describe("AuthSyncSupervisor", () => {
       workspaces: [],
       engine: "available",
     });
+    // A start-up read made before the hand-off finished is a 401 on an
+    // unstarted session, not an expired one.
+    await createSessionMiddleware()({ method: "GET", url: `${CLOUD}/api/users/me/`, headers: {} }, () =>
+      Promise.resolve({
+        status: 401,
+        url: `${CLOUD}/api/users/me/`,
+        headers: { get: () => null },
+        text: async () => "",
+      })
+    );
+    expect(useSessionStore.getState().status).toBe("unknown");
     renderSupervisor();
     await vi.waitFor(() => expect(rt.desktopSessionHandoff).toHaveBeenCalledWith("u1"));
+    // The hand-off makes the app's session live; the earlier 401 stays quiet.
+    expect(useSessionStore.getState().status).toBe("authenticated");
     expect(harness.navigate).toHaveBeenCalledWith({ to: "/" });
     expect(rt.setAuthSyncRecord).toHaveBeenCalledWith(
       expect.objectContaining({ own_event: expect.objectContaining({ kind: "signed_in" }), fresh_sign_in_at: null })

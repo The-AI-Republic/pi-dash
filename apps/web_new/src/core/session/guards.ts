@@ -204,16 +204,18 @@ function nullOnRejection<T>(promise: Promise<T>): Promise<T | null> {
 async function readGateQuery<TData, TKey extends QueryKey>(
   queryClient: QueryClient,
   options: FetchQueryOptions<TData, Error, TData, TKey>
-): Promise<TData> {
+): Promise<{ data: TData; confirmed: boolean }> {
   const state = queryClient.getQueryState<TData>(options.queryKey);
   const cached = state?.data;
   const doubtful = isRestoredPreview(state) || useSessionStore.getState().status === "expired";
-  if (cached === undefined || !doubtful) return queryClient.ensureQueryData(options);
+  if (cached === undefined || !doubtful) {
+    return { data: await queryClient.ensureQueryData(options), confirmed: true };
+  }
   try {
-    return await queryClient.fetchQuery({ ...options, staleTime: 0 });
+    return { data: await queryClient.fetchQuery({ ...options, staleTime: 0 }), confirmed: true };
   } catch (error) {
     if (isSessionRejection(error)) throw error;
-    return cached;
+    return { data: cached, confirmed: false };
   }
 }
 
@@ -231,13 +233,20 @@ export async function loadGateInputs(
 ): Promise<{ me: Me | null; profile: Profile | null }> {
   const options = meQueryOptions(apiClient);
   const remembered = queryClient.getQueryState(options.queryKey)?.data !== undefined;
-  const me = await nullOnRejection(readGateQuery(queryClient, options));
-  if (me === null) {
+  const meRead = await nullOnRejection(readGateQuery(queryClient, options));
+  const me = meRead?.data ?? null;
+  if (me === null || meRead === null) {
     if (remembered) endExpiredSession(queryClient);
-    return { me, profile: null };
+    return { me: null, profile: null };
   }
-  const profile = await nullOnRejection(readGateQuery(queryClient, profileQueryOptions(apiClient)));
-  return { me, profile };
+  // The gate saw a user: the app is signed in now. An offline warm launch
+  // opens on the restored user too, while an expired session only comes
+  // back when the server confirmed it again (PIDESKAPP-194).
+  if (meRead.confirmed || useSessionStore.getState().status !== "expired") {
+    useSessionStore.getState().markAuthenticated();
+  }
+  const profileRead = await nullOnRejection(readGateQuery(queryClient, profileQueryOptions(apiClient)));
+  return { me, profile: profileRead?.data ?? null };
 }
 
 /**
