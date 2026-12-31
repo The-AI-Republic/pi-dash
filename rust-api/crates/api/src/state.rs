@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use pidash_db::config::Settings;
-use pidash_db::redis::RedisHandle;
+use pidash_db::redis::{client_from_settings, RedisHandle};
 use pidash_db::DatabaseConnection;
 use pidash_db::Pools;
+use pidash_services::operations::deps::{Deps, EffectPolicy};
 use pidash_services::user_settings::{base_settings_schema, SettingsSchema};
 
 use crate::desktop_gate::CePidashAgentPidashAgentDesktopRequestGate;
@@ -248,6 +249,40 @@ impl AppState {
         self.redis.as_ref()
     }
 
+    /// The typed-operation deps for the web frontend (`Inline` effect
+    /// policy). `None` until the binary has attached pools and the ORM
+    /// handle.
+    pub fn web_deps(&self) -> Option<Deps> {
+        self.build_operation_deps(EffectPolicy::Inline)
+    }
+
+    /// The typed-operation deps for the v1 frontend (`Inline` effect
+    /// policy). `None` until the binary has attached pools and the ORM
+    /// handle.
+    pub fn v1_deps(&self) -> Option<Deps> {
+        self.build_operation_deps(EffectPolicy::Inline)
+    }
+
+    /// One constructor per frontend over this state: pool, ORM, the OSS
+    /// hooks (api inline drains), the effect policy, the resolved settings
+    /// and the Redis client derived from them.
+    fn build_operation_deps(&self, effect_policy: EffectPolicy) -> Option<Deps> {
+        let pool = self.pools.as_deref()?.primary();
+        let orm = self.orm.as_ref()?;
+        Some(
+            Deps::new(
+                pool.clone(),
+                orm.clone(),
+                Arc::new(crate::issue_transition::AppTransitionHook::new(self, pool)),
+                Arc::new(crate::domain_hooks::AppTaskEnqueueHook::new(pool)),
+                Arc::new(crate::domain_hooks::AppMovePostCommitHook::new(pool, self)),
+                effect_policy,
+                self.settings.clone(),
+            )
+            .with_redis(client_from_settings(&self.settings)),
+        )
+    }
+
     pub fn edge(&self) -> &EdgeHandle {
         &self.edge
     }
@@ -351,5 +386,39 @@ mod tests {
         assert!(replaced.is_desktop_request(&credential(None, Some("Bearer desktop-token"))));
         let desktop = serde_json::json!({"pidash_client": "desktop"});
         assert!(!replaced.is_desktop_request(&credential(Some(&desktop), None)));
+    }
+
+    fn state_with_lazy_db() -> AppState {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://127.0.0.1:1/state_deps_test")
+            .expect("lazy pool builds");
+        let orm = pidash_db::pool::sea_orm_connection(&pool);
+        AppState::new("test")
+            .with_pools(pidash_db::Pools::primary_only(pool))
+            .with_orm(orm)
+    }
+
+    #[test]
+    fn operation_deps_need_pools_and_orm() {
+        let state = AppState::new("test");
+        assert!(state.web_deps().is_none());
+        assert!(state.v1_deps().is_none());
+    }
+
+    #[tokio::test]
+    async fn web_and_v1_deps_use_inline_effect_policy() {
+        let state = state_with_lazy_db();
+        let web = state.web_deps().expect("web deps");
+        let v1 = state.v1_deps().expect("v1 deps");
+        assert_eq!(web.effect_policy(), EffectPolicy::Inline);
+        assert_eq!(v1.effect_policy(), EffectPolicy::Inline);
+        assert_eq!(
+            web.settings().storage.bucket_name,
+            state.settings().storage.bucket_name
+        );
+        assert_eq!(
+            v1.settings().storage.region,
+            state.settings().storage.region
+        );
     }
 }
