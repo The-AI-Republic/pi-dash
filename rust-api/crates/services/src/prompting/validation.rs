@@ -358,7 +358,7 @@ pub fn sample_contexts(kind: &str) -> Vec<serde_json::Value> {
     };
     samples
         .iter()
-        .map(|sample| cli::with_cli(sample, cli::LEGACY_CLI))
+        .map(|sample| cli::with_runner_vars(sample, cli::LEGACY_CLI, cli::LEGACY_WORK_DIR))
         .collect()
 }
 
