@@ -283,11 +283,11 @@ pi_dash_wh_
 
 ### A11. Wire values: error source, error code, reserved slugs
 
-Owner: OSS. Error sources (`opendash_runner`, `opendash_cloud`) and the
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Error sources (`opendash_runner`, `opendash_cloud`) and the
 reconfigure error code (`opendash_agent_not_editable`) are now emitted under
-the Open Dash spelling (design §5 P6, OPENDASH-502). Legacy spellings are
-allowed only in their client-acceptance and serde-alias seams until P6 step 3
-(`OPENDASH-503`):
+the Open Dash spelling; legacy spellings are allowed only in their
+client-acceptance and serde-alias seams until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
 #[serde(rename = "opendash_cloud", alias = "pidash_cloud")]
@@ -667,15 +667,26 @@ The Windows task name is frozen with its quoting for precision.
 
 ### C8. IPC socket and pipe
 
-Owner: OSS (`pidash-ipc`). Reason: desktop talks to bundled runners across
-versions over this socket/pipe.
+Owner: OSS (`pidash-ipc`). Legacy spelling, allowed only in its seam
+(`pidash-ipc/src/lib.rs`, design §5 P6, OPENDASH-499). The runner listens on
+`<runtime_dir>/opendash.sock` (and `\\.\pipe\opendash-<id>` on Windows, with
+the same owner-only DACL from PIDESKAPP-152) and also dual-listens on the
+legacy `pidash.sock` / `\\.\pipe\pidash-<id>` so older desktop and CLI builds
+keep connecting. `pidash_ipc::Client::connect` tries the Open Dash socket or
+pipe first and falls back to the legacy spelling when the primary endpoint is
+absent, so new desktop and CLI builds talk to both older (e.g. 0.1.39) and new
+runners.
+
+The old spelling is pinned to its seam constants below until P6 step 3
+(`OPENDASH-503`) removes it once runner telemetry (`runner.runner_version`)
+shows no runners left that listen only on the old name:
 
 ```frozen
-pidash.sock
+pub const LEGACY_IPC_SOCKET_NAME: &str = "pidash.sock";
 ```
 
 ```frozen
-\\.\pipe\pidash-
+pub const LEGACY_WINDOWS_PIPE_PREFIX: &str = r"\\.\pipe\pidash-";
 ```
 
 ### C9. MSI identity
