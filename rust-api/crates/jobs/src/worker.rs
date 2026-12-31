@@ -105,9 +105,9 @@ impl Registry {
         self.handlers.insert(task.into(), handler);
     }
 
-    /// The handler for `task`. A name in the Open Dash namespace resolves
-    /// to the handler registered under its `pi_dash.` twin
-    /// ([`registered_name`]), so a queue row written under either name runs.
+    /// The handler for `task`. A legacy `pi_dash.` name resolves to the
+    /// handler registered under its `open_dash.` twin (and vice versa via
+    /// [`registered_name`]), so a queue row written under either name runs.
     pub fn get(&self, task: &str) -> Option<&Handler> {
         self.handlers
             .get(task)
