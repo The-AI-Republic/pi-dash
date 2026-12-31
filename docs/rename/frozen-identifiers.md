@@ -858,10 +858,12 @@ The-AI-Republic/pi-dash
 "refs/heads/main"
 ```
 
-### C5. Config/data dirs and machine context
+### C5. Config/data dirs
 
 Owner: OSS (`runner`, `desktop`). Reason: moving them loses config and
-credentials. Frozen as the exact constants and the machine-dir join.
+credentials. Frozen as the exact `ProjectDirs` constants. The home-folder
+machine context moved to `~/.opendash/context.md` (with copy-on-first-use
+from `~/.pidash/`) under C12 (OPENDASH-518).
 
 ```frozen
 const QUALIFIER: &str = "so";
@@ -877,10 +879,6 @@ const APP: &str = "pidash";
 
 ```frozen
 ProjectDirs::from(QUALIFIER, ORG, APP)
-```
-
-```frozen
-home_dir().join(".pidash")
 ```
 
 ### C6. Keyring service
@@ -1097,14 +1095,26 @@ deprecation notice).
 
 ### C12. Agent working-tree files
 
-Owner: OSS. Reason: agents' working trees.
+Owner: OSS (`runner`, `rust-api`). Legacy spelling, allowed only in its
+fallback seams (design §5 P6 step 2, OPENDASH-518). Runners from 0.1.44
+write `.opendash/` (and `~/.opendash/context.md`), safely copying `.pidash/`
+into `.opendash/` on first use while leaving `.pidash/` unchanged. Server
+prompts teach `{{ work_dir }}` = `.opendash` for runners `>= 0.1.44` and
+keep `.pidash` for older or unknown runners; `workpad update` still picks
+up edits written to `.pidash/workpad.md` on a prompt mismatch, `run-end-hook`
+still honours `.pidash/run-end-hook` (executing at most once and discarding
+stale hooks from both folders at run start), and `.git/info/exclude` keeps
+both `.opendash/` and `.pidash/`.
+
+The old `.pidash` spelling is pinned to its fallback-seam constants below
+until P6 step 3 removes it:
 
 ```frozen
-.pidash/workpad.md
+pub const LEGACY_WORK_FOLDER_NAME: &str = ".pidash";
 ```
 
 ```frozen
-.pidash/context.md
+pub const LEGACY_WORK_DIR: &str = ".pidash";
 ```
 
 ### C13. Codex provider name
