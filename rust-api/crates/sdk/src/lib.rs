@@ -488,6 +488,7 @@ pub mod hooks {
 /// (notably MCP) call them instead of re-porting the serializers.
 pub mod operations {
     pub use pidash_services::operations::actor;
+    pub use pidash_services::operations::authz;
     pub use pidash_services::operations::comments;
     pub use pidash_services::operations::deps;
     pub use pidash_services::operations::error;
