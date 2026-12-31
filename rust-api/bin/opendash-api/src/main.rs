@@ -515,7 +515,7 @@ mod tests {
             &mut registry,
             pool.clone(),
             Some(std::env::temp_dir()),
-            seed_settings.pidash_agent.clone(),
+            seed_settings.opendash_agent.clone(),
             std::sync::Arc::new(DefaultSeam),
         );
         tasks_cleanup::dummy_data::register(&mut registry, pool.clone());

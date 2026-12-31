@@ -339,7 +339,7 @@ pub fn display_value(cfg: &Config, id: FieldId, runner_idx: usize) -> String {
             AgentKind::Grok => "grok".into(),
             AgentKind::Antigravity => "antigravity".into(),
             AgentKind::MuseCode => "muse-code".into(),
-            AgentKind::PidashAgent => "engine".into(),
+            AgentKind::OpenDashAgent => "engine".into(),
         },
         FieldId::CodexBinary => runner.codex.binary.clone(),
         FieldId::CodexModelDefault => runner.codex.model_default.clone().unwrap_or_default(),
@@ -551,7 +551,7 @@ pub fn cycle_enum(cfg: &mut Config, id: FieldId, runner_idx: usize) {
                 AgentKind::MuseCode => AgentKind::Codex,
                 // An engine runner is enrolled as one (`pidash runner add
                 // --agent engine`); its agent is not switchable here.
-                AgentKind::PidashAgent => AgentKind::PidashAgent,
+                AgentKind::OpenDashAgent => AgentKind::OpenDashAgent,
             };
         }
         FieldId::LogLevel => {

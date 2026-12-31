@@ -88,7 +88,7 @@ use opendash_services::runner_enroll::queries::catalog_reads;
 use opendash_services::runner_enroll::tokens;
 
 use crate::desktop_gate::header_value;
-use crate::desktop_gate::PidashAgentDesktopCredential;
+use crate::desktop_gate::OpenDashAgentDesktopCredential;
 use crate::middleware::SessionHandle;
 use crate::runner_runs::json_response;
 use crate::runner_runs::pool_of;
@@ -322,7 +322,7 @@ async fn desktop_actor(
 
 /// Whether the request passes the installed desktop gate: the caller
 /// extracts the session dict plus the raw auth headers into a
-/// [`PidashAgentDesktopCredential`] and the state's gate decides
+/// [`OpenDashAgentDesktopCredential`] and the state's gate decides
 /// ([`AppState::is_desktop_request`]). The CE gate reads only the
 /// session marker (a missing snapshot, a missing key, or a non-string
 /// value is not a desktop — the broad `except` in `request_is_desktop`
@@ -334,7 +334,7 @@ fn is_desktop_from_extension(
     state: &AppState,
 ) -> bool {
     let session = extension.as_ref().map(|handle| handle.snapshot().to_json());
-    let credential = PidashAgentDesktopCredential {
+    let credential = OpenDashAgentDesktopCredential {
         session: session.as_ref(),
         authorization: header_value(headers, axum::http::header::AUTHORIZATION),
         cookie: header_value(headers, axum::http::header::COOKIE),
@@ -371,9 +371,9 @@ async fn post_desktop_enroll(
     extension: Option<Extension<SessionHandle>>,
     req: Request,
 ) -> Response {
-    let floor = state.settings().pidash_agent.desktop_min_version.clone();
-    let managed_enabled = state.settings().pidash_agent.enabled;
-    let graceful_stop_secs = state.settings().pidash_agent.graceful_stop_secs;
+    let floor = state.settings().opendash_agent.desktop_min_version.clone();
+    let managed_enabled = state.settings().opendash_agent.enabled;
+    let graceful_stop_secs = state.settings().opendash_agent.graceful_stop_secs;
     let secret_key = state.settings().secret_key.clone();
 
     let (pool, user_id, desktop) = match desktop_actor(&state, extension, req.headers()).await {
@@ -815,10 +815,10 @@ mod tests {
     /// dict — including with no session at all.
     struct TokenDesktopGate;
 
-    impl crate::desktop_gate::PidashAgentDesktopRequestGate for TokenDesktopGate {
+    impl crate::desktop_gate::OpenDashAgentDesktopRequestGate for TokenDesktopGate {
         fn is_desktop(
             &self,
-            credential: &crate::desktop_gate::PidashAgentDesktopCredential,
+            credential: &crate::desktop_gate::OpenDashAgentDesktopCredential,
         ) -> bool {
             matches!(
                 credential.authorization,

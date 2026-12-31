@@ -104,7 +104,7 @@ pub(crate) fn model_applies_to_agent(kind: AgentKind, model: &str) -> bool {
         | AgentKind::Antigravity
         | AgentKind::MuseCode => !m.is_empty(),
         // The engine's model comes from the server's profile (design §4.3).
-        AgentKind::PidashAgent => false,
+        AgentKind::OpenDashAgent => false,
     }
 }
 
@@ -204,7 +204,7 @@ pub fn agent_sections_for(
             muse_code.model_default = model;
             muse_code.effort_default = effort;
         }
-        AgentKind::PidashAgent => {}
+        AgentKind::OpenDashAgent => {}
     }
     (
         codex,
@@ -327,7 +327,7 @@ pub struct SignIn<'a> {
     pub as_default: bool,
     pub force: bool,
     pub engine: Option<(
-        &'a crate::opendash_agent::api::IssuedPidashAgentCredential,
+        &'a crate::opendash_agent::api::IssuedOpenDashAgentCredential,
         crate::config::schema::EngineSignInState,
     )>,
     pub email: Option<&'a str>,
@@ -345,7 +345,7 @@ pub fn store_sign_in(paths: &Paths, sign_in: &SignIn<'_>) -> Result<Config> {
             let mut cli = cfg.cli.take().unwrap_or_default();
             cli.set_workspace_token(sign_in.slug, sign_in.token, sign_in.as_default);
             if let Some((credential, state)) = sign_in.engine {
-                cli.engine_credential = Some(crate::config::schema::PidashAgentCredential {
+                cli.engine_credential = Some(crate::config::schema::OpenDashAgentCredential {
                     token: credential.token.clone(),
                     expires_at: credential.expires_at,
                 });
@@ -659,15 +659,16 @@ pub fn clear_cli_token(paths: &Paths, event: Option<&AuthEventDraft>) -> Result<
 /// `[auth] credentials_store` says.
 pub fn store_engine_credential(
     paths: &Paths,
-    credential: Option<&crate::opendash_agent::api::IssuedPidashAgentCredential>,
+    credential: Option<&crate::opendash_agent::api::IssuedOpenDashAgentCredential>,
     state: crate::config::schema::EngineSignInState,
 ) -> Result<Config> {
     file::mutate_config(paths, |cfg| {
         let cli = cfg.cli.get_or_insert_with(Default::default);
-        cli.engine_credential = credential.map(|c| crate::config::schema::PidashAgentCredential {
-            token: c.token.clone(),
-            expires_at: c.expires_at,
-        });
+        cli.engine_credential =
+            credential.map(|c| crate::config::schema::OpenDashAgentCredential {
+                token: c.token.clone(),
+                expires_at: c.expires_at,
+            });
         cli.engine_sign_in_state = Some(state);
         Ok(())
     })
@@ -934,10 +935,10 @@ pub async fn apply_enroll_response(
         // caller checked before enrolling, but outside this lock: two adds
         // at the same time both pass that check. (The runner cap is checked
         // by `Config::validate` on this same write.)
-        if new_runner_for_closure.agent.kind == AgentKind::PidashAgent
+        if new_runner_for_closure.agent.kind == AgentKind::OpenDashAgent
             && let Some(existing) = cfg.runners.iter().find(|r| {
                 r.runner_id != new_runner_for_closure.runner_id
-                    && r.agent.kind == AgentKind::PidashAgent
+                    && r.agent.kind == AgentKind::OpenDashAgent
                     && r.workspace_slug == new_runner_for_closure.workspace_slug
                     && r.project_slug.as_deref().is_some_and(|p| {
                         new_runner_for_closure
@@ -1438,7 +1439,7 @@ mod tests {
             &paths,
             &resp,
             "https://example.com",
-            enroll_options(tmp.path().join("wd1"), AgentKind::PidashAgent),
+            enroll_options(tmp.path().join("wd1"), AgentKind::OpenDashAgent),
         )
         .await
         .unwrap();
@@ -1446,7 +1447,7 @@ mod tests {
             &paths,
             &resp,
             "https://example.com",
-            enroll_options(tmp.path().join("wd2"), AgentKind::PidashAgent),
+            enroll_options(tmp.path().join("wd2"), AgentKind::OpenDashAgent),
         )
         .await
         .unwrap();
@@ -1466,7 +1467,7 @@ mod tests {
             &paths,
             &resp,
             "https://example.com",
-            enroll_options(tmp.path().join("wd1"), AgentKind::PidashAgent),
+            enroll_options(tmp.path().join("wd1"), AgentKind::OpenDashAgent),
         )
         .await
         .unwrap();
@@ -1478,7 +1479,7 @@ mod tests {
             &paths,
             &resp,
             "https://example.com",
-            enroll_options(tmp.path().join("wd1"), AgentKind::PidashAgent),
+            enroll_options(tmp.path().join("wd1"), AgentKind::OpenDashAgent),
         )
         .await
         .unwrap_err();
@@ -1750,7 +1751,7 @@ mod tests {
     fn a_sign_in_stores_credentials_account_and_event_in_one_write() {
         let tmp = tempdir().unwrap();
         let paths = paths_for(tmp.path());
-        let credential = crate::opendash_agent::api::IssuedPidashAgentCredential {
+        let credential = crate::opendash_agent::api::IssuedOpenDashAgentCredential {
             token: "ec_new".into(),
             expires_at: None,
         };

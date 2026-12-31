@@ -903,7 +903,7 @@ fn restore_secrets(
     {
         merged_cli
             .engine_credential
-            .get_or_insert_with(crate::config::schema::PidashAgentCredential::default)
+            .get_or_insert_with(crate::config::schema::OpenDashAgentCredential::default)
             .token = ec.token.clone();
         if merged_cli
             .engine_credential
@@ -964,7 +964,7 @@ fn redact_json_for_ipc(value: &mut serde_json::Value) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::config::schema::{CliSection, Config, PidashAgentCredential, WorkspaceCredential};
+    use crate::config::schema::{CliSection, Config, OpenDashAgentCredential, WorkspaceCredential};
     use crate::daemon::supervisor::RunnerSpawnCtx;
     use crate::daemon::workspace_tokens::WorkspaceTokens;
     use crate::opendash_agent::test_server::{self, Handler};
@@ -1016,7 +1016,7 @@ mod tests {
         CliSection {
             token: Some("mt_acme".into()),
             workspace_slug: Some("acme".into()),
-            engine_credential: engine.then(|| PidashAgentCredential {
+            engine_credential: engine.then(|| OpenDashAgentCredential {
                 token: "ec_live".into(),
                 expires_at: Some(chrono::Utc::now() + chrono::Duration::days(10)),
             }),
@@ -1080,7 +1080,7 @@ mod tests {
     // ---- Local chat on the daemon's engine profile (design §12.1) -------
 
     use crate::config::schema::{AgentSection, DaemonConfig, RunnerConfig, WorkspaceSection};
-    use crate::ipc::opendash_agent_chat::PidashAgentChatProfile;
+    use crate::ipc::opendash_agent_chat::OpenDashAgentChatProfile;
 
     /// A fake `pidash-agent-engine app-server` for the shared server: it
     /// records each thread's `cwd` under `$CODEX_HOME/cwd` (the last one
@@ -1231,7 +1231,7 @@ done
             &paths,
             &insts.iter().collect::<Vec<_>>(),
         );
-        spawn_ctx.local_chat = Arc::new(PidashAgentChatProfile::for_tests(
+        spawn_ctx.local_chat = Arc::new(OpenDashAgentChatProfile::for_tests(
             engine,
             codex_home.clone(),
         ));
@@ -1658,7 +1658,7 @@ done
                         token: "mt_gamma_secret".into(),
                     },
                 ],
-                engine_credential: Some(PidashAgentCredential {
+                engine_credential: Some(OpenDashAgentCredential {
                     token: "ec_secret_live".into(),
                     expires_at: Some(chrono::Utc::now() + chrono::Duration::days(10)),
                 }),

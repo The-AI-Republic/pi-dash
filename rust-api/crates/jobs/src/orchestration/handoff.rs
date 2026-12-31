@@ -28,7 +28,7 @@ use uuid::Uuid;
 
 use opendash_compat::datetime::render_isoformat as twin_render_isoformat;
 use opendash_db::agent_runs::status::AgentRunStatus as DbAgentRunStatus;
-use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings};
 use opendash_db::entity::{
     agent_run, dev_machine, git_code_review_links, git_repositories, git_repository_bindings,
     issue_agent_ticker, issue_assignees, issue_comments, issue_labels, issue_relations, issues,
@@ -75,7 +75,7 @@ fn now_micros() -> DateTime<Utc> {
 #[derive(Clone)]
 pub struct HandoffInlineDeps {
     /// Managed-runner executor settings.
-    pub managed: PidashAgentSettings,
+    pub managed: OpenDashAgentSettings,
     /// Shared Redis client for admission buckets and pod drains.
     pub redis: Option<redis::Client>,
     /// Runner-plane settings for pod drains.
@@ -930,7 +930,7 @@ fn twin_map_execution_fields(
 ) -> ServiceExecutionFields {
     let pinned_runner_entry = match fields.executor_kind {
         AgentExecutorKind::RetiredCloudRun => Some(None),
-        AgentExecutorKind::PidashAgent => Some(fields.pinned_runner_id),
+        AgentExecutorKind::OpenDashAgent => Some(fields.pinned_runner_id),
         AgentExecutorKind::LocalRunner => None,
     };
     ServiceExecutionFields {

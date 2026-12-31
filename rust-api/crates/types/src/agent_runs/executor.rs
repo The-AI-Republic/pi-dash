@@ -46,7 +46,7 @@ pub enum AgentExecutorKind {
     /// Pinned (P6): the serialized value stays `managed_runner`
     /// (section 8); only the Rust name changed.
     #[serde(rename = "managed_runner")]
-    PidashAgent,
+    OpenDashAgent,
 }
 
 impl AgentExecutorKind {
@@ -55,7 +55,7 @@ impl AgentExecutorKind {
         match self {
             AgentExecutorKind::LocalRunner => "local_runner",
             AgentExecutorKind::RetiredCloudRun => "cloud_agent",
-            AgentExecutorKind::PidashAgent => "managed_runner",
+            AgentExecutorKind::OpenDashAgent => "managed_runner",
         }
     }
 
@@ -64,7 +64,7 @@ impl AgentExecutorKind {
         match self {
             AgentExecutorKind::LocalRunner => "Local Runner",
             AgentExecutorKind::RetiredCloudRun => "Open Dash Cloud Agent",
-            AgentExecutorKind::PidashAgent => "Open Dash Agent",
+            AgentExecutorKind::OpenDashAgent => "Open Dash Agent",
         }
     }
 
@@ -73,7 +73,7 @@ impl AgentExecutorKind {
         match value {
             "local_runner" => Some(AgentExecutorKind::LocalRunner),
             "cloud_agent" => Some(AgentExecutorKind::RetiredCloudRun),
-            "managed_runner" => Some(AgentExecutorKind::PidashAgent),
+            "managed_runner" => Some(AgentExecutorKind::OpenDashAgent),
             _ => None,
         }
     }
@@ -98,7 +98,7 @@ impl std::fmt::Display for AgentExecutorKind {
 /// (`agent_execution.py:23`), in tuple order.
 pub const MACHINE_EXECUTORS: [AgentExecutorKind; 2] = [
     AgentExecutorKind::LocalRunner,
-    AgentExecutorKind::PidashAgent,
+    AgentExecutorKind::OpenDashAgent,
 ];
 
 /// Executor values no longer offered for issues and projects
@@ -106,7 +106,7 @@ pub const MACHINE_EXECUTORS: [AgentExecutorKind; 2] = [
 /// from older clients and translated to `local_runner`.
 pub const DEPRECATED_EXECUTORS: [AgentExecutorKind; 2] = [
     AgentExecutorKind::RetiredCloudRun,
-    AgentExecutorKind::PidashAgent,
+    AgentExecutorKind::OpenDashAgent,
 ];
 
 /// The stored value for an executor written by a client
@@ -155,7 +155,7 @@ mod tests {
         let kinds = [
             AgentExecutorKind::LocalRunner,
             AgentExecutorKind::RetiredCloudRun,
-            AgentExecutorKind::PidashAgent,
+            AgentExecutorKind::OpenDashAgent,
         ];
         let values: Vec<&str> = kinds.iter().map(AgentExecutorKind::value).collect();
         assert_eq!(serde_json::json!(values), golden["values"]);
@@ -176,12 +176,12 @@ mod tests {
             MACHINE_EXECUTORS,
             [
                 AgentExecutorKind::LocalRunner,
-                AgentExecutorKind::PidashAgent
+                AgentExecutorKind::OpenDashAgent
             ]
         );
         assert!(AgentExecutorKind::LocalRunner.is_machine_executor());
         assert!(!AgentExecutorKind::RetiredCloudRun.is_machine_executor());
-        assert!(AgentExecutorKind::PidashAgent.is_machine_executor());
+        assert!(AgentExecutorKind::OpenDashAgent.is_machine_executor());
     }
 
     #[test]
@@ -189,7 +189,7 @@ mod tests {
         for kind in [
             AgentExecutorKind::LocalRunner,
             AgentExecutorKind::RetiredCloudRun,
-            AgentExecutorKind::PidashAgent,
+            AgentExecutorKind::OpenDashAgent,
         ] {
             let rendered = serde_json::to_string(&kind).expect("serializes");
             assert_eq!(rendered, format!("\"{}\"", kind.value()));
@@ -233,7 +233,7 @@ mod tests {
             DEPRECATED_EXECUTORS,
             [
                 AgentExecutorKind::RetiredCloudRun,
-                AgentExecutorKind::PidashAgent
+                AgentExecutorKind::OpenDashAgent
             ]
         );
     }

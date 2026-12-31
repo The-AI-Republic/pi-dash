@@ -238,7 +238,7 @@ pub async fn execute_until(
         if cfg
             .runners
             .iter()
-            .any(|r| r.agent.kind == crate::config::schema::AgentKind::PidashAgent)
+            .any(|r| r.agent.kind == crate::config::schema::AgentKind::OpenDashAgent)
         {
             match crate::opendash_agent::locate::resolve(&cfg.engine) {
                 Ok(engine) => checks.push(Check {
@@ -323,7 +323,7 @@ pub async fn readiness_checks(
         Some(r.workspace.working_dir.as_path()),
     )
     .await;
-    if r.agent.kind == crate::config::schema::AgentKind::PidashAgent {
+    if r.agent.kind == crate::config::schema::AgentKind::OpenDashAgent {
         let engine = crate::opendash_agent::locate::resolve(&cfg.engine);
         checks.push(Check {
             name: "engine".to_string(),
@@ -636,7 +636,7 @@ async fn run_agent_checks(
         }
         // Checked once per daemon in `execute` (the binary and sign-in are
         // machine-level, not per runner).
-        crate::config::schema::AgentKind::PidashAgent => {}
+        crate::config::schema::AgentKind::OpenDashAgent => {}
     }
 }
 

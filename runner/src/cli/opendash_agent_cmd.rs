@@ -26,13 +26,13 @@ use crate::opendash_agent;
 use crate::util::paths::Paths;
 
 #[derive(Debug, Args)]
-pub struct PidashAgentArgs {
+pub struct OpenDashAgentArgs {
     #[command(subcommand)]
-    pub command: PidashAgentCommand,
+    pub command: OpenDashAgentCommand,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum PidashAgentCommand {
+pub enum OpenDashAgentCommand {
     /// Install the Open Dash Agent of this pidash release next to pidash
     /// (downloads this release's archive and verifies it against the
     /// release's signed manifest).
@@ -58,7 +58,7 @@ pub struct StatusArgs {
 
 /// `pidash __engine …`: internal verbs the engine runs.
 #[derive(Debug, Args)]
-pub struct PidashAgentHelperArgs {
+pub struct OpenDashAgentHelperArgs {
     /// The daemon's control socket. The daemon writes it into the engine's
     /// helper command lines because the engine starts some helpers with a
     /// cleared environment (Codex's MCP `http_headers_helper` keeps only
@@ -68,11 +68,11 @@ pub struct PidashAgentHelperArgs {
     #[arg(long, value_name = "PATH", hide = true)]
     pub socket: Option<PathBuf>,
     #[command(subcommand)]
-    pub command: PidashAgentHelperCommand,
+    pub command: OpenDashAgentHelperCommand,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum PidashAgentHelperCommand {
+pub enum OpenDashAgentHelperCommand {
     /// Print the current model token (the engine's auth helper).
     ModelToken,
     /// Print the OpenHub apps MCP request headers as JSON (the engine's
@@ -99,28 +99,28 @@ pub struct InstallArgs {
     pub install_dir: Option<PathBuf>,
 }
 
-pub async fn run(args: PidashAgentArgs, paths: &Paths) -> Result<()> {
+pub async fn run(args: OpenDashAgentArgs, paths: &Paths) -> Result<()> {
     match args.command {
-        PidashAgentCommand::Install(args) => install(args).await,
-        PidashAgentCommand::Path => path(paths),
-        PidashAgentCommand::Pause => set_paused(paths, true).await,
-        PidashAgentCommand::Resume => set_paused(paths, false).await,
-        PidashAgentCommand::Status(a) => status(paths, a.json).await,
+        OpenDashAgentCommand::Install(args) => install(args).await,
+        OpenDashAgentCommand::Path => path(paths),
+        OpenDashAgentCommand::Pause => set_paused(paths, true).await,
+        OpenDashAgentCommand::Resume => set_paused(paths, false).await,
+        OpenDashAgentCommand::Status(a) => status(paths, a.json).await,
     }
 }
 
 /// `pidash __engine model-token`: ask the daemon over the local socket and
 /// print the token on stdout, the only thing the engine reads. Nothing is
 /// written to disk.
-pub async fn run_helper(args: PidashAgentHelperArgs, paths: &Paths) -> Result<()> {
+pub async fn run_helper(args: OpenDashAgentHelperArgs, paths: &Paths) -> Result<()> {
     let socket = args.socket.unwrap_or_else(|| paths.ipc_socket_path());
     match args.command {
-        PidashAgentHelperCommand::ModelToken => {
+        OpenDashAgentHelperCommand::ModelToken => {
             let token = fetch_model_token_at(&socket).await?;
             println!("{token}");
             Ok(())
         }
-        PidashAgentHelperCommand::McpHeaders => {
+        OpenDashAgentHelperCommand::McpHeaders => {
             let token = fetch_model_token_at(&socket).await?;
             println!("{}", mcp_headers_json(&token));
             Ok(())
@@ -214,7 +214,7 @@ async fn set_paused_direct(paths: &Paths, paused: bool) -> Result<()> {
                 .find(|t| t.starts_with("mt_"))
         })
         .context("this computer holds no daemon credential; run `opendash auth login`")?;
-    let api = opendash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
+    let api = opendash_agent::api::OpenDashAgentApi::new(&cfg.daemon.cloud_url)?;
     api.set_paused(&token, machine_id, paused)
         .await
         .map_err(|e| anyhow::anyhow!("the server did not change the engine pause: {e}"))?;

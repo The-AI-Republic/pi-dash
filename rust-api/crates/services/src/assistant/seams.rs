@@ -77,14 +77,14 @@ pub fn resolve_model_for_user(
 /// (`PidashAgentProfile`, `model_provider.py:26-48`).
 ///
 /// The credential itself is never part of this object (see
-/// [`pidash_agent_credential_for_user`]). `reason_code` is a
+/// [`opendash_agent_credential_for_user`]). `reason_code` is a
 /// `PidashAgentReason` value and is empty exactly when `available` is
 /// true; CE never serves the desktop, so `available` is always false here.
 /// `top_up_url` is where a user adds credit for this lane; empty means
 /// there is nowhere to send them (CE has no credit lane, so always empty
 /// here).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PidashAgentProfile {
+pub struct OpenDashAgentProfile {
     pub available: bool,
     pub lane: String,
     pub base_url: String,
@@ -104,9 +104,9 @@ pub struct PidashAgentProfile {
 /// to a client. Matrix: key held → `{available: false, lane: "byok",
 /// reason: byok_unsupported}`; no key → `{available: false, lane: "",
 /// reason: llm_config_missing}`.
-pub fn pidash_agent_profile_for_user(has_api_key: bool) -> PidashAgentProfile {
+pub fn opendash_agent_profile_for_user(has_api_key: bool) -> OpenDashAgentProfile {
     if has_api_key {
-        PidashAgentProfile {
+        OpenDashAgentProfile {
             available: false,
             lane: "byok".to_owned(),
             base_url: String::new(),
@@ -119,7 +119,7 @@ pub fn pidash_agent_profile_for_user(has_api_key: bool) -> PidashAgentProfile {
             context_window: None,
         }
     } else {
-        PidashAgentProfile {
+        OpenDashAgentProfile {
             available: false,
             lane: String::new(),
             base_url: String::new(),
@@ -135,12 +135,12 @@ pub fn pidash_agent_profile_for_user(has_api_key: bool) -> PidashAgentProfile {
 /// (`PidashAgentUnavailable`, `managed_runner/errors.py:36-46`):
 /// `code` is the reason, `str(exc)` the detail (or the code when empty).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PidashAgentUnavailable {
+pub struct OpenDashAgentUnavailable {
     pub code: String,
     pub detail: String,
 }
 
-impl PidashAgentUnavailable {
+impl OpenDashAgentUnavailable {
     pub fn new(code: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             code: code.into(),
@@ -149,7 +149,7 @@ impl PidashAgentUnavailable {
     }
 }
 
-impl std::fmt::Display for PidashAgentUnavailable {
+impl std::fmt::Display for OpenDashAgentUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.detail.is_empty() {
             write!(f, "{}", self.code)
@@ -159,18 +159,18 @@ impl std::fmt::Display for PidashAgentUnavailable {
     }
 }
 
-impl std::error::Error for PidashAgentUnavailable {}
+impl std::error::Error for OpenDashAgentUnavailable {}
 
 /// Return the Open Dash Agent's model credential
 /// (`pidash_agent_credential_for_user`, `model_provider.py:92-108`).
 ///
 /// CE has no lane the desktop can use, so there is nothing to hand out.
 /// Raising rather than returning empty keeps the failure loud: a caller
-/// that ignored [`pidash_agent_profile_for_user`] must not silently receive
+/// that ignored [`opendash_agent_profile_for_user`] must not silently receive
 /// a blank credential and produce a 401 deep inside a run. The `Ok` shape
 /// is `(token, expires_at)`, which only the cloud overlay ever returns.
-pub fn pidash_agent_credential_for_user() -> Result<(String, String), PidashAgentUnavailable> {
-    Err(PidashAgentUnavailable::new(
+pub fn opendash_agent_credential_for_user() -> Result<(String, String), OpenDashAgentUnavailable> {
+    Err(OpenDashAgentUnavailable::new(
         REASON_BYOK_UNSUPPORTED,
         MSG_NO_DESKTOP_LANE,
     ))
@@ -298,7 +298,7 @@ mod tests {
             .as_array()
             .unwrap();
         assert_eq!(matrix.len(), 2);
-        let with_key = pidash_agent_profile_for_user(true);
+        let with_key = opendash_agent_profile_for_user(true);
         assert!(!with_key.available);
         assert_eq!(with_key.lane, "byok");
         assert_eq!(with_key.base_url, "");
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(with_key.reason_code, REASON_BYOK_UNSUPPORTED);
         assert_eq!(with_key.reason_code, "byok_not_supported_on_desktop");
         assert!(with_key.top_up_url.is_empty());
-        let without_key = pidash_agent_profile_for_user(false);
+        let without_key = opendash_agent_profile_for_user(false);
         assert!(!without_key.available);
         assert_eq!(without_key.lane, "");
         assert_eq!(without_key.reason_code, REASON_LLM_CONFIG_MISSING);
@@ -323,7 +323,7 @@ mod tests {
                 .unwrap()
                 .contains("always raises")
         );
-        let err = pidash_agent_credential_for_user().expect_err("CE never hands out");
+        let err = opendash_agent_credential_for_user().expect_err("CE never hands out");
         assert_eq!(err.code, REASON_BYOK_UNSUPPORTED);
         assert_eq!(err.detail, MSG_NO_DESKTOP_LANE);
         assert_eq!(
@@ -331,7 +331,7 @@ mod tests {
             "This build has no model lane the desktop agent can use."
         );
         // Empty-detail Display falls back to the code (the ValueError init).
-        let bare = PidashAgentUnavailable::new("llm_config_missing", "");
+        let bare = OpenDashAgentUnavailable::new("llm_config_missing", "");
         assert_eq!(bare.to_string(), "llm_config_missing");
     }
 

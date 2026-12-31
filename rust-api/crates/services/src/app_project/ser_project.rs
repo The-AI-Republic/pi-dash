@@ -44,7 +44,7 @@
 //! [`cloud_agent_is_configured`](crate::run_creation::executor_policy::cloud_agent_is_configured),
 //! [`agent_executor_options`](crate::run_creation::executor_policy::agent_executor_options)
 //! (+ [`UserFlags`](crate::run_creation::executor_policy::UserFlags),
-//! [`PidashAgentAvailability`](crate::run_creation::executor_policy::PidashAgentAvailability),
+//! [`OpenDashAgentAvailability`](crate::run_creation::executor_policy::PidashAgentAvailability),
 //! [`ExecutorOption`](crate::run_creation::executor_policy::ExecutorOption)) and
 //! [`CloudAgentUnavailableBody`](crate::run_creation::opendash_agent_availability::CloudAgentUnavailableBody)
 //! (+
@@ -137,7 +137,7 @@
 //! (FX-APROJ-01).
 
 use crate::domain::project_repos::RenderedRepo;
-use crate::run_creation::executor_policy::{ExecutorOption, PidashAgentAvailability, UserFlags};
+use crate::run_creation::executor_policy::{ExecutorOption, OpenDashAgentAvailability, UserFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -739,7 +739,7 @@ pub fn project_executor_options<F>(
     has_usable_llm_config: F,
     local_runner_available: bool,
     local_runner_exists: bool,
-    managed: PidashAgentAvailability,
+    managed: OpenDashAgentAvailability,
 ) -> [ExecutorOption; 3]
 where
     F: FnOnce() -> bool,
@@ -1890,8 +1890,8 @@ mod tests {
         panic!("key {key} not found at top level");
     }
 
-    fn managed_disabled() -> PidashAgentAvailability {
-        PidashAgentAvailability {
+    fn managed_disabled() -> OpenDashAgentAvailability {
+        OpenDashAgentAvailability {
             available: false,
             reason_code: "managed_runner_disabled".to_string(),
         }

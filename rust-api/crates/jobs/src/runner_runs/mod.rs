@@ -29,7 +29,7 @@ pub use offline_recovery::{
     register_offline_recovery_tasks, FAIL_DEDICATED_TASK, FAIL_RUNS_TASK, RELEASE_PINS_TASK,
     SWEEP_STRANDED_TASK,
 };
-pub use opendash_agent_pause::{register_pidash_agent_pause_tasks, PIDASH_AGENT_PAUSE_TASK};
+pub use opendash_agent_pause::{register_opendash_agent_pause_tasks, OPENDASH_AGENT_PAUSE_TASK};
 pub use sweeps_chat::{
     emit_terminal_effects, register_runner_runs_tasks, RECONCILE_STALLED_RUNS_TASK,
     RECONCILE_TERMINAL_EFFECTS_TASK, SWEEP_AGENT_CHAT_STATE_TASK, SWEEP_CHAT_MESSAGE_DEDUPE_TASK,
@@ -50,7 +50,7 @@ pub use unsatisfiable_pins::{
 pub const TASK_NAMES: [&str; 17] = [
     EXPIRE_TASK,
     MARK_OFFLINE_TASK,
-    PIDASH_AGENT_PAUSE_TASK,
+    OPENDASH_AGENT_PAUSE_TASK,
     RELEASE_PINS_TASK,
     FAIL_RUNS_TASK,
     SWEEP_IDLE_TASK,

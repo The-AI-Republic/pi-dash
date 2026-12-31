@@ -59,7 +59,7 @@ fn hex_of(hash: &[u8]) -> String {
 /// `pidash_agent_runner_base_name` (`:73-83`): join non-empty `builtin`, machine
 /// slug, workspace slug, project identifier; over 128 chars, cut to 119,
 /// rstrip `-`, plus `-` and the first 8 hex of sha256(project.id).
-pub fn pidash_agent_runner_base_name(
+pub fn opendash_agent_runner_base_name(
     machine_id: uuid::Uuid,
     host_label: &str,
     label: &str,
@@ -128,7 +128,7 @@ mod tests {
         let mid = uuid::Uuid::parse_str("12345678-1234-1234-1234-123456789abc").unwrap();
         let pid = uuid::Uuid::parse_str("87654321-1234-1234-1234-123456789abc").unwrap();
         assert_eq!(
-            pidash_agent_runner_base_name(mid, "rich-mbp", "", "test-workspace", pid, "DEF"),
+            opendash_agent_runner_base_name(mid, "rich-mbp", "", "test-workspace", pid, "DEF"),
             "builtin-rich-mbp-test-workspace-def"
         );
     }
@@ -138,7 +138,7 @@ mod tests {
         let mid = uuid::Uuid::parse_str("12345678-1234-1234-1234-123456789abc").unwrap();
         let pid = uuid::Uuid::parse_str("87654321-1234-1234-1234-123456789abc").unwrap();
         let host = "h".repeat(200);
-        let name = pidash_agent_runner_base_name(mid, &host, "", "ws", pid, "DEF");
+        let name = opendash_agent_runner_base_name(mid, &host, "", "ws", pid, "DEF");
         assert_eq!(name.len(), RUNNER_NAME_MAX);
         assert!(name.starts_with("builtin-hhh"));
         let mut hasher = Sha256::new();

@@ -35,7 +35,7 @@ use uuid::Uuid;
 use crate::runner_enroll::dispatch_rules::PauseEffects;
 
 /// The engine credential's `ec_` prefix (`PIDASH_AGENT_CREDENTIAL_PREFIX`).
-pub const PIDASH_AGENT_CREDENTIAL_PREFIX: &str = "ec_";
+pub const OPENDASH_AGENT_CREDENTIAL_PREFIX: &str = "ec_";
 
 /// Fixed engine-credential lifetime from issue (`ENGINE_CREDENTIAL_TTL`,
 /// 14 days). A renewal is a new issue, never an extension.
@@ -125,7 +125,7 @@ pub(crate) fn utc(value: sea_orm::prelude::DateTimeWithTimeZone) -> DateTime<Utc
 /// the stored state is `active`. A missing expiry means `active`; an empty
 /// stored state reads as `never` (Django `self.engine_sign_in_state or
 /// NEVER`; the column has a DB default, so this is belt-and-braces).
-pub fn current_pidash_agent_sign_in_state(
+pub fn current_opendash_agent_sign_in_state(
     stored: &str,
     expires_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
@@ -152,13 +152,13 @@ pub fn current_pidash_agent_sign_in_state(
 
 /// `DevMachine.has_live_pidash_agent_credential`: the derived state is `active`
 /// or `expiring`.
-pub fn has_live_pidash_agent_credential(
+pub fn has_live_opendash_agent_credential(
     stored: &str,
     expires_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> bool {
     matches!(
-        current_pidash_agent_sign_in_state(stored, expires_at, now).as_str(),
+        current_opendash_agent_sign_in_state(stored, expires_at, now).as_str(),
         SIGN_IN_STATE_ACTIVE | SIGN_IN_STATE_EXPIRING
     )
 }
@@ -179,7 +179,7 @@ pub fn engine_credential_payload(
     now: DateTime<Utc>,
 ) -> serde_json::Value {
     serde_json::json!({
-        "engine_sign_in_state": current_pidash_agent_sign_in_state(stored, expires_at, now),
+        "engine_sign_in_state": current_opendash_agent_sign_in_state(stored, expires_at, now),
         "engine_credential_expires_at": expires_at.map(|exp| exp.to_rfc3339()),
     })
 }
@@ -246,7 +246,7 @@ fn is_sign_out_reason(reason: &str) -> bool {
     matches!(reason, "signed_out" | "user_signed_out")
 }
 
-/// What [`issue_pidash_agent_credential`] minted: the plaintext (returned once),
+/// What [`issue_opendash_agent_credential`] minted: the plaintext (returned once),
 /// the row, the expiry, and the post-commit drains for the sign-in clear.
 #[derive(Debug, Clone)]
 pub struct IssuedEngineCredential {
@@ -262,7 +262,7 @@ pub struct IssuedEngineCredential {
 /// endpoint pauses the machine on a known, dead credential, so callers
 /// need both halves.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PidashAgentCredentialError {
+pub struct OpenDashAgentCredentialError {
     pub code: String,
     pub credential: Option<AuthenticatedCredential>,
 }
@@ -279,7 +279,7 @@ pub struct AuthenticatedCredential {
     pub expires_at: DateTime<Utc>,
 }
 
-impl PidashAgentCredentialError {
+impl OpenDashAgentCredentialError {
     fn sign_in_required() -> Self {
         Self {
             code: "engine_sign_in_required".to_owned(),
@@ -345,7 +345,7 @@ impl std::error::Error for RevokeError {}
 /// rather than returning an enum.
 #[derive(Debug)]
 pub enum AuthError {
-    Credential(PidashAgentCredentialError),
+    Credential(OpenDashAgentCredentialError),
     Database(sqlx::Error),
 }
 
@@ -367,7 +367,7 @@ impl std::error::Error for AuthError {}
 fn mint_raw() -> String {
     let bytes: [u8; 32] = rand::random();
     format!(
-        "{PIDASH_AGENT_CREDENTIAL_PREFIX}{}",
+        "{OPENDASH_AGENT_CREDENTIAL_PREFIX}{}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     )
 }
@@ -428,7 +428,7 @@ async fn silent_issue_allowed_for_row(
     now: DateTime<Utc>,
     scope: &str,
 ) -> Result<bool, sqlx::Error> {
-    let state = current_pidash_agent_sign_in_state(
+    let state = current_opendash_agent_sign_in_state(
         &machine.engine_sign_in_state,
         machine.engine_credential_expires_at.map(utc),
         now,
@@ -465,7 +465,7 @@ async fn silent_issue_allowed_for_row(
 /// new expiry, and clear an `engine_sign_in_required` pause (the engine
 /// has a valid credential again). The caller owns the transaction; run on
 /// a `TxConn` when it is part of a larger exchange.
-pub async fn issue_pidash_agent_credential(
+pub async fn issue_opendash_agent_credential(
     db: &impl ConnectionTrait,
     secret_key: &[u8],
     user_id: Uuid,
@@ -579,7 +579,7 @@ pub async fn issue_pidash_agent_credential(
 /// pause with `engine_sign_in_required`. Returns whether a live
 /// credential was revoked and the post-commit drains for the pause flip;
 /// an absent machine returns `(false, default)`.
-pub async fn revoke_pidash_agent_credential(
+pub async fn revoke_opendash_agent_credential(
     db: &impl ConnectionTrait,
     machine_id: Uuid,
     reason: &str,
@@ -656,7 +656,7 @@ pub async fn revoke_pidash_agent_credential(
 /// revoke every machine holding one of the user's live credentials
 /// (sign-out everywhere). Returns how many machines had a live credential
 /// revoked and the aggregated post-commit drains for the pause flips.
-pub async fn revoke_pidash_agent_credentials_for_user(
+pub async fn revoke_opendash_agent_credentials_for_user(
     db: &impl ConnectionTrait,
     user_id: Uuid,
     now: DateTime<Utc>,
@@ -677,7 +677,7 @@ pub async fn revoke_pidash_agent_credentials_for_user(
     let mut merged = PauseEffects::default();
     for machine_id in machine_ids {
         let (revoked, inner) =
-            revoke_pidash_agent_credential(db, machine_id, "user_signed_out", now).await?;
+            revoke_opendash_agent_credential(db, machine_id, "user_signed_out", now).await?;
         if revoked {
             count += 1;
             merged.drain_pod_ids.extend(inner.drain_pod_ids);
@@ -699,15 +699,15 @@ pub async fn revoke_pidash_agent_credentials_for_user(
 /// `dev_machine_revoked`; an inactive user raises
 /// `engine_sign_in_required`. Bumps `last_used_at` only; never extends
 /// `expires_at`.
-pub async fn authenticate_pidash_agent_credential(
+pub async fn authenticate_opendash_agent_credential(
     db: &impl ConnectionTrait,
     secret_key: &[u8],
     raw: &str,
     now: DateTime<Utc>,
 ) -> Result<AuthenticatedCredential, AuthError> {
-    if raw.is_empty() || !raw.starts_with(PIDASH_AGENT_CREDENTIAL_PREFIX) {
+    if raw.is_empty() || !raw.starts_with(OPENDASH_AGENT_CREDENTIAL_PREFIX) {
         return Err(AuthError::Credential(
-            PidashAgentCredentialError::sign_in_required(),
+            OpenDashAgentCredentialError::sign_in_required(),
         ));
     }
     let row = engine_credential::Entity::find()
@@ -718,7 +718,7 @@ pub async fn authenticate_pidash_agent_credential(
         .one(db)
         .await
         .map_err(|error| AuthError::Database(into_sqlx(error)))?
-        .ok_or_else(|| AuthError::Credential(PidashAgentCredentialError::sign_in_required()))?;
+        .ok_or_else(|| AuthError::Credential(OpenDashAgentCredentialError::sign_in_required()))?;
     let credential = AuthenticatedCredential {
         id: row.id,
         user_id: row.user_id,
@@ -728,7 +728,7 @@ pub async fn authenticate_pidash_agent_credential(
     };
     if row.revoked_at.is_some() || utc(row.expires_at) <= now {
         return Err(AuthError::Credential(
-            PidashAgentCredentialError::with_credential("engine_sign_in_required", credential),
+            OpenDashAgentCredentialError::with_credential("engine_sign_in_required", credential),
         ));
     }
     let Some(machine) = read_machine(db, row.dev_machine_id)
@@ -736,12 +736,12 @@ pub async fn authenticate_pidash_agent_credential(
         .map_err(AuthError::Database)?
     else {
         return Err(AuthError::Credential(
-            PidashAgentCredentialError::with_credential("dev_machine_revoked", credential),
+            OpenDashAgentCredentialError::with_credential("dev_machine_revoked", credential),
         ));
     };
     if machine.revoked_at.is_some() || machine.owner_id != row.user_id {
         return Err(AuthError::Credential(
-            PidashAgentCredentialError::with_credential("dev_machine_revoked", credential),
+            OpenDashAgentCredentialError::with_credential("dev_machine_revoked", credential),
         ));
     }
     let user = users::Entity::find_by_id(row.user_id)
@@ -749,14 +749,14 @@ pub async fn authenticate_pidash_agent_credential(
         .await
         .map_err(|error| AuthError::Database(into_sqlx(error)))?
         .ok_or_else(|| {
-            AuthError::Credential(PidashAgentCredentialError::with_credential(
+            AuthError::Credential(OpenDashAgentCredentialError::with_credential(
                 "engine_sign_in_required",
                 credential.clone(),
             ))
         })?;
     if !user.is_active {
         return Err(AuthError::Credential(
-            PidashAgentCredentialError::with_credential("engine_sign_in_required", credential),
+            OpenDashAgentCredentialError::with_credential("engine_sign_in_required", credential),
         ));
     }
     engine_credential::Entity::update_many()
@@ -773,9 +773,9 @@ pub async fn authenticate_pidash_agent_credential(
 /// switch (`pidash_agent_is_enabled`); the profile is the seam's
 /// `pidash_agent_profile` answer. Old `engine_disabled`/`profile_unavailable`
 /// names are the pause reasons the state maps to, not the wire codes.
-pub fn pidash_agent_profile_for_user(
+pub fn opendash_agent_profile_for_user(
     managed_enabled: bool,
-    profile: &crate::extensions::PidashAgentProfile,
+    profile: &crate::extensions::OpenDashAgentProfile,
 ) -> (bool, &'static str) {
     if !managed_enabled {
         return (false, PAUSE_ENGINE_DISABLED);
@@ -787,15 +787,15 @@ pub fn pidash_agent_profile_for_user(
 }
 
 /// The device-flow availability gate (NEWPIDASH-51): the same rule as
-/// [`pidash_agent_profile_for_user`] with the CE profile, which is always
+/// [`opendash_agent_profile_for_user`] with the CE profile, which is always
 /// unavailable (CE has no lane the desktop serves; see the
 /// `pidash_agent_profile` seam docs). The `reason_code` in the
 /// device-flow 409 is the pause reason, which is identical on both
 /// paths, so this needs no has-key lookup.
-pub fn pidash_agent_profile_for_user_available(
+pub fn opendash_agent_profile_for_user_available(
     settings: &opendash_db::config::Settings,
 ) -> (bool, &'static str) {
-    if !settings.pidash_agent.enabled {
+    if !settings.opendash_agent.enabled {
         return (false, PAUSE_ENGINE_DISABLED);
     }
     (false, PAUSE_PROFILE_UNAVAILABLE)
@@ -805,9 +805,9 @@ pub fn pidash_agent_profile_for_user_available(
 /// issue an engine credential.
 pub fn instance_can_serve_engine(
     managed_enabled: bool,
-    profile: &crate::extensions::PidashAgentProfile,
+    profile: &crate::extensions::OpenDashAgentProfile,
 ) -> bool {
-    pidash_agent_profile_for_user(managed_enabled, profile).0
+    opendash_agent_profile_for_user(managed_enabled, profile).0
 }
 
 /// Default `profile.reason_code` for the `_engine_refusal` body
@@ -835,7 +835,7 @@ pub async fn user_has_byok_key(db: &impl ConnectionTrait, user_id: Uuid) -> Resu
 /// (`engine_credentials.py` via `pidash_agent_profile_for_user`):
 /// `byok_not_supported_on_desktop` when the user holds a BYOK key,
 /// else `llm_config_missing`.
-pub async fn pidash_agent_profile_reason_code_for_user(
+pub async fn opendash_agent_profile_reason_code_for_user(
     db: &impl ConnectionTrait,
     user_id: Uuid,
 ) -> Result<&'static str, DbErr> {
@@ -860,25 +860,25 @@ mod tests {
         let now = at_utc(2026, 11, 6);
         // Stored state passes through when it is not active.
         assert_eq!(
-            current_pidash_agent_sign_in_state("never", Some(now), now),
+            current_opendash_agent_sign_in_state("never", Some(now), now),
             "never"
         );
         assert_eq!(
-            current_pidash_agent_sign_in_state("signed_out", Some(now), now),
+            current_opendash_agent_sign_in_state("signed_out", Some(now), now),
             "signed_out"
         );
         assert_eq!(
-            current_pidash_agent_sign_in_state("revoked", None, now),
+            current_opendash_agent_sign_in_state("revoked", None, now),
             "revoked"
         );
         // Active with no expiry is active.
         assert_eq!(
-            current_pidash_agent_sign_in_state("active", None, now),
+            current_opendash_agent_sign_in_state("active", None, now),
             "active"
         );
         // Active far from expiry is active.
         assert_eq!(
-            current_pidash_agent_sign_in_state(
+            current_opendash_agent_sign_in_state(
                 "active",
                 Some(now + chrono::Duration::days(10)),
                 now
@@ -887,7 +887,7 @@ mod tests {
         );
         // Inside the 3-day window is expiring (boundary: exactly 3d).
         assert_eq!(
-            current_pidash_agent_sign_in_state(
+            current_opendash_agent_sign_in_state(
                 "active",
                 Some(now + chrono::Duration::days(3)),
                 now
@@ -895,7 +895,7 @@ mod tests {
             "expiring"
         );
         assert_eq!(
-            current_pidash_agent_sign_in_state(
+            current_opendash_agent_sign_in_state(
                 "active",
                 Some(now + chrono::Duration::days(2)),
                 now
@@ -904,11 +904,11 @@ mod tests {
         );
         // At or past expiry is expired.
         assert_eq!(
-            current_pidash_agent_sign_in_state("active", Some(now), now),
+            current_opendash_agent_sign_in_state("active", Some(now), now),
             "expired"
         );
         assert_eq!(
-            current_pidash_agent_sign_in_state(
+            current_opendash_agent_sign_in_state(
                 "active",
                 Some(now - chrono::Duration::seconds(1)),
                 now
@@ -916,24 +916,28 @@ mod tests {
             "expired"
         );
         // Empty stored state reads as never.
-        assert_eq!(current_pidash_agent_sign_in_state("", None, now), "never");
+        assert_eq!(current_opendash_agent_sign_in_state("", None, now), "never");
     }
 
     #[test]
     fn live_and_legacy_predicates() {
         let now = at_utc(2026, 11, 6);
-        assert!(has_live_pidash_agent_credential(
+        assert!(has_live_opendash_agent_credential(
             "active",
             Some(now + chrono::Duration::days(10)),
             now
         ));
-        assert!(has_live_pidash_agent_credential(
+        assert!(has_live_opendash_agent_credential(
             "active",
             Some(now + chrono::Duration::days(2)),
             now
         ));
-        assert!(!has_live_pidash_agent_credential("active", Some(now), now));
-        assert!(!has_live_pidash_agent_credential("signed_out", None, now));
+        assert!(!has_live_opendash_agent_credential(
+            "active",
+            Some(now),
+            now
+        ));
+        assert!(!has_live_opendash_agent_credential("signed_out", None, now));
         assert!(is_legacy_desktop("desktop_bundled"));
         assert!(!is_legacy_desktop("manual"));
         assert!(!is_legacy_desktop(""));
@@ -1111,7 +1115,7 @@ mod tests {
 
     #[test]
     fn profile_for_user_covers_every_arm() {
-        let profile = |available| crate::extensions::PidashAgentProfile {
+        let profile = |available| crate::extensions::OpenDashAgentProfile {
             available,
             lane: "byok".to_owned(),
             base_url: String::new(),
@@ -1120,13 +1124,13 @@ mod tests {
             top_up_url: String::new(),
             context_window: None,
         };
-        let (available, reason) = pidash_agent_profile_for_user(false, &profile(true));
+        let (available, reason) = opendash_agent_profile_for_user(false, &profile(true));
         assert!(!available);
         assert_eq!(reason, "engine_disabled");
-        let (available, reason) = pidash_agent_profile_for_user(true, &profile(false));
+        let (available, reason) = opendash_agent_profile_for_user(true, &profile(false));
         assert!(!available);
         assert_eq!(reason, "profile_unavailable");
-        let (available, reason) = pidash_agent_profile_for_user(true, &profile(true));
+        let (available, reason) = opendash_agent_profile_for_user(true, &profile(true));
         assert!(available);
         assert_eq!(reason, "");
         assert!(!instance_can_serve_engine(false, &profile(true)));

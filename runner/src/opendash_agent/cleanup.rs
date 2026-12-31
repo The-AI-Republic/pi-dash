@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 /// chat turn is in flight — the caller tries again later). `in_use` is asked
 /// per directory, as for [`remove_older_versions`].
 pub fn cleanup_after_start(
-    engine: &super::locate::ResolvedPidashAgent,
+    engine: &super::locate::ResolvedOpenDashAgent,
     busy: bool,
     in_use: impl Fn(&Path) -> bool,
 ) -> Option<io::Result<Cleanup>> {
@@ -241,15 +241,15 @@ mod tests {
 
     #[test]
     fn daemon_wiring_removes_old_versions_beside_the_resolved_engine() {
-        use super::super::locate::{Layout, PidashAgentSource, ResolvedPidashAgent};
+        use super::super::locate::{Layout, OpenDashAgentSource, ResolvedOpenDashAgent};
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("lib/pidash/engine");
         let old = version_dir(&root, "0.150.0");
         let running = version_dir(&root, "0.153.4");
-        let engine = ResolvedPidashAgent {
+        let engine = ResolvedOpenDashAgent {
             binary: running.join("pidash-agent-engine"),
             version: Some("0.153.4".into()),
-            source: PidashAgentSource::Installed(Layout::UnixLib),
+            source: OpenDashAgentSource::Installed(Layout::UnixLib),
         };
         // A run in flight: nothing yet.
         assert!(cleanup_after_start(&engine, true, |_| false).is_none());
@@ -268,10 +268,10 @@ mod tests {
         assert_eq!(removed, vec![old.clone()]);
         assert!(!old.exists() && running.exists());
         // A config override has no version directory to clean beside.
-        let custom = ResolvedPidashAgent {
+        let custom = ResolvedOpenDashAgent {
             binary: running.join("pidash-agent-engine"),
             version: None,
-            source: PidashAgentSource::ConfigOverride,
+            source: OpenDashAgentSource::ConfigOverride,
         };
         assert!(cleanup_after_start(&custom, false, |_| false).is_none());
     }

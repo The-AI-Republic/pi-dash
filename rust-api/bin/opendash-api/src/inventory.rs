@@ -1844,7 +1844,7 @@ mod tests {
             &mut registry,
             pool.clone(),
             Some(std::env::temp_dir()),
-            seed_settings.pidash_agent.clone(),
+            seed_settings.opendash_agent.clone(),
             std::sync::Arc::new(DefaultSeam),
         );
         tasks_cleanup::dummy_data::register(&mut registry, pool.clone());
@@ -1893,7 +1893,7 @@ mod tests {
             pool.clone(),
             std::sync::Arc::new(opendash_jobs::orchestration::LiveFireTickSeam::new(
                 pool.clone(),
-                dispatch_settings.pidash_agent.clone(),
+                dispatch_settings.opendash_agent.clone(),
                 None,
                 dispatch_settings.runner.clone(),
                 dispatch_assistant_seam.clone(),
@@ -1904,7 +1904,7 @@ mod tests {
             pool.clone(),
             opendash_jobs::orchestration::live_scheduler_dispatch(
                 pool.clone(),
-                dispatch_settings.pidash_agent,
+                dispatch_settings.opendash_agent,
                 None,
                 dispatch_settings.runner.clone(),
                 dispatch_assistant_seam,
@@ -1951,7 +1951,10 @@ mod tests {
             pool.clone(),
             runner_seams,
         );
-        opendash_jobs::runner_runs::register_pidash_agent_pause_tasks(&mut registry, pool.clone());
+        opendash_jobs::runner_runs::register_opendash_agent_pause_tasks(
+            &mut registry,
+            pool.clone(),
+        );
         // Managed wait expiry (P3 step A): the only execute-plane
         // handler that survives; same call the worker builder makes —
         // real register over the lazy pool, no forward override
@@ -1961,7 +1964,7 @@ mod tests {
         opendash_jobs::runner_runs::waiting_expiry::register_waiting_expiry_tasks(
             &mut registry,
             pool.clone(),
-            execute_settings.pidash_agent.clone(),
+            execute_settings.opendash_agent.clone(),
             std::sync::Arc::new(
                 opendash_jobs::runner_runs::waiting_expiry::LiveExecuteSeams::new(pool.clone()),
             ),

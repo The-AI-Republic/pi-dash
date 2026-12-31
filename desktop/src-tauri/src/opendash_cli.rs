@@ -314,7 +314,7 @@ impl Blocked {
 /// [`decide_update`] for a detected install and the app's bundled CLI.
 /// Blocking: it may ask the bundled CLI its version (cached per path).
 pub(crate) fn check_update(
-    status: &PidashStatus,
+    status: &OpenDashStatus,
     bundled: Option<&Path>,
 ) -> Result<UpdatePlan, Blocked> {
     let (Some(cli), Some(line)) = (status.path.as_deref(), status.line) else {
@@ -333,7 +333,7 @@ pub(crate) fn check_update(
 
 /// Result of [`detect_pidash_cli`].
 #[derive(Debug, Serialize, Clone)]
-pub struct PidashStatus {
+pub struct OpenDashStatus {
     /// `true` if a usable `opendash` or `pidash` binary was found.
     pub installed: bool,
     /// Absolute path to the discovered binary, if any.
@@ -345,7 +345,7 @@ pub struct PidashStatus {
     pub line: Option<Line>,
 }
 
-impl PidashStatus {
+impl OpenDashStatus {
     /// The "nothing found" result — shared by every detection fallback path so
     /// a new field can't be defaulted inconsistently across copy-pasted literals.
     fn not_installed() -> Self {
@@ -960,7 +960,7 @@ fn login_invocation(
 /// resolved by the OS's resolver. Used as a fallback after
 /// [`known_install_paths`] to cover users who installed via brew / winget /
 /// a custom path.
-fn which_pidash() -> Option<PathBuf> {
+fn which_opendash() -> Option<PathBuf> {
     COMMANDS.iter().find_map(|c| which(c))
 }
 
@@ -987,32 +987,32 @@ fn which(arg: &str) -> Option<PathBuf> {
 /// Synchronous implementation of detection. Wrapped by the async Tauri
 /// command so blocking subprocess calls don't stall the IPC dispatch
 /// thread.
-pub(crate) fn detect_pidash_cli_sync() -> PidashStatus {
+pub(crate) fn detect_opendash_cli_sync() -> OpenDashStatus {
     for candidate in known_install_paths() {
         if is_executable(&candidate) {
-            return PidashStatus::found(candidate);
+            return OpenDashStatus::found(candidate);
         }
     }
-    if let Some(path) = which_pidash() {
+    if let Some(path) = which_opendash() {
         // `which` / `where` already resolved against an executable PATH
         // entry, so an exec-bit re-check is redundant; trust the OS
         // resolver. The probe handles any further "actually broken"
         // cases by reporting version=None.
-        return PidashStatus::found(path);
+        return OpenDashStatus::found(path);
     }
-    PidashStatus::not_installed()
+    OpenDashStatus::not_installed()
 }
 
 #[tauri::command]
-pub async fn detect_pidash_cli() -> PidashStatus {
+pub async fn detect_pidash_cli() -> OpenDashStatus {
     // The sync helper makes blocking subprocess calls. Hand it to the
     // blocking pool rather than running it on the Tauri async runtime
     // thread (which is shared with all other IPC dispatch). A misbehaving
     // CLI binary that survives the per-probe timeout in probe_version
     // would still stall the blocking pool slot but not the IPC channel.
-    tauri::async_runtime::spawn_blocking(detect_pidash_cli_sync)
+    tauri::async_runtime::spawn_blocking(detect_opendash_cli_sync)
         .await
-        .unwrap_or_else(|_| PidashStatus::not_installed())
+        .unwrap_or_else(|_| OpenDashStatus::not_installed())
 }
 
 /// Module-level lock preventing concurrent install runs. Two rapid invokes
@@ -2087,11 +2087,11 @@ mod line_tests {
         let pidash = tmp.path().join("pidash");
         touch(&opendash);
         touch(&pidash);
-        let status = PidashStatus::found(opendash.clone());
+        let status = OpenDashStatus::found(opendash.clone());
         assert_eq!(status.path.as_deref(), Some(pidash.as_path()));
         assert_eq!(status.line, Some(Line::Pidash));
         std::fs::remove_file(&pidash).unwrap();
-        let status = PidashStatus::found(opendash.clone());
+        let status = OpenDashStatus::found(opendash.clone());
         assert_eq!(status.path.as_deref(), Some(opendash.as_path()));
         assert_eq!(status.line, Some(Line::Opendash));
         assert_eq!(
@@ -2131,5 +2131,24 @@ mod line_tests {
         assert_eq!(std::fs::read(dir.join("pidash")).unwrap(), b"old pidash");
         remove_replaced_cli(&dir.join("pidash")).unwrap();
         assert_eq!(line_of(&new), Line::Opendash);
+    }
+
+    #[test]
+    fn opendash_status_serializes_unchanged_json_keys() {
+        let status = OpenDashStatus {
+            installed: true,
+            path: Some(PathBuf::from("/usr/local/bin/opendash")),
+            version: Some("0.1.43".into()),
+            line: Some(Line::Opendash),
+        };
+        assert_eq!(
+            serde_json::to_value(&status).unwrap(),
+            serde_json::json!({
+                "installed": true,
+                "path": "/usr/local/bin/opendash",
+                "version": "0.1.43",
+                "line": "opendash",
+            })
+        );
     }
 }

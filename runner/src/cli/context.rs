@@ -193,10 +193,10 @@ fn write_project_context_file(
     workspace_slug: &str,
     project: &ProjectRow,
 ) -> Result<PathBuf, CliError> {
-    let pidash_dir = workspace_dir.join(".pidash");
-    fs::create_dir_all(&pidash_dir)
-        .map_err(|e| CliError::new(EXIT_UNKNOWN, format!("creating {:?}: {e}", pidash_dir)))?;
-    let path = pidash_dir.join("context.md");
+    let state_dir = workspace_dir.join(".pidash");
+    fs::create_dir_all(&state_dir)
+        .map_err(|e| CliError::new(EXIT_UNKNOWN, format!("creating {:?}: {e}", state_dir)))?;
+    let path = state_dir.join("context.md");
     let doc = ProjectDoc {
         workspace_slug: workspace_slug.to_string(),
         default_project_id: project.id.clone(),
@@ -207,7 +207,7 @@ fn write_project_context_file(
         .map_err(|e| CliError::new(EXIT_UNKNOWN, format!("writing {:?}: {e}", path)))?;
     // Best-effort: keep the file out of the repo's diff without touching the
     // tracked `.gitignore`.
-    if let Err(err) = exclude_pidash_from_git(workspace_dir) {
+    if let Err(err) = exclude_agent_state_from_git(workspace_dir) {
         tracing::debug!(error = %err, "could not add .pidash/ to git exclude");
     }
     Ok(path)
@@ -651,7 +651,7 @@ fn yaml_string(value: &str) -> String {
 ///
 /// Reused by the daemon's run setup (NEWPIDASH-320 §6.1): every run's
 /// `.pidash/` scratch dir (workpad file, context file) stays uncommitted.
-pub(crate) fn exclude_pidash_from_git(workspace_dir: &Path) -> std::io::Result<()> {
+pub(crate) fn exclude_agent_state_from_git(workspace_dir: &Path) -> std::io::Result<()> {
     let Some(git_dir) = resolve_git_dir(workspace_dir) else {
         return Ok(());
     };
@@ -937,8 +937,8 @@ mod tests {
         // Simulate a `.git` directory.
         fs::create_dir_all(tmp.path().join(".git")).unwrap();
 
-        exclude_pidash_from_git(tmp.path()).unwrap();
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
 
         let exclude = fs::read_to_string(tmp.path().join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches(".pidash/").count(), 1, "added exactly once");
@@ -966,7 +966,7 @@ mod tests {
         )
         .unwrap();
 
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
 
         let exclude = fs::read_to_string(real_git.join("info/exclude")).unwrap();
         assert!(exclude.contains(".pidash/"));
@@ -976,7 +976,7 @@ mod tests {
     fn exclude_is_noop_when_not_a_git_repo() {
         let tmp = tempfile::tempdir().unwrap();
         // No `.git` at all — must not error and must not create anything.
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
         assert!(!tmp.path().join(".git").exists());
     }
 }

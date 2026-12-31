@@ -295,7 +295,9 @@ impl WorkspaceTokens {
     }
 
     /// The machine's engine credential, when one with a token is held.
-    pub(crate) fn engine_credential(&self) -> Option<crate::config::schema::PidashAgentCredential> {
+    pub(crate) fn engine_credential(
+        &self,
+    ) -> Option<crate::config::schema::OpenDashAgentCredential> {
         self.read()
             .cli
             .engine_credential
@@ -453,7 +455,7 @@ mod tests {
         use crate::config::schema::AuthEventKind;
         let tmp = tempfile::tempdir().unwrap();
         let mut cli = two_workspaces();
-        cli.engine_credential = Some(crate::config::schema::PidashAgentCredential {
+        cli.engine_credential = Some(crate::config::schema::OpenDashAgentCredential {
             token: "ec_live".into(),
             expires_at: None,
         });

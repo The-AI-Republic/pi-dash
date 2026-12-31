@@ -155,7 +155,7 @@ impl RunnerSpawnCtx {
         for row in rows.iter().filter(|r| r.is_engine()) {
             let block = cfg.runners.iter().find(|b| b.runner_id == row.id);
             match block {
-                Some(b) if row.is_revoked() && b.agent.kind == AgentKind::PidashAgent => {
+                Some(b) if row.is_revoked() && b.agent.kind == AgentKind::OpenDashAgent => {
                     match self.remove_engine_block(row.id, &b.name).await {
                         Ok(()) => report.removed.push(b.name.clone()),
                         Err(e) => report.failed.push(format!("{}: {e:#}", b.name)),
@@ -260,7 +260,7 @@ impl RunnerSpawnCtx {
             &self.cloud_url(),
             ApplyEnrollOptions {
                 working_dir: Some(working_dir),
-                agent_kind: AgentKind::PidashAgent,
+                agent_kind: AgentKind::OpenDashAgent,
                 model: None,
                 reasoning_effort: None,
             },
@@ -316,7 +316,7 @@ impl RunnerSpawnCtx {
 mod tests {
     use super::*;
     use crate::config::schema::{
-        AgentSection, CliSection, Config, DaemonConfig, PidashAgentCredential, RunnerConfig,
+        AgentSection, CliSection, Config, DaemonConfig, OpenDashAgentCredential, RunnerConfig,
         WorkspaceSection,
     };
     use crate::daemon::workspace_tokens::WorkspaceTokens;
@@ -336,7 +336,7 @@ mod tests {
         CliSection {
             token: Some("mt_acme".into()),
             workspace_slug: Some("acme".into()),
-            engine_credential: Some(PidashAgentCredential {
+            engine_credential: Some(OpenDashAgentCredential {
                 token: "ec_live".into(),
                 expires_at: None,
             }),
@@ -353,7 +353,7 @@ mod tests {
             pod_id: None,
             workspace: WorkspaceSection { working_dir },
             agent: AgentSection {
-                kind: AgentKind::PidashAgent,
+                kind: AgentKind::OpenDashAgent,
             },
             codex: Default::default(),
             claude_code: Default::default(),
@@ -393,7 +393,7 @@ mod tests {
             },
             &[],
         );
-        ctx.engine = crate::opendash_agent::manager::PidashAgentManager::new(
+        ctx.engine = crate::opendash_agent::manager::OpenDashAgentManager::new(
             Some(url),
             paths.clone(),
             tokens,
@@ -485,7 +485,7 @@ mod tests {
             .iter()
             .find(|r| r.runner_id == readd_id)
             .unwrap();
-        assert_eq!(api.agent.kind, AgentKind::PidashAgent);
+        assert_eq!(api.agent.kind, AgentKind::OpenDashAgent);
         assert_eq!(api.project_slug.as_deref(), Some("API"));
         assert_eq!(
             api.workspace.working_dir,
@@ -728,7 +728,7 @@ mod tests {
             "http://127.0.0.1:9",
             ApplyEnrollOptions {
                 working_dir: Some(tmp.path().join("tasks/web")),
-                agent_kind: AgentKind::PidashAgent,
+                agent_kind: AgentKind::OpenDashAgent,
                 model: None,
                 reasoning_effort: None,
             },

@@ -6,7 +6,7 @@
 //! and all of `apps/api/pi_dash/cloud_agent/policy.py:11-196`:
 //!
 //! * `cloud_agent_is_configured` (`agent_execution.py:34-43`) → [`cloud_agent_is_configured`].
-//! * `pidash_agent_is_enabled` (`agent_execution.py:46-54`) → [`pidash_agent_is_enabled`].
+//! * `pidash_agent_is_enabled` (`agent_execution.py:46-54`) → [`opendash_agent_is_enabled`].
 //! * `effective_executor_for_issue` (`agent_execution.py:57-66`) → [`effective_executor_for_issue`].
 //! * `user_has_llm_config` (`agent_execution.py:69-80`) → [`user_has_llm_config`].
 //! * `agent_executor_options` (`agent_execution.py:83-128`) → [`agent_executor_options`]
@@ -24,7 +24,7 @@
 //! `PidashAgentUnavailable` (L1, reused, not redefined);
 //! `CloudAgentUnavailableAPI` (`cloud_agent/api.py`, L4 PIDASHCONV-485);
 //! `pidash_agent_availability` (`managed_runner/policy.py`, L4 — arrives here as a
-//! precomputed [`PidashAgentAvailability`]); the `extra_toolsets_enabled_for` CE default
+//! precomputed [`OpenDashAgentAvailability`]); the `extra_toolsets_enabled_for` CE default
 //! (`ee/cloud_agent/toolsets.py`, L5 PIDASHCONV-486 — arrives as a seam verdict).
 //!
 //! Translation notes:
@@ -58,7 +58,7 @@
 //! over the edge semantics: duplicate required capabilities, `""` overrides, catalog
 //! contents, plan key order).
 
-use opendash_db::config::PidashAgentSettings;
+use opendash_db::config::OpenDashAgentSettings;
 use opendash_db::entity::{dev_machine, pod, runner};
 use opendash_types::agent_runs::AgentExecutorKind;
 use serde::{Deserialize, Serialize};
@@ -73,7 +73,7 @@ use uuid::Uuid;
 
 /// Operator kill switch for the desktop-bundled managed runner
 /// (`agent_execution.py:46-54`).
-pub fn pidash_agent_is_enabled(managed: &PidashAgentSettings) -> bool {
+pub fn opendash_agent_is_enabled(managed: &OpenDashAgentSettings) -> bool {
     managed.enabled
 }
 
@@ -159,7 +159,7 @@ pub fn resolve_executor_kind(
         .filter(|r| !r.is_empty())
         .unwrap_or(project_default);
     let kind = AgentExecutorKind::from_value(value).ok_or(ResolveExecutorError::UnknownExecutor)?;
-    if kind == AgentExecutorKind::PidashAgent || kind == AgentExecutorKind::RetiredCloudRun {
+    if kind == AgentExecutorKind::OpenDashAgent || kind == AgentExecutorKind::RetiredCloudRun {
         return Ok(AgentExecutorKind::LocalRunner);
     }
     Ok(kind)
@@ -239,7 +239,7 @@ pub struct ExecutorOption {
 /// (`managed_runner/policy.py:76-96`), passed through verbatim
 /// (`agent_execution.py:111`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PidashAgentAvailability {
+pub struct OpenDashAgentAvailability {
     pub available: bool,
     pub reason_code: String,
 }
@@ -264,7 +264,7 @@ pub fn agent_executor_options<F>(
     has_usable_llm_config: F,
     local_runner_available: bool,
     local_runner_exists: bool,
-    managed: PidashAgentAvailability,
+    managed: OpenDashAgentAvailability,
 ) -> [ExecutorOption; 3]
 where
     F: FnOnce() -> bool,
@@ -293,7 +293,7 @@ where
             deprecated: false,
         },
         ExecutorOption {
-            kind: AgentExecutorKind::PidashAgent,
+            kind: AgentExecutorKind::OpenDashAgent,
             available: managed.available,
             reason_code: managed.reason_code,
             deprecated: true,
@@ -401,8 +401,8 @@ mod tests {
         serde_json::from_str(FIXTURE).expect("fixture parses")
     }
 
-    fn django_managed_settings() -> PidashAgentSettings {
-        PidashAgentSettings {
+    fn django_managed_settings() -> OpenDashAgentSettings {
+        OpenDashAgentSettings {
             enabled: false,
             queued_max_age_secs: 43200,
             graceful_stop_secs: 30,
@@ -411,8 +411,8 @@ mod tests {
         }
     }
 
-    fn managed(available: bool, reason: &str) -> PidashAgentAvailability {
-        PidashAgentAvailability {
+    fn managed(available: bool, reason: &str) -> OpenDashAgentAvailability {
+        OpenDashAgentAvailability {
             available,
             reason_code: reason.to_string(),
         }
@@ -434,12 +434,12 @@ mod tests {
         // `cloud_agent_is_configured` died in P4: the retired row is
         // static (decision 4); only the managed switch reads settings.
         let managed = django_managed_settings();
-        assert!(!pidash_agent_is_enabled(&managed));
-        let managed = PidashAgentSettings {
+        assert!(!opendash_agent_is_enabled(&managed));
+        let managed = OpenDashAgentSettings {
             enabled: true,
             ..django_managed_settings()
         };
-        assert!(pidash_agent_is_enabled(&managed));
+        assert!(opendash_agent_is_enabled(&managed));
     }
 
     #[test]

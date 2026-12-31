@@ -347,7 +347,7 @@ pub fn current_exe_canonical() -> Option<PathBuf> {
 /// the pin existed. Either name resolves through [`self_exe`] to the
 /// install's own binary, so agent runs always get commands that are this
 /// daemon.
-pub fn ensure_daemon_pidash_link(data_dir: &Path) -> PathBuf {
+pub fn ensure_daemon_opendash_link(data_dir: &Path) -> PathBuf {
     ensure_daemon_links(data_dir, &super::self_exe::self_exe())
 }
 
@@ -1197,7 +1197,7 @@ mod tests {
     /// Write an executable file named `pidash` into `dir` that prints
     /// `marker`, standing in for one build of the CLI.
     #[cfg(not(target_os = "windows"))]
-    fn marker_pidash(dir: &Path, marker: &str) -> PathBuf {
+    fn marker_cli(dir: &Path, marker: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join("pidash");
         std::fs::write(&path, format!("#!/bin/sh\necho {marker}\n")).expect("write marker pidash");
@@ -1247,9 +1247,9 @@ mod tests {
         // `agent_env_for_config`), yet the decoy pidash the operator's rc
         // files prepend must lose to the daemon pin in RUN_ENV.
         let decoy_dir = tempfile::tempdir().expect("tempdir for decoy bin");
-        marker_pidash(decoy_dir.path(), "decoy-pidash");
+        marker_cli(decoy_dir.path(), "decoy-pidash");
         let daemon_dir = tempfile::tempdir().expect("tempdir for daemon bin");
-        marker_pidash(daemon_dir.path(), "daemon-pidash");
+        marker_cli(daemon_dir.path(), "daemon-pidash");
         let home = hostile_home(decoy_dir.path());
         let daemon_exe = daemon_dir.path().join("pidash");
 
@@ -1276,9 +1276,9 @@ mod tests {
         // Antigravity) call plain `login_shell_command` with no AgentEnv at
         // all; the RUN_ENV pin must still reach them.
         let decoy_dir = tempfile::tempdir().expect("tempdir for decoy bin");
-        marker_pidash(decoy_dir.path(), "decoy-pidash");
+        marker_cli(decoy_dir.path(), "decoy-pidash");
         let daemon_dir = tempfile::tempdir().expect("tempdir for daemon bin");
-        marker_pidash(daemon_dir.path(), "daemon-pidash");
+        marker_cli(daemon_dir.path(), "daemon-pidash");
         let home = hostile_home(decoy_dir.path());
         let daemon_exe = daemon_dir.path().join("pidash");
 
@@ -1305,9 +1305,9 @@ mod tests {
         // a user-enrolled runner whose daemon has them set), plus the
         // daemon exe path for the CLI warning.
         let decoy_dir = tempfile::tempdir().expect("tempdir for decoy bin");
-        marker_pidash(decoy_dir.path(), "decoy-pidash");
+        marker_cli(decoy_dir.path(), "decoy-pidash");
         let daemon_dir = tempfile::tempdir().expect("tempdir for daemon bin");
-        let daemon_exe = marker_pidash(daemon_dir.path(), "daemon-pidash");
+        let daemon_exe = marker_cli(daemon_dir.path(), "daemon-pidash");
         let home = hostile_home(decoy_dir.path());
 
         let stdout = RUN_ENV
@@ -1350,11 +1350,11 @@ mod tests {
         // A managed run has both the bundled-CLI prepend and the daemon pin;
         // the daemon's own pidash must resolve first.
         let decoy_dir = tempfile::tempdir().expect("tempdir for decoy bin");
-        marker_pidash(decoy_dir.path(), "decoy-pidash");
+        marker_cli(decoy_dir.path(), "decoy-pidash");
         let daemon_dir = tempfile::tempdir().expect("tempdir for daemon bin");
-        marker_pidash(daemon_dir.path(), "daemon-pidash");
+        marker_cli(daemon_dir.path(), "daemon-pidash");
         let managed_dir = tempfile::tempdir().expect("tempdir for managed bin");
-        marker_pidash(managed_dir.path(), "managed-pidash");
+        marker_cli(managed_dir.path(), "managed-pidash");
         let home = hostile_home(decoy_dir.path());
         let daemon_exe = daemon_dir.path().join("pidash");
 
@@ -1395,10 +1395,10 @@ mod tests {
     }
 
     #[test]
-    fn ensure_daemon_pidash_link_creates_and_refreshes_symlink() {
+    fn ensure_daemon_opendash_link_creates_and_refreshes_symlink() {
         use super::super::self_exe::alias_bin_name;
         let data_dir = tempfile::tempdir().expect("tempdir for data dir");
-        let dir = ensure_daemon_pidash_link(data_dir.path());
+        let dir = ensure_daemon_opendash_link(data_dir.path());
         assert_eq!(dir, daemon_bin_dir(data_dir.path()));
         let link = dir.join(daemon_bin_name());
         let target = current_exe_canonical().expect("current exe resolves");
@@ -1415,7 +1415,7 @@ mod tests {
             "alias does not point at the daemon binary"
         );
         // Steady state is a single read_link: no error, same result.
-        let again = ensure_daemon_pidash_link(data_dir.path());
+        let again = ensure_daemon_opendash_link(data_dir.path());
         assert_eq!(again, dir);
         assert_eq!(std::fs::read_link(&link).expect("pin still there"), target);
         // A stale link (e.g. from before a self-update) is replaced.
@@ -1425,7 +1425,7 @@ mod tests {
         #[cfg(target_os = "windows")]
         std::os::windows::fs::symlink_file("C:\\nonexistent\\pidash.exe", &link)
             .expect("stale link");
-        ensure_daemon_pidash_link(data_dir.path());
+        ensure_daemon_opendash_link(data_dir.path());
         assert_eq!(
             std::fs::read_link(&link).expect("pin recreated"),
             target,

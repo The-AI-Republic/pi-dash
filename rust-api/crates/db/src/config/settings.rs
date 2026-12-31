@@ -99,7 +99,7 @@ pub struct Settings {
     pub loop_tuning: LoopSettings,
     pub storage: StorageSettings,
     pub runner: RunnerSettings,
-    pub pidash_agent: PidashAgentSettings,
+    pub opendash_agent: OpenDashAgentSettings,
     /// Desktop session handoff kill switch (desktop_unified_signin §5.1):
     /// default ON; off refuses the handoff endpoints.
     pub desktop_session_handoff_enabled: bool,
@@ -226,7 +226,7 @@ pub struct RunnerSettings {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PidashAgentSettings {
+pub struct OpenDashAgentSettings {
     pub enabled: bool,
     pub queued_max_age_secs: i64,
     pub graceful_stop_secs: i64,
@@ -1120,7 +1120,7 @@ impl Settings {
                     ConfigValue::from(90),
                 )?,
             },
-            pidash_agent: PidashAgentSettings {
+            opendash_agent: OpenDashAgentSettings {
                 enabled: ctx.flag_tri("MANAGED_RUNNER_ENABLED", "false")?,
                 queued_max_age_secs: ctx.req_int(
                     "MANAGED_RUNNER_QUEUED_MAX_AGE_SECS",

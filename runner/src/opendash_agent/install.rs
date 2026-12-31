@@ -1080,7 +1080,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn tarball_with_pidash(target: &str, version: &str) -> Vec<u8> {
+    fn tarball_with_cli(target: &str, version: &str) -> Vec<u8> {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");
         let top = src.join(format!("pidash-{target}"));
@@ -1103,7 +1103,7 @@ mod tests {
     #[tokio::test]
     async fn install_release_verifies_the_signed_release_and_installs() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let base = serve(release_files("0.1.30", target, body.clone(), &body)).await;
 
         let tmp = tempfile::tempdir().unwrap();
@@ -1138,7 +1138,7 @@ mod tests {
     #[tokio::test]
     async fn install_release_refuses_an_archive_that_is_not_the_signed_one() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let base = serve(release_files("0.1.30", target, body, b"other bytes")).await;
 
         let tmp = tempfile::tempdir().unwrap();
@@ -1189,7 +1189,7 @@ mod tests {
         // A release with only the old `.sha256` sidecar and no signed
         // manifest is refused.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let digest = format!("{:x}", Sha256::digest(&body));
         let asset = format!("/pidash-v0.1.30/{}", archive_name(target));
         let base = serve(vec![
@@ -1226,7 +1226,7 @@ mod tests {
         // Both tags are published; the Open Dash one is used. The legacy
         // release here would fail its digest check, so using it would fail.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let mut files = release_files("0.1.40", target, body.clone(), &body);
         let legacy = crate::release::legacy_tag_for("0.1.40");
         files.extend(release_files_at(&legacy, &legacy, target, body, b"other"));
@@ -1252,7 +1252,7 @@ mod tests {
     async fn install_release_falls_back_to_the_legacy_tag_on_404() {
         // A release published only under `pidash-v<version>`.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let legacy = crate::release::legacy_tag_for("0.1.40");
         let base = serve(release_files_at(
             &legacy,
@@ -1284,7 +1284,7 @@ mod tests {
         // Only a 404 means "no release at this tag". A server error at the
         // Open Dash tag stops the install, though the legacy tag is good.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let legacy = crate::release::legacy_tag_for("0.1.40");
         let manifest_path = format!(
             "/{}/{}",
@@ -1319,7 +1319,7 @@ mod tests {
         // The legacy release's manifest served under the Open Dash tag: the
         // signed tag must be the one the files were downloaded from.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let base = serve(release_files_at(
             &crate::release::tag_for("0.1.40"),
             &crate::release::legacy_tag_for("0.1.40"),
@@ -1374,7 +1374,7 @@ mod tests {
         // not a complete install: the helpers are copied in from the
         // verified archive, without replacing the binary.
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let base = serve(release_files("0.1.31", target, body.clone(), &body)).await;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("engine");
@@ -1414,7 +1414,7 @@ mod tests {
     #[tokio::test]
     async fn a_downloaded_release_is_verified_and_its_agent_installed() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
         write_release_dir(
@@ -1446,7 +1446,7 @@ mod tests {
     #[tokio::test]
     async fn a_downloaded_release_with_a_mixed_archive_installs_nothing() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
         write_release_dir(
@@ -1475,7 +1475,7 @@ mod tests {
     #[tokio::test]
     async fn an_unsigned_downloaded_release_installs_nothing() {
         let target = "x86_64-unknown-linux-gnu";
-        let body = tarball_with_pidash(target, "0.153.4");
+        let body = tarball_with_cli(target, "0.153.4");
         let tmp = tempfile::tempdir().unwrap();
         let downloaded = tmp.path().join("download");
         write_release_dir(

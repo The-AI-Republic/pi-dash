@@ -1512,7 +1512,7 @@ pub const RECONFIGURE_REVOKED_BODY: &str = r#"{"error":"runner_revoked"}"#;
 /// A legacy enrollment with no dev machine: no control channel reaches it.
 pub const NO_DEV_MACHINE_BODY: &str = r#"{"error":"no_dev_machine"}"#;
 /// The Open Dash Agent's settings come from Open Dash, not the runner block.
-pub const PIDASH_AGENT_NOT_EDITABLE_BODY: &str = r#"{"error":"pidash_agent_not_editable"}"#;
+pub const OPENDASH_AGENT_NOT_EDITABLE_BODY: &str = r#"{"error":"pidash_agent_not_editable"}"#;
 /// A run is in flight or queued for the runner.
 pub const RECONFIGURE_BUSY_BODY: &str = r#"{"error":"runner_busy"}"#;
 
@@ -1727,7 +1727,7 @@ pub async fn runner_reconfigure(
         Err(response) => return response,
     };
     if target.provisioning == "desktop_bundled" {
-        return bad_request(PIDASH_AGENT_NOT_EDITABLE_BODY);
+        return bad_request(OPENDASH_AGENT_NOT_EDITABLE_BODY);
     }
     if !effort_fits_agent(&changes, target.agent.as_deref()) {
         return bad_request(INVALID_REASONING_EFFORT_BODY);

@@ -398,7 +398,7 @@ impl MachineControl {
             anyhow::bail!("create_runner command missing project");
         }
         let agent_kind = parse_agent_kind(&cmd.agent)?;
-        let is_engine = agent_kind == AgentKind::PidashAgent;
+        let is_engine = agent_kind == AgentKind::OpenDashAgent;
         // Held to the end: the engine reconcile must not see this row
         // before its block is written.
         let _engine_ops = if is_engine {
@@ -410,7 +410,7 @@ impl MachineControl {
         // computer already runs the engine for the project, the command is
         // already satisfied. Answer with that runner instead of creating
         // (and possibly rolling back) another.
-        if agent_kind == AgentKind::PidashAgent
+        if agent_kind == AgentKind::OpenDashAgent
             && !cmd.workspace_slug.is_empty()
             && let Some(existing) =
                 existing_engine_runner(&self.spawn_ctx.paths, &cmd.workspace_slug, &cmd.project)?
@@ -549,7 +549,7 @@ fn create_working_dir(
     if !cmd.working_dir.is_empty() {
         return Ok(Some(PathBuf::from(&cmd.working_dir)));
     }
-    if agent_kind != AgentKind::PidashAgent {
+    if agent_kind != AgentKind::OpenDashAgent {
         return Ok(None);
     }
     let workspace = if resp.workspace_slug.is_empty() {
@@ -576,7 +576,7 @@ fn existing_engine_runner(
     }
     let cfg = crate::config::file::load_config(paths)?;
     Ok(cfg.runners.into_iter().find(|r| {
-        r.agent.kind == AgentKind::PidashAgent
+        r.agent.kind == AgentKind::OpenDashAgent
             && r.workspace_slug.as_deref() == Some(workspace)
             && r.project_slug
                 .as_deref()
@@ -1151,7 +1151,7 @@ mod tests {
     /// clash), not the generic data-dir default, and is named by the server.
     #[tokio::test]
     async fn engine_runners_created_by_machine_control_get_a_task_root_folder() {
-        use crate::config::schema::{Config, DaemonConfig, PidashAgentCredential};
+        use crate::config::schema::{Config, DaemonConfig, OpenDashAgentCredential};
         use crate::opendash_agent::test_server::{self, Handler};
         let handler: Handler = Arc::new(|req| {
             if req.path == "/api/v1/runner/runners/" {
@@ -1183,7 +1183,7 @@ mod tests {
         let cli = CliSection {
             token: Some("mt_acme".into()),
             workspace_slug: Some("acme".into()),
-            engine_credential: Some(PidashAgentCredential {
+            engine_credential: Some(OpenDashAgentCredential {
                 token: "ec_live".into(),
                 expires_at: None,
             }),
@@ -1215,7 +1215,7 @@ mod tests {
         let binary = tmp.path().join("engine/0.153.4/pidash-agent-engine");
         std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
         std::fs::write(&binary, "engine fixture").unwrap();
-        ctx.engine = crate::opendash_agent::manager::PidashAgentManager::new(
+        ctx.engine = crate::opendash_agent::manager::OpenDashAgentManager::new(
             Some(&server.url),
             paths.clone(),
             tokens,
@@ -1318,7 +1318,7 @@ mod tests {
             ..cmd
         };
         assert_eq!(
-            create_working_dir(&paths, &explicit, &resp, AgentKind::PidashAgent).unwrap(),
+            create_working_dir(&paths, &explicit, &resp, AgentKind::OpenDashAgent).unwrap(),
             Some(PathBuf::from("/srv/web"))
         );
     }
@@ -1382,7 +1382,7 @@ mod tests {
             "https://example.com",
             ApplyEnrollOptions {
                 working_dir: Some(tmp.path().join("wd")),
-                agent_kind: AgentKind::PidashAgent,
+                agent_kind: AgentKind::OpenDashAgent,
                 model: None,
                 reasoning_effort: None,
             },

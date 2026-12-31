@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use crate::config::schema::AgentKind;
 use crate::daemon::supervisor::RunnerSpawnCtx;
 use crate::ipc::protocol::{EngineRunnerInfo, EngineSettings};
-use crate::opendash_agent::provision::{AddPidashAgentRunner, add_engine_runner};
+use crate::opendash_agent::provision::{AddOpenDashAgentRunner, add_engine_runner};
 use crate::opendash_agent::workdir;
 
 impl RunnerSpawnCtx {
@@ -23,7 +23,7 @@ impl RunnerSpawnCtx {
     ) -> Result<EngineRunnerInfo> {
         let _engine_ops = self.engine_ops_lock.lock().await;
         let status = self.engine.status();
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace,
             project,
             working_dir,
@@ -47,7 +47,7 @@ impl RunnerSpawnCtx {
             .iter()
             .find(|r| r.name == runner)
             .ok_or_else(|| anyhow::anyhow!("no configured runner named {runner:?}"))?;
-        if block.agent.kind != AgentKind::PidashAgent {
+        if block.agent.kind != AgentKind::OpenDashAgent {
             anyhow::bail!(
                 "runner {runner:?} is not an Open Dash Agent runner; use `pidash runner remove {runner}`"
             );

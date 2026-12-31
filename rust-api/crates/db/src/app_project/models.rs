@@ -323,7 +323,7 @@ pub mod project {
         /// The retired cloud executor (§5.4): stored value stays
         /// `cloud_agent`.
         RetiredCloudRun,
-        PidashAgent,
+        OpenDashAgent,
     }
 
     impl AgentExecutorKind {
@@ -332,7 +332,7 @@ pub mod project {
             match self {
                 AgentExecutorKind::LocalRunner => "local_runner",
                 AgentExecutorKind::RetiredCloudRun => "cloud_agent",
-                AgentExecutorKind::PidashAgent => "managed_runner",
+                AgentExecutorKind::OpenDashAgent => "managed_runner",
             }
         }
 

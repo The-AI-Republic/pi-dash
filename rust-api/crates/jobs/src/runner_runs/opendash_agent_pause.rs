@@ -6,7 +6,7 @@
 //! every five minutes, `apps/api/pi_dash/celery.py`).
 //!
 //! The driver is the domain function
-//! ([`opendash_services::domain::opendash_agent_state::pause_pidash_agents_with_expired_credentials`]):
+//! ([`opendash_services::domain::opendash_agent_state::pause_opendash_agents_with_expired_credentials`]):
 //! every new-path, non-revoked machine still `active` whose engine
 //! credential ran out gets an `engine_sign_in_required` auto-pause.
 //! The beat entry lives in `schedule.rs`; the task and beat names are
@@ -25,10 +25,10 @@ use crate::queue::JobRow;
 use crate::worker::{Handler, HandlerError, Registry, Verdict};
 
 /// The beat task name (`runner/tasks.py`).
-pub const PIDASH_AGENT_PAUSE_TASK: &str = "runner.pause_engines_with_expired_credentials";
+pub const OPENDASH_AGENT_PAUSE_TASK: &str = "runner.pause_engines_with_expired_credentials";
 
 /// The `celery.py` beat entry name for this task.
-pub const PIDASH_AGENT_PAUSE_BEAT_NAME: &str = "runner-pause-engines-with-expired-credentials";
+pub const OPENDASH_AGENT_PAUSE_BEAT_NAME: &str = "runner-pause-engines-with-expired-credentials";
 
 fn pause_engines_handler(pool: PgPool) -> Handler {
     Arc::new(move |_job: JobRow| {
@@ -37,7 +37,7 @@ fn pause_engines_handler(pool: PgPool) -> Handler {
             async move {
                 let sea = opendash_db::pool::sea_orm_connection(&pool);
                 let (_paused, effects) =
-                    opendash_services::domain::opendash_agent_state::pause_pidash_agents_with_expired_credentials(
+                    opendash_services::domain::opendash_agent_state::pause_opendash_agents_with_expired_credentials(
                         &sea,
                         Utc::now(),
                     )
@@ -80,8 +80,8 @@ fn pause_engines_handler(pool: PgPool) -> Handler {
 
 /// Register the expiry-sweep task handler. Like every other port, this
 /// only builds the handler table.
-pub fn register_pidash_agent_pause_tasks(registry: &mut Registry, pool: PgPool) {
-    registry.register(PIDASH_AGENT_PAUSE_TASK, pause_engines_handler(pool));
+pub fn register_opendash_agent_pause_tasks(registry: &mut Registry, pool: PgPool) {
+    registry.register(OPENDASH_AGENT_PAUSE_TASK, pause_engines_handler(pool));
 }
 
 #[cfg(test)]
@@ -92,16 +92,16 @@ mod tests {
     #[test]
     fn task_and_beat_names_match_django() {
         assert_eq!(
-            PIDASH_AGENT_PAUSE_TASK,
+            OPENDASH_AGENT_PAUSE_TASK,
             "runner.pause_engines_with_expired_credentials"
         );
         assert_eq!(
-            PIDASH_AGENT_PAUSE_BEAT_NAME,
+            OPENDASH_AGENT_PAUSE_BEAT_NAME,
             "runner-pause-engines-with-expired-credentials"
         );
         assert_eq!(crate::runner_runs::TASK_NAMES.len(), 17);
         assert!(crate::runner_runs::is_runner_runs_task(
-            PIDASH_AGENT_PAUSE_TASK
+            OPENDASH_AGENT_PAUSE_TASK
         ));
     }
 
@@ -110,9 +110,9 @@ mod tests {
         let pool =
             sqlx::PgPool::connect_lazy("postgres://localhost:1/unused").expect("lazy pool builds");
         let mut registry = Registry::new();
-        assert!(!registry.owns(PIDASH_AGENT_PAUSE_TASK));
-        register_pidash_agent_pause_tasks(&mut registry, pool);
-        assert!(registry.owns(PIDASH_AGENT_PAUSE_TASK), "sweep registered");
+        assert!(!registry.owns(OPENDASH_AGENT_PAUSE_TASK));
+        register_opendash_agent_pause_tasks(&mut registry, pool);
+        assert!(registry.owns(OPENDASH_AGENT_PAUSE_TASK), "sweep registered");
     }
 
     #[tokio::test]
@@ -126,7 +126,7 @@ mod tests {
         let job = JobRow {
             id: 1,
             celery_id: "00000000-0000-0000-0000-000000000000".to_owned(),
-            task: PIDASH_AGENT_PAUSE_TASK.to_owned(),
+            task: OPENDASH_AGENT_PAUSE_TASK.to_owned(),
             args: serde_json::Value::Array(vec![]),
             kwargs: serde_json::Value::Object(Default::default()),
             queue: "default".to_owned(),

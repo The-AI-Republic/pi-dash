@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use super::schema::{
-    AuthSection, Config, CredentialsStoreMode, PidashAgentCredential, SECRETS_IN_KEYRING,
+    AuthSection, Config, CredentialsStoreMode, OpenDashAgentCredential, SECRETS_IN_KEYRING,
     WorkspaceCredential,
 };
 use crate::util::paths::Paths;
@@ -1764,7 +1764,7 @@ fn assign(cfg: &mut Config, item: &str, value: String) {
         cli.token = Some(value);
     } else if item == ITEM_ENGINE_CREDENTIAL {
         cli.engine_credential
-            .get_or_insert_with(PidashAgentCredential::default)
+            .get_or_insert_with(OpenDashAgentCredential::default)
             .token = value;
     } else if let Some(slug) = item.strip_prefix(ITEM_WORKSPACE_PREFIX) {
         match cli.workspaces.iter_mut().find(|w| w.slug == slug) {
@@ -2162,7 +2162,7 @@ mod tests {
                     slug: "beta".into(),
                     token: "mt_beta".into(),
                 }],
-                engine_credential: Some(PidashAgentCredential {
+                engine_credential: Some(OpenDashAgentCredential {
                     token: "ec_secret".into(),
                     expires_at: Some(chrono::Utc::now() + chrono::Duration::days(14)),
                 }),

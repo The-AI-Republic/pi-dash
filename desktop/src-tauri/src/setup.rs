@@ -172,7 +172,7 @@ pub fn service_steps() -> Vec<Vec<String>> {
 }
 
 fn installed_cli() -> Result<PathBuf, String> {
-    opendash_cli::detect_pidash_cli_sync()
+    opendash_cli::detect_opendash_cli_sync()
         .path
         .ok_or_else(|| "The Open Dash CLI is not installed yet.".to_string())
 }
@@ -323,7 +323,7 @@ fn update_cli_blocking<R: Runtime>(
     app: &AppHandle<R>,
     bundled: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, String> {
-    let status = opendash_cli::detect_pidash_cli_sync();
+    let status = opendash_cli::detect_opendash_cli_sync();
     let cli = status
         .path
         .clone()

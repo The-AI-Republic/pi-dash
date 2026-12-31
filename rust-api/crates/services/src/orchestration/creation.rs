@@ -2127,13 +2127,13 @@ pub fn pinned_runner_for(
     now: DateTime<Utc>,
 ) -> Option<Uuid> {
     let runner = runner?;
-    let is_pidash_agent = runner.provisioning
+    let is_opendash_agent = runner.provisioning
         == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let pod_member = runner.pod_dispatch
         == opendash_db::runner_enroll::columns::enums::RUNNER_POD_DISPATCH_POD_MEMBER;
     if !opendash_auth::permissions::runner::locality_pin_allowed(
         true,
-        is_pidash_agent,
+        is_opendash_agent,
         pod_member,
         runner.engine_paused,
     ) {
@@ -5138,7 +5138,7 @@ mod tests {
             },
         );
         seam.execution = Some(Ok(ExecutionFields {
-            executor_kind: AgentExecutorKind::PidashAgent,
+            executor_kind: AgentExecutorKind::OpenDashAgent,
             tool_plan: json!({}),
             pinned_runner_entry: Some(Some(uid(0x61))),
             error_code: None,

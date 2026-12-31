@@ -65,7 +65,7 @@ use std::str::FromStr;
 pub enum InstanceEdition {
     /// The only edition Django knows today.
     #[default]
-    PiDashCommunity,
+    OpenDashCommunity,
 }
 
 impl InstanceEdition {
@@ -101,7 +101,7 @@ impl FromStr for InstanceEdition {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "PI_DASH_COMMUNITY" => Ok(InstanceEdition::PiDashCommunity),
+            "PI_DASH_COMMUNITY" => Ok(InstanceEdition::OpenDashCommunity),
             other => Err(UnknownEdition(other.to_string())),
         }
     }
@@ -178,7 +178,7 @@ pub mod instance {
     pub const IS_TELEMETRY_ENABLED_DEFAULT: bool = false;
 
     /// Default `edition` (`:29`, `InstanceEdition.PI_DASH_COMMUNITY.value`).
-    pub const DEFAULT_EDITION: InstanceEdition = InstanceEdition::PiDashCommunity;
+    pub const DEFAULT_EDITION: InstanceEdition = InstanceEdition::OpenDashCommunity;
 
     /// Boolean defaults (`:35-44`).
     pub const DEFAULT_IS_TELEMETRY_ENABLED: bool = true;
@@ -496,11 +496,14 @@ mod tests {
 
     #[test]
     fn edition_round_trips() {
-        assert_eq!(InstanceEdition::default(), InstanceEdition::PiDashCommunity);
+        assert_eq!(
+            InstanceEdition::default(),
+            InstanceEdition::OpenDashCommunity
+        );
         assert_eq!(InstanceEdition::default().as_str(), "PI_DASH_COMMUNITY");
         assert_eq!(
             "PI_DASH_COMMUNITY".parse::<InstanceEdition>().unwrap(),
-            InstanceEdition::PiDashCommunity
+            InstanceEdition::OpenDashCommunity
         );
         assert!("ENTERPRISE".parse::<InstanceEdition>().is_err());
         let default_edition = instance::DEFAULT_EDITION;

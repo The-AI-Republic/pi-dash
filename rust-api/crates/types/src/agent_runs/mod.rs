@@ -20,4 +20,4 @@ pub use executor::{
     get_default_agent_executor, normalize_executor_write, AgentExecutorKind, DEPRECATED_EXECUTORS,
     MACHINE_EXECUTORS,
 };
-pub use opendash_agent::{PidashAgentReason, PidashAgentUnavailable};
+pub use opendash_agent::{OpenDashAgentReason, OpenDashAgentUnavailable};

@@ -1383,7 +1383,7 @@ impl RunnerPorts for LivePorts {
         let settings = self.state.settings();
         opendash_jobs::orchestration::post_run_orchestration(
             &self.pool,
-            &settings.pidash_agent,
+            &settings.opendash_agent,
             run_id,
         )
         .await;
@@ -1401,7 +1401,7 @@ impl RunnerPorts for LivePorts {
         let tx = opendash_jobs::orchestration::post_run_orchestration_in_tx(
             tx,
             pool,
-            &settings.pidash_agent,
+            &settings.opendash_agent,
             run_id,
         )
         .await;

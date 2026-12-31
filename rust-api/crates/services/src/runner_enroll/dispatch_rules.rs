@@ -115,7 +115,7 @@ pub struct PauseEffects {
 /// `on_pidash_agent_pause_changed` (`dispatch_rules.py:207-216`): pausing
 /// releases the engines' pins in-transaction (drain pods after commit);
 /// resuming drains each engine after commit.
-pub async fn on_pidash_agent_pause_changed(
+pub async fn on_opendash_agent_pause_changed(
     db: &impl ConnectionTrait,
     machine_id: Uuid,
     engine_paused_by_owner: bool,

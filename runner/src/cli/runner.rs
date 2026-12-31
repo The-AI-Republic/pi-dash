@@ -242,7 +242,7 @@ pub async fn run(args: RunnerArgs, paths: &Paths) -> Result<()> {
 /// the cloud to create a runner under this host. Older configs with a
 /// user-scoped API token are upgraded when the cloud returns a machine token.
 pub async fn add(args: AddArgs, paths: &Paths) -> Result<RunnerConfig> {
-    if args.agent == AgentKind::PidashAgent {
+    if args.agent == AgentKind::OpenDashAgent {
         return add_engine(&args, paths).await;
     }
     let runner_name = args
@@ -518,7 +518,7 @@ async fn add_engine(args: &AddArgs, paths: &Paths) -> Result<RunnerConfig> {
         }
         Err(_) => {
             let status = crate::opendash_agent::provision::status_without_daemon(paths).await?;
-            let req = crate::opendash_agent::provision::AddPidashAgentRunner {
+            let req = crate::opendash_agent::provision::AddOpenDashAgentRunner {
                 workspace: workspace.clone(),
                 project: args.project.clone(),
                 working_dir,
@@ -785,7 +785,8 @@ pub async fn remove(args: RemoveArgs, paths: &Paths) -> Result<()> {
     // The server row of a local-only or offline removal stays live; record
     // it before the block goes so the engine reconcile loop doesn't re-add
     // the runner (it would otherwise see a live engine row with no block).
-    if !matches!(mode, RemoveMode::Cascade) && cfg.runners[idx].agent.kind == AgentKind::PidashAgent
+    if !matches!(mode, RemoveMode::Cascade)
+        && cfg.runners[idx].agent.kind == AgentKind::OpenDashAgent
     {
         crate::opendash_agent::tombstones::add(
             paths,

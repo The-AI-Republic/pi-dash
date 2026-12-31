@@ -139,11 +139,11 @@ use opendash_services::domain::issues as domain_issues;
 use opendash_services::domain::issues::IssueFieldSet as IssueSaveRow;
 use opendash_services::domain::transition::IssueTransitionHook;
 use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
-use opendash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
+use opendash_services::run_creation::executor_policy::{opendash_agent_is_enabled, UserFlags};
 use opendash_services::run_creation::opendash_agent_availability::{
-    self as admission_q, LlmProfile, PidashAgentProbe, HEARTBEAT_GRACE_SECS,
+    self as admission_q, LlmProfile, OpenDashAgentProbe, HEARTBEAT_GRACE_SECS,
 };
-use opendash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
+use opendash_types::agent_runs::{AgentExecutorKind, OpenDashAgentReason};
 use opendash_types::v1_assets::sticky as sticky_kernel;
 use opendash_types::WorkspaceId;
 use sea_orm::prelude::DateTimeWithTimeZone;
@@ -6456,9 +6456,9 @@ async fn enrolled_runner(
     project_id: &Uuid,
     workspace_id: &Uuid,
 ) -> Result<bool, Denial> {
-    let hit = admission_q::pidash_agent_probe(
+    let hit = admission_q::opendash_agent_probe(
         &orm(pool),
-        PidashAgentProbe::Enrolled,
+        OpenDashAgentProbe::Enrolled,
         *user_id,
         *project_id,
         *workspace_id,
@@ -6475,9 +6475,9 @@ async fn online_runner(
     workspace_id: &Uuid,
 ) -> Result<bool, Denial> {
     let bound = Utc::now() - chrono::Duration::seconds(HEARTBEAT_GRACE_SECS);
-    let hit = admission_q::pidash_agent_probe(
+    let hit = admission_q::opendash_agent_probe(
         &orm(pool),
-        PidashAgentProbe::Online(bound),
+        OpenDashAgentProbe::Online(bound),
         *user_id,
         *project_id,
         *workspace_id,
@@ -6494,9 +6494,9 @@ async fn paused_runner(
     project_id: &Uuid,
     workspace_id: &Uuid,
 ) -> Result<bool, Denial> {
-    let hit = admission_q::pidash_agent_probe(
+    let hit = admission_q::opendash_agent_probe(
         &orm(pool),
-        PidashAgentProbe::Paused,
+        OpenDashAgentProbe::Paused,
         *user_id,
         *project_id,
         *workspace_id,
@@ -6641,7 +6641,7 @@ async fn run_issue_create_validate(
     let mut fetched_project: Option<ResolvedProject> = None;
     let mut llm_profile = LlmProfile {
         available: false,
-        reason_code: PidashAgentReason::LLM_CONFIG_MISSING.to_owned(),
+        reason_code: OpenDashAgentReason::LLM_CONFIG_MISSING.to_owned(),
     };
     let mut enrolled_exists = false;
     let mut online_exists = false;
@@ -6653,7 +6653,7 @@ async fn run_issue_create_validate(
                 // P1 (agent naming convention): a `cloud_agent` write
                 // on this non-pod path is normalized, not gated on
                 // CLOUD_AGENT_ENABLED.
-                if kind == AgentExecutorKind::PidashAgent {
+                if kind == AgentExecutorKind::OpenDashAgent {
                     fetched_project = fetch_issue_project(pool, project_id)
                         .await
                         .map_err(|_| db_error())?;
@@ -6661,7 +6661,7 @@ async fn run_issue_create_validate(
                         let flags = viewer_user_flags(pool, actor)
                             .await
                             .map_err(|_| db_error())?;
-                        if pidash_agent_is_enabled(&state.settings().pidash_agent)
+                        if opendash_agent_is_enabled(&state.settings().opendash_agent)
                             && flags.is_active
                             && !flags.is_bot
                         {
@@ -6671,9 +6671,9 @@ async fn run_issue_create_validate(
                             llm_profile = LlmProfile {
                                 available: false,
                                 reason_code: if keyed {
-                                    PidashAgentReason::BYOK_UNSUPPORTED.to_owned()
+                                    OpenDashAgentReason::BYOK_UNSUPPORTED.to_owned()
                                 } else {
-                                    PidashAgentReason::LLM_CONFIG_MISSING.to_owned()
+                                    OpenDashAgentReason::LLM_CONFIG_MISSING.to_owned()
                                 },
                             };
                             if llm_profile.available {
@@ -6760,7 +6760,7 @@ async fn run_issue_create_validate(
         None => None,
     };
     let policy = ExecutorPolicy {
-        managed: &state.settings().pidash_agent,
+        managed: &state.settings().opendash_agent,
         viewer: viewer.as_ref(),
     };
     let probes = ValidateProbes {

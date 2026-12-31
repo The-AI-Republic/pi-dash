@@ -23,8 +23,8 @@
 //!
 //! Reuse (merged, called not copied): [`super::serializers_engage`]'s
 //! [`issue_is_actively_synced`](super::serializers_engage::issue_is_actively_synced)
-//! for the sync lock; [`AgentExecutorKind`], [`PidashAgentReason`],
-//! [`cloud_agent_is_configured`], [`pidash_agent_availability`] for the
+//! for the sync lock; [`AgentExecutorKind`], [`OpenDashAgentReason`],
+//! [`cloud_agent_is_configured`], [`opendash_agent_availability`] for the
 //! executor branch; [`sticky_kernel`] for the HTML/binary arms (the same
 //! `nh3.clean` transcription as `api::space::sanitize`, which this crate
 //! cannot depend on without a dependency cycle — verified byte-identical
@@ -82,7 +82,7 @@ use std::borrow::Cow;
 use base64::Engine as _;
 use serde::Serialize;
 
-use opendash_db::config::PidashAgentSettings;
+use opendash_db::config::OpenDashAgentSettings;
 use opendash_types::agent_runs::AgentExecutorKind;
 use opendash_types::v1_assets::sticky as sticky_kernel;
 
@@ -637,8 +637,8 @@ pub struct ValidateInstance<'a> {
 /// kernel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExecutorPolicy<'a> {
-    /// `MANAGED_RUNNER_ENABLED` for [`pidash_agent_availability`](crate::run_creation::opendash_agent_availability::pidash_agent_availability).
-    pub managed: &'a PidashAgentSettings,
+    /// `MANAGED_RUNNER_ENABLED` for [`opendash_agent_availability`](crate::run_creation::opendash_agent_availability::pidash_agent_availability).
+    pub managed: &'a OpenDashAgentSettings,
     /// `request.user` flags (`None` = anonymous / absent request).
     pub viewer: Option<&'a UserFlags>,
 }
@@ -677,7 +677,7 @@ pub struct ValidateProbes<'a> {
     /// runs only when neither the instance nor attrs resolved a project.
     pub fetch_project: &'a dyn Fn() -> Option<ResolvedProject>,
     /// The `managed_llm_profile` seam input to
-    /// [`pidash_agent_availability`].
+    /// [`opendash_agent_availability`].
     pub llm_profile: &'a dyn Fn() -> LlmProfile,
     /// [`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL`](crate::run_creation::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL)
     /// verdict.
@@ -1577,8 +1577,8 @@ mod tests {
         }
     }
 
-    fn managed_settings(enabled: bool) -> PidashAgentSettings {
-        PidashAgentSettings {
+    fn managed_settings(enabled: bool) -> OpenDashAgentSettings {
+        OpenDashAgentSettings {
             enabled,
             queued_max_age_secs: 43200,
             graceful_stop_secs: 30,

@@ -27,8 +27,8 @@ use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
 use super::api::{
-    MachinePayload, PidashAgentApi, PidashAgentApiError, PidashAgentPause, PidashAgentProfile,
-    reason,
+    MachinePayload, OpenDashAgentApi, OpenDashAgentApiError, OpenDashAgentPause,
+    OpenDashAgentProfile, reason,
 };
 use super::chat_server::{ChatAvailability, ENGINE_PAUSED, ENGINE_SIGNED_OUT, ServerLifecycle};
 use super::codex_config::{AuthHelper, codex_home, write_engine_config};
@@ -66,7 +66,7 @@ pub struct ModelTokenError {
 
 #[derive(Default)]
 struct State {
-    profile: Option<PidashAgentProfile>,
+    profile: Option<OpenDashAgentProfile>,
     profile_fetched_at: Option<DateTime<Utc>>,
     /// Sign-in state the server last reported (profile / login).
     server_sign_in: Option<EngineSignInState>,
@@ -75,15 +75,15 @@ struct State {
     /// next success or a credential change.
     token_failure: Option<String>,
     /// The machine's pause state as the server last reported it, and when.
-    pause: Option<(PidashAgentPause, DateTime<Utc>)>,
+    pause: Option<(OpenDashAgentPause, DateTime<Utc>)>,
     /// Bumped by every credential change. A model-token fetch started
     /// under an older generation (with the old credential) does not store
     /// its result.
     generation: u64,
 }
 
-pub struct PidashAgentManager {
-    api: Option<PidashAgentApi>,
+pub struct OpenDashAgentManager {
+    api: Option<OpenDashAgentApi>,
     paths: Paths,
     tokens: WorkspaceTokens,
     /// Engine binary resolved at daemon start (`None`: not installed).
@@ -100,7 +100,7 @@ pub struct PidashAgentManager {
     chat_lifecycle: std::sync::Mutex<Option<std::sync::Arc<dyn ServerLifecycle>>>,
 }
 
-impl PidashAgentManager {
+impl OpenDashAgentManager {
     pub(crate) fn new(
         cloud_url: Option<&str>,
         paths: Paths,
@@ -109,7 +109,7 @@ impl PidashAgentManager {
     ) -> Arc<Self> {
         let api = cloud_url
             .filter(|u| !u.is_empty())
-            .and_then(|u| PidashAgentApi::new(u).ok());
+            .and_then(|u| OpenDashAgentApi::new(u).ok());
         let helper_program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("pidash"));
         let server_sign_in = tokens.engine_sign_in_state();
         Arc::new(Self {
@@ -201,7 +201,7 @@ impl PidashAgentManager {
     }
 
     /// Cache the machine's pause state the server reported.
-    pub fn set_pause(&self, pause: PidashAgentPause) {
+    pub fn set_pause(&self, pause: OpenDashAgentPause) {
         self.state().pause = Some((pause, Utc::now()));
         // Pausing stops the shared chat server; unpausing clears the stop.
         if let Some(lifecycle) = self.chat_lifecycle() {
@@ -217,7 +217,7 @@ impl PidashAgentManager {
     }
 
     /// The cached pause state, if the server reported one.
-    pub fn pause(&self) -> Option<PidashAgentPause> {
+    pub fn pause(&self) -> Option<OpenDashAgentPause> {
         self.state().pause.as_ref().map(|(p, _)| p.clone())
     }
 
@@ -228,11 +228,11 @@ impl PidashAgentManager {
         machine_token: &str,
         dev_machine_id: uuid::Uuid,
         paused: bool,
-    ) -> Result<EngineStatusInfo, PidashAgentApiError> {
+    ) -> Result<EngineStatusInfo, OpenDashAgentApiError> {
         let api = self
             .api
             .as_ref()
-            .ok_or_else(|| PidashAgentApiError::Other("the daemon runs offline".into()))?;
+            .ok_or_else(|| OpenDashAgentApiError::Other("the daemon runs offline".into()))?;
         let payload = api
             .set_paused(machine_token, dev_machine_id, paused)
             .await?;
@@ -254,11 +254,11 @@ impl PidashAgentManager {
         &self,
         machine_token: &str,
         dev_machine_id: uuid::Uuid,
-    ) -> Result<MachinePayload, PidashAgentApiError> {
+    ) -> Result<MachinePayload, OpenDashAgentApiError> {
         let api = self
             .api
             .as_ref()
-            .ok_or_else(|| PidashAgentApiError::Other("the daemon runs offline".into()))?;
+            .ok_or_else(|| OpenDashAgentApiError::Other("the daemon runs offline".into()))?;
         let payload = api.machine(machine_token, dev_machine_id).await?;
         self.note_machine_payload(&payload);
         Ok(payload)
@@ -322,7 +322,7 @@ impl PidashAgentManager {
                     .reason_code()
                     .unwrap_or("model_token_unavailable")
                     .to_string();
-                if matches!(e, PidashAgentApiError::Refused { .. }) {
+                if matches!(e, OpenDashAgentApiError::Refused { .. }) {
                     let mut st = self.state();
                     if st.generation != generation {
                         return Err(ModelTokenError {
@@ -366,13 +366,13 @@ impl PidashAgentManager {
                     );
                     continue;
                 }
-                Err(PidashAgentApiError::Refused {
+                Err(OpenDashAgentApiError::Refused {
                     reason_code,
                     status,
                     ..
                 }) => {
                     tracing::warn!(status, %reason_code, "engine profile refused");
-                    break PidashAgentProfile {
+                    break OpenDashAgentProfile {
                         available: false,
                         lane: String::new(),
                         base_url: String::new(),
@@ -392,7 +392,7 @@ impl PidashAgentManager {
         self.apply_profile(profile);
     }
 
-    fn apply_profile(&self, profile: PidashAgentProfile) {
+    fn apply_profile(&self, profile: OpenDashAgentProfile) {
         // Restart-when-idle only fires when the profile's content actually
         // changed: the refresh loop re-applies an identical profile every
         // 15 minutes, and that must not churn the shared child.
@@ -402,7 +402,7 @@ impl PidashAgentManager {
             let helper = AuthHelper::for_paths(self.helper_program.clone(), &self.paths);
             match write_engine_config(&codex_home, &profile, &helper) {
                 Ok(_) => {
-                    super::agent::set_launch(Some(super::agent::PidashAgentLaunch { codex_home }))
+                    super::agent::set_launch(Some(super::agent::OpenDashAgentLaunch { codex_home }))
                 }
                 Err(e) => tracing::error!("writing the engine config failed: {e:#}"),
             }
@@ -574,7 +574,7 @@ impl PidashAgentManager {
     }
 
     /// The profile last fetched, if any.
-    pub fn profile(&self) -> Option<PidashAgentProfile> {
+    pub fn profile(&self) -> Option<OpenDashAgentProfile> {
         self.state().profile.clone()
     }
 
@@ -608,7 +608,7 @@ impl PidashAgentManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::schema::{CliSection, PidashAgentCredential};
+    use crate::config::schema::{CliSection, OpenDashAgentCredential};
     use crate::opendash_agent::test_server::{self, Handler};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -626,7 +626,7 @@ mod tests {
             token: Some("mt_acme".into()),
             workspace_slug: Some("acme".into()),
             account_user_id: Some("u-1".into()),
-            engine_credential: Some(PidashAgentCredential {
+            engine_credential: Some(OpenDashAgentCredential {
                 token: "ec_live".into(),
                 expires_at: Some(Utc::now() + expires_in),
             }),
@@ -643,10 +643,10 @@ mod tests {
         .to_string()
     }
 
-    fn manager(url: &str, root: &std::path::Path, cli: CliSection) -> Arc<PidashAgentManager> {
+    fn manager(url: &str, root: &std::path::Path, cli: CliSection) -> Arc<OpenDashAgentManager> {
         let binary = root.join("pidash-agent-engine");
         std::fs::write(&binary, "engine fixture").unwrap();
-        PidashAgentManager::new(
+        OpenDashAgentManager::new(
             Some(url),
             paths(root),
             WorkspaceTokens::from_cli(Some(&cli)),
@@ -710,7 +710,7 @@ mod tests {
     #[tokio::test]
     async fn a_token_fetched_with_a_credential_that_changed_meanwhile_is_dropped() {
         // The credential changes (a sign-out) while the fetch is in flight.
-        let slot: Arc<std::sync::OnceLock<Arc<PidashAgentManager>>> = Arc::default();
+        let slot: Arc<std::sync::OnceLock<Arc<OpenDashAgentManager>>> = Arc::default();
         let s = slot.clone();
         let calls = Arc::new(AtomicUsize::new(0));
         let c = calls.clone();
@@ -763,7 +763,7 @@ mod tests {
             cli(chrono::Duration::days(10)),
         );
         assert_eq!(m.tokens.engine_sign_in_state(), None);
-        let profile: PidashAgentProfile =
+        let profile: OpenDashAgentProfile =
             serde_json::from_str(&profile_json(false, "engine_disabled")).unwrap();
         m.apply_profile(profile);
         // In memory at once, so the next pass does not rewrite.
@@ -975,7 +975,7 @@ mod tests {
     #[test]
     fn no_engine_binary_is_unavailable() {
         let tmp = tempfile::tempdir().unwrap();
-        let m = PidashAgentManager::new(
+        let m = OpenDashAgentManager::new(
             None,
             paths(tmp.path()),
             WorkspaceTokens::from_cli(Some(&cli(chrono::Duration::days(10)))),
@@ -994,7 +994,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let binary = tmp.path().join("pidash-agent-engine");
         std::fs::write(&binary, "engine fixture").unwrap();
-        let m = PidashAgentManager::new(
+        let m = OpenDashAgentManager::new(
             None,
             paths(tmp.path()),
             WorkspaceTokens::from_cli(Some(&cli(chrono::Duration::days(10)))),
@@ -1035,12 +1035,12 @@ mod tests {
         }
         let tmp = tempfile::tempdir().unwrap();
         let installed = tmp.path().join("pidash-agent-engine");
-        let config = crate::config::schema::PidashAgentSection {
+        let config = crate::config::schema::OpenDashAgentSection {
             binary: Some(installed.clone()),
             ..Default::default()
         };
         assert!(super::super::locate::init_at_daemon_start(&config).is_err());
-        let m = PidashAgentManager::new(
+        let m = OpenDashAgentManager::new(
             None,
             paths(tmp.path()),
             WorkspaceTokens::from_cli(Some(&cli(chrono::Duration::days(10)))),

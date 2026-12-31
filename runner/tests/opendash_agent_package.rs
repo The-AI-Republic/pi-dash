@@ -95,7 +95,7 @@ fn configures_every_supported_protocol_without_changing_other_runner_fields() {
             AgentKind::Grok => expected.grok.binary = binary,
             AgentKind::Antigravity => expected.antigravity.binary = binary,
             AgentKind::MuseCode => expected.muse_code.binary = binary,
-            AgentKind::PidashAgent => unreachable!("the engine is not an agent package"),
+            AgentKind::OpenDashAgent => unreachable!("the engine is not an agent package"),
         }
         package.apply_to_runner(&mut actual).unwrap();
         assert_eq!(

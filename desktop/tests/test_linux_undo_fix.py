@@ -95,7 +95,7 @@ function expectIgnored(label, event) {
 }
 
 eval(script);
-if (window.__PIDASH_LINUX_EDIT_FIX__ !== true) fail('idempotency flag not set');
+if (window.__OPENDASH_LINUX_EDIT_FIX__ !== true) fail('idempotency flag not set');
 // Re-injection (every top-level navigation) must not stack listeners.
 eval(script);
 if (listeners.length !== 1) fail('re-injection registered a second listener');
@@ -134,7 +134,7 @@ class LinuxUndoFixStructuralTests(unittest.TestCase):
             "KeyY",
             "preventDefault",
             "stopPropagation",
-            "__PIDASH_LINUX_EDIT_FIX__",
+            "__OPENDASH_LINUX_EDIT_FIX__",
         ):
             self.assertIn(marker, script, f"missing {marker!r} in {SCRIPT.name}")
 

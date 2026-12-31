@@ -45,7 +45,7 @@ pub(crate) async fn sign_out_engine(paths: &Paths, local_only: bool) -> Result<b
             .find(|t| t.starts_with("mt_"));
         match machine_token {
             Some(mt) if !cfg.daemon.cloud_url.is_empty() => {
-                let api = crate::opendash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
+                let api = crate::opendash_agent::api::OpenDashAgentApi::new(&cfg.daemon.cloud_url)?;
                 if let Err(e) = api.revoke_credential(&mt).await {
                     // Still forget it locally, so the user is not stuck.
                     tracing::warn!("revoking the engine credential failed: {e}");
@@ -259,7 +259,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
 mod tests {
     use super::*;
     use crate::config::schema::{
-        CliSection, Config, DaemonConfig, EngineSignInState, PidashAgentCredential,
+        CliSection, Config, DaemonConfig, EngineSignInState, OpenDashAgentCredential,
     };
 
     fn paths(root: &std::path::Path) -> Paths {
@@ -400,7 +400,7 @@ mod tests {
             },
             runners: vec![],
             cli: Some(CliSection {
-                engine_credential: Some(PidashAgentCredential {
+                engine_credential: Some(OpenDashAgentCredential {
                     token: "ec_left_behind".into(),
                     expires_at: Some(chrono::Utc::now() + chrono::Duration::days(10)),
                 }),
@@ -445,7 +445,7 @@ mod tests {
             cli: Some(CliSection {
                 token: Some("mt_acme".into()),
                 workspace_slug: Some("acme".into()),
-                engine_credential: Some(PidashAgentCredential {
+                engine_credential: Some(OpenDashAgentCredential {
                     token: "ec_live".into(),
                     expires_at: Some(chrono::Utc::now() + chrono::Duration::days(10)),
                 }),
