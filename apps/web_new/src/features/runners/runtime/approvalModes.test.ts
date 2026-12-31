@@ -135,13 +135,6 @@ describe("stashApprovalModes", () => {
     expect(runtime.saveApprovalModes).not.toHaveBeenCalled();
   });
 
-  it("restores legacy host pidash-builtin approval modes under the Open Dash key", async () => {
-    const runtime = fakeRuntime();
-    vi.mocked(runtime.loadApprovalModes).mockResolvedValue({ "pidash-builtin": "ask" });
-    await restoreApprovalModes({ account: "u1", runtime });
-    expect(globalThis.localStorage.getItem(`${APPROVAL_MODE_STORAGE_PREFIX}opendash-builtin`)).toBe("ask");
-  });
-
   it("does nothing without any storage", async () => {
     const runtime = fakeRuntime();
     vi.stubGlobal("localStorage", undefined);

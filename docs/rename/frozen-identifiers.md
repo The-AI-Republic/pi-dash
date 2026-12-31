@@ -1300,8 +1300,10 @@ builds still find their data, and falling back to reading the legacy names
 if a copy fails.
 
 The old spellings are pinned to their seam constants in
-`apps/web_new/src/core/platform/storageKeys.ts` until P6 step 3
-(`OPENDASH-503`) removes them once no builds on the legacy keys remain:
+`apps/web_new/src/core/platform/storageKeys.ts` (and the desktop chat
+working-directory upgrade fallback in `desktop/src-tauri/src/chat_history.rs`)
+until P6 step 3 (`OPENDASH-503`) removes them once no builds on the legacy
+keys remain:
 
 ```frozen
 export const LEGACY_INDEXED_DB_NAME = "pidash-web-new";
@@ -1321,6 +1323,10 @@ export const LEGACY_STORAGE_KEY_PREFIX = "pidash:";
 
 ```frozen
 export const LEGACY_BUILTIN_CHAT_ID = "pidash-builtin";
+```
+
+```frozen
+const LEGACY_BUILTIN_CHAT_ID: &str = "pidash-builtin";
 ```
 
 ```frozen
