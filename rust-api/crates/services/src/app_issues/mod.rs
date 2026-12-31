@@ -40,6 +40,7 @@ pub mod ordering;
 pub mod params;
 pub mod pr_links;
 pub mod relation_mapper;
+pub mod render;
 pub mod serializers_assoc;
 pub mod serializers_create;
 pub mod serializers_detail;

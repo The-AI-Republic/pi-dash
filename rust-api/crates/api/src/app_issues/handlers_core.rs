@@ -40,8 +40,9 @@
 //! Ported bugs (also listed in the PR):
 //! - create with `is_draft=true` 500s (`user_timezone_converter(None)`);
 //!   the row stays created (contract `test_create_is_draft_500s`).
-//! - PUT runs the same `GATE_PATCH` + archived-project gate as PATCH
-//!   (DIFF-82 / OPENDASH-511; Django leaves it as the undecorated DRF
+//! - PUT runs the same role/creator/workspace-admin and archived-project
+//!   gate as PATCH through the shared update operation (DIFF-82 /
+//!   OPENDASH-511; Django leaves it as the undecorated DRF
 //!   default). Its serializer context still lacks
 //!   `project_id`/`allow_triage_state`, so PUT with `state_id`/`parent_id`/
 //!   `estimate_point` always 400s, PUT with `assignee_ids` 400s
@@ -117,24 +118,26 @@ use pidash_db::entity::{
 };
 use pidash_db::tasks_ticker::models::issue_agent_ticker::{tickers_for_issue, IssueAgentTicker};
 use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
+use pidash_services::app_issues::render as app_render;
 use pidash_services::app_issues::serializers_create::{
     self, estimate_exists, fetch_pod_ref, fetch_resolved_project, filter_assignee_members,
-    filter_project_labels, issue_create_to_representation, issue_create_validate, parent_exists,
-    state_exists, CreateValidateError, ExecutorPolicy, IssueCreateRow, LockedIssueAttrs,
-    LockedIssueValues, PodRef, ResolvedProject, ValidateAttrs, ValidateContext, ValidateInstance,
-    ValidateProbes, ValidatedAttrs,
+    filter_project_labels, issue_create_validate, parent_exists, state_exists, CreateValidateError,
+    ExecutorPolicy, LockedIssueAttrs, LockedIssueValues, PodRef, ResolvedProject, ValidateAttrs,
+    ValidateContext, ValidateInstance, ValidateProbes, ValidatedAttrs,
 };
 use pidash_services::app_issues::serializers_detail::{
     issue_detail_to_representation, serialize_drf_datetime, AgentTickerInput, IssueDetailBaseRow,
     IssueDetailRow,
 };
 use pidash_services::app_issues::serializers_engage;
+use pidash_services::app_issues::wire as app_wire;
 use pidash_services::auth_session::shapes::{base_host, HostSettings};
 use pidash_services::domain::activity::TaskEnqueueHook;
 use pidash_services::domain::issues as domain_issues;
 use pidash_services::domain::issues::IssueFieldSet as IssueSaveRow;
 use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use pidash_services::operations::error::{Entity, OpError};
 pub(crate) use pidash_services::operations::fields::web::parse_drf_date;
 use pidash_services::operations::fields::web::{
     json_number_str, json_type_name, parse_boolean, parse_char, parse_choice, parse_drf_datetime,
@@ -142,6 +145,11 @@ use pidash_services::operations::fields::web::{
     IntegerValue, ListOutcome, MSG_BLANK, MSG_DATETIME_INVALID, MSG_DATE_INVALID, MSG_INVALID_BOOL,
     MSG_INVALID_FLOAT, MSG_INVALID_INT, MSG_INVALID_STR, MSG_JSON_INVALID, MSG_NULL, MSG_REQUIRED,
 };
+use pidash_services::operations::issue::update::{
+    self as issue_update, ActivityMode, ActivityPayload, IssueRef, UpdateOptions,
+};
+use pidash_services::operations::issue::validate::{Context, Policy};
+use pidash_services::operations::issue::WireBody;
 use pidash_services::orchestration::clock::ProjectClockPolicy;
 use pidash_services::read;
 use pidash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
@@ -163,6 +171,7 @@ use crate::middleware::body_limit::read_request_bytes;
 use crate::middleware::SessionHandle;
 use crate::serializer::render_datetime_in;
 use crate::state::AppState;
+use crate::surface::web::{self as web_surface, Body, WebSession};
 use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_data, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
@@ -267,12 +276,14 @@ const GATE_RETRIEVE: RouteGate = RouteGate {
     roles: &[ROLE_ADMIN, ROLE_MEMBER, ROLE_GUEST],
     creator_bypass: true,
 };
+#[cfg(test)]
 const GATE_PATCH: RouteGate = RouteGate {
     roles: &[ROLE_ADMIN, ROLE_MEMBER],
     creator_bypass: true,
 };
 /// PUT enforces the same role, creator, workspace-admin and archived-project
 /// gate as PATCH (DIFF-82 / OPENDASH-511).
+#[cfg(test)]
 const GATE_PUT: RouteGate = GATE_PATCH;
 const GATE_DESTROY: RouteGate = RouteGate {
     roles: &[ROLE_ADMIN],
@@ -598,15 +609,6 @@ enum InputRef<'a> {
 }
 
 impl RequestData {
-    /// `key in request.data` over the merged text+files map. Files-only
-    /// keys count as present (DRF merges files into `request.data`).
-    fn contains(&self, key: &str) -> bool {
-        self.value
-            .as_object()
-            .is_some_and(|map| map.contains_key(key))
-            || self.files.contains_key(key)
-    }
-
     fn input(&self, key: &str) -> InputRef<'_> {
         if let Some(files) = self.files.get(key) {
             if !files.is_empty() {
@@ -617,34 +619,6 @@ impl RequestData {
             Some(value) => InputRef::Json(value),
             None => InputRef::Missing,
         }
-    }
-
-    /// `request.data.get(key) is not None`: files count as set (DRF's
-    /// `.get` returns the file object, never `None`, for present keys).
-    fn get_is_set(&self, key: &str) -> bool {
-        match self.input(key) {
-            InputRef::Missing => false,
-            InputRef::Json(Value::Null) => false,
-            InputRef::Json(_) | InputRef::Files => true,
-        }
-    }
-
-    /// `request.data.pop(key, default)`: JSON pops the value; HTML
-    /// (`QueryDict.pop`) returns the value LIST — always truthy when the
-    /// key is present, even for `skip_activity=0`.
-    fn pop_skip_activity(&mut self) -> bool {
-        if self.is_html {
-            let present = self.contains("skip_activity");
-            if let Some(map) = self.value.as_object_mut() {
-                map.remove("skip_activity");
-            }
-            return present;
-        }
-        let Some(map) = self.value.as_object_mut() else {
-            return false;
-        };
-        let value = map.remove("skip_activity").unwrap_or(Value::Null);
-        json_is_truthy(&value)
     }
 }
 
@@ -993,7 +967,6 @@ enum Validated {
 enum RequestShape {
     Create,
     Patch,
-    Put,
 }
 
 impl RequestShape {
@@ -2804,54 +2777,6 @@ async fn fetch_destroy_issue(
     fetch_scoped_issue(pool, slug, project_id, issue_id, IssueScope::Live).await
 }
 
-/// The PUT lookup: the plain `get_queryset` (`issue_objects`, no
-/// annotations — DRF's `get_object` never applies them).
-async fn fetch_put_issue(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &Uuid,
-    issue_id: &Uuid,
-) -> Result<Option<IssueSaveRow>, Denial> {
-    fetch_scoped_issue(pool, slug, project_id, issue_id, IssueScope::IssueObjects).await
-}
-
-impl CoreIssueRow {
-    /// The `validate()`-consumed snapshot of the looked-up row.
-    fn write_instance(&self) -> WriteInstance {
-        let save = &self.save;
-        WriteInstance {
-            id: save.id,
-            project_id: save.project_id,
-            workspace_id: save.workspace_id,
-            external_source: save.external_source.clone(),
-            agent_executor: save.agent_executor.clone(),
-            assigned_pod_id: save.assigned_pod_id,
-            name: save.name.clone(),
-            description_html: save.description_html.clone(),
-            description_json: save.description_json.clone(),
-            description_stripped: save.description_stripped.clone(),
-        }
-    }
-}
-
-/// The `validate()`-consumed snapshot (annotation-less lookups). A free
-/// function: the row is the domain's `IssueFieldSet`, which cannot carry
-/// an inherent impl from this crate.
-fn write_instance_of_save(row: &IssueSaveRow) -> WriteInstance {
-    WriteInstance {
-        id: row.id,
-        project_id: row.project_id,
-        workspace_id: row.workspace_id,
-        external_source: row.external_source.clone(),
-        agent_executor: row.agent_executor.clone(),
-        assigned_pod_id: row.assigned_pod_id,
-        name: row.name.clone(),
-        description_html: row.description_html.clone(),
-        description_json: row.description_json.clone(),
-        description_stripped: row.description_stripped.clone(),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Detail assembly: ticker / runs / blockers / `IssueDetailSerializer`
 // ---------------------------------------------------------------------------
@@ -3124,25 +3049,6 @@ async fn render_detail_map(
     Ok(body)
 }
 
-/// Render one `IssueDetailSerializer(...).data` body as compact (or, when
-/// `spaced`, `json.dumps`-spaced) JSON text.
-async fn render_detail_body(
-    pool: &sqlx::PgPool,
-    row: &CoreIssueRow,
-    timezone: &Tz,
-    with_subscribed: bool,
-    touch_prefetches: bool,
-    spaced: bool,
-) -> Result<String, Denial> {
-    let body = render_detail_map(pool, row, timezone, with_subscribed, touch_prefetches).await?;
-    let value = Value::Object(body);
-    if spaced {
-        domain_issues::to_spaced_json(&value).ok_or(Denial::ServerError)
-    } else {
-        serde_json::to_string(&value).map_err(|_| Denial::ServerError)
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Validated-data application: `create()` / `update()` field mapping
 // ---------------------------------------------------------------------------
@@ -3185,46 +3091,6 @@ fn v_state(validated: &BTreeMap<&'static str, Validated>) -> (bool, Option<Uuid>
     }
 }
 
-/// NEWPIDASH-261: refuse a human state move the caller may not make
-/// under the project's `issue_run_policy`, before any write (so a
-/// state move that would also dispatch is refused as a whole). Runs
-/// after validation, so an invalid body still 400s first. A request
-/// that does not touch the state (or re-states the current one) is
-/// not gated; other edits keep today's rules.
-async fn gate_web_state_change(
-    pool: &sqlx::PgPool,
-    actor: Uuid,
-    issue_id: Uuid,
-    project_id: Uuid,
-    current_state: Option<Uuid>,
-    touched: bool,
-    requested: Option<Uuid>,
-) -> Result<(), Denial> {
-    if !touched || requested == current_state {
-        return Ok(());
-    }
-    let orm = orm(pool);
-    let issue = issues::Entity::find_by_id(issue_id)
-        .one(&orm)
-        .await
-        .map_err(|_| Denial::ServerError)?
-        .ok_or(Denial::ServerError)?;
-    let project = projects::Entity::find_by_id(project_id)
-        .one(&orm)
-        .await
-        .map_err(|_| Denial::ServerError)?
-        .ok_or(Denial::ServerError)?;
-    let allowed =
-        pidash_services::domain::project_settings::can_run_issue(&orm, actor, &issue, &project)
-            .await
-            .map_err(|_| Denial::ServerError)?;
-    if allowed {
-        Ok(())
-    } else {
-        Err(Denial::NotIssueRunner)
-    }
-}
-
 /// The dual-source parent resolution (same precedence, no group needed).
 fn v_parent(validated: &BTreeMap<&'static str, Validated>) -> Option<Uuid> {
     // Key precedence like `v_state`: a present-but-null `parent` clears,
@@ -3234,20 +3100,6 @@ fn v_parent(validated: &BTreeMap<&'static str, Validated>) -> Option<Uuid> {
     } else {
         v_uuid(validated, "parent_id")
     }
-}
-
-/// The effective m2m list: the `validate()`-filtered ids when the input
-/// was non-empty, else the raw input. Returns presence (absent input
-/// leaves the leg untouched; present-but-empty clears) plus the ids.
-fn v_m2m_effective(
-    filtered: Option<Vec<Uuid>>,
-    validated: &BTreeMap<&'static str, Validated>,
-    key: &str,
-) -> (bool, Vec<Uuid>) {
-    let raw = v_uuid_list(validated, key);
-    let present = raw.is_some();
-    let effective = filtered.or(raw).unwrap_or_default();
-    (present, effective)
 }
 
 /// The fresh-row assembly: the row and the raw m2m inputs. The state
@@ -3358,142 +3210,6 @@ fn assemble_new_issue(
     ))
 }
 
-/// `super().update(instance, validated_data)`: every present key applies
-/// (`Null` clears); absent keys keep the row. `description_stripped`
-/// input is skipped — `save()` recomputes it unconditionally.
-/// `completed_at` input is skipped too — Django's `save()` recomputes it
-/// from the state group, and DIFF-62 keeps the stored stamp unless the
-/// group changed. The state decision (default assignment,
-/// `completed_at`) moved to the save hooks.
-fn apply_validated_to_existing(
-    row: &mut IssueSaveRow,
-    validated: &BTreeMap<&'static str, Validated>,
-    filtered: &ValidatedAttrs,
-) -> Result<(), Denial> {
-    if let Some(name) = v_text(validated, "name") {
-        row.name = name.to_owned();
-    }
-    if validated.contains_key("point") {
-        row.point = match validated.get("point") {
-            Some(Validated::Int(point)) => Some(*point as i32),
-            _ => None,
-        };
-    }
-    if validated.contains_key("estimate_point") {
-        row.estimate_point_id = v_uuid(validated, "estimate_point");
-    }
-    if validated.contains_key("parent") || validated.contains_key("parent_id") {
-        row.parent_id = v_parent(validated);
-    }
-    if validated.contains_key("type") {
-        row.type_id = v_uuid(validated, "type");
-    }
-    if validated.contains_key("assigned_pod_id") {
-        row.assigned_pod_id = match validated.get("assigned_pod_id") {
-            Some(Validated::Pod(pod)) => Some(pod.id),
-            _ => None,
-        };
-    }
-    if validated.contains_key("assigned_runner_id") {
-        row.assigned_runner_id = match validated.get("assigned_runner_id") {
-            Some(Validated::Uuid(id)) => Some(*id),
-            _ => None,
-        };
-    }
-    if validated.contains_key("agent_executor") {
-        // `attrs["agent_executor"]` holds the normalized write (#2903):
-        // deprecated values land as local_runner.
-        row.agent_executor = filtered.agent_executor.clone().flatten();
-    }
-    if validated.contains_key("work_type") {
-        row.work_type = v_text(validated, "work_type")
-            .filter(|work_type| !work_type.is_empty())
-            .map(str::to_owned);
-    }
-    if let Some(priority) = v_text(validated, "priority") {
-        row.priority = priority.to_owned();
-    }
-    if validated.contains_key("complexity_score") {
-        if let Some(Validated::Int(score)) = validated.get("complexity_score") {
-            row.complexity_score = *score as i32;
-        }
-    }
-    if validated.contains_key("start_date") {
-        row.start_date = match validated.get("start_date") {
-            Some(Validated::Date(date)) => Some(*date),
-            _ => None,
-        };
-    }
-    if validated.contains_key("target_date") {
-        row.target_date = match validated.get("target_date") {
-            Some(Validated::Date(date)) => Some(*date),
-            _ => None,
-        };
-    }
-    if validated.contains_key("description_json") {
-        if let Some(Validated::Json(value)) = validated.get("description_json") {
-            row.description_json = value.clone();
-        }
-    }
-    if validated.contains_key("description_html") {
-        row.description_html = filtered
-            .description_html
-            .clone()
-            .or_else(|| v_text(validated, "description_html").map(str::to_owned))
-            .unwrap_or_default();
-    }
-    // `sequence_id` rejects null at the field pass, so a present key is
-    // always an `Int`; an out-of-`i32` value 500s like Django's `DataError`.
-    if let Some(Validated::Int(sequence)) = validated.get("sequence_id") {
-        row.sequence_id = i32::try_from(*sequence).map_err(|_| Denial::ServerError)?;
-    }
-    if validated.contains_key("sort_order") {
-        if let Some(Validated::Float(order)) = validated.get("sort_order") {
-            row.sort_order = *order;
-        }
-    }
-    // `completed_at` input is discarded on update (Django's `save()`
-    // recomputes it from the state group, so the serializer value never
-    // survives; DIFF-62 keeps the stored stamp unless the group changed,
-    // which likewise ignores the input). The row's stored value rides
-    // through untouched.
-    if validated.contains_key("archived_at") {
-        row.archived_at = match validated.get("archived_at") {
-            Some(Validated::Date(date)) => Some(*date),
-            _ => None,
-        };
-    }
-    if validated.contains_key("deleted_at") {
-        row.deleted_at = match validated.get("deleted_at") {
-            Some(Validated::DateTime(moment)) => Some(*moment),
-            _ => None,
-        };
-    }
-    if let Some(Validated::Bool(draft)) = validated.get("is_draft") {
-        row.is_draft = *draft;
-    }
-    if validated.contains_key("external_source") {
-        row.external_source = v_text(validated, "external_source").map(str::to_owned);
-    }
-    if validated.contains_key("external_id") {
-        row.external_id = v_text(validated, "external_id").map(str::to_owned);
-    }
-    if let Some(branch) = v_text(validated, "git_work_branch") {
-        row.git_work_branch = branch.to_owned();
-    }
-    if validated.contains_key("created_via") {
-        row.created_via = v_text(validated, "created_via").map(str::to_owned);
-    }
-    // `state` overlays here; the default assignment (when the final id
-    // is `None`) and the `completed_at` transition rule (DIFF-62) run in
-    // the save hooks.
-    let (touched, state_id, _) = v_state(validated);
-    if touched {
-        row.state_id = state_id;
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // Create response: the 26-key `.values()` dict
 // ---------------------------------------------------------------------------
@@ -3575,139 +3291,6 @@ fn render_create_response_body(
     }
     out.push('}');
     Ok(out)
-}
-
-// ---------------------------------------------------------------------------
-// PUT representation: `IssueCreateSerializer(...).data`
-// ---------------------------------------------------------------------------
-
-/// Fresh m2m members for the PUT body, in M2M-manager order (target
-/// `-created_at`): `serializer.data` renders the links off the saved
-/// instance. The through table carries NO soft-delete filter — the m2m
-/// manager joins it raw (verified from the generated SQL), so replaced
-/// links still list (even twice after a delete + re-add); only the target
-/// side (`labels.deleted_at`) filters.
-async fn fetch_put_m2m(
-    pool: &sqlx::PgPool,
-    issue_id: &Uuid,
-) -> Result<(Vec<Uuid>, Vec<Uuid>), Denial> {
-    let db = orm(pool);
-    let assignees: Vec<Uuid> = users::Entity::find()
-        .select_only()
-        .column(users::Column::Id)
-        .join(
-            JoinType::InnerJoin,
-            issue_assignees::Relation::Users3.def().rev(),
-        )
-        .filter(issue_assignees::Column::IssueId.eq(*issue_id))
-        .order_by_desc(users::Column::CreatedAt)
-        .into_tuple()
-        .all(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    let labels: Vec<Uuid> = labels::Entity::find()
-        .select_only()
-        .column(labels::Column::Id)
-        .join(
-            JoinType::InnerJoin,
-            issue_labels::Relation::Labels.def().rev(),
-        )
-        .filter(issue_labels::Column::IssueId.eq(*issue_id))
-        .filter(labels::Column::DeletedAt.is_null())
-        .order_by_desc(labels::Column::CreatedAt)
-        .into_tuple()
-        .all(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    Ok((assignees, labels))
-}
-
-/// Render `serializer.data` after a PUT save: the 41-key create
-/// representation off the in-memory row (no re-read) plus the fresh m2m
-/// members, datetimes in DRF `Z` form, `assignee_ids`/`label_ids` echoed
-/// from the raw input (falsy input echoes `[]`).
-async fn render_put_body(
-    pool: &sqlx::PgPool,
-    row: &IssueSaveRow,
-    timezone: &Tz,
-    initial_assignees: Option<&Value>,
-    initial_labels: Option<&Value>,
-) -> Result<String, Denial> {
-    let (assignees, labels) = fetch_put_m2m(pool, &row.id).await?;
-    let id = row.id.to_string();
-    let project = row.project_id.to_string();
-    let workspace = row.workspace_id.to_string();
-    let state = row.state_id.map(|value| value.to_string());
-    let state_id = row.state_id.map(|value| value.to_string());
-    let parent = row.parent_id.map(|value| value.to_string());
-    let parent_id = row.parent_id.map(|value| value.to_string());
-    let estimate_point = row.estimate_point_id.map(|value| value.to_string());
-    let issue_type = row.type_id.map(|value| value.to_string());
-    let assigned_pod_id = row.assigned_pod_id.map(|value| value.to_string());
-    let assigned_runner_id = row.assigned_runner_id.map(|value| value.to_string());
-    // `DateTimeField` output like the detail body: request-user zone.
-    let created_at = render_datetime_in(&row.created_at, timezone);
-    let updated_at = render_datetime_in(&row.updated_at, timezone);
-    let deleted_at = row
-        .deleted_at
-        .map(|moment| render_datetime_in(&moment, timezone));
-    let completed_at = row
-        .completed_at
-        .map(|moment| render_datetime_in(&moment, timezone));
-    let archived_at = row.archived_at.map(|date| date.to_string());
-    let start_date = row.start_date.map(|date| date.to_string());
-    let target_date = row.target_date.map(|date| date.to_string());
-    let created_by = row.created_by_id.map(|value| value.to_string());
-    let updated_by = row.updated_by_id.map(|value| value.to_string());
-    let assignee_strs: Vec<String> = assignees.iter().map(ToString::to_string).collect();
-    let label_strs: Vec<String> = labels.iter().map(ToString::to_string).collect();
-    let assignee_refs: Vec<&str> = assignee_strs.iter().map(String::as_str).collect();
-    let label_refs: Vec<&str> = label_strs.iter().map(String::as_str).collect();
-    let create_row = IssueCreateRow {
-        id: id.as_str(),
-        project: project.as_str(),
-        workspace: workspace.as_str(),
-        project_id: project.as_str(),
-        workspace_id: workspace.as_str(),
-        state: state.as_deref(),
-        state_id: state_id.as_deref(),
-        estimate_point: estimate_point.as_deref(),
-        parent: parent.as_deref(),
-        parent_id: parent_id.as_deref(),
-        issue_type: issue_type.as_deref(),
-        assigned_pod_id: assigned_pod_id.as_deref(),
-        assigned_runner_id: assigned_runner_id.as_deref(),
-        assignees: &assignee_refs,
-        labels: &label_refs,
-        name: row.name.as_str(),
-        description_json: &row.description_json,
-        description_html: row.description_html.as_str(),
-        description_stripped: row.description_stripped.as_deref(),
-        description_binary: row.description_binary.as_deref(),
-        priority: row.priority.as_str(),
-        complexity_score: row.complexity_score,
-        start_date: start_date.as_deref(),
-        target_date: target_date.as_deref(),
-        sequence_id: row.sequence_id,
-        sort_order: row.sort_order,
-        completed_at: completed_at.as_deref(),
-        archived_at: archived_at.as_deref(),
-        is_draft: row.is_draft,
-        external_source: row.external_source.as_deref(),
-        external_id: row.external_id.as_deref(),
-        git_work_branch: row.git_work_branch.as_str(),
-        created_via: row.created_via.as_deref(),
-        agent_executor: row.agent_executor.as_deref(),
-        work_type: row.work_type.as_deref(),
-        point: row.point,
-        deleted_at: deleted_at.as_deref(),
-        created_at: created_at.as_str(),
-        updated_at: updated_at.as_str(),
-        created_by: created_by.as_deref(),
-        updated_by: updated_by.as_deref(),
-    };
-    let view = issue_create_to_representation(&create_row, initial_assignees, initial_labels);
-    serde_json::to_string(&view).map_err(|_| Denial::ServerError)
 }
 
 // ---------------------------------------------------------------------------
@@ -3945,431 +3528,214 @@ async fn create_issue_inner(
     )?))
 }
 
-/// `PATCH .../issues/<pk>/` (`base.py:621-721`): ADMIN/MEMBER/creator
-/// gate, the `issue_objects` annotated lookup, the pre-update
-/// `current_instance` detail dump, partial validation, explicit capture +
-/// save + fire (honoring `X-Pi-Dash-Skip-Immediate-Dispatch`), the three
-/// task enqueues (skipped for description-only migrations skips), 204.
+/// `PATCH .../issues/<pk>/` (`base.py:621-721`): the shared issue-update
+/// operation authorizes, checks archived and loads the issue before body
+/// parsing (DR-11); the handler negotiates the body, adapts it to the typed
+/// change, renders the response and returns 204.
+#[allow(clippy::result_large_err)]
 pub async fn partial_update_issue(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<SessionHandle>>,
     req: axum::extract::Request,
-) -> HandlerResult {
+) -> Result<Response, Response> {
     // Non-UUID tails never match Django's `<uuid:pk>` converter: proxy.
     let Ok(pk) = pk_raw.parse::<Uuid>() else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let pool = pool_of(&state)?;
-    let user_id = core_session(extension)?;
-    let tenant = core_gate(
-        &pool,
-        &slug,
-        &project_raw,
-        &user_id,
-        &GATE_PATCH,
-        Some(pk),
-        ProjectCheck::None,
+    update_issue_web(
+        state,
+        slug,
+        project_raw,
+        pk,
+        extension.as_ref().map(|value| &value.0),
+        req,
+        false,
     )
-    .await?;
-    partial_update_inner(state, pool, tenant, user_id, slug, pk, req, false).await
+    .await
 }
 
-/// The `PATCH` pipeline after the gate: body split, `skip_activity` /
-/// `is_description_update` pops, the annotated lookup, the pre-update
-/// `current_instance` dump, validation, capture + save + fire, the three
-/// task enqueues, 204. `epic` selects the epics-collection behavior
-/// (`epics.py:186-193`): a `type` member 400s before the lookup, and the
-/// lookup only sees epic-typed rows.
-#[allow(clippy::too_many_arguments)]
-async fn partial_update_inner(
+/// Shared web PATCH body pipeline. `epic` selects the epics-collection
+/// behavior (`epics.py:186-193`): the `type` member check 400s before the
+/// lookup boundary, and only epic-typed rows pass.
+#[allow(clippy::result_large_err)]
+async fn update_issue_web(
     state: AppState,
-    pool: sqlx::PgPool,
-    mut tenant: CoreTenant,
-    user_id: Uuid,
     slug: String,
+    project_raw: String,
     pk: Uuid,
+    session_handle: Option<&SessionHandle>,
     req: axum::extract::Request,
     epic: bool,
-) -> HandlerResult {
-    let (parts, bytes) = split_core_parts(req).await?;
-    let mut data = match negotiate_input(&parts.headers, &bytes) {
-        Ok(data) => data,
-        Err(response) => return Ok(response),
-    };
-    // `request.data.pop(...)` runs before the lookup: on a non-dict body
-    // the pop itself raises (`TypeError`/`AttributeError`) → Django's 500,
-    // regardless of whether the issue exists.
+) -> Result<Response, Response> {
+    let session = WebSession::resolve(&state, session_handle)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let deps = state
+        .web_deps()
+        .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let tz = session.timezone();
+    let skip_dispatch = skip_immediate_dispatch(req.headers());
+    let grant = issue_update::open(
+        &deps,
+        session.as_actor(),
+        IssueRef::from_path(&slug, &project_raw, pk, read::IssueScope::IssueObjects),
+    )
+    .await
+    .map_err(|error| match error {
+        OpError::NotFound(Entity::Issue) => {
+            not_found_detail(ISSUE_NOT_FOUND_BODY, StatusCode::NOT_FOUND)
+        }
+        other => web_surface::render_error(other),
+    })?;
+    let mut body = web_surface::negotiate(req, &CORE_BODY_SPEC)
+        .await
+        .map_err(IntoResponse::into_response)?;
     // The epics collection locks the type (`epics.py:188-192`): the
-    // membership test runs on the parsed body before the lookup, exactly
-    // Python's `in` (key for dicts, element for lists, substring for
-    // strings; scalars raise → 500).
-    if epic && epic_type_member(&data)? {
+    // membership test runs on the parsed body before the boundary lookup.
+    if epic && epic_type_member(&body).map_err(IntoResponse::into_response)? {
         return Ok(type_locked_response());
     }
-    if data.value.as_object().is_none() {
-        return Err(Denial::ServerError);
+    if body.value.as_object().is_none() {
+        return Err(Denial::ServerError.into_response());
     }
     // `request.data.pop("skip_activity", False)` mutates the parsed body —
     // both dumps below exclude the key.
-    let skip_activity = data.pop_skip_activity();
-    let is_description_update = data.get_is_set("description_html");
-    // The epics collection only sees epic-typed rows: a live row
-    // outside the boundary 404s exactly Django's `get_object` miss.
-    if epic && !epic_exists(&pool, &slug, &tenant.project_id, &pk).await? {
-        return Ok(not_found_detail(
-            ISSUE_NOT_FOUND_BODY,
-            StatusCode::NOT_FOUND,
-        ));
-    }
-    let Some(looked_up) =
-        fetch_annotated_issue(&pool, &slug, &tenant.project_id, &pk, &user_id, true).await?
-    else {
-        return Ok(not_found_detail(
-            ISSUE_NOT_FOUND_BODY,
-            StatusCode::NOT_FOUND,
-        ));
-    };
-    tenant.workspace_id = looked_up.save.workspace_id;
-    let current_instance =
-        render_detail_body(&pool, &looked_up, &tenant.timezone, false, false, true).await?;
-    let requested = domain_issues::to_spaced_json(&data.value).ok_or(Denial::ServerError)?;
-    let validated =
-        match validate_issue_body(&pool, &data, RequestShape::Patch, &tenant.timezone).await {
-            Ok(validated) => validated,
-            Err(failure) => return field_pass_response(failure),
-        };
-    let instance = looked_up.write_instance();
-    let filtered = match run_validate(
-        &pool,
-        &state,
-        &validated,
-        Some(tenant.project_id),
-        Some(&instance),
-        &tenant,
-    )
-    .await
-    {
-        Ok(filtered) => filtered,
-        Err(response) => return Ok(response),
-    };
-    let prev = crate::issue_transition::capture_prior_state_pool(&pool, Some(pk))
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    // NEWPIDASH-261: a human state move is gated by the project's
-    // `issue_run_policy` (PATCH only; the epic twin shares this inner).
-    let (state_touched, requested_state, _) = v_state(&validated);
-    gate_web_state_change(
-        &pool,
-        user_id,
-        pk,
-        tenant.project_id,
-        looked_up.save.state_id,
-        state_touched,
-        requested_state,
-    )
-    .await?;
-    let mut row = looked_up.save;
-    apply_validated_to_existing(&mut row, &validated, &filtered)?;
-    if row.state_id.is_none() {
-        // The NULL-state leg's `self.project` touch (a miss is the
-        // required-object 404), ahead of the domain write.
-        touch_save_project(&pool, &row.project_id).await?;
-    }
-    // The m2m plan resolves pre-save; the legs run inside the domain
-    // write, ahead of the row write (`update()` pops them first).
-    let (assignee_present, assignees) =
-        v_m2m_effective(filtered.assignee_ids.clone(), &validated, "assignee_ids");
-    let (label_present, labels) =
-        v_m2m_effective(filtered.label_ids.clone(), &validated, "label_ids");
-    // `update()` assigns `updated_at`, then `save()`'s `auto_now`
-    // overwrites it — the net effect is one save-time stamp.
-    // (`updated_by` is stamped from the write context.)
-    row.updated_at = utc_now_micros();
-    // `base_host` raises past the fire: pure over settings, resolved here,
-    // effective in the chain ahead of the activity trio.
-    let origin = request_origin(&state).ok();
-    let dispatch_immediate = !skip_immediate_dispatch(&parts.headers);
-    // The three task enqueues are skipped for description-only migration
-    // skips; the save + fire always run.
-    let activity = if skip_activity && is_description_update {
-        None
-    } else {
-        Some(domain_issues::UpdateActivity {
-            origin: origin.clone(),
-            requested: requested.clone(),
-            current_instance: current_instance.clone(),
-            raw_body: data.value.clone(),
-            slug: slug.clone(),
-            notification: Some(true),
-            require_origin: true,
-            emit_version: true,
-        })
-    };
-    let orm = state.orm().ok_or(Denial::ServerError)?;
-    let ctx = write_ctx(&tenant, &user_id);
-    let transition: Arc<dyn IssueTransitionHook> = Arc::new(AppTransitionHook::new(&state, &pool));
-    let enqueue: Arc<dyn TaskEnqueueHook> = Arc::new(AppTaskEnqueueHook::new(&pool));
-    // The post-overlay dedicated choice, captured before the domain
-    // write moves the row: the apply/pick below runs on it.
-    let overlay_runner_id = row.assigned_runner_id;
-    let outcome = domain::run(&ctx, orm, |txn| {
-        let transition = transition.clone();
-        let enqueue = enqueue.clone();
-        let pool = pool.clone();
-        let ctx = ctx.clone();
-        Box::pin(async move {
-            txn.hooks_mut().register(transition);
-            txn.hooks_mut().register(enqueue);
-            domain_issues::partial_update(
-                &ctx,
-                txn,
-                &pool,
-                domain_issues::PartialIssue {
-                    // The overlay never moves the audit pair (verified at
-                    // the ORM-03/B migration), so the post-overlay row
-                    // still carries the pre-save values Django reads.
-                    m2m_audit: (row.created_by_id, row.updated_by_id),
-                    sequence: None,
-                    fields: row,
-                    assignees: assignee_present.then_some(assignees),
-                    labels: label_present.then_some(labels),
-                    prev_state: prev,
-                    fire: domain_issues::FireSpec {
-                        dispatch_immediate,
-                        pod_once: false,
-                        created_by: Some(user_id),
-                        moved_by_run: None,
-                        now: utc_now_micros(),
-                    },
-                    activity,
-                },
-            )
+    let skip_activity = body_pop_skip_activity(&mut body);
+    let is_description_update = body_get_is_set(&body, "description_html");
+    let project_id = grant.issue().model.project_id;
+    // The epics collection only sees epic-typed rows: a live row outside
+    // the boundary 404s exactly Django's `get_object` miss.
+    if epic
+        && !epic_exists(deps.pool(), &slug, &project_id, &pk)
             .await
-        })
-    })
-    .await
-    .map_err(domain_denial)?;
-    if outcome.chain.stopped().is_some() {
-        return Err(Denial::ServerError);
+            .map_err(IntoResponse::into_response)?
+    {
+        return Ok(not_found_detail(
+            ISSUE_NOT_FOUND_BODY,
+            StatusCode::NOT_FOUND,
+        ));
     }
-    // The dedicated choice (design §13.2): the row already moved, so the
-    // apply re-points the QUEUED run (if any) and writes the activity;
-    // a re-pointed run drains its pod on commit, exactly as Django's
-    // `transaction.on_commit(_drain)`.
-    if validated.contains_key("assigned_runner_id") {
-        let apply = pidash_services::domain::issue_assignment::apply_execution_target(
-            orm,
-            pk,
-            overlay_runner_id,
-            user_id,
-        )
+    let current_instance = app_render::current_instance(deps.pool(), grant.issue(), &tz)
         .await
-        .map_err(|_| Denial::ServerError)?;
-        if let Some(pod_id) = apply.drain_pod {
-            if crate::runner_enroll::teardown::drain_pod_by_id(&pool, &state, pod_id)
-                .await
-                .is_err()
-            {
-                return Err(Denial::ServerError);
-            }
-        }
-    } else if validated.contains_key("assigned_pod_id") && overlay_runner_id.is_some() {
-        // §13.1: the issue's pod changed with no runner in the request —
-        // the dedicated assignment clears (the old pod's runner can no
-        // longer serve it).
-        pidash_services::domain::issue_assignment::clear_dedicated_runner(
-            orm,
-            pk,
-            "pod changed",
-            Some(user_id),
-        )
-        .await
-        .map_err(|_| Denial::ServerError)?;
+        .map_err(web_surface::render_error)?;
+    let requested = domain_issues::to_spaced_json(&body.value)
+        .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let raw_body = body.value.clone();
+    let change = {
+        let upload_keys: Vec<&str> = body
+            .files
+            .iter()
+            .filter(|(_, parts)| !parts.is_empty())
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let wire_body = if body.is_html {
+            WireBody::form_with_uploads(&body.value, &upload_keys)
+        } else {
+            WireBody::json(&body.value)
+        };
+        app_wire::issue_change(&wire_body, &tz)
+    };
+    let activity = if skip_activity && is_description_update {
+        ActivityMode::Suppressed
+    } else {
+        ActivityMode::Standard(ActivityPayload::new(requested, raw_body, current_instance))
+    };
+    let mut options = UpdateOptions::new(activity)
+        .with_policy(Policy::WEB)
+        .with_context(Context::project(project_id))
+        .with_notify(true)
+        .with_pod_once(false)
+        .with_dispatch_immediately(!skip_dispatch)
+        .with_require_origin(true)
+        .with_emit_version(true);
+    if let Ok(origin) = request_origin(&state) {
+        options = options.with_origin(origin);
     }
+    issue_update::apply(&deps, grant, change, options)
+        .await
+        .map_err(web_surface::render_error)?;
     Ok(empty_response())
 }
 
 /// `PUT .../issues/<pk>/` (DRF's default `update`, gated with
 /// [`GATE_PUT`] — identical to [`GATE_PATCH`] — plus the archived-project
-/// check via [`core_gate`], DIFF-82 / OPENDASH-511): full validation with a
-/// project-less context (the assignee `KeyError`, ignored `label_ids` — the
-/// rows are kept, there is no wipe — and state/parent/estimate `non_field`
-/// arms), explicit capture + save + always-immediate fire, no task
-/// enqueues, 200 + the create representation.
+/// check, DIFF-82 / OPENDASH-511): full validation with a project-less
+/// context (the assignee `KeyError`, ignored `label_ids` — PB-0292 keeps
+/// the rows — and state/parent/estimate `non_field` arms), explicit
+/// capture + save + always-immediate fire, no task enqueues, 200 + the
+/// create representation.
+#[allow(clippy::result_large_err)]
 pub async fn put_update_issue(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<SessionHandle>>,
     req: axum::extract::Request,
-) -> HandlerResult {
+) -> Result<Response, Response> {
+    // Non-UUID tails never match Django's `<uuid:pk>` converter: proxy.
     let Ok(pk) = pk_raw.parse::<Uuid>() else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let pool = pool_of(&state)?;
-    let user_id = core_session(extension)?;
-    let mut tenant = core_gate(
-        &pool,
-        &slug,
-        &project_raw,
-        &user_id,
-        &GATE_PUT,
-        Some(pk),
-        ProjectCheck::None,
+    let session = WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let deps = state
+        .web_deps()
+        .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let tz = session.timezone();
+    let grant = issue_update::open(
+        &deps,
+        session.as_actor(),
+        IssueRef::from_path(&slug, &project_raw, pk, read::IssueScope::IssueObjects),
     )
-    .await?;
-    let project_id = tenant.project_id;
-    let (parts, bytes) = split_core_parts(req).await?;
-    let data = match negotiate_input(&parts.headers, &bytes) {
-        Ok(data) => data,
-        Err(response) => return Ok(response),
-    };
-    // DRF's `update` looks the object up before touching the serializer.
-    let Some(looked_up) = fetch_put_issue(&pool, &slug, &project_id, &pk).await? else {
-        return Ok(not_found_detail(PUT_MISSING_BODY, StatusCode::NOT_FOUND));
-    };
-    tenant.workspace_id = looked_up.workspace_id;
+    .await
+    .map_err(|error| match error {
+        OpError::NotFound(Entity::Issue) => {
+            not_found_detail(PUT_MISSING_BODY, StatusCode::NOT_FOUND)
+        }
+        other => web_surface::render_error(other),
+    })?;
+    let body = web_surface::negotiate(req, &CORE_BODY_SPEC)
+        .await
+        .map_err(IntoResponse::into_response)?;
     // `get_object` already ran: a non-dict body now fails the whole
     // serializer (`non_field_errors`), same as create.
-    if data.value.as_object().is_none() {
-        return Ok(non_dict_response(&data.value));
+    if body.value.as_object().is_none() {
+        return Ok(non_dict_response(&body.value));
     }
-    let validated =
-        match validate_issue_body(&pool, &data, RequestShape::Put, &tenant.timezone).await {
-            Ok(validated) => validated,
-            Err(failure) => return field_pass_response(failure),
+    let change = {
+        let upload_keys: Vec<&str> = body
+            .files
+            .iter()
+            .filter(|(_, parts)| !parts.is_empty())
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let wire_body = if body.is_html {
+            WireBody::form_with_uploads(&body.value, &upload_keys)
+        } else {
+            WireBody::json(&body.value)
         };
-    let instance = write_instance_of_save(&looked_up);
-    let filtered =
-        match run_validate(&pool, &state, &validated, None, Some(&instance), &tenant).await {
-            Ok(filtered) => filtered,
-            Err(response) => return Ok(response),
-        };
-    let prev = crate::issue_transition::capture_prior_state_pool(&pool, Some(pk))
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    // NEWPIDASH-261: same human state gate as PATCH (PUT is the same
-    // "every way a person changes state" covered by the issue).
-    let (state_touched, requested_state, _) = v_state(&validated);
-    gate_web_state_change(
-        &pool,
-        user_id,
-        pk,
-        project_id,
-        looked_up.state_id,
-        state_touched,
-        requested_state,
-    )
-    .await?;
-    let mut row = looked_up;
-    apply_validated_to_existing(&mut row, &validated, &filtered)?;
-    if row.state_id.is_none() {
-        // The NULL-state leg's `self.project` touch, ahead of the write.
-        touch_save_project(&pool, &row.project_id).await?;
-    }
-    // The m2m plan resolves pre-save; the legs run inside the domain
-    // write, ahead of the row write (`update()` pops them first).
-    let (assignee_present, assignees) =
-        v_m2m_effective(filtered.assignee_ids.clone(), &validated, "assignee_ids");
-    let (label_present, labels) =
-        v_m2m_effective(filtered.label_ids.clone(), &validated, "label_ids");
-    // `update()` assigns `updated_at`, then `save()`'s `auto_now`
-    // overwrites it — the net effect is one save-time stamp.
-    row.updated_at = utc_now_micros();
-    let orm = state.orm().ok_or(Denial::ServerError)?;
-    let ctx = write_ctx(&tenant, &user_id);
-    let transition: Arc<dyn IssueTransitionHook> = Arc::new(AppTransitionHook::new(&state, &pool));
-    let enqueue: Arc<dyn TaskEnqueueHook> = Arc::new(AppTaskEnqueueHook::new(&pool));
-    let put_runner_id = row.assigned_runner_id;
-    let outcome = domain::run(&ctx, orm, |txn| {
-        let transition = transition.clone();
-        let enqueue = enqueue.clone();
-        let pool = pool.clone();
-        let ctx = ctx.clone();
-        Box::pin(async move {
-            txn.hooks_mut().register(transition);
-            txn.hooks_mut().register(enqueue);
-            domain_issues::update(
-                &ctx,
-                txn,
-                &pool,
-                domain_issues::UpdateIssue {
-                    m2m_audit: (row.created_by_id, row.updated_by_id),
-                    fields: row,
-                    assignees: assignee_present.then_some(assignees),
-                    labels: label_present.then_some(labels),
-                    prev_state: prev,
-                    fire: domain_issues::FireSpec {
-                        dispatch_immediate: true,
-                        pod_once: false,
-
-                        created_by: Some(user_id),
-                        moved_by_run: None,
-                        now: utc_now_micros(),
-                    },
-                },
-            )
-            .await
-        })
-    })
-    .await
-    .map_err(domain_denial)?;
-    if outcome.chain.stopped().is_some() {
-        return Err(Denial::ServerError);
-    }
-    // The dedicated choice (design §13.2), before the render so the
-    // response body carries the post-apply image, exactly as Django's
-    // `update()` → `apply_execution_target` → serialize.
-    if validated.contains_key("assigned_runner_id") {
-        let apply = pidash_services::domain::issue_assignment::apply_execution_target(
-            orm,
-            pk,
-            put_runner_id,
-            user_id,
-        )
-        .await
-        .map_err(|_| Denial::ServerError)?;
-        if let Some(pod_id) = apply.drain_pod {
-            if crate::runner_enroll::teardown::drain_pod_by_id(&pool, &state, pod_id)
-                .await
-                .is_err()
-            {
-                return Err(Denial::ServerError);
-            }
-        }
-    } else if validated.contains_key("assigned_pod_id") && put_runner_id.is_some() {
-        // §13.1: the pod changed with no runner in the request.
-        pidash_services::domain::issue_assignment::clear_dedicated_runner(
-            orm,
-            pk,
-            "pod changed",
-            Some(user_id),
-        )
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    }
-    // The representation renders from the saved row (hook outputs
-    // included), as it rendered from the post-legs row before. The
-    // dedicated apply stamped pod + runner, so re-read the row the
-    // way Django serializes the post-apply in-memory instance.
-    let row = if validated.contains_key("assigned_runner_id") {
-        match fetch_put_issue(&pool, &slug, &project_id, &pk).await? {
-            Some(fresh) => fresh,
-            None => IssueSaveRow::from(&outcome.issue),
-        }
-    } else {
-        IssueSaveRow::from(&outcome.issue)
+        app_wire::issue_change_full(&wire_body, &tz)
     };
-    let initial = data.value.as_object();
-    let body = render_put_body(
-        &pool,
-        &row,
-        &tenant.timezone,
+    let options = UpdateOptions::new(ActivityMode::Suppressed)
+        .with_policy(Policy::WEB)
+        .with_context(Context::missing_project())
+        .with_pod_once(false)
+        .with_dispatch_immediately(true);
+    let updated = issue_update::apply(&deps, grant, change, options)
+        .await
+        .map_err(web_surface::render_error)?;
+    let initial = body.value.as_object();
+    let rendered = app_render::put_response(
+        deps.pool(),
+        &updated.after,
+        &tz,
         initial.and_then(|object| object.get("assignee_ids")),
         initial.and_then(|object| object.get("label_ids")),
     )
-    .await?;
-    Ok(json_response(body))
+    .await
+    .map_err(web_surface::render_error)?;
+    Ok(json_response(rendered))
 }
 
 /// `DELETE .../issues/<pk>/` (`base.py:722-755`): ADMIN/creator gate, the
@@ -4803,14 +4169,50 @@ async fn epic_exists(
 /// Python's `"type" in request.data` (`epics.py:188`): key for dicts
 /// (uploads merged, like DRF), element for lists, substring for strings,
 /// false for null; scalars raise → the generic 500.
-fn epic_type_member(data: &RequestData) -> Result<bool, Denial> {
-    match &data.value {
-        Value::Object(_) => Ok(data.contains("type")),
+fn epic_type_member(body: &Body) -> Result<bool, Denial> {
+    match &body.value {
+        Value::Object(_) => Ok(body_contains(body, "type")),
         Value::Array(items) => Ok(items.iter().any(|item| item.as_str() == Some("type"))),
         Value::String(text) => Ok(text.contains("type")),
         Value::Null => Ok(false),
         Value::Number(_) | Value::Bool(_) => Err(Denial::ServerError),
     }
+}
+
+/// `key in request.data` over the negotiated body's text + uploads map.
+fn body_contains(body: &Body, key: &str) -> bool {
+    body.value
+        .as_object()
+        .is_some_and(|map| map.contains_key(key))
+        || body.files.contains_key(key)
+}
+
+/// `request.data.get(key) is not None`: uploads count as set.
+fn body_get_is_set(body: &Body, key: &str) -> bool {
+    if body.files.get(key).is_some_and(|files| !files.is_empty()) {
+        return true;
+    }
+    match body.value.as_object().and_then(|map| map.get(key)) {
+        Some(Value::Null) | None => false,
+        Some(_) => true,
+    }
+}
+
+/// `request.data.pop("skip_activity", False)`: JSON pops the value; HTML
+/// (`QueryDict.pop`) returns the value LIST — always truthy when present.
+fn body_pop_skip_activity(body: &mut Body) -> bool {
+    if body.is_html {
+        let present = body_contains(body, "skip_activity");
+        if let Some(map) = body.value.as_object_mut() {
+            map.remove("skip_activity");
+        }
+        return present;
+    }
+    let Some(map) = body.value.as_object_mut() else {
+        return false;
+    };
+    let value = map.remove("skip_activity").unwrap_or(Value::Null);
+    json_is_truthy(&value)
 }
 
 fn type_locked_response() -> Response {
@@ -4902,29 +4304,27 @@ pub async fn epic_retrieve(
 /// `PATCH .../epics/<pk>/` (`epics.py:186-193`): the issues gate, then the
 /// shared patch pipeline in epic mode (locked `type`, epic-scoped
 /// lookup).
+#[allow(clippy::result_large_err)]
 pub async fn epic_partial_update(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<SessionHandle>>,
     req: axum::extract::Request,
-) -> HandlerResult {
+) -> Result<Response, Response> {
     // Non-UUID tails never match Django's `<uuid:pk>` converter: proxy.
     let Ok(pk) = pk_raw.parse::<Uuid>() else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let pool = pool_of(&state)?;
-    let user_id = core_session(extension)?;
-    let tenant = core_gate(
-        &pool,
-        &slug,
-        &project_raw,
-        &user_id,
-        &GATE_PATCH,
-        Some(pk),
-        ProjectCheck::None,
+    update_issue_web(
+        state,
+        slug,
+        project_raw,
+        pk,
+        extension.as_ref().map(|value| &value.0),
+        req,
+        true,
     )
-    .await?;
-    partial_update_inner(state, pool, tenant, user_id, slug, pk, req, true).await
+    .await
 }
 
 /// `DELETE .../epics/<pk>/` (`epics.py:195-202`): the issues gate, the
@@ -5337,7 +4737,11 @@ mod tests {
                  ('{member}', 'Asia/Tokyo', true, false, now() - interval '2 min'), \
                  ('{guest}', 'UTC', true, true, now() - interval '1 min')"
             ),
-            format!("INSERT INTO workspaces (id, slug) VALUES ('{ws}', 'acme')"),
+            format!(
+                "INSERT INTO workspaces (id, slug, created_at, updated_at, name, owner_id, \
+                 timezone, background_color) VALUES \
+                 ('{ws}', 'acme', now(), now(), 'Acme', '{admin}', 'UTC', '#000000')"
+            ),
             format!(
                 "INSERT INTO workspace_members (id, workspace_id, member_id, role, is_active) VALUES \
                  (gen_random_uuid(), '{ws}', '{admin}', 20, true), \
@@ -5698,10 +5102,12 @@ mod tests {
                     .expect("patch")
                     .is_none()
             );
-            assert!(fetch_put_issue(&pool, "acme", &project, &hidden)
-                .await
-                .expect("put")
-                .is_none());
+            assert!(
+                fetch_scoped_issue(&pool, "acme", &project, &hidden, IssueScope::IssueObjects)
+                    .await
+                    .expect("put")
+                    .is_none()
+            );
         }
         assert!(
             fetch_annotated_issue(&pool, "acme", &project, &archived, &member, false)
@@ -5717,7 +5123,7 @@ mod tests {
             .await
             .expect("destroy")
             .is_none());
-        let put = fetch_put_issue(&pool, "acme", &project, &open)
+        let put = fetch_scoped_issue(&pool, "acme", &project, &open, IssueScope::IssueObjects)
             .await
             .expect("put")
             .expect("row");
@@ -5811,7 +5217,7 @@ mod tests {
         assert!(fetch_is_epic(&pool, Some(epic_type)).await.expect("epic"));
 
         // PUT m2m: through rows unfiltered (duplicates kept), `-created_at`.
-        let (put_assignees, put_labels) = fetch_put_m2m(&pool, &open).await.expect("m2m");
+        let (put_assignees, put_labels) = app_render::put_m2m(&pool, open).await.expect("m2m");
         assert_eq!(put_assignees, vec![guest, guest, member, admin]);
         assert_eq!(put_labels, vec![label_b, label_a, label_a]);
 
@@ -5991,7 +5397,11 @@ mod tests {
                  ('{ws_admin_non_member}', 'UTC', true, false, now()), \
                  ('{outsider}', 'UTC', true, false, now())"
             ),
-            format!("INSERT INTO workspaces (id, slug) VALUES ('{ws}', 'acme')"),
+            format!(
+                "INSERT INTO workspaces (id, slug, created_at, updated_at, name, owner_id, \
+                 timezone, background_color) VALUES \
+                 ('{ws}', 'acme', now(), now(), 'Acme', '{admin}', 'UTC', '#000000')"
+            ),
             format!(
                 "INSERT INTO workspace_members (id, workspace_id, member_id, role, is_active) VALUES \
                  (gen_random_uuid(), '{ws}', '{admin}', 20, true), \
@@ -6002,9 +5412,23 @@ mod tests {
             ),
             format!(
                 "INSERT INTO projects (id, workspace_id, identifier, default_assignee_id, \
-                 guest_view_all_features, archived_at, deleted_at, created_at) VALUES \
-                 ('{project}', '{ws}', 'IS', NULL, true, NULL, NULL, now()), \
-                 ('{archived_project}', '{ws}', 'ISA', NULL, true, '2026-11-13T18:57:37Z', NULL, now())"
+                 guest_view_all_features, archived_at, deleted_at, created_at, updated_at, \
+                 name, description, network, cycle_view, module_view, issue_views_view, \
+                 page_view, intake_view, archive_in, close_in, logo_props, \
+                 is_time_tracking_enabled, is_issue_type_enabled, timezone, \
+                 members_can_edit_states, repo_url, base_branch, \
+                 agent_default_interval_seconds, agent_default_max_ticks, \
+                 agent_ticking_enabled, is_default, agent_review_default_interval_seconds, \
+                 default_agent_executor, agent_test_default_interval_seconds, \
+                 dedicated_runner_lost_action, default_work_type, settings) VALUES \
+                 ('{project}', '{ws}', 'IS', NULL, true, NULL, NULL, now(), now(), 'Issues', '', 1, \
+                  false, false, false, false, false, 0, 0, '{{}}'::jsonb, false, false, 'UTC', \
+                  true, '', '', 60, 10, false, false, 60, 'claude', 60, 'fail_to_backlog', '', \
+                  '{{}}'::jsonb), \
+                 ('{archived_project}', '{ws}', 'ISA', NULL, true, '2026-11-13T18:57:37Z', NULL, \
+                  now(), now(), 'Archived Issues', '', 1, false, false, false, false, false, 0, 0, \
+                  '{{}}'::jsonb, false, false, 'UTC', true, '', '', 60, 10, false, false, 60, \
+                  'claude', 60, 'fail_to_backlog', '', '{{}}'::jsonb)"
             ),
             format!(
                 "INSERT INTO project_members (id, workspace_id, project_id, member_id, role, \
@@ -6039,7 +5463,9 @@ mod tests {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
 
-        let state_handle = AppState::new("test").with_pools(pidash_db::Pools::primary_only(pool));
+        let state_handle = AppState::new("test")
+            .with_pools(pidash_db::Pools::primary_only(pool.clone()))
+            .with_orm(orm(&pool));
         let session_for = |uid: Uuid| {
             let mut session = crate::middleware::session::RequestSession::empty();
             session.set("_auth_user_id".to_owned(), Value::String(uid.to_string()));
@@ -6052,10 +5478,10 @@ mod tests {
                 .body(axum::body::Body::from("{}"))
                 .expect("request")
         };
-        let response_pair = |res: HandlerResult| async move {
+        let response_pair = |res: Result<Response, Response>| async move {
             let resp = match res {
                 Ok(r) => r,
-                Err(d) => d.into_response(),
+                Err(r) => r,
             };
             let status = resp.status();
             let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 64)

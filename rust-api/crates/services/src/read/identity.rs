@@ -171,6 +171,25 @@ pub async fn fetch_user(pool: &PgPool, user_id: &Uuid) -> Result<Option<UserShap
     Ok(row.filter(|shape| shape.id.is_some()))
 }
 
+/// The session-auth half of the user row: stored timezone and active flag,
+/// read without the profile joins (the web session adapter only needs
+/// these two columns). `None` when the user row does not exist.
+pub async fn fetch_session_user(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Option<(String, bool)>, DbError> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let row: Option<(String, bool)> = users::Entity::find()
+        .select_only()
+        .columns([users::Column::UserTimezone, users::Column::IsActive])
+        .filter(users::Column::Id.eq(user_id))
+        .into_tuple()
+        .one(&db)
+        .await
+        .map_err(|error| DbError::from_orm("fetch-session-user", error))?;
+    Ok(row)
+}
+
 /// SeaORM select for [`is_user_active`]: `SELECT "users"."is_active"
 /// FROM "users" WHERE "users"."id" = $1`.
 fn is_user_active_query(user_id: Uuid) -> sea_orm::Select<users::Entity> {

@@ -148,7 +148,8 @@ pub use comment::{
     WorkspaceLiteView,
 };
 pub use identity::{
-    fetch_asset, fetch_profile, fetch_user, is_user_active, AssetRow, ProfileRow, UserShape,
+    fetch_asset, fetch_profile, fetch_session_user, fetch_user, is_user_active, AssetRow,
+    ProfileRow, UserShape,
 };
 pub use issue::{
     load_issue, load_issue_on, lock_issue_on, IssueAnnotations, IssueRefs, IssueScope, LoadedIssue,

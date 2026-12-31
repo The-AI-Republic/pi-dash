@@ -3099,8 +3099,8 @@
           "handler_ref": "handlers_core::bulk_delete_issues",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5401,
-            5464
+            3962,
+            4025
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3133,8 +3133,8 @@
           "handler_ref": "handlers_core::epic_create",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5628,
-            5650
+            4225,
+            4247
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3167,8 +3167,8 @@
           "handler_ref": "handlers_core::epic_destroy",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5737,
-            5763
+            4332,
+            4358
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3201,8 +3201,8 @@
           "handler_ref": "handlers_core::epic_partial_update",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5710,
-            5733
+            4308,
+            4328
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3235,8 +3235,8 @@
           "handler_ref": "handlers_core::epic_retrieve",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5656,
-            5705
+            4253,
+            4302
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -13565,8 +13565,8 @@
           "handler_ref": "super::handlers_finish::post_finish",
           "handler_file": "crates/api/src/v1_work_items/handlers_finish.rs",
           "handler_line_range": [
-            504,
-            523
+            501,
+            520
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -13633,8 +13633,8 @@
           "handler_ref": "get_issue_tree",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            1390,
-            1415
+            1391,
+            1416
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21421,8 +21421,8 @@
           "handler_ref": "post_issue_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            2114,
-            2128
+            1880,
+            1894
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21437,8 +21437,8 @@
           "handler_ref": "post_issue_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            2114,
-            2128
+            1880,
+            1894
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21453,8 +21453,8 @@
           "handler_ref": "handlers_core::create_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            4556,
-            4575
+            3334,
+            3353
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21489,8 +21489,8 @@
           "handler_ref": "delete_issue_detail",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            2155,
-            2169
+            1921,
+            1935
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21505,8 +21505,8 @@
           "handler_ref": "delete_issue_detail",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            2155,
-            2169
+            1921,
+            1935
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21521,8 +21521,8 @@
           "handler_ref": "handlers_core::destroy_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5185,
-            5207
+            3746,
+            3768
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21559,8 +21559,8 @@
           "handler_ref": "get_by_identifier",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1035,
-            1062
+            1033,
+            1060
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21575,8 +21575,8 @@
           "handler_ref": "get_issue_detail",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1380,
-            1397
+            1378,
+            1395
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21591,8 +21591,8 @@
           "handler_ref": "get_issue_detail",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1380,
-            1397
+            1378,
+            1395
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21607,8 +21607,8 @@
           "handler_ref": "get_by_identifier",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1035,
-            1062
+            1033,
+            1060
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21623,8 +21623,8 @@
           "handler_ref": "handlers_core::retrieve_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5304,
-            5393
+            3865,
+            3954
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21677,8 +21677,8 @@
           "handler_ref": "get_issue_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1225,
-            1235
+            1223,
+            1233
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21693,8 +21693,8 @@
           "handler_ref": "get_issue_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1225,
-            1235
+            1223,
+            1233
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21984,8 +21984,8 @@
           "handler_ref": "patch_issue_detail",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            2132,
-            2151
+            1898,
+            1917
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -22000,8 +22000,8 @@
           "handler_ref": "patch_issue_detail",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            2132,
-            2151
+            1898,
+            1917
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -22016,8 +22016,8 @@
           "handler_ref": "handlers_core::partial_update_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            4758,
-            4781
+            3536,
+            3556
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -22032,8 +22032,8 @@
           "handler_ref": "handlers_core::put_update_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            5005,
-            5178
+            3669,
+            3739
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -24533,8 +24533,8 @@
           "handler_ref": "post_relation",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            936,
-            955
+            937,
+            956
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -24549,8 +24549,8 @@
           "handler_ref": "post_relate",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            1481,
-            1500
+            1482,
+            1501
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -24602,8 +24602,8 @@
           "handler_ref": "get_relation_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            861,
-            875
+            862,
+            876
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -24618,8 +24618,8 @@
           "handler_ref": "get_relation_grouped",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            1338,
-            1352
+            1339,
+            1353
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -24671,8 +24671,8 @@
           "handler_ref": "post_unrelate",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            1503,
-            1522
+            1504,
+            1523
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -26288,8 +26288,8 @@
           "handler_ref": "get_workpad",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            1620,
-            1634
+            1621,
+            1635
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -26323,8 +26323,8 @@
           "handler_ref": "patch_workpad",
           "handler_file": "crates/api/src/v1_work_items/handlers_relations.rs",
           "handler_line_range": [
-            1689,
-            1708
+            1690,
+            1709
           ],
           "contract_suite": "v1_work_items",
           "test_files": []

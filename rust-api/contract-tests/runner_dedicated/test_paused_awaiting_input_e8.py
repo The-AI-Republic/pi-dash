@@ -67,13 +67,20 @@ def test_paused_awaiting_input_does_not_block_assign_clear_or_picker(
     admin_client, world, seeder
 ):
     """Steps 3-4: assign, clear, and assignable_for pass with only a
-    paused_awaiting_input run (Django behavior, PIDASHCONV-1734)."""
+    paused_awaiting_input run (Django behavior, PIDASHCONV-1734). The issue
+    carries its pod first (as a Django-created issue does through the
+    default-pod save), so the DR-06 / DIFF-92 first-pod-assignment rule
+    does not mask the E8 assertions."""
     runner_a = _make_online_runner(seeder, world, f"e8-a-{seeder.tag}")
     runner_b = _make_online_runner(seeder, world, f"e8-b-{seeder.tag}")
     issue_id = world["issue2"]["id"]
+    seeder.db.execute(
+        "UPDATE issues SET assigned_pod_id=%s WHERE id=%s",
+        (world["pod"]["id"], issue_id),
+    )
     _insert_run(seeder, world, issue_id, "paused_awaiting_input")
 
-    # Step 3a: assign
+    # Step 3a: assign the runner (pod member repeats the current pod).
     resp = admin_client.patch(
         _issue_url(world, issue_id),
         json={
@@ -108,6 +115,10 @@ def test_running_run_still_blocks_assign_clear_and_picker(
     runner_a = _make_online_runner(seeder, world, f"e8-c-a-{seeder.tag}")
     runner_b = _make_online_runner(seeder, world, f"e8-c-b-{seeder.tag}")
     issue_id = world["issue2"]["id"]
+    seeder.db.execute(
+        "UPDATE issues SET assigned_pod_id=%s WHERE id=%s",
+        (world["pod"]["id"], issue_id),
+    )
     _insert_run(seeder, world, issue_id, "running")
 
     resp = admin_client.patch(
