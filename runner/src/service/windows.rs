@@ -177,9 +177,13 @@ pub async fn migrate_legacy(
         current: task_exists(TASK_NAME).await,
         legacy: task_exists(LEGACY_TASK_NAME).await,
     };
-    let daemon_up = crate::ipc::probe::status_at(&paths.ipc_socket_path())
-        .await
-        .is_ok();
+    let daemon_up = if presence.legacy {
+        crate::ipc::probe::status_at(&paths.ipc_socket_path())
+            .await
+            .is_ok()
+    } else {
+        false
+    };
     migrate_legacy_with(
         presence,
         daemon_up,

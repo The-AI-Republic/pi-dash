@@ -15,11 +15,19 @@ pub struct Args {}
 
 pub async fn run(_args: Args, paths: &Paths) -> Result<()> {
     let svc = crate::service::detect();
-    // If only a legacy Pi Dash service exists (for example after `pidash update`
-    // without `--restart`), migrate it to the Open Dash service before starting
-    // so `start` never fails with a missing unit or leaves two services behind.
-    if let Err(e) = svc.migrate_legacy(paths, false).await {
-        tracing::warn!("pre-start legacy service migration failed: {e:#}");
+    // If a legacy Pi Dash service exists (for example after `pidash update`
+    // without `--restart` or an interrupted install), migrate it to the Open
+    // Dash service and enable/start it in one step so `start` never drops boot
+    // enablement, fails with a missing unit, or double-starts the new daemon.
+    match svc.migrate_legacy(paths, true).await {
+        Ok(
+            crate::service::ServiceMigration::Migrated { started: true }
+            | crate::service::ServiceMigration::CleanedUpLegacy { started: true },
+        ) => return Ok(()),
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!("pre-start legacy service migration failed: {e:#}");
+        }
     }
     svc.start().await
 }

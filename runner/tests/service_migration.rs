@@ -309,3 +309,30 @@ fn unit_config_dir_resolves_after_3732_folder_move() {
         "expected Open Dash config dir in unit; got:\n{body}"
     );
 }
+
+#[test]
+fn start_migrates_stopped_legacy_unit_and_enables_new_without_double_start() {
+    let h = Harness::new();
+    h.write_legacy_unit("[Unit]\nDescription=Legacy\n");
+
+    let out = h.run_cli(&["start"], None);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    assert!(!h.unit_dir().join("pidash.service").exists());
+    assert!(h.unit_dir().join("opendash.service").exists());
+    assert_eq!(h.active_units(), vec!["opendash.service"]);
+
+    let log = h.log_lines();
+    assert!(
+        log.iter().any(|l| l == "--user enable opendash.service"),
+        "start migrating a stopped legacy unit must enable opendash.service; log={log:?}"
+    );
+    assert!(
+        !log.iter().any(|l| l == "--user start opendash.service"),
+        "start must not issue a redundant start after migrate_legacy already started it; log={log:?}"
+    );
+}

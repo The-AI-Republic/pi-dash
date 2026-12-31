@@ -67,6 +67,20 @@ pub struct LegacyDirMigration {
     pub failed: Vec<String>,
 }
 
+/// True when `config_override` and `data_override` name the platform default
+/// directories (either Open Dash or legacy Pi Dash) rather than an isolated
+/// install (such as a test or desktop-bundled runner).
+pub fn is_standard_install(config_override: Option<&Path>, data_override: Option<&Path>) -> bool {
+    let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) else {
+        return false;
+    };
+    let names_a_default = |dir: Option<&Path>, new: &Path, legacy: &Path| {
+        dir.is_none_or(|dir| same_path(dir, new) || same_path(dir, legacy))
+    };
+    names_a_default(config_override, new.config_dir(), legacy.config_dir())
+        && names_a_default(data_override, new.data_dir(), legacy.data_dir())
+}
+
 /// Move the legacy default config and data folders to their Open Dash
 /// names, leaving a link at each old path.
 ///
@@ -83,20 +97,6 @@ pub struct LegacyDirMigration {
 /// stays the one in use ([`prefer_existing`]).
 ///
 /// Unix only. On Windows existing installs stay in the legacy folders.
-/// True when `config_override` and `data_override` name the platform default
-/// directories (either Open Dash or legacy Pi Dash) rather than an isolated
-/// install (such as a test or desktop-bundled runner).
-pub fn is_standard_install(config_override: Option<&Path>, data_override: Option<&Path>) -> bool {
-    let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) else {
-        return false;
-    };
-    let names_a_default = |dir: Option<&Path>, new: &Path, legacy: &Path| {
-        dir.is_none_or(|dir| same_path(dir, new) || same_path(dir, legacy))
-    };
-    names_a_default(config_override, new.config_dir(), legacy.config_dir())
-        && names_a_default(data_override, new.data_dir(), legacy.data_dir())
-}
-
 pub fn migrate_legacy_default_dirs(
     config_override: Option<&Path>,
     data_override: Option<&Path>,

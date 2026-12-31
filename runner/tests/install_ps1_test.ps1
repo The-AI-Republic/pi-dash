@@ -1,4 +1,4 @@
-﻿# Regression tests for runner/install.ps1.
+# Regression tests for runner/install.ps1.
 #
 # The installer is documented as `irm .../install.ps1 | iex`, which runs it
 # inside the user's own PowerShell session. It must never end that session

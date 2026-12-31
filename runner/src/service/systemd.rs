@@ -241,6 +241,11 @@ pub async fn migrate_legacy(
     let current_exists = path_present(&current_path);
     let legacy_exists = path_present(&legacy_path);
     let legacy_active = is_unit_active(LEGACY_UNIT_NAME).await;
+    let legacy_enabled = if legacy_exists || legacy_active {
+        is_unit_enabled(LEGACY_UNIT_NAME).await
+    } else {
+        false
+    };
     let current_active = if current_exists {
         is_unit_active(UNIT_NAME).await
     } else {
@@ -253,24 +258,29 @@ pub async fn migrate_legacy(
         },
         current_active,
         legacy_active,
+        legacy_enabled,
         should_start_if_stopped,
         || write_unit_file(paths),
         || async {
             remove_legacy().await?;
             Ok(())
         },
+        || async { run_systemctl(&["enable", UNIT_NAME]).await },
         enable_and_start,
     )
     .await
 }
 
-async fn migrate_legacy_with<FW, FutW, FR, FutR, FS, FutS>(
+#[allow(clippy::too_many_arguments)]
+async fn migrate_legacy_with<FW, FutW, FR, FutR, FE, FutE, FS, FutS>(
     presence: ServicePresence,
     current_active: bool,
     legacy_active: bool,
+    legacy_enabled: bool,
     should_start_if_stopped: bool,
     write_new: FW,
     remove_old: FR,
+    enable_new: FE,
     start_new: FS,
 ) -> Result<ServiceMigration>
 where
@@ -278,6 +288,8 @@ where
     FutW: Future<Output = Result<()>>,
     FR: FnOnce() -> FutR,
     FutR: Future<Output = Result<()>>,
+    FE: FnOnce() -> FutE,
+    FutE: Future<Output = Result<()>>,
     FS: FnOnce() -> FutS,
     FutS: Future<Output = Result<()>>,
 {
@@ -292,6 +304,8 @@ where
             let should_start = legacy_active || should_start_if_stopped;
             if should_start {
                 start_new().await?;
+            } else if legacy_enabled {
+                enable_new().await?;
             }
             Ok(ServiceMigration::Migrated {
                 started: should_start,
@@ -304,6 +318,8 @@ where
             let should_start = !current_active && (legacy_active || should_start_if_stopped);
             if should_start {
                 start_new().await?;
+            } else if legacy_enabled {
+                enable_new().await?;
             }
             Ok(ServiceMigration::CleanedUpLegacy {
                 started: should_start,
@@ -360,6 +376,15 @@ pub async fn handoff_if_launched_under_legacy(paths: &Paths) -> HandoffOutcome {
                 );
                 return HandoffOutcome::ContinueRunning;
             }
+            // Enable the new unit before touching the legacy one so an enable
+            // failure leaves the legacy service intact.
+            if let Err(e) = run_systemctl(&["enable", UNIT_NAME]).await {
+                tracing::warn!(
+                    error = %e,
+                    "failed to enable {UNIT_NAME} during legacy handoff; continuing"
+                );
+                return HandoffOutcome::ContinueRunning;
+            }
             // Disable and delete the legacy unit file (does NOT kill this
             // process; `Restart=on-failure` ensures exit 0 does not respawn).
             run_systemctl(&["disable", LEGACY_UNIT_NAME]).await.ok();
@@ -369,13 +394,6 @@ pub async fn handoff_if_launched_under_legacy(paths: &Paths) -> HandoffOutcome {
                 let _ = tokio::fs::remove_file(&legacy_path).await;
             }
             run_systemctl(&["daemon-reload"]).await.ok();
-            if let Err(e) = run_systemctl(&["enable", UNIT_NAME]).await {
-                tracing::warn!(
-                    error = %e,
-                    "failed to enable {UNIT_NAME} during legacy handoff; continuing"
-                );
-                return HandoffOutcome::ContinueRunning;
-            }
             if let Err(e) = run_systemctl(&["start", "--no-block", UNIT_NAME]).await {
                 tracing::warn!(
                     error = %e,
@@ -458,6 +476,14 @@ async fn is_unit_active(name: &str) -> bool {
         unit_is_active_output(name).await.as_deref(),
         Ok("active" | "activating" | "reloading")
     )
+}
+
+async fn is_unit_enabled(name: &str) -> bool {
+    Command::new("systemctl")
+        .args(["--user", "is-enabled", name])
+        .output()
+        .await
+        .is_ok_and(|out| out.status.success())
 }
 
 pub async fn status() -> Result<String> {
@@ -792,6 +818,7 @@ mod tests {
             },
             false,
             true,
+            true,
             false,
             move || async move {
                 l1.lock().unwrap().push("write_new");
@@ -801,6 +828,7 @@ mod tests {
                 l2.lock().unwrap().push("remove_old");
                 Ok(())
             },
+            || async { panic!("start_new already enables the unit") },
             move || async move {
                 l3.lock().unwrap().push("start_new");
                 Ok(())
@@ -816,6 +844,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn migrate_legacy_preserves_boot_enablement_when_stopped() {
+        use std::sync::{Arc, Mutex};
+        let log = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let (l1, l2, l3) = (log.clone(), log.clone(), log.clone());
+        let outcome = migrate_legacy_with(
+            ServicePresence {
+                current: false,
+                legacy: true,
+            },
+            false,
+            false,
+            true,
+            false,
+            move || async move {
+                l1.lock().unwrap().push("write_new");
+                Ok(())
+            },
+            move || async move {
+                l2.lock().unwrap().push("remove_old");
+                Ok(())
+            },
+            move || async move {
+                l3.lock().unwrap().push("enable_new");
+                Ok(())
+            },
+            || async { panic!("stopped unit with should_start_if_stopped=false must not start") },
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, ServiceMigration::Migrated { started: false });
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["write_new", "remove_old", "enable_new"]
+        );
+    }
+
+    #[tokio::test]
     async fn migrate_legacy_is_noop_when_only_new_exists() {
         let outcome = migrate_legacy_with(
             ServicePresence {
@@ -824,9 +889,11 @@ mod tests {
             },
             true,
             false,
+            false,
             true,
             || async { panic!("must not rewrite existing new unit") },
             || async { panic!("must not touch legacy when absent") },
+            || async { panic!("must not enable when already migrated") },
             || async { panic!("must not restart when already migrated") },
         )
         .await
@@ -847,12 +914,14 @@ mod tests {
             },
             false,
             true,
+            true,
             false,
             || async { panic!("must keep existing new unit on interrupted install") },
             move || async move {
                 l2.lock().unwrap().push("remove_old");
                 Ok(())
             },
+            || async { panic!("start_new already enables the unit") },
             move || async move {
                 l3.lock().unwrap().push("start_new");
                 Ok(())
@@ -876,12 +945,14 @@ mod tests {
             },
             true,
             false,
+            false,
             true,
             || async { panic!("must keep existing new unit") },
             move || async move {
                 l2.lock().unwrap().push("remove_old");
                 Ok(())
             },
+            || async { panic!("legacy was not enabled") },
             || async { panic!("new unit is already active") },
         )
         .await

@@ -1,4 +1,4 @@
-﻿# Open Dash runner installer (Windows / PowerShell).
+# Open Dash runner installer (Windows / PowerShell).
 #
 # PowerShell mirror of install.sh. Installs this release's pidash, verified,
 # then launches `pidash auth login` so the user lands in the device-code

@@ -819,11 +819,6 @@ pub async fn handoff_if_launched_under_legacy(paths: &Paths) -> HandoffOutcome {
                 );
                 return HandoffOutcome::ContinueRunning;
             }
-            if let Ok(legacy_plist) = legacy_plist_path()
-                && path_present(&legacy_plist)
-            {
-                let _ = tokio::fs::remove_file(&legacy_plist).await;
-            }
             let uid = get_uid();
             let domain = format!("gui/{uid}");
             let target = format!("{domain}/{LABEL}");
@@ -864,6 +859,14 @@ pub async fn handoff_if_launched_under_legacy(paths: &Paths) -> HandoffOutcome {
             };
             if !started {
                 return HandoffOutcome::ContinueRunning;
+            }
+            // Only remove the legacy plist after the Open Dash agent has been
+            // accepted by launchd so a bootstrap failure leaves the legacy
+            // LaunchAgent intact.
+            if let Ok(legacy_plist) = legacy_plist_path()
+                && path_present(&legacy_plist)
+            {
+                let _ = tokio::fs::remove_file(&legacy_plist).await;
             }
             // Wait for `so.opendash.daemon` to boot us out (SIGTERM). Do NOT
             // enter `daemon::run()` while `so.opendash.daemon` is coming up.
