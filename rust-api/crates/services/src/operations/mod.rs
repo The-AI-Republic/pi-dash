@@ -5,12 +5,12 @@
 //! existing `operations::*` paths and every SDK path unchanged.
 
 pub mod actor;
+pub mod error;
 pub mod legacy;
 
 pub use legacy::comments;
 pub use legacy::deps;
 pub use legacy::deps::Deps;
-pub use legacy::error;
 pub use legacy::error::{Error, Outcome};
 pub use legacy::issues;
 pub use legacy::pull_requests;
