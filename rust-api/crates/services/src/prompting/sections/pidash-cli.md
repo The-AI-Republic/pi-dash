@@ -30,8 +30,8 @@ The issue, its comments, the available states and the workpad shown in this prom
 ### Core commands
 
 {% if run.kind != "scheduler" and run.kind != "chat" %}
-- `{{ cli }} comment add --body-file .pidash/<name>.md [--fold]` — post a comment during the run, as this agent run. Your closing comment goes through `{{ cli }} run finish`, not this. Use `--fold` only for low-value status notes.
-- `{{ cli }} workpad update` / `{{ cli }} workpad get --to-file` — write and re-read `.pidash/workpad.md`. See "{% if run.kind == "coding-task" %}Step 1 — {% endif %}Workpad". (If the workpad file is missing, run `{{ cli }} workpad get --to-file` first; if that flag is unknown, `{{ cli }} workpad get | jq -r .body > .pidash/workpad.md`.)
+- `{{ cli }} comment add --body-file {{ work_dir }}/<name>.md [--fold]` — post a comment during the run, as this agent run. Your closing comment goes through `{{ cli }} run finish`, not this. Use `--fold` only for low-value status notes.
+- `{{ cli }} workpad update` / `{{ cli }} workpad get --to-file` — write and re-read `{{ work_dir }}/workpad.md`. See "{% if run.kind == "coding-task" %}Step 1 — {% endif %}Workpad". (If the workpad file is missing, run `{{ cli }} workpad get --to-file` first; if that flag is unknown, `{{ cli }} workpad get | jq -r .body > {{ work_dir }}/workpad.md`.)
 - `{{ cli }} issue get` / `{{ cli }} comment list [--since <time>]` — refresh only (see above).
 - `{{ cli }} run finish` — ends the run; your **last** `{{ cli }}` call. The syntax, the results and the state to pass are in "Lifecycle".
 {% elif run.kind == "chat" %}
@@ -41,12 +41,12 @@ The issue, its comments, the available states and the workpad shown in this prom
 - `{{ cli }} comment list <issue>` / `{{ cli }} comment add <issue> --body-file <path>` — read and post comments on an issue.
 - `{{ cli }} state list [--project <PROJ>]` — workflow states for moving an issue.
 {% else %}
-- `{{ cli }} issue create --project {{ project.identifier }} --title "<summary>" --description-file .pidash/finding.md` — file a finding.
-- `{{ cli }} comment add <issue> --body-file .pidash/<name>.md [--fold]` — post a comment as this agent run.
+- `{{ cli }} issue create --project {{ project.identifier }} --title "<summary>" --description-file {{ work_dir }}/finding.md` — file a finding.
+- `{{ cli }} comment add <issue> --body-file {{ work_dir }}/<name>.md [--fold]` — post a comment as this agent run.
 - `{{ cli }} run yield --outcome <progressed|waiting_on_human|waiting_on_external|done|blocked>` — optional; if sent, your last `{{ cli }}` call. It prints `{"ok": true, "run_kind": "scheduler", …}` and exits `0`; nothing it reports disables the schedule. See "Ending the scheduled run".
 {% endif %}
 
-Keep every scratch file under `.pidash/`; that directory stays out of version control.
+Keep every scratch file under `{{ work_dir }}/`; that directory stays out of version control.
 
 ### Other commands
 

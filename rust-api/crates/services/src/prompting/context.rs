@@ -1424,15 +1424,17 @@ impl PromptManifest {
 
 /// Rendered turn text plus the manifest stamp for the run.
 ///
-/// `text` names the CLI `pidash` (the default every runner can execute);
-/// `opendash_text` is the same prompt naming it `opendash`, for runners
-/// that have it ([`cli`]), or `None` when both renders are equal or the
-/// `opendash` render failed.
+/// `text` names the CLI `pidash` and work folder `.pidash` (the default every
+/// runner can execute); `opendash_text` names the CLI `opendash` with
+/// `.pidash` (runners `0.1.38..0.1.44`); `opendash_work_dir_text` names both
+/// `opendash` and `.opendash` (runners `>= 0.1.44`, see [`cli`]). Either
+/// variant is `None` when equal to `text` or when rendering failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnOutput {
     pub text: String,
     pub manifest: Option<PromptManifest>,
     pub opendash_text: Option<String>,
+    pub opendash_work_dir_text: Option<String>,
 }
 
 /// The `opendash` render of a prompt whose `pidash` render is `legacy`:
@@ -1459,8 +1461,8 @@ pub fn outcome_directive_for_cli(directive: &str, cli_name: &str) -> String {
 /// template variable cannot reach it) renamed too. Only the exact
 /// directive constants are rewritten; the operator's own prompt text is
 /// left as written.
-fn scheduler_context_for_cli(context: &Value, cli_name: &str) -> Value {
-    let mut out = cli::with_cli(context, cli_name);
+fn scheduler_context_for_runner(context: &Value, cli_name: &str, work_dir: &str) -> Value {
+    let mut out = cli::with_runner_vars(context, cli_name, work_dir);
     if let Some(body) = out.get("scheduler_task_body").and_then(Value::as_str) {
         let mut body = body.to_owned();
         for directive in [
@@ -1498,25 +1500,31 @@ pub fn build_first_turn(
     _tool_catalog_version: i64,
     work_type: Option<&str>,
 ) -> Result<TurnOutput, composer::PromptComposeError> {
-    let compose_with = |cli_name: &str| {
+    let compose_with = |cli_name: &str, work_dir: &str| {
         composer::compose(
             kind,
             workspace_id,
             user_id,
             index,
-            &cli::with_cli(context, cli_name),
+            &cli::with_runner_vars(context, cli_name, work_dir),
             None,
             executor_kind,
             work_type,
         )
     };
-    let composed = compose_with(cli::LEGACY_CLI)?;
-    let opendash_text = opendash_render(&composed.text, || compose_with(cli::OPENDASH_CLI));
+    let composed = compose_with(cli::LEGACY_CLI, cli::LEGACY_WORK_DIR)?;
+    let opendash_text = opendash_render(&composed.text, || {
+        compose_with(cli::OPENDASH_CLI, cli::LEGACY_WORK_DIR)
+    });
+    let opendash_work_dir_text = opendash_render(&composed.text, || {
+        compose_with(cli::OPENDASH_CLI, cli::OPENDASH_WORK_DIR)
+    });
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
         opendash_text,
+        opendash_work_dir_text,
     })
 }
 
@@ -1550,15 +1558,31 @@ pub fn build_scheduler_turn(
             None,
         )
     };
-    let composed = compose_with(&scheduler_context_for_cli(context, cli::LEGACY_CLI))?;
+    let composed = compose_with(&scheduler_context_for_runner(
+        context,
+        cli::LEGACY_CLI,
+        cli::LEGACY_WORK_DIR,
+    ))?;
     let opendash_text = opendash_render(&composed.text, || {
-        compose_with(&scheduler_context_for_cli(context, cli::OPENDASH_CLI))
+        compose_with(&scheduler_context_for_runner(
+            context,
+            cli::OPENDASH_CLI,
+            cli::LEGACY_WORK_DIR,
+        ))
+    });
+    let opendash_work_dir_text = opendash_render(&composed.text, || {
+        compose_with(&scheduler_context_for_runner(
+            context,
+            cli::OPENDASH_CLI,
+            cli::OPENDASH_WORK_DIR,
+        ))
     });
     let sections = composed.manifest_dicts();
     Ok(TurnOutput {
         text: composed.text,
         manifest: Some(PromptManifest::BareList(sections)),
         opendash_text,
+        opendash_work_dir_text,
     })
 }
 
