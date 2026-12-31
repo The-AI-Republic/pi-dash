@@ -91,7 +91,8 @@ test(
       expect(installed).toBeDefined();
       expect(installed?.rrule).toBe("FREQ=DAILY");
       expect(installed?.enabled).toBe(true);
-      expect(installed?.outcome_mode).toBe("create_issue");
+      expect(installed).toBeDefined();
+      expect(installed && "outcome_mode" in installed).toBe(false);
       await expect
         .poll(async () => (await driver.schedulerProjectRows()).map((row) => row.handle), { timeout: 30_000 })
         .toContain(createdHandle);

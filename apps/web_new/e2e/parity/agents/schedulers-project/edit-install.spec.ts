@@ -111,7 +111,6 @@ test(
       expect(values.rrule).toBe("FREQ=WEEKLY;BYDAY=MO,WE");
       expect(values.extraContext).toBe("AGT10 original framing.");
       expect(values.enabled).toBe(true);
-      expect(values.outcomeLabel).toBe("Create issues");
       expect(values.pod).toBe("");
       expect(await driver.schedulerProjectEditHumanizer()).toContain("Monday");
     });
@@ -139,7 +138,6 @@ test(
         tzid: "Asia/Tokyo",
         extraContext: "AGT10 edited framing.",
       });
-      await driver.schedulerOutcomeSelect("Apply fix");
       await driver.schedulerPodSelect(pod.id);
       await driver.schedulerProjectEditSetEnabled(false);
       await driver.schedulerProjectEditSubmit();
@@ -151,7 +149,7 @@ test(
       expect(server.rrule).toBe("FREQ=MONTHLY;BYMONTHDAY=15");
       expect(server.extra_context).toBe("AGT10 edited framing.");
       expect(server.enabled).toBe(false);
-      expect(server.outcome_mode).toBe("apply_fix");
+      expect("outcome_mode" in server).toBe(false);
       expect(server.pod).toBe(pod.id);
       await expect
         .poll(async () => (await driver.schedulerProjectRows()).find((candidate) => candidate.handle === handle), {

@@ -372,11 +372,7 @@ describe("install dialog", () => {
     expect(raw.fill).toHaveBeenCalledWith("FREQ=DAILY", { timeout: 30_000 });
   });
 
-  it("reads edit values from the findings group, not the recurrence Ends radios", async () => {
-    const checked = fake({
-      items: [fake({ text: "Create issues" })],
-    });
-    const group = fake({ role: (role: string) => (role === "radio" ? checked : absent()) });
+  it("reads edit values from the shared schedule fields and pod", async () => {
     const fields: Record<string, FakeLocator> = {
       "Starts at": fake({ input: "2026-01-02T09:30" }),
       "Time zone": fake({ input: "Europe/Paris" }),
@@ -386,9 +382,8 @@ describe("install dialog", () => {
     };
     const dialog = fake({
       byLabel: (label) => fields[label] ?? absent(),
-      role: (role, options) => {
+      role: (role) => {
         if (role === "switch") return fake({ attribute: "true" });
-        if (role === "radiogroup" && options?.name === "What to do with findings") return group;
         return absent();
       },
     });
@@ -399,7 +394,6 @@ describe("install dialog", () => {
       rrule: "FREQ=DAILY",
       extraContext: "ctx",
       enabled: true,
-      outcomeLabel: "Create issues",
       pod: "p1",
     });
   });
@@ -428,76 +422,6 @@ describe("install dialog", () => {
     const values = await new WebNewDriver(page).schedulerProjectEditValues();
     expect(toggle.click).toHaveBeenCalledTimes(1);
     expect(values.rrule).toBe("FREQ=WEEKLY;BYDAY=MO");
-  });
-
-  it("leaves the edit outcome label blank when the checked radio cannot be read", async () => {
-    const checked = fake({
-      innerText: async () => Promise.reject(new Error("detached")),
-      locate: () => absent(),
-    });
-    const group = fake({ role: (role: string) => (role === "radio" ? checked : absent()) });
-    const fields: Record<string, FakeLocator> = {
-      "Starts at": fake({ input: "" }),
-      "Time zone": fake({ input: "UTC" }),
-      "Recurrence (RRULE)": fake({ input: "" }),
-      "Project context (optional)": fake({ input: "" }),
-      Pod: fake({ input: "" }),
-    };
-    const dialog = fake({
-      byLabel: (label) => fields[label] ?? absent(),
-      role: (role, options) => {
-        if (role === "switch") return fake({ attribute: "false" });
-        if (role === "radiogroup" && options?.name === "What to do with findings") return group;
-        return absent();
-      },
-    });
-    const page = pageOf({ getByRole: () => fake({ last: () => dialog }) });
-    await expect(new WebNewDriver(page).schedulerProjectEditValues()).resolves.toMatchObject({ outcomeLabel: "" });
-  });
-
-  it("reads the outcome modes and the current help line", async () => {
-    const group = fake({
-      role: (role) =>
-        role === "radio"
-          ? fake({
-              items: [fake({ checked: true, attribute: "Create issues" }), fake({ checked: false, text: "Apply fix" })],
-            })
-          : absent(),
-      locate: () => fake({ text: "Files an issue." }),
-    });
-    const dialog = fake({ role: (role) => (role === "radiogroup" ? group : absent()) });
-    const page = pageOf({ getByRole: () => fake({ last: () => dialog }) });
-    await expect(new WebNewDriver(page).schedulerOutcomeState()).resolves.toEqual({
-      options: [
-        { label: "Create issues", checked: true },
-        { label: "Apply fix", checked: false },
-      ],
-      help: "Files an issue.",
-    });
-  });
-
-  it("falls back to the accessible name for an outcome radio with no text", async () => {
-    const group = fake({
-      role: (role) =>
-        role === "radio"
-          ? fake({
-              items: [
-                fake({
-                  checked: true,
-                  innerText: async () => "",
-                  getAttribute: async (name: string) => (name === "aria-label" ? "Apply fix" : null),
-                }),
-              ],
-            })
-          : absent(),
-      locate: () => fake({ text: "Files an issue." }),
-    });
-    const dialog = fake({ role: (role) => (role === "radiogroup" ? group : absent()) });
-    const page = pageOf({ getByRole: () => fake({ last: () => dialog }) });
-    await expect(new WebNewDriver(page).schedulerOutcomeState()).resolves.toEqual({
-      options: [{ label: "Apply fix", checked: true }],
-      help: "Files an issue.",
-    });
   });
 
   it("reads pod options and reports the disabled picker", async () => {

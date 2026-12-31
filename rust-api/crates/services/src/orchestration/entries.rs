@@ -68,8 +68,6 @@
 //!    enter/move reconcile path sets a reason (all five
 //!    `on_enter_or_move` branches do). The `or "no-dispatch"` expression
 //!    is kept verbatim.
-//! 4. The scheduler outcome-mode refusal compares the *execution's*
-//!    executor kind (post-`execution_fields`), not the project default.
 //! 5. Admission/render failures return the FAILED run with a `None` error
 //!    (`(run, None)`), so the Beat loop records `last_run` and skips
 //!    `last_error`; only the short-circuits return `(None, reason)`.
@@ -154,11 +152,6 @@ pub const REASON_PRIOR_RUN_ACTIVE: &str = "prior-run-active";
 
 /// Cloud scheduler with no usable human principal (`service.py:924`).
 pub const SCHEDULER_NO_CREATOR: &str = "no current human execution principal";
-/// Cloud scheduler refusing a non-`create_issue` binding (`:942`).
-pub const SCHEDULER_OUTCOME_MODE_REFUSAL: &str =
-    "Cloud Agent scheduler runs support only the create_issue outcome mode";
-/// The only outcome mode a Cloud Agent scheduler run supports (`:938`).
-pub const OUTCOME_MODE_CREATE_ISSUE: &str = "create_issue";
 
 /// `f"no default pod for project {binding.project_id}"` (`service.py:889`).
 /// A `None` project renders `None`, as Python's `str()` does.
@@ -243,7 +236,7 @@ pub const SCHEDULER_POD_OVERRIDE_SQL: &str = "SELECT id, project_id FROM pod \
 /// deleted guard): the Beat loop passes the live binding object, and the
 /// read must return that same row. `$1` is the binding id.
 pub const BINDING_SELECT_SQL: &str = "SELECT id, workspace_id, project_id, scheduler_id, \
-    outcome_mode, extra_context, actor_id, pod_id FROM scheduler_bindings WHERE id = $1";
+    extra_context, actor_id, pod_id FROM scheduler_bindings WHERE id = $1";
 
 /// The consumed `schedulers` projection for the `binding.scheduler` FK
 /// follow (`context.py:675`): the default manager scope applies, so a
@@ -340,7 +333,6 @@ pub struct BindingView {
     /// model allows it; the dispatcher answers the no-pod error then).
     pub project_id: Option<Uuid>,
     pub scheduler_id: Uuid,
-    pub outcome_mode: String,
     pub extra_context: String,
     pub actor_id: Option<Uuid>,
     pub pod_id: Option<Uuid>,
@@ -1439,7 +1431,6 @@ async fn render_scheduler_turn<S: EntriesSeam>(
         limits: tool_plan.get("limits").cloned().unwrap_or(Value::Null),
         scheduler_prompt: scheduler.prompt.clone(),
         binding_extra_context: binding.extra_context.clone(),
-        outcome_directive: context::outcome_mode_directive(&binding.outcome_mode).to_owned(),
     };
     let context_value = context::build_scheduler_context(&input);
     let workspace_id = binding.workspace_id.to_string();
@@ -3564,7 +3555,6 @@ mod tests {
             workspace_id: uid(0x10),
             project_id: Some(uid(0x20)),
             scheduler_id: uid(0x81),
-            outcome_mode: OUTCOME_MODE_CREATE_ISSUE.to_owned(),
             extra_context: String::new(),
             actor_id: Some(uid(0x40)),
             pod_id: None,
@@ -4366,17 +4356,10 @@ mod tests {
 
     #[test]
     fn scheduler_consts_match_fixture() {
-        assert_eq!(OUTCOME_MODE_CREATE_ISSUE, "create_issue");
         assert_eq!(SCHEDULER_ALLOWED_ROLES, &[20, 15, 5]);
         assert_eq!(
             SCHEDULER_NO_CREATOR,
             scheduler_case("S5_cloud_no_creator")["returned"]["error"]
-                .as_str()
-                .unwrap()
-        );
-        assert_eq!(
-            SCHEDULER_OUTCOME_MODE_REFUSAL,
-            scheduler_case("S6_outcome_mode_refusal")["returned"]["error"]
                 .as_str()
                 .unwrap()
         );
@@ -4402,7 +4385,7 @@ mod tests {
         );
         assert_eq!(
             BINDING_SELECT_SQL,
-            "SELECT id, workspace_id, project_id, scheduler_id, outcome_mode, extra_context, actor_id, pod_id FROM scheduler_bindings WHERE id = $1"
+            "SELECT id, workspace_id, project_id, scheduler_id, extra_context, actor_id, pod_id FROM scheduler_bindings WHERE id = $1"
         );
         assert_eq!(
             SCHEDULER_SELECT_SQL,

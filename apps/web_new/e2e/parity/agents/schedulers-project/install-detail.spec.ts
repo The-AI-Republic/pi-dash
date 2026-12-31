@@ -64,7 +64,6 @@ test(
         rdates: [new Date(now + 3 * 24 * 3600_000).toISOString()],
         exdates: [new Date(now + 10 * 24 * 3600_000).toISOString()],
         extra_context: "AGT13 project framing.",
-        outcome_mode: "apply_fix",
       }).catch(() => undefined);
       if (extra === undefined) {
         const rows = await serverBindings(workspaceSlug, created.id, ownerSession);
@@ -110,7 +109,7 @@ test(
       expect(
         Math.abs(new Date(valueOf("Next run") ?? 0).getTime() - new Date(server.next_run_at ?? 0).getTime())
       ).toBeLessThan(60_000);
-      expect(valueOf("Outcome mode")).toBe("apply_fix");
+      expect(valueOf("Outcome mode")).toBeUndefined();
       expect(valueOf("Pod")).toBe("(default pod)");
       expect(valueOf("Extra dates")?.length).toBeGreaterThan(0);
       expect(valueOf("Skipped dates")?.length).toBeGreaterThan(0);

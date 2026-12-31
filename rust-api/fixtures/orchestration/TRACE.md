@@ -93,9 +93,9 @@ post_save transition handler takes the no-dispatch path.
 - `fx02_reads/active_run.sql` —
   `orchestration/service.py:84-103` (`_active_run_for`): executed
   `SELECT` via `CaptureQueriesContext` — `work_item_id = … AND
-  status IN (queued, assigned, waiting_for_worktree, running,
-  cancel_requested, awaiting_approval, awaiting_reauth) ORDER BY
-  created_at DESC LIMIT 1`.
+status IN (queued, assigned, waiting_for_worktree, running,
+cancel_requested, awaiting_approval, awaiting_reauth) ORDER BY
+created_at DESC LIMIT 1`.
 - `fx02_reads/latest_prior_run.sql` —
   `orchestration/service.py:106-107` (`_latest_prior_run`): executed
   `SELECT` — `work_item_id = … ORDER BY created_at DESC LIMIT 1`.
@@ -438,12 +438,12 @@ Regeneration is byte-identical (verified).
   queues through the real reconcile, so the guard is a true
   race net); T8 `no-creator`; T9 `no-pod-available`;
   T10 `no-eligible-runner` (real bounce fired; only the reason
-  + landing `Backlog` state + comment head recorded — the bounce
-  matrix is FX-ORCH-08); T11a created DB before/after
-  (`state_transition` / `coding-task`); T11b cross-stage
-  In Progress → In Review (ticker `resume_parent_run` captures
-  the impl run, fresh review run with `parent=None`, review
-  phase kind).
+  - landing `Backlog` state + comment head recorded — the bounce
+    matrix is FX-ORCH-08); T11a created DB before/after
+    (`state_transition` / `coding-task`); T11b cross-stage
+    In Progress → In Review (ticker `resume_parent_run` captures
+    the impl run, fresh review run with `parent=None`, review
+    phase kind).
 - `fx07_entries/comment.matrix.json` —
   `orchestration/service.py:341-346`
   (`CONTINUATION_ELIGIBLE_GROUPS`), `:349-440`
@@ -468,8 +468,8 @@ Regeneration is byte-identical (verified).
   scripted, chosen actor captured via a spy `execution_fields`:
   actor wins / bot skipped / no-LLM skipped / no-role skipped);
   S5 cloud `no current human execution principal`; S5b local
-  `None` actor → real agent system user; S6 outcome-mode
-  refusal string verbatim; S7 admission-error FAILED run
+  `None` actor → real agent system user; (S6 outcome-mode refusal
+  removed by PDASHOSS01-281); S7 admission-error FAILED run
   returned with `error=None`; S8 render-failure FAILED run
   returned with `error=None`; S9 executor-unavailable
   `(None, reason)`.

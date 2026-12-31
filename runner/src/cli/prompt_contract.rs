@@ -191,7 +191,7 @@ fn dummy_for(name: &str) -> &'static str {
         }
         "uuid" | "run-id" | "comment-id" | "comment_id" => "00000000-0000-0000-000000000003",
         "branch" | "base" | "head" => "main",
-        "mode" | "outcome-mode" => "create_issue",
+        "mode" => "create_issue",
         "query" | "text" | "prompt" | "description" | "body" | "access" | "rrule"
         | "extra-context" | "pod" | "runner" => "x",
         _ => "x",

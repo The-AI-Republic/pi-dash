@@ -40,7 +40,6 @@ function binding(overrides: Partial<SchedulerBindingDetail> = {}): SchedulerBind
     exdates: [],
     extra_context: "",
     enabled: true,
-    outcome_mode: "apply_fix",
     pod: null,
     pod_name: null,
     next_run_at: "2026-10-23T09:00:00Z",
@@ -207,19 +206,11 @@ describe("durations and run rows", () => {
 describe("configuration grid", () => {
   it("lists the core rows in reading order with the raw rule as tooltip", () => {
     const rows = configRows(binding(), null);
-    expect(rows.map((row) => row.label)).toEqual([
-      "Schedule",
-      "Starts at",
-      "Time zone",
-      "Next run",
-      "Outcome mode",
-      "Pod",
-    ]);
+    expect(rows.map((row) => row.label)).toEqual(["Schedule", "Starts at", "Time zone", "Next run", "Pod"]);
     expect(rows[0]?.value).toContain("Friday");
     expect(rows[0]?.title).toBe("FREQ=WEEKLY;BYDAY=FR");
     expect(rows[2]?.value).toBe("Europe/Paris");
-    expect(rows[4]?.value).toBe("apply_fix");
-    expect(rows[5]?.value).toBe("(default pod)");
+    expect(rows[4]?.value).toBe("(default pod)");
   });
 
   it("adds extra, skipped and installer rows only when present", () => {

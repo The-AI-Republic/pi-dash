@@ -5,7 +5,7 @@
 // (parity/specs/agents.md §2, AGT-008) or author a definition and install
 // it in one submit (AGT-009). Both paths share one schedule and the same
 // install configuration — what the runs do with their findings and which
-// pod they land on (AGT-018, AGT-019; project-settings PSET-058). The
+// pod they land on (AGT-019; project-settings PSET-058). The
 // create path exists only for workspace admins, opens by itself when
 // nothing is installable, maps handle conflicts onto the handle field, and
 // when the definition saves but its install fails it flips to the install
@@ -19,10 +19,14 @@ import * as React from "react";
 import { getAppClient } from "../../core/api/client.js";
 import { notifyError, notifySuccess } from "../../shared/shell/index.js";
 import { useSchedulers } from "./api.js";
-import { DEFAULT_SCHEDULER_COLOR, deriveSchedulerHandle, validateSchedulerDefinition } from "./definition.js";
+import {
+  DEFAULT_SCHEDULER_COLOR,
+  deriveSchedulerHandle,
+  PROMPT_OUTCOME_HINT,
+  validateSchedulerDefinition,
+} from "./definition.js";
 import { eligibleDefinitions } from "./installResults.js";
 import { useInstallSchedulerBinding } from "./installData.js";
-import { DEFAULT_OUTCOME_MODE, OutcomeModeField, type OutcomeMode } from "./OutcomeModeField.js";
 import { PodField } from "./PodField.js";
 import { SchedulerColorField } from "./SchedulerColorField.js";
 import type { SchedulePayload } from "./schedule.js";
@@ -157,7 +161,6 @@ export function InstallForm({
   const [handleTouched, setHandleTouched] = React.useState(false);
   const [definitionErrors, setDefinitionErrors] = React.useState<DefinitionErrors>({});
   const schedule = useScheduleDraft(emptySchedule());
-  const [outcomeMode, setOutcomeMode] = React.useState<OutcomeMode>(DEFAULT_OUTCOME_MODE);
   const [pod, setPod] = React.useState<string | null>(null);
   // A submit on the install path with nothing picked keeps the dialog open
   // and flags the picker rather than reaching for an empty id (PSET-061).
@@ -191,7 +194,7 @@ export function InstallForm({
     try {
       await install.mutateAsync({
         projectId,
-        input: { scheduler: schedulerId, ...payload, outcome_mode: outcomeMode, pod },
+        input: { scheduler: schedulerId, ...payload, pod },
       });
       notifySuccess("Scheduler installed", "It will fire on the configured schedule.");
       onInstalled();
@@ -227,7 +230,7 @@ export function InstallForm({
     try {
       await install.mutateAsync({
         projectId,
-        input: { scheduler: created.id, ...payload, outcome_mode: outcomeMode, pod },
+        input: { scheduler: created.id, ...payload, pod },
       });
       notifySuccess("Scheduler created and installed", "It will fire on the configured schedule.");
       onInstalled();
@@ -404,6 +407,7 @@ export function InstallForm({
             value={definition.prompt}
             rows={5}
             disabled={pending}
+            hint={PROMPT_OUTCOME_HINT}
             {...(definitionErrors.prompt === undefined ? {} : { error: definitionErrors.prompt })}
             onChange={(event) => changeDefinition("prompt", event.target.value)}
           />
@@ -426,7 +430,6 @@ export function InstallForm({
         }}
       />
 
-      <OutcomeModeField value={outcomeMode} disabled={pending} onChange={setOutcomeMode} />
       <PodField workspaceSlug={workspaceSlug} projectId={projectId} value={pod} disabled={pending} onChange={setPod} />
 
       <div className="flex justify-end gap-(--space-3)">

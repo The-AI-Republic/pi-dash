@@ -125,7 +125,6 @@ pub struct BindingRow {
     pub exdates: Value,
     pub extra_context: String,
     pub enabled: bool,
-    pub outcome_mode: String,
     pub next_run_at: Option<DateTime<Utc>>,
     pub last_run_id: Option<uuid::Uuid>,
     pub last_error: String,
@@ -185,7 +184,7 @@ const SCHEDULER_COLUMNS: [schedulers::Column; 11] = [
 ];
 
 /// The `scheduler_bindings` columns every render projects.
-pub(crate) const BINDING_COLUMNS: [scheduler_bindings::Column; 18] = [
+pub(crate) const BINDING_COLUMNS: [scheduler_bindings::Column; 17] = [
     scheduler_bindings::Column::CreatedAt,
     scheduler_bindings::Column::UpdatedAt,
     scheduler_bindings::Column::Id,
@@ -199,7 +198,6 @@ pub(crate) const BINDING_COLUMNS: [scheduler_bindings::Column; 18] = [
     scheduler_bindings::Column::Exdates,
     scheduler_bindings::Column::ExtraContext,
     scheduler_bindings::Column::Enabled,
-    scheduler_bindings::Column::OutcomeMode,
     scheduler_bindings::Column::NextRunAt,
     scheduler_bindings::Column::LastRunId,
     scheduler_bindings::Column::LastError,
@@ -577,10 +575,6 @@ pub fn render_binding(row: &BindingRow, tz: &Tz) -> Value {
         Value::String(row.extra_context.clone()),
     );
     map.insert("enabled".to_owned(), Value::Bool(row.enabled));
-    map.insert(
-        "outcome_mode".to_owned(),
-        Value::String(row.outcome_mode.clone()),
-    );
     map.insert("pod".to_owned(), opt_uuid(&row.pod_id));
     // `pod_name = CharField(source="pod.name", default=None)`: null when
     // no pod (the LEFT JOIN leg).
@@ -1342,7 +1336,6 @@ mod tests {
             exdates: Value::Array(vec![]),
             extra_context: String::new(),
             enabled: true,
-            outcome_mode: "create_issue".to_owned(),
             next_run_at: None,
             last_run_id: None,
             last_error: String::new(),
@@ -1406,7 +1399,6 @@ mod tests {
                 "exdates",
                 "extra_context",
                 "enabled",
-                "outcome_mode",
                 "pod",
                 "pod_name",
                 "next_run_at",
@@ -1665,8 +1657,8 @@ mod tests {
             .expect("guard");
         assert!(!miss, "no binding yet");
         sqlx::query(
-            "INSERT INTO scheduler_bindings (id, workspace_id, project_id, scheduler_id, dtstart, tzid, rrule, rdates, exdates, extra_context, enabled, outcome_mode, last_error, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, 'UTC', 'FREQ=HOURLY', '[]', '[]', '', true, 'create_issue', '', $5, $5)",
+            "INSERT INTO scheduler_bindings (id, workspace_id, project_id, scheduler_id, dtstart, tzid, rrule, rdates, exdates, extra_context, enabled, last_error, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, 'UTC', 'FREQ=HOURLY', '[]', '[]', '', true, '', $5, $5)",
         )
         .bind(uuid::Uuid::new_v4())
         .bind(workspace_id)
@@ -1714,7 +1706,7 @@ mod tests {
                 .any(|c| matches!(c, scheduler_bindings::Column::PodId)),
             "BINDING_COLUMNS must project pod_id"
         );
-        assert_eq!(BINDING_COLUMNS.len(), 18);
+        assert_eq!(BINDING_COLUMNS.len(), 17);
         let sql = binding_select().build(sea_orm::DbBackend::Postgres).sql;
         for alias in [
             "\"pod_id\"",
@@ -1789,8 +1781,8 @@ mod tests {
         .expect("seed pod");
         let binding_id = uuid::Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO scheduler_bindings (id, workspace_id, project_id, scheduler_id, dtstart, tzid, rrule, rdates, exdates, extra_context, enabled, outcome_mode, pod_id, last_error, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, 'UTC', 'FREQ=HOURLY', '[]', '[]', '', true, 'create_issue', $6, '', $5, $5)",
+            "INSERT INTO scheduler_bindings (id, workspace_id, project_id, scheduler_id, dtstart, tzid, rrule, rdates, exdates, extra_context, enabled, pod_id, last_error, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, 'UTC', 'FREQ=HOURLY', '[]', '[]', '', true, $6, '', $5, $5)",
         )
         .bind(binding_id)
         .bind(workspace_id)

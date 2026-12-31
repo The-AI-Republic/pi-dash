@@ -34,16 +34,17 @@ Reading material only: `tests/unit/bg_tasks/test_agent_ticker.py` (564),
   Full concrete column list incl. inherited `BaseModel` audit/pk cols.
 - `models/scheduler.columns.json` — `db/models/scheduler.py:107-151`
   (`Scheduler`: `scheduler_unique_workspace_slug_when_active` 142-148),
-  `:154-248` (`SchedulerBinding`: RRULE bundle 175-179, `outcome_mode`
-  default 189-193, `next_run_at` 195, `last_run` SET_NULL 199-205,
+  `:154-248` (`SchedulerBinding`: RRULE bundle 175-179, `next_run_at` 195,
+  `last_run` SET_NULL 199-205,
   `last_error` 207, `actor`/`pod` SET_NULL 209-229,
   `scheduler_binding_unique_per_project_when_active` 236-241,
   `sched_binding_due_idx` 243-248).
 - `models/enums.json` — `db/models/issue_agent_ticker.py:41-61`
   (`TickerDisarmReason`, 6 values); `db/models/scheduler.py:25-27`
-  (`SchedulerSource`), `:30-45` (`OutcomeMode`), `:52-93`
-  (`OUTCOME_MODE_DIRECTIVES` verbatim), `:96-104`
-  (`outcome_mode_directive` unknown-mode fallback probe).
+  (`SchedulerSource`). `OutcomeMode`, `OUTCOME_MODE_DIRECTIVES` and
+  `outcome_mode_directive` were removed from the fixture and the Rust model
+  by PDASHOSS01-281; the binding column is dropped by native migration
+  `rust/0007_scheduler_outcome_mode`.
 - PDASHOSS01-183 (db migration 0169): `TickerDisarmReason` gained
   `failure_needs_human` / `repeated_failure` (choices only, after
   `user_disabled`) in both `models/enums.json` and the `disarm_reason`
@@ -65,9 +66,7 @@ Reading material only: `tests/unit/bg_tasks/test_agent_ticker.py` (564),
 - `rrule/cron_to_rrule.golden.json` — `bgtasks/_rrule.py:125-212`
   (FREQ picker 159-175, `*/N` INTERVAL 179-195, BY* clauses 196-210);
   field grammar `:67-122`; DOW `7→0` `:147-149`; DOM+DOW rejection
-  `:151-157`. Vectors cover every FREQ path (incl. `0 */6 * * *` →
-  `FREQ=DAILY;BYHOUR=0,6,12,18`, not `HOURLY;INTERVAL=6`), Sunday `0`
-  vs `7`, and all bad-grammar rejections (error type + message).
+  `:151-157`. Vectors cover every FREQ path (incl. `0 */6 \* \* \*`→`FREQ=DAILY;BYHOUR=0,6,12,18`, not `HOURLY;INTERVAL=6`), Sunday `0`vs`7`, and all bad-grammar rejections (error type + message).
 - `rrule/validate.golden.json` — `bgtasks/_rrule.py:218-263`
   (empty ok `:230-231`; SECONDLY rejected `:256-259`).
 - `rrule/next_fire.golden.json` — `bgtasks/_rrule.py:269-336`

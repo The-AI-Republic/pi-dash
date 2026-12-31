@@ -58,7 +58,7 @@
 //!
 //! Out of scope (read-only reference, per the split review): the
 //! `Scheduler` model itself (`db/models/scheduler.py` — columns,
-//! `SchedulerSource`, `OutcomeMode`, ordering, constraints). Only the
+//! `SchedulerSource`, ordering, constraints). Only the
 //! values this port writes are restated here ([`SOURCE_BUILTIN`]).
 //!
 //! Ported bugs (translate, don't redesign — from the `bugs` array of
@@ -108,8 +108,9 @@ pub const SECURITY_AUDIT_PROMPT: &str = r#"Scan this project's source code for p
 (injection, auth bypass, secret leakage, unsafe deserialization, SSRF,
 insecure defaults).
 
-For each finding, create an Open Dash issue using the `pi-dash` CLI:
-    pi-dash issue create \
+For each finding, create an Open Dash issue using the `pidash` CLI:
+    pidash issue create \
+      --project <this project's identifier> \
       --title "[security] <short summary>" \
       --description "<file path, line range, vulnerable snippet,
                      severity (high|medium|low), and suggested fix>"
@@ -153,11 +154,12 @@ path and line range, category (security|correctness) and a specific subtype,
 severity (high|medium|low), confidence (high|medium|low), a 1-3 sentence
 explanation of the exploit path or failure mode, and a concrete fix.
 
-For each NEW finding, create an Open Dash issue with the `pi-dash` CLI. Use the
+For each NEW finding, create an Open Dash issue with the `pidash` CLI. Use the
 title prefix "[fable-security]" for security findings and "[fable-bug]" for
 correctness findings (a dedicated namespace so this audit does not collide with
 the basic "[security]" Security Audit scheduler):
-    pi-dash issue create \
+    pidash issue create \
+      --project <this project's identifier> \
       --title "[fable-security] <short summary>" \
       --description "<file path + line range, category/subtype, severity,
                      confidence, explanation, and suggested fix>"
@@ -434,6 +436,34 @@ mod tests {
     }
 
     #[test]
+    fn builtin_prompts_file_issues_with_pidash_and_project() {
+        // PDASHOSS01-281: with nothing appended to the task body, each
+        // builtin prompt still carries its filing command (the CLI name
+        // the agent has, plus --project) and its de-dupe instructions.
+        for (name, prompt) in [
+            ("security-audit", SECURITY_AUDIT_PROMPT),
+            ("fable-security-audit", FABLE_AUDIT_PROMPT),
+        ] {
+            assert!(
+                prompt.contains("pidash issue create"),
+                "{name} carries the filing command"
+            );
+            assert!(
+                prompt.contains("--project <this project's identifier>"),
+                "{name} names the project flag"
+            );
+            assert!(
+                !prompt.contains("pi-dash"),
+                "{name} uses the CLI name the agent has"
+            );
+            assert!(
+                prompt.to_lowercase().contains("de-dupe"),
+                "{name} carries de-dupe instructions"
+            );
+        }
+    }
+
+    #[test]
     fn catalog_matches_fixture_exactly() {
         // `FIX-scheduler / catalog.builtins` — the catalog is empty after
         // NEWPIDASH-256 removed the two outdated audit templates. The
@@ -459,14 +489,14 @@ mod tests {
         );
         assert_eq!(
             sha_hex(SECURITY_AUDIT_PROMPT),
-            "7a855525bf65878414eaafc8aa5101a4a564d3ef3e5798580c24dc9d62a18eba"
+            "42de119fe4854a49f2304946282ee5b72dbc34c228696f26e42c8b34256eb80e"
         );
         assert_eq!(
             sha_hex(FABLE_AUDIT_PROMPT),
-            "53044d46998c6e978bc8ee3e5f8f935d6ec0cb71147c05902183668571427eee"
+            "a52ddeeba511e9d4e95412a03cfbd75697cb9c0814f0c2df1d2b8a0cc3f70c71"
         );
-        assert_eq!(SECURITY_AUDIT_PROMPT.chars().count(), 637);
-        assert_eq!(FABLE_AUDIT_PROMPT.chars().count(), 2965);
+        assert_eq!(SECURITY_AUDIT_PROMPT.chars().count(), 681);
+        assert_eq!(FABLE_AUDIT_PROMPT.chars().count(), 3009);
         assert_eq!(SOURCE_BUILTIN, "builtin");
         assert_eq!(
             SEED_DISPATCH_UID,

@@ -6,7 +6,7 @@
 //!
 //! * `PATCH workspaces/<slug>/projects/<project_id>/schedulers/<uuid>/binding/`
 //!   (`ProjectSchedulerBindingAPIEndpoint`): edit the install —
-//!   `extra_context`, `enabled`, the cadence, `outcome_mode`, `pod`.
+//!   `extra_context`, `enabled`, the cadence, `pod`.
 //! * `POST .../schedulers/<uuid>/run-now/` (`ProjectSchedulerRunNowAPIEndpoint`):
 //!   make the install due so the scanner fires it on its next tick.
 //! * `PATCH workspaces/<slug>/schedulers/<uuid>/`
@@ -126,7 +126,6 @@ pub const BINDING_WRITABLE_FIELDS: &[&str] = &[
     "tzid",
     "rdates",
     "exdates",
-    "outcome_mode",
     "pod",
 ];
 
@@ -155,7 +154,6 @@ pub const BINDING_CREATE_FIELDS: &[&str] = &[
     "tzid",
     "rdates",
     "exdates",
-    "outcome_mode",
     "pod",
 ];
 
@@ -314,7 +312,6 @@ fn binding_from_model(model: &scheduler_bindings::Model) -> Result<SchedulerBind
         exdates: model.exdates.clone(),
         extra_context: model.extra_context.clone(),
         enabled: model.enabled,
-        outcome_mode: model.outcome_mode.clone(),
         next_run_at: model.next_run_at.map(|t| t.with_timezone(&Utc)),
         last_run_id: model.last_run_id,
         last_error: model.last_error.clone(),
@@ -904,12 +901,19 @@ pub(crate) async fn binding_patch_inner(
     let Value::Object(body) = data else {
         return Err(Denial::BadError(NOT_AN_OBJECT_MESSAGE.to_owned()));
     };
-    let fields = without_token(body);
-    // Reject rather than ignore: a caller sending `prompt` or
-    // `next_run_at` should learn it did nothing, not get a 200.
-    if let Some(denial) = unwritable_denial(&fields, BINDING_WRITABLE_FIELDS, "a scheduler binding")
-    {
-        return Err(denial);
+    let mut fields = without_token(body);
+    // PDASHOSS01-281: a stale client may still send the removed
+    // `outcome_mode` field. Ignore it instead of rejecting the write; a
+    // body carrying only it is a valid no-op patch.
+    let legacy_outcome_mode = fields.remove("outcome_mode").is_some();
+    if !(fields.is_empty() && legacy_outcome_mode) {
+        // Reject rather than ignore: a caller sending `prompt` or
+        // `next_run_at` should learn it did nothing, not get a 200.
+        if let Some(denial) =
+            unwritable_denial(&fields, BINDING_WRITABLE_FIELDS, "a scheduler binding")
+        {
+            return Err(denial);
+        }
     }
     let project_id = context.project_id.ok_or(Denial::ServerError)?;
     let mut tx = context
@@ -1601,11 +1605,15 @@ pub(crate) async fn binding_install_inner(
     let Value::Object(body) = data else {
         return Err(Denial::BadError(NOT_AN_OBJECT_MESSAGE.to_owned()));
     };
+    // PDASHOSS01-281: a stale client may still send the removed
+    // `outcome_mode` field; accept and ignore it.
+    let mut body = body.clone();
+    body.remove("outcome_mode");
     if body
         .keys()
         .any(|key| !BINDING_CREATE_FIELDS.contains(&key.as_str()))
     {
-        if let Some(denial) = unwritable_denial(body, BINDING_CREATE_FIELDS, "a scheduler install")
+        if let Some(denial) = unwritable_denial(&body, BINDING_CREATE_FIELDS, "a scheduler install")
         {
             return Err(denial);
         }
@@ -1818,9 +1826,9 @@ mod tests {
             body["error"],
             "Not writable on a scheduler binding: next_run_at, prompt"
         );
-        assert_eq!(body["writable_fields"].as_array().unwrap().len(), 9);
+        assert_eq!(body["writable_fields"].as_array().unwrap().len(), 8);
         assert_eq!(body["writable_fields"][0], "extra_context");
-        assert_eq!(body["writable_fields"][8], "pod");
+        assert_eq!(body["writable_fields"][7], "pod");
     }
 
     #[test]
@@ -1993,7 +2001,6 @@ mod tests {
             exdates: Value::Array(vec![]),
             extra_context: String::new(),
             enabled,
-            outcome_mode: "create_issue".to_owned(),
             next_run_at: None,
             last_run_id: None,
             last_error: String::new(),

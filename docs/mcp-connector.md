@@ -93,7 +93,7 @@ definition edit. Every CLI command accepts a slug in place of the id.
   with its
   `bindings`: the per-project installs, each carrying the cadence
   (`dtstart` / `tzid` / `rrule` / `rdates` / `exdates`), `enabled`,
-  `outcome_mode`, the pod override (`pod` / `pod_name`), `next_run_at`
+  the pod override (`pod` / `pod_name`), `next_run_at`
   (next occurrence) and the last occurrence (`last_run`,
   `last_run_status`, `last_run_started_at`, `last_run_ended_at`,
   `last_error`). The workspace-wide form includes bindings only for
@@ -116,7 +116,7 @@ definition edit. Every CLI command accepts a slug in place of the id.
 - **Install** (`pidash_install_scheduler`) — body: `scheduler` (the
   scheduler's id or slug, required), `dtstart` (required), `rrule` (`""` is
   a single shot at `dtstart`), and optionally `tzid`, `rdates`, `exdates`,
-  `extra_context`, `outcome_mode`, `pod` and `enabled`. Values are validated
+  `extra_context`, `pod` and `enabled`. Values are validated
   by the web app's binding serializer, and `next_run_at` is set on install
   exactly as the web app sets it. The caller is recorded as the install's
   `actor`. Answers `201` with the binding in the read shape. Any other key
@@ -143,7 +143,7 @@ members, guests and non-members get `403`; a request without an API key gets
 
 - **Update binding** (`pidash_update_scheduler_binding`) — a partial edit:
   send only the fields to change, from `extra_context`, `enabled`, the cadence
-  (`dtstart` / `rrule` / `tzid` / `rdates` / `exdates`), `outcome_mode` and
+  (`dtstart` / `rrule` / `tzid` / `rdates` / `exdates`) and
   `pod` (`null` clears the override). Any other key — `prompt`, `name`,
   `next_run_at`, `scheduler`, … — fails the whole request with `400` and a
   `writable_fields` list; nothing is silently ignored. Values are validated

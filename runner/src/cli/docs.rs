@@ -382,7 +382,7 @@ mod tests {
             "label" => "bug",
             "field" | "fields" => "name",
             "access" => "public",
-            "mode" | "outcome-mode" => "create_issue",
+            "mode" => "create_issue",
             "outcome" | "result" => "done",
             "state-name" | "state" | "to" | "state-name-or-uuid" => "Todo",
             "order-by" | "order" => "name",

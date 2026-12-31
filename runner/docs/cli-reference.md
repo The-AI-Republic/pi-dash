@@ -468,15 +468,15 @@ command takes the scheduler's UUID or its slug.
   projects you can access). Returns the usual paginated envelope.
 - `pidash scheduler get <scheduler> [--project <PROJ-or-UUID>]` — one
   scheduler's full definition: `prompt`, `description`, `is_builtin`,
-  `is_enabled`, and its install on the project (cadence, `outcome_mode` —
-  what its runs do with findings, `pod`, `extra_context`, `last_error`).
+  `is_enabled`, and its install on the project (cadence, `pod`,
+  `extra_context`, `last_error`).
   404 when the scheduler is not installed on that project.
 - `pidash scheduler runs <scheduler> [--limit <N>] [--project <PROJ-or-UUID>]` —
   recent agent runs the scheduler fired on that project, newest first:
   `status`, `trigger`, `created_at`/`started_at`/`ended_at`,
   `error_code`, and `issues` — the work items the run wrote comments to,
   so you can trace what a scheduled run touched. Default 30, max 100.
-- `pidash scheduler update <scheduler> [--project <PROJ-or-UUID>] [--extra-context-file <path>] [--extra-context <text>] [--enable] [--disable] [--rrule <rule>] [--dtstart <iso8601>] [--tzid <tz>] [--rdate <rdate> --clear-rdates] [--exdate <exdate> --clear-exdates] [--outcome-mode <mode>] [--pod <uuid> --clear-pod] [--if-updated-at <updated_at>]` —
+- `pidash scheduler update <scheduler> [--project <PROJ-or-UUID>] [--extra-context-file <path>] [--extra-context <text>] [--enable] [--disable] [--rrule <rule>] [--dtstart <iso8601>] [--tzid <tz>] [--rdate <rdate> --clear-rdates] [--exdate <exdate> --clear-exdates] [--pod <uuid> --clear-pod] [--if-updated-at <updated_at>]` —
   edit the install; only the flags you pass change. `extra_context` is
   multi-paragraph markdown and **replaces the whole text**, so read it
   first with `pidash scheduler get <scheduler>`, edit a file, and send it with
@@ -527,7 +527,7 @@ command takes the scheduler's UUID or its slug.
   installed. Without `--yes` it asks for confirmation, which fails when
   there is no terminal — pass `--yes` only when the task asks for the
   delete. Built-in schedulers exit 2 with `code: builtin_scheduler`.
-- `pidash scheduler install <scheduler> [--project <PROJ-or-UUID>] --rrule <rule> [--dtstart <iso8601>] [--tzid <tz>] [--rdate <rdate>] [--exdate <exdate>] [--outcome-mode <mode>] [--pod <uuid>] [--disabled]` —
+- `pidash scheduler install <scheduler> [--project <PROJ-or-UUID>] --rrule <rule> [--dtstart <iso8601>] [--tzid <tz>] [--rdate <rdate>] [--exdate <exdate>] [--pod <uuid>] [--disabled]` —
   install a scheduler on a project (project admin). `--dtstart` defaults
   to now; `--rrule ""` is a single shot at `--dtstart`. Repeatable
   `--rdate` adds an extra one-off firing and `--exdate` a firing to skip

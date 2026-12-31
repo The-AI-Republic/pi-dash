@@ -81,7 +81,6 @@ function binding(overrides: Partial<SchedulerBindingDetail> = {}): SchedulerBind
     exdates: [],
     extra_context: "Focus on the API.",
     enabled: true,
-    outcome_mode: "apply_fix",
     pod: null,
     pod_name: null,
     next_run_at: "2026-10-23T09:00:00Z",
@@ -185,7 +184,6 @@ describe("BindingDetailBody", () => {
     expect(labels).toContain("Enabled");
     expect(within(grid as HTMLElement).getByText("Europe/Paris")).toBeInTheDocument();
     expect(within(grid as HTMLElement).getByText("(default pod)")).toBeInTheDocument();
-    expect(within(grid as HTMLElement).getByText("apply_fix")).toBeInTheDocument();
   });
 
   it("names the installer from the workspace directory, falling back to the id", async () => {

@@ -320,10 +320,9 @@ def test_scheduler_binding_fire_assigns(api_client, broker):
     _exec(
         "INSERT INTO scheduler_bindings (id, extra_context, enabled, last_error,"
         " workspace_id, project_id, scheduler_id, dtstart, tzid, rrule, rdates,"
-        " exdates, outcome_mode, created_at, updated_at, actor_id, pod_id,"
-        " next_run_at)"
+        " exdates, created_at, updated_at, actor_id, pod_id, next_run_at)"
         " VALUES (%s,'',true,'',%s,%s,%s,%s,'UTC','FREQ=HOURLY','[]','[]',"
-        "'create_issue',now(),now(),%s,%s,%s)",
+        "now(),now(),%s,%s,%s)",
         (binding_id, w.workspace_id, w.project_id, sched_id, past, w.user_id,
          pod, past),
     )

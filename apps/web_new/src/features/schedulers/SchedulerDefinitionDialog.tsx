@@ -13,6 +13,7 @@ import { SchedulerColorField } from "./SchedulerColorField.js";
 import {
   deriveSchedulerHandle,
   emptySchedulerDefinition,
+  PROMPT_OUTCOME_HINT,
   hasSchedulerDefinitionErrors,
   validateSchedulerDefinition,
   type SchedulerDefinitionErrors,
@@ -157,6 +158,7 @@ function SchedulerDefinitionForm({
         label="Base prompt"
         value={value.prompt}
         disabled={mutation.isPending}
+        hint={PROMPT_OUTCOME_HINT}
         {...errorProp(errors.prompt)}
         rows={6}
         onChange={(event) => change("prompt", event.target.value)}

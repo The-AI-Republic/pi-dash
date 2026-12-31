@@ -26,6 +26,7 @@ mod baseline;
 pub mod ensure;
 mod ports;
 pub mod project_identifier_history;
+mod scheduler_outcome_mode;
 
 pub use baseline::BASELINE;
 
@@ -75,13 +76,16 @@ pub const FORWARDS: &[(&str, &str)] = &[
 /// rename for the remaining bot names (the agent's first name, workspace-seed
 /// bots), also data-only. Fourth is the `project_identifier_history` table
 /// and backfill (OPENDASH-510). Fifth adds `dev_machine.fingerprint` and its
-/// active-record unique index (OPENDASH-516).
+/// active-record unique index (OPENDASH-516). Sixth folds the scheduler
+/// binding `outcome_mode` directive into `extra_context` and drops the
+/// column (PDASHOSS01-281).
 pub const NATIVE: &[(&str, &str)] = &[
     ("rust", "0002_ensure_schema_tables"),
     ("rust", "0003_agent_display_name_open_dash"),
     ("rust", "0004_bot_names_open_dash"),
     ("rust", "0005_project_identifier_history"),
     ("rust", "0006_dev_machine_fingerprint"),
+    ("rust", "0007_scheduler_outcome_mode"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -465,6 +469,7 @@ impl MigrationTrait for PortNative {
                 .await
                 .map_err(|source| DbErr::Custom(format!("project identifier history: {source}"))),
             4 => add_dev_machine_fingerprint(manager.get_connection()).await,
+            5 => crate::scheduler_outcome_mode::apply(manager.get_connection()).await,
             _ => Err(DbErr::Custom(format!(
                 "No native migration registered at index {}",
                 self.index
@@ -800,7 +805,8 @@ mod tests {
                 native_version(1),
                 native_version(2),
                 native_version(3),
-                native_version(4)
+                native_version(4),
+                native_version(5)
             ]
         );
         // Only migrations that also have a Django half land as ports.
@@ -819,7 +825,8 @@ mod tests {
                 ("rust", "0003_agent_display_name_open_dash"),
                 ("rust", "0004_bot_names_open_dash"),
                 ("rust", "0005_project_identifier_history"),
-                ("rust", "0006_dev_machine_fingerprint")
+                ("rust", "0006_dev_machine_fingerprint"),
+                ("rust", "0007_scheduler_outcome_mode")
             ]
         );
     }

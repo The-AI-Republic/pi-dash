@@ -27,6 +27,7 @@ vi.mock("@open-dash/api-client", async (importOriginal) => {
 vi.mock("../../shared/shell/index.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
 import { notifyError, notifySuccess } from "../../shared/shell/index.js";
+import { PROMPT_OUTCOME_HINT } from "./definition.js";
 import {
   InstallDialog,
   InstallForm,
@@ -89,7 +90,6 @@ function binding(overrides: Record<string, unknown> = {}) {
     scheduler_color: "#5e6ad2",
     project: PROJECT,
     workspace: "w1",
-    outcome_mode: "create_issue",
     extra_context: "",
     pod: null,
     pod_name: null,
@@ -232,16 +232,17 @@ describe("InstallForm install path", () => {
     expect(contracts.createSchedulerBinding).not.toHaveBeenCalled();
   });
 
-  it("sends the default findings mode and project-default pod", async () => {
+  it("sends the project-default pod and no removed outcome mode", async () => {
     contracts.createSchedulerBinding.mockResolvedValue(binding());
     const { user } = renderForm({ canAuthor: false });
     await user.click(screen.getByRole("button", { name: "Install" }));
     await waitFor(() => expect(contracts.createSchedulerBinding).toHaveBeenCalled());
     const [, , , input] = contracts.createSchedulerBinding.mock.calls[0] as unknown[];
-    expect(input).toMatchObject({ outcome_mode: "create_issue", pod: null });
+    expect(input).toMatchObject({ pod: null });
+    expect(input).not.toHaveProperty("outcome_mode");
   });
 
-  it("sends the chosen findings mode and pod override", async () => {
+  it("sends the chosen pod override", async () => {
     contracts.listPods.mockResolvedValue([
       {
         id: "pod1",
@@ -259,12 +260,19 @@ describe("InstallForm install path", () => {
     ]);
     contracts.createSchedulerBinding.mockResolvedValue(binding());
     const { user } = renderForm({ canAuthor: false });
-    await user.click(screen.getByRole("radio", { name: "Apply fix" }));
-    await user.selectOptions(await screen.findByLabelText("Pod"), "pod1");
+    await screen.findByRole("option", { name: /Main pool/ });
+    await user.selectOptions(screen.getByLabelText("Pod"), "pod1");
     await user.click(screen.getByRole("button", { name: "Install" }));
     await waitFor(() => expect(contracts.createSchedulerBinding).toHaveBeenCalled());
     const [, , , input] = contracts.createSchedulerBinding.mock.calls[0] as unknown[];
-    expect(input).toMatchObject({ outcome_mode: "apply_fix", pod: "pod1" });
+    expect(input).toMatchObject({ pod: "pod1" });
+    expect(input).not.toHaveProperty("outcome_mode");
+  });
+
+  it("shows the prompt outcome hint under the prompt field", async () => {
+    const { user } = renderForm({ canAuthor: true, installable: [] });
+    await user.click(screen.getByRole("tab", { name: "Create new" }));
+    expect(screen.getByText(PROMPT_OUTCOME_HINT)).toBeInTheDocument();
   });
 
   it("flags the picker when the eligible set emptied before submit", async () => {
@@ -292,7 +300,6 @@ describe("InstallForm install path", () => {
       tzid: "America/New_York",
       rrule: "FREQ=DAILY",
       enabled: true,
-      outcome_mode: "create_issue",
     });
   });
 

@@ -3,8 +3,8 @@
 // See the LICENSE file for details.
 // Edit one project install (parity/specs/agents.md §3, AGT-010). The same
 // dialog opens from the list row, the install detail and the calendar
-// drawer: start, zone, recurrence, project context, enabled flag, what
-// runs do with their findings and the execution pod. It pre-fills from
+// drawer: start, zone, recurrence, project context, enabled flag and the
+// execution pod. It pre-fills from
 // the stored binding, saves the whole set in one PATCH, and leaves itself
 // open with a notice when the server refuses, so nothing typed is lost.
 
@@ -14,14 +14,12 @@ import * as React from "react";
 
 import { DEFAULT_TZID, isoToLocalStart, localStartToIso, type ScheduleValue } from "./schedule.js";
 import { ScheduleFields, useScheduleDraft } from "./ScheduleFields.js";
-import { OutcomeModeField } from "./OutcomeModeField.js";
 import { PodField } from "./PodField.js";
 import { useUpdateSchedulerBinding } from "./installData.js";
 
 /** The editable draft of one install, ready for the schedule editor. */
 export interface InstallDraft {
   schedule: ScheduleValue;
-  outcomeMode: SchedulerBinding["outcome_mode"];
   pod: string | null;
 }
 
@@ -41,7 +39,6 @@ export function installDraftFromBinding(binding: SchedulerBinding): InstallDraft
       projectContext: binding.extra_context,
       enabled: binding.enabled,
     },
-    outcomeMode: binding.outcome_mode,
     pod: binding.pod,
   };
 }
@@ -63,7 +60,6 @@ export function installUpdatePayload(
   rrule: string;
   extra_context: string;
   enabled: boolean;
-  outcome_mode: SchedulerBinding["outcome_mode"];
   pod: string | null;
 } {
   return {
@@ -72,7 +68,6 @@ export function installUpdatePayload(
     rrule: draft.schedule.rrule,
     extra_context: draft.schedule.projectContext.trim(),
     enabled: draft.schedule.enabled,
-    outcome_mode: draft.outcomeMode,
     pod: draft.pod,
   };
 }
@@ -99,7 +94,6 @@ function EditForm({ workspaceSlug, projectId, binding, onClose, onSaved }: EditF
   const update = useUpdateSchedulerBinding(workspaceSlug);
   const [draft] = React.useState<InstallDraft>(() => installDraftFromBinding(binding));
   const schedule = useScheduleDraft(draft.schedule);
-  const [outcomeMode, setOutcomeMode] = React.useState(draft.outcomeMode);
   const [pod, setPod] = React.useState<string | null>(draft.pod);
   const pending = update.isPending;
   const idPrefix = `edit-install-${binding.id}`;
@@ -107,7 +101,7 @@ function EditForm({ workspaceSlug, projectId, binding, onClose, onSaved }: EditF
   async function submit(): Promise<void> {
     if (pending) return;
     if (!schedule.validate()) return;
-    const next = installUpdatePayload({ schedule: schedule.value, outcomeMode, pod }, binding.dtstart);
+    const next = installUpdatePayload({ schedule: schedule.value, pod }, binding.dtstart);
     try {
       await update.mutateAsync({ projectId, bindingId: binding.id, input: next });
       onSaved?.();
@@ -133,7 +127,6 @@ function EditForm({ workspaceSlug, projectId, binding, onClose, onSaved }: EditF
         disabled={pending}
         onChange={schedule.change}
       />
-      <OutcomeModeField value={outcomeMode} disabled={pending} onChange={setOutcomeMode} />
       <PodField workspaceSlug={workspaceSlug} projectId={projectId} value={pod} disabled={pending} onChange={setPod} />
       <div className="flex justify-end gap-(--space-3)">
         <Button variant="ghost" disabled={pending} onClick={onClose}>

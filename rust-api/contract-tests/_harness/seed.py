@@ -766,7 +766,6 @@ class Seed:
             extra_context="",
             enabled=True,
             last_error="",
-            outcome_mode="create_issue",
             created_at=_now(),
             updated_at=_now(),
         )
@@ -2274,9 +2273,9 @@ class Seeder:
             """INSERT INTO scheduler_bindings
                (id, workspace_id, project_id, scheduler_id, actor_id, dtstart,
                 tzid, rrule, rdates, exdates, extra_context, enabled, last_error,
-                outcome_mode, created_at, updated_at)
+                created_at, updated_at)
                VALUES (%s,%s,%s,%s,%s,now(),'UTC','FREQ=HOURLY','[]','[]','',
-                       true,'','create_issue',now(),now())""",
+                       true,'',now(),now())""",
             (binding_id, workspace_id, project_id, scheduler_id, actor_id),
         )
         self._put("scheduler_bindings", binding_id)

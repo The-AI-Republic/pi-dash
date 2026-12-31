@@ -212,7 +212,7 @@ export function useUpdateSchedulerBinding(workspaceSlug: string) {
 export function schedulerBindingFailure(error: unknown): string {
   if (!isApiError(error)) return "Check your connection and try again.";
   const fields = error.fields ?? {};
-  for (const field of ["rrule", "dtstart", "tzid", "extra_context", "pod", "outcome_mode", "enabled"]) {
+  for (const field of ["rrule", "dtstart", "tzid", "extra_context", "pod", "enabled"]) {
     const messages = fields[field];
     if (messages !== undefined && messages.length > 0) return messages.join(" ");
   }

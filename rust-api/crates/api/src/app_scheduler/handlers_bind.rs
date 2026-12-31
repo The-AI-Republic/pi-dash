@@ -1237,22 +1237,6 @@ fn validate_boolean_input(value: &Value) -> Result<bool, String> {
     }
 }
 
-/// DRF `ChoiceField` input for `outcome_mode`: `str(data)` looked up in
-/// the three choices, else `"..." is not a valid choice.` with the Python
-/// `str()` spelling of the input.
-fn validate_outcome_mode_input(value: &Value) -> Result<String, String> {
-    const CHOICES: &[&str] = &["create_issue", "apply_fix", "fix_and_review"];
-    let text = match value {
-        Value::String(text) => text.clone(),
-        _ => py_str(value),
-    };
-    if CHOICES.contains(&text.as_str()) {
-        Ok(text)
-    } else {
-        Err(format!("\"{text}\" is not a valid choice."))
-    }
-}
-
 // ---------------------------------------------------------------------------
 // DRF `DateTimeField` input (Django `parse_datetime` + `enforce_timezone`)
 // ---------------------------------------------------------------------------
@@ -1717,7 +1701,6 @@ struct BindingAttrs {
     exdates: Option<Vec<String>>,
     extra_context: Option<String>,
     enabled: Option<bool>,
-    outcome_mode: Option<String>,
     pod: Option<Option<PodChoice>>,
 }
 
@@ -1748,8 +1731,7 @@ async fn validate_binding_fields(
     let rrule_validator: &(dyn Fn(&str) -> Result<(), String> + Send + Sync) = &field_validator;
     let mut attrs = BindingAttrs::default();
     // (field, error) in `_writable_fields` order: scheduler, project,
-    // dtstart, tzid, rrule, rdates, exdates, extra_context, enabled,
-    // outcome_mode, pod.
+    // dtstart, tzid, rrule, rdates, exdates, extra_context, enabled, pod.
     let mut errors: Vec<(&str, FieldError)> = Vec::new();
 
     // scheduler: required PK (guard-passed on install, so the re-lookup
@@ -1927,21 +1909,6 @@ async fn validate_binding_fields(
         Some(value) => match validate_boolean_input(value) {
             Ok(flag) => attrs.enabled = Some(flag),
             Err(message) => errors.push(("enabled", FieldError::List(vec![message]))),
-        },
-    }
-
-    // outcome_mode: DRF ChoiceField over the three modes.
-    match body.get("outcome_mode") {
-        None => {}
-        Some(Value::Null) => {
-            errors.push((
-                "outcome_mode",
-                FieldError::List(vec!["This field may not be null.".to_owned()]),
-            ));
-        }
-        Some(value) => match validate_outcome_mode_input(value) {
-            Ok(mode) => attrs.outcome_mode = Some(mode),
-            Err(message) => errors.push(("outcome_mode", FieldError::List(vec![message]))),
         },
     }
 
@@ -2459,9 +2426,9 @@ pub(crate) async fn fetch_binding_detail(
 // `FromQueryResult` maps by column name, never by position)
 // ---------------------------------------------------------------------------
 
-/// The 22 `scheduler_bindings` columns every binding read projects, in
+/// The 21 `scheduler_bindings` columns every binding read projects, in
 /// the old SQL's SELECT order (decode is by name, so order is cosmetic).
-fn binding_row_columns() -> [scheduler_bindings::Column; 22] {
+fn binding_row_columns() -> [scheduler_bindings::Column; 21] {
     use scheduler_bindings::Column;
     [
         Column::CreatedAt,
@@ -2480,7 +2447,6 @@ fn binding_row_columns() -> [scheduler_bindings::Column; 22] {
         Column::Exdates,
         Column::ExtraContext,
         Column::Enabled,
-        Column::OutcomeMode,
         Column::NextRunAt,
         Column::LastRunId,
         Column::LastError,
@@ -2534,7 +2500,6 @@ fn binding_from_model(
         exdates: model.exdates,
         extra_context: model.extra_context,
         enabled: model.enabled,
-        outcome_mode: model.outcome_mode,
         next_run_at: model.next_run_at.map(|stamp| stamp.with_timezone(&Utc)),
         last_run_id: model.last_run_id,
         last_error: model.last_error,
@@ -2587,7 +2552,6 @@ struct BindingListDecoded {
     exdates: serde_json::Value,
     extra_context: String,
     enabled: bool,
-    outcome_mode: String,
     next_run_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
     last_run_id: Option<uuid::Uuid>,
     last_error: String,
@@ -2731,7 +2695,6 @@ impl BindingListDecoded {
             exdates: self.exdates,
             extra_context: self.extra_context,
             enabled: self.enabled,
-            outcome_mode: self.outcome_mode,
             next_run_at: self.next_run_at.map(|stamp| stamp.with_timezone(&Utc)),
             last_run_id: self.last_run_id,
             last_error: self.last_error,
@@ -2947,10 +2910,6 @@ async fn insert_binding(pool: &PgPool, install: &InstallAttrs) -> Result<SavedBi
     let exdates = attrs.exdates.clone().unwrap_or_default();
     let extra_context = attrs.extra_context.clone().unwrap_or_default();
     let enabled = attrs.enabled.unwrap_or(true);
-    let outcome_mode = attrs
-        .outcome_mode
-        .clone()
-        .unwrap_or_else(|| "create_issue".to_owned());
     let pod_id = attrs
         .pod
         .as_ref()
@@ -2981,7 +2940,6 @@ async fn insert_binding(pool: &PgPool, install: &InstallAttrs) -> Result<SavedBi
         exdates: Set(iso_list_value(&exdates)),
         extra_context: Set(extra_context.clone()),
         enabled: Set(enabled),
-        outcome_mode: Set(outcome_mode.clone()),
         next_run_at: Set(None),
         last_run_id: Set(None),
         last_error: Set("".to_owned()),
@@ -3009,7 +2967,6 @@ async fn insert_binding(pool: &PgPool, install: &InstallAttrs) -> Result<SavedBi
             exdates: iso_list_value(&exdates),
             extra_context,
             enabled,
-            outcome_mode,
             next_run_at: None,
             last_run_id: None,
             last_error: String::new(),
@@ -3030,7 +2987,6 @@ struct MergedPatchValues {
     exdates: Value,
     extra_context: String,
     enabled: bool,
-    outcome_mode: String,
     pod_id: Option<Uuid>,
 }
 
@@ -3057,10 +3013,6 @@ fn merged_patch(
             .clone()
             .unwrap_or_else(|| current.extra_context.clone()),
         enabled: attrs.enabled.unwrap_or(current.enabled),
-        outcome_mode: attrs
-            .outcome_mode
-            .clone()
-            .unwrap_or_else(|| current.outcome_mode.clone()),
         pod_id: attrs
             .pod
             .as_ref()
@@ -3109,10 +3061,6 @@ fn binding_patch_statement(
             Expr::value(values.enabled),
         )
         .col_expr(
-            scheduler_bindings::Column::OutcomeMode,
-            Expr::value(values.outcome_mode.clone()),
-        )
-        .col_expr(
             scheduler_bindings::Column::PodId,
             Expr::value(values.pod_id),
         )
@@ -3156,7 +3104,6 @@ fn patched_row(
         exdates: values.exdates,
         extra_context: values.extra_context,
         enabled: values.enabled,
-        outcome_mode: values.outcome_mode,
         pod_id: values.pod_id,
         ..current.clone()
     }
@@ -3410,7 +3357,6 @@ fn render_binding_object(
     exdates: &Value,
     extra_context: &str,
     enabled: bool,
-    outcome_mode: &str,
     pod_id: &Option<Uuid>,
     pod_name: &Option<String>,
     next_run_at: &Option<DateTime<Utc>>,
@@ -3453,10 +3399,6 @@ fn render_binding_object(
         Value::String(extra_context.to_owned()),
     );
     row.insert("enabled".to_owned(), Value::Bool(enabled));
-    row.insert(
-        "outcome_mode".to_owned(),
-        Value::String(outcome_mode.to_owned()),
-    );
     row.insert("pod".to_owned(), render_uuid_opt(pod_id));
     row.insert(
         "pod_name".to_owned(),
@@ -3577,7 +3519,6 @@ fn render_binding_row(row: &queries::BindingListRow, timezone: &Tz) -> Result<St
         &binding.exdates,
         binding.extra_context.as_str(),
         binding.enabled,
-        binding.outcome_mode.as_str(),
         &binding.pod_id,
         &pod_name,
         &binding.next_run_at,
@@ -3626,11 +3567,7 @@ async fn render_detail_binding(
         .as_ref()
         .map(|display| display.prompt.as_str())
         .unwrap_or("");
-    let resolved_prompt = shape::resolved_prompt_for(
-        scheduler_prompt,
-        row.extra_context.as_str(),
-        row.outcome_mode.as_str(),
-    );
+    let resolved_prompt = shape::resolved_prompt_for(scheduler_prompt, row.extra_context.as_str());
     let run_count = fetch_binding_run_count(pool, &row.id).await?;
     let extra = BindingDetailExtra {
         resolved_prompt,
@@ -3653,7 +3590,6 @@ async fn render_detail_binding(
         &row.exdates,
         row.extra_context.as_str(),
         row.enabled,
-        row.outcome_mode.as_str(),
         &row.pod_id,
         &pod_name,
         &row.next_run_at,
@@ -3699,7 +3635,6 @@ fn render_saved_binding(
         &row.exdates,
         row.extra_context.as_str(),
         row.enabled,
-        row.outcome_mode.as_str(),
         &row.pod_id,
         &saved.pod_name,
         &row.next_run_at,
@@ -4044,7 +3979,6 @@ mod tests {
             exdates: Value::Array(vec![]),
             extra_context: String::new(),
             enabled: true,
-            outcome_mode: "create_issue".to_owned(),
             next_run_at: None,
             last_run_id: None,
             last_error: String::new(),
@@ -4071,7 +4005,6 @@ mod tests {
             "\"exdates\"",
             "\"extra_context\"",
             "\"enabled\"",
-            "\"outcome_mode\"",
             "\"pod_id\"",
         ] {
             assert!(sql.contains(column), "patch writes {column}: {sql}");
@@ -4217,7 +4150,6 @@ mod tests {
             &Value::Array(vec![]),
             "",
             true,
-            "create_issue",
             &None,
             &None,
             &None,
@@ -4294,7 +4226,7 @@ mod tests {
             is_enabled: false,
         });
         let extra = BindingDetailExtra {
-            resolved_prompt: "Audit.\n\n## Work mode: create issues".to_owned(),
+            resolved_prompt: "Audit.".to_owned(),
             run_count: 7,
             scheduler_source: display.as_ref().map(|d| d.source.as_str()),
             scheduler_is_enabled: display.as_ref().map(|d| d.is_enabled),
@@ -4312,7 +4244,6 @@ mod tests {
             &Value::Array(vec![]),
             "",
             true,
-            "create_issue",
             &None,
             &None,
             &None,
@@ -4334,10 +4265,7 @@ mod tests {
             .map(String::as_str)
             .collect();
         assert_eq!(keys, shape::BINDING_DETAIL_FIELDS);
-        assert_eq!(
-            parsed["resolved_prompt"],
-            "Audit.\n\n## Work mode: create issues"
-        );
+        assert_eq!(parsed["resolved_prompt"], "Audit.");
         assert_eq!(parsed["run_count"], 7);
         assert_eq!(parsed["scheduler_source"], "manifest");
         assert_eq!(parsed["scheduler_is_enabled"], false);
@@ -4365,7 +4293,6 @@ mod tests {
             &Value::Array(vec![]),
             "",
             true,
-            "create_issue",
             &None,
             &None,
             &None,
@@ -4403,7 +4330,6 @@ mod tests {
             &Value::Array(vec![]),
             "",
             true,
-            "create_issue",
             &None,
             &None,
             &None,
@@ -4620,25 +4546,6 @@ mod tests {
                 "{input}"
             );
         }
-    }
-
-    #[test]
-    fn outcome_mode_matches_choicefield() {
-        for mode in ["create_issue", "apply_fix", "fix_and_review"] {
-            assert_eq!(
-                validate_outcome_mode_input(&Value::String(mode.to_owned())),
-                Ok(mode.to_owned())
-            );
-        }
-        assert_eq!(
-            validate_outcome_mode_input(&Value::String("explode".to_owned())),
-            Err("\"explode\" is not a valid choice.".to_owned())
-        );
-        assert_eq!(
-            validate_outcome_mode_input(&Value::Bool(true)),
-            Err("\"True\" is not a valid choice.".to_owned()),
-            "Python str() spelling of the input"
-        );
     }
 
     // -- DateTime input ---------------------------------------------------------
