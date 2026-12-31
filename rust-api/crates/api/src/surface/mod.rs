@@ -13,4 +13,5 @@
 //! yet. Handlers move onto them as their actions move onto typed
 //! operations.
 
+pub mod v1;
 pub mod web;
