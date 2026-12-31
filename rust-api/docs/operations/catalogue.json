@@ -3099,8 +3099,8 @@
           "handler_ref": "handlers_core::bulk_delete_issues",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            3962,
-            4025
+            3963,
+            4026
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3133,8 +3133,8 @@
           "handler_ref": "handlers_core::epic_create",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            4225,
-            4247
+            4226,
+            4248
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3167,8 +3167,8 @@
           "handler_ref": "handlers_core::epic_destroy",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            4332,
-            4358
+            4333,
+            4359
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3201,8 +3201,8 @@
           "handler_ref": "handlers_core::epic_partial_update",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            4308,
-            4328
+            4309,
+            4329
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -3235,8 +3235,8 @@
           "handler_ref": "handlers_core::epic_retrieve",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            4253,
-            4302
+            4254,
+            4303
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21521,8 +21521,8 @@
           "handler_ref": "handlers_core::destroy_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            3746,
-            3768
+            3747,
+            3769
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21623,8 +21623,8 @@
           "handler_ref": "handlers_core::retrieve_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            3865,
-            3954
+            3866,
+            3955
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21967,7 +21967,7 @@
         "mcp"
       ],
       "in_scope": true,
-      "state": "inventoried",
+      "state": "migrated",
       "origin": "seed",
       "handler_files": [
         "crates/api/src/app_issues/handlers_core.rs",
@@ -22016,8 +22016,8 @@
           "handler_ref": "handlers_core::partial_update_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            3536,
-            3556
+            3537,
+            3557
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -22032,8 +22032,8 @@
           "handler_ref": "handlers_core::put_update_issue",
           "handler_file": "crates/api/src/app_issues/handlers_core.rs",
           "handler_line_range": [
-            3669,
-            3739
+            3670,
+            3740
           ],
           "contract_suite": "app_issues",
           "test_files": []
