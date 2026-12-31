@@ -1003,6 +1003,11 @@ fn field_pass_response(failure: FieldPassFailure) -> HandlerResult {
 /// pk existence legs. Unknown keys are silently ignored (DRF default).
 /// Returns the validated map or the 400 error object (keys in table order,
 /// then `non_field_errors` never — that's the `validate()` leg's).
+///
+/// I-05 scope carve-out: this helper remains here because
+/// [`create_issue_inner`] (including epic creates) still calls it. Moving
+/// issue creation onto the shared operation is the separate `issue.create`
+/// scope, not the I-05 update pilot.
 async fn validate_issue_body(
     pool: &sqlx::PgPool,
     data: &RequestData,
@@ -1690,6 +1695,11 @@ impl WriteInstance {
 /// error. `project_id` is `None` on PUT — the context gap behind the
 /// assignee `KeyError` 400, the silent label wipe, and the state/parent /
 /// estimate `non_field` 400s (all verified live).
+///
+/// I-05 scope carve-out: this helper remains here because
+/// [`create_issue_inner`] (including epic creates) still calls it. Moving
+/// issue creation onto the shared operation is the separate `issue.create`
+/// scope, not the I-05 update pilot.
 #[allow(clippy::result_large_err)]
 async fn run_validate(
     pool: &sqlx::PgPool,
