@@ -1517,21 +1517,31 @@ def test_create_issue_dispatches_entry_run(db_conn):
         (project_identifier,) = cur.fetchone()
     workpad = issue["workpad"]
     issue_identifier = f"{project_identifier}-{issue['sequence_id']}"
-    # #3716 (PDASHOSS01-513): the composer also stores the `opendash` render
-    # of the prompt, paired with the SHA-256 of the stored `pidash` render
-    # (services prompting/cli.rs stamp_opendash_prompt). Check its shape and
+    # #3716 (PDASHOSS01-513) / OPENDASH-518: the composer stores both the
+    # `(opendash, .pidash)` and `(opendash, .opendash)` renders of the prompt,
+    # paired with the SHA-256 of the stored `(pidash, .pidash)` render
+    # (services prompting/cli.rs stamp_runner_prompts). Check their shape and
     # pairing, not the full rendered text.
     run_config = dict(run["run_config"])
+    prompt_sha = hashlib.sha256(run["prompt"].encode()).hexdigest()
     opendash = run_config.pop("prompt_opendash", None)
     assert isinstance(opendash, dict), "the entry run stores the opendash render"
     assert set(opendash) == {"prompt_sha256", "text"}
-    assert opendash["prompt_sha256"] == hashlib.sha256(run["prompt"].encode()).hexdigest()
+    assert opendash["prompt_sha256"] == prompt_sha
     text = opendash["text"]
     assert text != run["prompt"]
     assert "`opendash`" in text
     assert text.replace("opendash", "pidash") == run["prompt"]
     assert f"`{issue_identifier}`" in text
     assert f"`{run['id']}`" in text
+    opendash_wd = run_config.pop("prompt_opendash_work_dir", None)
+    assert isinstance(opendash_wd, dict), "the entry run stores the .opendash render"
+    assert set(opendash_wd) == {"prompt_sha256", "text"}
+    assert opendash_wd["prompt_sha256"] == prompt_sha
+    wd_text = opendash_wd["text"]
+    assert wd_text != text
+    assert ".opendash/workpad.md" in wd_text
+    assert wd_text.replace(".opendash", ".pidash") == text
     assert run_config == {
         "repo_ref": None,
         "repo_url": None,
