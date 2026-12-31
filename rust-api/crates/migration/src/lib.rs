@@ -40,10 +40,14 @@ use sea_orm_migration::{async_trait, MigrationName, MigrationTrait, MigratorTrai
 use serde::Serialize;
 
 /// SeaORM history table for the OSS migrator. Separate name from the cloud
-/// migrator's `pidash_cloud_schema_migrations`: the OSS binary runs OSS
+/// migrator's `opendash_cloud_schema_migrations`: the OSS binary runs OSS
 /// migrations only, the cloud binary the combined set, and neither history
 /// may be mistaken for the other's.
-pub const HISTORY_TABLE: &str = "pidash_schema_migrations";
+pub const HISTORY_TABLE: &str = "opendash_schema_migrations";
+
+/// Legacy spelling of [`HISTORY_TABLE`], allowed only in its adoption/fallback
+/// seam (`resolve_history_table` and `adopt_legacy_history_table`).
+pub const LEGACY_HISTORY_TABLE: &str = "pidash_schema_migrations";
 
 // Advisory-lock key for the whole `up` run. Stable per migrator: concurrent
 // `up` runs serialize on it, and the value must differ from the cloud
@@ -167,6 +171,28 @@ async fn table_exists(db: &impl ConnectionTrait, name: &str) -> Result<bool, DbE
     row.try_get("", "present")
 }
 
+/// Pure resolution seam for the OSS migration history table: prefers
+/// [`HISTORY_TABLE`] over [`LEGACY_HISTORY_TABLE`] when both exist.
+pub fn select_history_table(new_exists: bool, legacy_exists: bool) -> Option<&'static str> {
+    if new_exists {
+        Some(HISTORY_TABLE)
+    } else if legacy_exists {
+        Some(LEGACY_HISTORY_TABLE)
+    } else {
+        None
+    }
+}
+
+/// Read-only probe: returns whichever OSS history table exists, preferring
+/// [`HISTORY_TABLE`] when both are present.
+pub async fn resolve_history_table(
+    db: &impl ConnectionTrait,
+) -> Result<Option<&'static str>, DbErr> {
+    let new_exists = table_exists(db, HISTORY_TABLE).await?;
+    let legacy_exists = table_exists(db, LEGACY_HISTORY_TABLE).await?;
+    Ok(select_history_table(new_exists, legacy_exists))
+}
+
 /// Read-only: unlike SeaORM's default `status`, never creates a history table.
 /// A missing `django_migrations` table means an empty database (the migrator
 /// was never run and Django never migrated): every baseline row is missing.
@@ -184,9 +210,9 @@ pub async fn status(db: &impl ConnectionTrait) -> Result<Status, DbErr> {
         }
     }
     let mut native = HashSet::new();
-    if table_exists(db, HISTORY_TABLE).await? {
+    if let Some(history_table) = resolve_history_table(db).await? {
         for row in db
-            .query_all(sql(&format!("SELECT version FROM {HISTORY_TABLE}")))
+            .query_all(sql(&format!("SELECT version FROM {history_table}")))
             .await?
         {
             native.insert(row.try_get::<String>("", "version")?);
@@ -286,6 +312,23 @@ async fn set_timeouts(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     Ok(())
 }
 
+async fn adopt_legacy_history_table(db: &DatabaseConnection) -> Result<bool, DbErr> {
+    let new_exists = table_exists(db, HISTORY_TABLE).await?;
+    let legacy_exists = table_exists(db, LEGACY_HISTORY_TABLE).await?;
+    if !new_exists && legacy_exists {
+        let tx = db.begin().await?;
+        set_timeouts(&tx).await?;
+        // raw-sql: ALTER TABLE RENAME has no SeaORM builder form.
+        tx.execute_unprepared(&format!(
+            "ALTER TABLE {LEGACY_HISTORY_TABLE} RENAME TO {HISTORY_TABLE}"
+        ))
+        .await?;
+        tx.commit().await?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 async fn up_locked(db: &DatabaseConnection) -> Result<Status, DbErr> {
     // Baseline first: `up` boots empty databases (the baseline migration's
     // fresh-install path) and upgrades baseline ones; partially migrated
@@ -296,6 +339,12 @@ async fn up_locked(db: &DatabaseConnection) -> Result<Status, DbErr> {
             missing.join(", ")
         )));
     }
+    // Reject databases with migrations newer than this binary before running
+    // any DDL (including adopting a legacy history table).
+    let _ = status(db).await?;
+    // Adopt an existing legacy history table under the new name so SeaORM sees
+    // the recorded versions and applies nothing twice.
+    adopt_legacy_history_table(db).await?;
     // One transaction per migration; a partial failure leaves the database
     // at the last fully applied migration, and each failure names its
     // migration.
@@ -638,9 +687,22 @@ mod tests {
     fn history_table_is_oss_only() {
         // The cloud migrator keeps its own history; the two must never be
         // confused (the cloud binary runs the combined set, OSS only OSS).
-        assert_eq!(HISTORY_TABLE, "pidash_schema_migrations");
+        assert_eq!(HISTORY_TABLE, "opendash_schema_migrations");
+        assert_eq!(LEGACY_HISTORY_TABLE, "pidash_schema_migrations");
+        assert_ne!(HISTORY_TABLE, "opendash_cloud_schema_migrations");
         assert_ne!(HISTORY_TABLE, "pidash_cloud_schema_migrations");
         assert_ne!(HISTORY_TABLE, "django_migrations");
+    }
+
+    #[test]
+    fn history_table_seam_prefers_opendash_with_legacy_fallback() {
+        assert_eq!(select_history_table(true, false), Some(HISTORY_TABLE));
+        assert_eq!(
+            select_history_table(false, true),
+            Some(LEGACY_HISTORY_TABLE)
+        );
+        assert_eq!(select_history_table(true, true), Some(HISTORY_TABLE));
+        assert_eq!(select_history_table(false, false), None);
     }
 
     #[test]

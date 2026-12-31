@@ -840,16 +840,7 @@ impl Settings {
         profile: Profile,
         overlay: &dyn SettingsOverlay,
     ) -> Result<Self, ConfigError> {
-        let mut overrides: HashMap<String, ConfigSource> = vars
-            .get(super::registry::ENV_KEYS_OVERRIDE_VAR)
-            .map(|raw| {
-                raw.split(',')
-                    .map(str::trim)
-                    .filter(|k| !k.is_empty())
-                    .map(|k| (k.to_owned(), ConfigSource::Env))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut overrides = super::registry::parse_env_keys_override(|k| vars.get(k).cloned());
         for key in overlay.env_keys() {
             overrides.insert((*key).to_owned(), ConfigSource::Env);
         }

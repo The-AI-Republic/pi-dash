@@ -26,10 +26,14 @@ use crate::state::AppState;
 
 /// Upstream Django used when no flag is set. Matches Django's dev default.
 pub const DEFAULT_UPSTREAM: &str = "http://127.0.0.1:8000";
-/// Env var for the Django upstream base URL (no trailing slash).
-pub const UPSTREAM_ENV: &str = "PIDASH_DJANGO_UPSTREAM";
-/// Prefix of every per-prefix flip flag, e.g. `PIDASH_RUST_WEB`.
-pub const FLAG_ENV_PREFIX: &str = "PIDASH_RUST_";
+/// Preferred env var for the Django upstream base URL (no trailing slash).
+pub const UPSTREAM_ENV: &str = "OPENDASH_DJANGO_UPSTREAM";
+/// Legacy spelling of [`UPSTREAM_ENV`], kept as fallback in its seam.
+pub const LEGACY_UPSTREAM_ENV: &str = "PIDASH_DJANGO_UPSTREAM";
+/// Preferred prefix of every per-prefix flip flag, e.g. `OPENDASH_RUST_WEB`.
+pub const FLAG_ENV_PREFIX: &str = "OPENDASH_RUST_";
+/// Legacy prefix of every per-prefix flip flag, e.g. `PIDASH_RUST_WEB`.
+pub const LEGACY_FLAG_ENV_PREFIX: &str = "PIDASH_RUST_";
 /// Proxy timeout. Mirrors gunicorn's 30s worker timeout.
 const PROXY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -137,14 +141,25 @@ impl EdgeFlags {
         Self { flags: [false; 11] }
     }
 
-    /// Read flags from `PIDASH_RUST_*`. Absent or anything but
-    /// `1/true/yes/on` (case-insensitive) means off: a misspelled flag
-    /// fails safe toward Django, the known-good backend.
+    /// Read flags from `OPENDASH_RUST_*` (falling back to `PIDASH_RUST_*`).
+    /// Absent or anything but `1/true/yes/on` (case-insensitive) means off:
+    /// a misspelled flag fails safe toward Django, the known-good backend.
     pub fn from_env() -> Self {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Pure lookup seam for [`Self::from_env`]: checks `OPENDASH_RUST_<SUFFIX>`
+    /// first, then falls back to `PIDASH_RUST_<SUFFIX>`.
+    pub fn from_lookup<F>(mut lookup: F) -> Self
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
         let mut flags = Self::all_off();
         for prefix in Prefix::ALL {
-            let name = format!("{FLAG_ENV_PREFIX}{}", prefix.env_suffix());
-            flags.set(prefix, env_is_truthy(&name));
+            let new_name = format!("{FLAG_ENV_PREFIX}{}", prefix.env_suffix());
+            let legacy_name = format!("{LEGACY_FLAG_ENV_PREFIX}{}", prefix.env_suffix());
+            let raw = lookup(&new_name).or_else(|| lookup(&legacy_name));
+            flags.set(prefix, value_is_truthy(raw.as_deref()));
         }
         flags
     }
@@ -173,18 +188,32 @@ impl EdgeFlags {
     }
 }
 
-/// The shared truthy rule for `PIDASH_RUST_*` and the shadow flags:
-/// `1/true/yes/on` (case-insensitive) is on, everything else (including
-/// absent) is off.
+/// The shared truthy rule for `OPENDASH_RUST_*` / `PIDASH_RUST_*` and the
+/// shadow flags: `1/true/yes/on` (case-insensitive) is on, everything else
+/// (including absent) is off.
+pub(crate) fn value_is_truthy(raw: Option<&str>) -> bool {
+    raw.map(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+    .unwrap_or(false)
+}
+
 pub(crate) fn env_is_truthy(name: &str) -> bool {
-    std::env::var(name)
-        .map(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
+    value_is_truthy(std::env::var(name).ok().as_deref())
+}
+
+/// Pure lookup seam for the Django upstream URL: reads `OPENDASH_DJANGO_UPSTREAM`
+/// first, then `PIDASH_DJANGO_UPSTREAM`, then [`DEFAULT_UPSTREAM`].
+pub fn resolve_upstream<F>(mut lookup: F) -> String
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    lookup(UPSTREAM_ENV)
+        .or_else(|| lookup(LEGACY_UPSTREAM_ENV))
+        .unwrap_or_else(|| DEFAULT_UPSTREAM.to_owned())
 }
 
 #[derive(Debug)]
@@ -256,7 +285,7 @@ impl EdgeHandle {
 
     /// Read upstream + flags from the environment.
     pub fn from_env() -> Result<Self, reqwest::Error> {
-        let upstream = std::env::var(UPSTREAM_ENV).unwrap_or_else(|_| DEFAULT_UPSTREAM.to_owned());
+        let upstream = resolve_upstream(|name| std::env::var(name).ok());
         Self::new(upstream, EdgeFlags::from_env())
     }
 
@@ -635,6 +664,7 @@ mod tests {
     fn flags_from_env_default_off_and_parse_truthy() {
         for prefix in Prefix::ALL {
             std::env::remove_var(format!("{FLAG_ENV_PREFIX}{}", prefix.env_suffix()));
+            std::env::remove_var(format!("{LEGACY_FLAG_ENV_PREFIX}{}", prefix.env_suffix()));
         }
         assert_eq!(EdgeFlags::from_env(), EdgeFlags::all_off());
 
@@ -649,7 +679,64 @@ mod tests {
 
         for prefix in Prefix::ALL {
             std::env::remove_var(format!("{FLAG_ENV_PREFIX}{}", prefix.env_suffix()));
+            std::env::remove_var(format!("{LEGACY_FLAG_ENV_PREFIX}{}", prefix.env_suffix()));
         }
+    }
+
+    #[test]
+    fn upstream_seam_prefers_opendash_with_legacy_fallback() {
+        let lookup = |entries: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> = entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            resolve_upstream(|k| map.get(k).cloned())
+        };
+        assert_eq!(
+            lookup(&[(UPSTREAM_ENV, "http://opendash:9000")]),
+            "http://opendash:9000"
+        );
+        assert_eq!(
+            lookup(&[(LEGACY_UPSTREAM_ENV, "http://legacy:8000")]),
+            "http://legacy:8000"
+        );
+        assert_eq!(
+            lookup(&[
+                (UPSTREAM_ENV, "http://opendash:9000"),
+                (LEGACY_UPSTREAM_ENV, "http://legacy:8000"),
+            ]),
+            "http://opendash:9000"
+        );
+        assert_eq!(lookup(&[]), DEFAULT_UPSTREAM);
+    }
+
+    #[test]
+    fn flags_seam_prefers_opendash_with_legacy_fallback() {
+        let lookup = |entries: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> = entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            EdgeFlags::from_lookup(|k| map.get(k).cloned())
+        };
+
+        // 1. Only new name present.
+        let new_only = lookup(&[("OPENDASH_RUST_WEB", "1")]);
+        assert!(new_only.is_rust(Prefix::Web));
+        assert!(!new_only.is_rust(Prefix::Auth));
+
+        // 2. Only old name present.
+        let old_only = lookup(&[("PIDASH_RUST_WEB", "1")]);
+        assert!(old_only.is_rust(Prefix::Web));
+
+        // 3. Both present: new wins (including turning off a legacy-on flag).
+        let both_off = lookup(&[("OPENDASH_RUST_WEB", "0"), ("PIDASH_RUST_WEB", "1")]);
+        assert!(!both_off.is_rust(Prefix::Web));
+        let both_on = lookup(&[("OPENDASH_RUST_WEB", "1"), ("PIDASH_RUST_WEB", "0")]);
+        assert!(both_on.is_rust(Prefix::Web));
+
+        // 4. Neither present: all off.
+        assert_eq!(lookup(&[]), EdgeFlags::all_off());
     }
 
     #[test]

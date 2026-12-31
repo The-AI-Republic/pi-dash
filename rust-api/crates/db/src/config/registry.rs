@@ -70,29 +70,44 @@ impl ConfigEntry {
     }
 }
 
-/// Name of the env var listing keys to force to `Env` (comma-separated).
-/// Read once when the process-global registry is first built, exactly like
-/// Python reading it at import time.
-pub const ENV_KEYS_OVERRIDE_VAR: &str = "PIDASH_CONFIG_ENV_KEYS";
+/// Preferred env var listing keys to force to `Env` (comma-separated).
+/// Read once when the process-global registry is first built, falling back to
+/// [`LEGACY_ENV_KEYS_OVERRIDE_VAR`] during the Open Dash cloud rename.
+pub const ENV_KEYS_OVERRIDE_VAR: &str = "OPENDASH_CONFIG_ENV_KEYS";
+/// Legacy spelling of [`ENV_KEYS_OVERRIDE_VAR`], kept as fallback in its seam.
+pub const LEGACY_ENV_KEYS_OVERRIDE_VAR: &str = "PIDASH_CONFIG_ENV_KEYS";
+
+/// Pure lookup seam for the config env-keys override: reads
+/// `OPENDASH_CONFIG_ENV_KEYS` first, then falls back to
+/// `PIDASH_CONFIG_ENV_KEYS`.
+pub fn parse_env_keys_override<F>(mut lookup: F) -> HashMap<String, ConfigSource>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    let raw = lookup(ENV_KEYS_OVERRIDE_VAR)
+        .or_else(|| lookup(LEGACY_ENV_KEYS_OVERRIDE_VAR))
+        .unwrap_or_default();
+    raw.split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| (k.to_owned(), ConfigSource::Env))
+        .collect()
+}
 
 /// The key catalog. Build with [`ConfigRegistry::build`] (reads
-/// [`ENV_KEYS_OVERRIDE_VAR`]) or [`ConfigRegistry::build_with_overrides`]
-/// for tests and the private overlay's programmatic reclassification.
+/// [`ENV_KEYS_OVERRIDE_VAR`] with [`LEGACY_ENV_KEYS_OVERRIDE_VAR`] fallback) or
+/// [`ConfigRegistry::build_with_overrides`] for tests and the private overlay's
+/// programmatic reclassification.
 #[derive(Debug, Clone)]
 pub struct ConfigRegistry {
     entries: HashMap<String, ConfigEntry>,
 }
 
 impl ConfigRegistry {
-    /// Build the registry, applying [`ENV_KEYS_OVERRIDE_VAR`] on top.
+    /// Build the registry, applying [`ENV_KEYS_OVERRIDE_VAR`] (or
+    /// [`LEGACY_ENV_KEYS_OVERRIDE_VAR`]) on top.
     pub fn build() -> Self {
-        let raw = std::env::var(ENV_KEYS_OVERRIDE_VAR).unwrap_or_default();
-        let overrides: HashMap<String, ConfigSource> = raw
-            .split(',')
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            .map(|k| (k.to_owned(), ConfigSource::Env))
-            .collect();
+        let overrides = parse_env_keys_override(|name| std::env::var(name).ok());
         Self::build_with_overrides(overrides)
     }
 
@@ -342,7 +357,9 @@ fn infra_entries(into: &mut HashMap<String, ConfigEntry>) {
         ("AGENT_RUN_TERMINAL_RECONCILE_INTERVAL_SECONDS", V::from(30)),
         // Infra tunables read at boot (DbConfig, scheduler, worker).
         ("DATABASE_MAX_CONNECTIONS", V::from(10)),
+        ("OPENDASH_BEAT_ONLY", V::Null),
         ("PIDASH_BEAT_ONLY", V::Null),
+        ("OPENDASH_WORKER_SHUTDOWN_GRACE_SECS", V::from(30)),
         ("PIDASH_WORKER_SHUTDOWN_GRACE_SECS", V::from(30)),
         // Sessions / cookies.
         ("SESSION_COOKIE_AGE", V::from(604800)),
@@ -527,5 +544,44 @@ mod tests {
         let entry = reg.get("BRAND_NEW_KEY").expect("key");
         assert_eq!(entry.source, ConfigSource::Env);
         assert_eq!(entry.default, ConfigValue::Null);
+    }
+
+    #[test]
+    fn env_keys_override_seam_prefers_opendash_with_legacy_fallback() {
+        let parse = |entries: &[(&str, &str)]| {
+            let map: HashMap<String, String> = entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            parse_env_keys_override(|k| map.get(k).cloned())
+        };
+
+        // 1. Only new name present.
+        let new_only = parse(&[(ENV_KEYS_OVERRIDE_VAR, "EMAIL_HOST, LLM_API_KEY")]);
+        assert_eq!(new_only.get("EMAIL_HOST"), Some(&ConfigSource::Env));
+        assert_eq!(new_only.get("LLM_API_KEY"), Some(&ConfigSource::Env));
+        assert_eq!(new_only.len(), 2);
+
+        // 2. Only old name present.
+        let old_only = parse(&[(LEGACY_ENV_KEYS_OVERRIDE_VAR, "EMAIL_PORT")]);
+        assert_eq!(old_only.get("EMAIL_PORT"), Some(&ConfigSource::Env));
+        assert_eq!(old_only.len(), 1);
+
+        // 3. Both present: new wins (including empty new over non-empty old).
+        let both = parse(&[
+            (ENV_KEYS_OVERRIDE_VAR, "EMAIL_HOST"),
+            (LEGACY_ENV_KEYS_OVERRIDE_VAR, "EMAIL_PORT"),
+        ]);
+        assert_eq!(both.get("EMAIL_HOST"), Some(&ConfigSource::Env));
+        assert!(!both.contains_key("EMAIL_PORT"));
+
+        let both_empty_new = parse(&[
+            (ENV_KEYS_OVERRIDE_VAR, ""),
+            (LEGACY_ENV_KEYS_OVERRIDE_VAR, "EMAIL_PORT"),
+        ]);
+        assert!(both_empty_new.is_empty());
+
+        // 4. Neither present.
+        assert!(parse(&[]).is_empty());
     }
 }

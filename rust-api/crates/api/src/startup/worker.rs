@@ -172,11 +172,7 @@ impl WorkerBuilder<LiveTurnSeam> {
         // The configured soft limit for the turn runner's stream deadline
         // (PIDASHCONV-1458), like Celery's `soft_time_limit`.
         let turn_soft_limit = settings.assistant.turn_soft_limit;
-        let shutdown_grace_secs = std::env::var("PIDASH_WORKER_SHUTDOWN_GRACE_SECS")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(30);
+        let shutdown_grace_secs = resolve_shutdown_grace_secs(|name| std::env::var(name).ok());
         // Phase 2: WORKER_QUEUE / WORKER_NO_SCHEDULER as a pre-CLI
         // fallback so the overlay's `--queue`/`--no-scheduler` flags
         // (set as env before the Phase-2 pin lands) are honoured without
@@ -552,7 +548,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
             let names: Vec<&str> = schedule.iter().map(|entry| entry.name).collect();
             tracing::info!(
                 entries = ?names,
-                "worker scheduler allowlist active (PIDASH_BEAT_ONLY)"
+                "worker scheduler allowlist active (OPENDASH_BEAT_ONLY / PIDASH_BEAT_ONLY)"
             );
         }
         let owner = pidash_jobs::worker::default_worker_owner();
@@ -658,6 +654,27 @@ fn snapshot_handlers(registry: &Registry) -> Vec<(String, Handler)> {
         .into_iter()
         .filter_map(|name| registry.get(&name).map(|handler| (name, handler.clone())))
         .collect()
+}
+
+/// Preferred env var for the worker shutdown grace window (seconds).
+pub const SHUTDOWN_GRACE_ENV: &str = "OPENDASH_WORKER_SHUTDOWN_GRACE_SECS";
+/// Legacy spelling of [`SHUTDOWN_GRACE_ENV`], kept as fallback in its seam.
+pub const LEGACY_SHUTDOWN_GRACE_ENV: &str = "PIDASH_WORKER_SHUTDOWN_GRACE_SECS";
+
+/// Pure lookup seam for the worker shutdown grace window: reads
+/// `OPENDASH_WORKER_SHUTDOWN_GRACE_SECS` first, then
+/// `PIDASH_WORKER_SHUTDOWN_GRACE_SECS`, defaulting to 30 seconds.
+pub fn resolve_shutdown_grace_secs<F>(mut lookup: F) -> u64
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    let parse_positive = |raw: Option<String>| {
+        raw.and_then(|s| s.trim().parse::<u64>().ok())
+            .filter(|value| *value > 0)
+    };
+    parse_positive(lookup(SHUTDOWN_GRACE_ENV))
+        .or_else(|| parse_positive(lookup(LEGACY_SHUTDOWN_GRACE_ENV)))
+        .unwrap_or(30)
 }
 
 #[cfg(test)]
@@ -1094,5 +1111,26 @@ mod tests {
             .build()
             .expect("build registers");
         assert!(Arc::ptr_eq(built.turn_seam(), &seam));
+    }
+
+    #[test]
+    fn shutdown_grace_seam_prefers_opendash_with_legacy_fallback() {
+        let lookup = |entries: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> = entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            resolve_shutdown_grace_secs(|k| map.get(k).cloned())
+        };
+        assert_eq!(lookup(&[(SHUTDOWN_GRACE_ENV, "45")]), 45);
+        assert_eq!(lookup(&[(LEGACY_SHUTDOWN_GRACE_ENV, "20")]), 20);
+        assert_eq!(
+            lookup(&[
+                (SHUTDOWN_GRACE_ENV, "45"),
+                (LEGACY_SHUTDOWN_GRACE_ENV, "20"),
+            ]),
+            45
+        );
+        assert_eq!(lookup(&[]), 30);
     }
 }

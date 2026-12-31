@@ -6,8 +6,12 @@ license.workspace = true
 authors.workspace = true
 
 [[bin]]
+name = "opendash-api"
+path = "src/opendash_api.rs"
+
+[[bin]]
 name = "pidash-api"
-path = "src/main.rs"
+path = "src/pidash_api.rs"
 
 [dependencies]
 pidash-types = { path = "../../crates/types", package = "opendash-types" }

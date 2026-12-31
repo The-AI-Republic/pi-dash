@@ -157,9 +157,9 @@ async fn migrate(command: MigrateCommand) -> MainResult {
     }
 }
 
-type MainResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+pub type MainResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn main() -> MainResult {
+pub fn run() -> MainResult {
     // Both `ring` (via reqwest) and `aws-lc-rs` (via mongodb) are enabled
     // in this binary, so rustls cannot pick a process-level CryptoProvider
     // by itself and `ClientConfig::builder()` (which redis uses for

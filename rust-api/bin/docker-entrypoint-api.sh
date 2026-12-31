@@ -1,9 +1,14 @@
 #!/bin/bash
 set -e
-pidash-api ops wait_for_db
+if command -v opendash-api >/dev/null 2>&1; then
+  API_BIN=opendash-api
+else
+  API_BIN=pidash-api
+fi
+"$API_BIN" ops wait_for_db
 # Fail fast when the schema is not current (NEWPIDASH-380): the release
 # migrator owns upgrades; services never wait for migrations and never run DDL.
-pidash-api migrate check
+"$API_BIN" migrate check
 
 # Create the default bucket
 #!/bin/bash
@@ -22,16 +27,16 @@ SIGNATURE=$(echo "$HOSTNAME$MAC_ADDRESS$CPU_INFO$MEMORY_INFO$DISK_INFO" | sha256
 export MACHINE_SIGNATURE=$SIGNATURE
 
 # Register instance
-pidash-api ops instance register-instance "$MACHINE_SIGNATURE"
+"$API_BIN" ops instance register-instance "$MACHINE_SIGNATURE"
 
 # Load the configuration variable
-pidash-api ops instance configure-instance
+"$API_BIN" ops instance configure-instance
 
 # Create the default bucket
-pidash-api ops create_bucket
+"$API_BIN" ops create_bucket
 
 # Clear Cache before starting to remove stale values
-pidash-api ops clear_cache
+"$API_BIN" ops clear_cache
 
 # Collect static files: Django-only (collectstatic has no ops port, and this
 # container serves the API only — the Django upstream serves its own static),
@@ -40,4 +45,4 @@ pidash-api ops clear_cache
 # `serve` is single-process async: no GUNICORN_WORKERS (scale with replicas),
 # no worker class, no max-requests recycling; logs go to stdout. PORT keeps
 # its :8000 default (serve's own default is 8080, overridden here).
-exec pidash-api serve --bind 0.0.0.0:"${PORT:-8000}"
+exec "$API_BIN" serve --bind 0.0.0.0:"${PORT:-8000}"

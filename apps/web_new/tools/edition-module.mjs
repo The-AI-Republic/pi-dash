@@ -27,10 +27,13 @@ export function defaultEditionModule(appDir) {
  * lives outside it (the private checkout), so `vite dev` may serve it.
  */
 export function resolveEditionModule(env, appDir) {
-  const override = (env.PIDASH_EDITION_MODULE ?? "").trim();
+  const opendashOverride = (env.OPENDASH_EDITION_MODULE ?? "").trim();
+  const legacyOverride = (env.PIDASH_EDITION_MODULE ?? "").trim();
+  const overrideVar = opendashOverride !== "" ? "OPENDASH_EDITION_MODULE" : "PIDASH_EDITION_MODULE";
+  const override = opendashOverride !== "" ? opendashOverride : legacyOverride;
   const modulePath = override === "" ? defaultEditionModule(appDir) : resolve(appDir, override);
   if (override !== "" && !existsSync(modulePath)) {
-    throw new Error(`[edition] PIDASH_EDITION_MODULE points at a missing file: ${modulePath}`);
+    throw new Error(`[edition] ${overrideVar} points at a missing file: ${modulePath}`);
   }
   const repoRoot = resolve(appDir, "..", "..");
   const inside = modulePath === repoRoot || modulePath.startsWith(repoRoot + sep);
