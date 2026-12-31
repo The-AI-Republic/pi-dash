@@ -188,7 +188,10 @@ pub fn stamp_opendash_prompts(
         return Value::Object(map);
     }
     let mut entry = Map::new();
-    entry.insert("prompt_sha256".to_owned(), Value::String(sha256_hex(prompt)));
+    entry.insert(
+        "prompt_sha256".to_owned(),
+        Value::String(sha256_hex(prompt)),
+    );
     if let Some(text) = cli_text {
         entry.insert("text".to_owned(), Value::String(text.to_owned()));
     }
@@ -221,8 +224,7 @@ pub fn prompt_for_runner<'a>(
     run_config: &'a Map<String, Value>,
     runner_version: &str,
 ) -> &'a str {
-    let wants_opendash_env =
-        env_prefix_for_runner_version(runner_version) == OPENDASH_ENV_PREFIX;
+    let wants_opendash_env = env_prefix_for_runner_version(runner_version) == OPENDASH_ENV_PREFIX;
     let wants_opendash_cli = cli_for_runner_version(runner_version) == OPENDASH_CLI;
     if !wants_opendash_cli && !wants_opendash_env {
         return prompt;
@@ -245,10 +247,7 @@ pub fn prompt_for_runner<'a>(
             return text;
         }
     }
-    entry
-        .get("text")
-        .and_then(Value::as_str)
-        .unwrap_or(prompt)
+    entry.get("text").and_then(Value::as_str).unwrap_or(prompt)
 }
 
 /// Test helper: assert `run_config` pairs the `opendash` renders with
@@ -370,14 +369,10 @@ mod tests {
             "pidash a PIDASH_RUN_ID"
         );
         // A prompt rewritten without its variants never gets a stale one.
-        assert_eq!(
-            prompt_for_runner("pidash b", map, "0.1.40"),
-            "pidash b"
-        );
+        assert_eq!(prompt_for_runner("pidash b", map, "0.1.40"), "pidash b");
         // A run stored before `text_opendash_env` existed falls back to `text`
         // for >= 0.1.40 rather than reverting to `pidash`.
-        let legacy_stamped =
-            stamp_opendash_prompt(&json!({}), "pidash a", Some("opendash a"));
+        let legacy_stamped = stamp_opendash_prompt(&json!({}), "pidash a", Some("opendash a"));
         let legacy_map = legacy_stamped.as_object().unwrap();
         assert_eq!(
             prompt_for_runner("pidash a", legacy_map, "0.1.40"),
@@ -535,12 +530,8 @@ mod tests {
                 "{label}"
             );
 
-            let config = stamp_opendash_prompts(
-                &json!({}),
-                &turn.text,
-                Some(opendash),
-                Some(opendash_env),
-            );
+            let config =
+                stamp_opendash_prompts(&json!({}), &turn.text, Some(opendash), Some(opendash_env));
             let config = config.as_object().expect("object");
             for (version, want_cli, want_env) in [
                 ("0.1.37", LEGACY_CLI, LEGACY_ENV_PREFIX),
