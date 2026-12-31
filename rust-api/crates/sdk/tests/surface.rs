@@ -587,6 +587,7 @@ surface_snapshot! {
     operations::Error,
     operations::Outcome,
     operations::comments,
+    operations::issue,
     operations::issues,
     operations::pull_requests,
     operations::relations,

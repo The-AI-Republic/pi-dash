@@ -10,10 +10,12 @@
 //! [`LoadedIssue`] at render time.
 
 use sea_orm::sea_query::extension::postgres::PgFunc;
-use sea_orm::sea_query::{Alias, Asterisk, Expr, Func, Query, SelectStatement, SimpleExpr};
+use sea_orm::sea_query::{
+    Alias, Asterisk, Expr, Func, LockType, Query, SelectStatement, SimpleExpr,
+};
 use sea_orm::{
-    ColumnTrait, Condition, DbErr, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder,
-    QueryResult, QuerySelect, RelationTrait,
+    ColumnTrait, Condition, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, JoinType,
+    QueryFilter, QueryOrder, QueryResult, QuerySelect, QueryTrait, RelationTrait,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -88,6 +90,30 @@ pub async fn load_issue(
     viewer: Option<Uuid>,
 ) -> Result<Option<LoadedIssue>, Error> {
     let db = pidash_db::pool::sea_orm_connection(pool);
+    load_issue_on(
+        &db,
+        workspace_slug,
+        project_id,
+        issue_id,
+        scope,
+        with_annotations,
+        viewer,
+    )
+    .await
+}
+
+/// [`load_issue`] on a caller-supplied connection, so a transaction can read
+/// through its own connection.
+#[allow(clippy::too_many_arguments)]
+pub async fn load_issue_on<C: ConnectionTrait>(
+    db: &C,
+    workspace_slug: &str,
+    project_id: Uuid,
+    issue_id: Uuid,
+    scope: IssueScope,
+    with_annotations: bool,
+    viewer: Option<Uuid>,
+) -> Result<Option<LoadedIssue>, Error> {
     let row = issue_load_select(
         workspace_slug,
         project_id,
@@ -97,9 +123,42 @@ pub async fn load_issue(
         viewer,
     )
     .into_model::<LoadedIssueRow>()
-    .one(&db)
+    .one(db)
     .await
     .map_err(|error| DbError::from_orm("load-issue", error))?;
+    Ok(row.map(|row| LoadedIssue {
+        model: row.model,
+        refs: row.refs,
+        annotations: with_annotations.then_some(row.annotations),
+    }))
+}
+
+/// [`load_issue_on`] holding the issue row under `FOR NO KEY UPDATE OF issues`
+/// until the surrounding transaction ends.
+#[allow(clippy::too_many_arguments)]
+pub async fn lock_issue_on<C: ConnectionTrait>(
+    db: &C,
+    workspace_slug: &str,
+    project_id: Uuid,
+    issue_id: Uuid,
+    scope: IssueScope,
+    with_annotations: bool,
+    viewer: Option<Uuid>,
+) -> Result<Option<LoadedIssue>, Error> {
+    let mut select = issue_load_select(
+        workspace_slug,
+        project_id,
+        issue_id,
+        scope,
+        with_annotations,
+        viewer,
+    );
+    QueryTrait::query(&mut select).lock_with_tables(LockType::NoKeyUpdate, [issues::Entity]);
+    let row = select
+        .into_model::<LoadedIssueRow>()
+        .one(db)
+        .await
+        .map_err(|error| DbError::from_orm("lock-issue", error))?;
     Ok(row.map(|row| LoadedIssue {
         model: row.model,
         refs: row.refs,

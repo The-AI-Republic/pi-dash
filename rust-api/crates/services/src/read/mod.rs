@@ -150,7 +150,9 @@ pub use comment::{
 pub use identity::{
     fetch_asset, fetch_profile, fetch_user, is_user_active, AssetRow, ProfileRow, UserShape,
 };
-pub use issue::{load_issue, IssueAnnotations, IssueRefs, IssueScope, LoadedIssue};
+pub use issue::{
+    load_issue, load_issue_on, lock_issue_on, IssueAnnotations, IssueRefs, IssueScope, LoadedIssue,
+};
 pub use issues::{
     comment_url, fetch_blocker_summary, fetch_workpad, fetch_workpad_by_id, resolve_workpad_state,
     workpad_stripped, WorkpadDbRow,

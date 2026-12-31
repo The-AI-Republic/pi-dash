@@ -5,6 +5,7 @@
 //! JSON body or a wire field name.
 
 pub mod change;
+pub mod update;
 pub mod validate;
 
 pub use change::{
