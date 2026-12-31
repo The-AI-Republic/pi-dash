@@ -120,6 +120,40 @@ fn render_plist(
     )
 }
 
+/// Rewrite legacy `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` keys inside a
+/// launchd plist to `OPENDASH_*` while preserving every other line.
+/// Returns `Some(updated)` only when at least one key changed.
+pub fn migrate_legacy_plist_env(contents: &str) -> Option<String> {
+    let updated = contents
+        .replace(
+            "<key>PIDASH_CONFIG_DIR</key>",
+            "<key>OPENDASH_CONFIG_DIR</key>",
+        )
+        .replace("<key>PIDASH_DATA_DIR</key>", "<key>OPENDASH_DATA_DIR</key>");
+    (updated != contents).then_some(updated)
+}
+
+/// Rewrite legacy env var keys in the launchd plist at `path` if present.
+pub async fn migrate_plist_file(path: &Path) -> Result<bool> {
+    let body = match tokio::fs::read_to_string(path).await {
+        Ok(body) => body,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(updated) = migrate_legacy_plist_env(&body) else {
+        return Ok(false);
+    };
+    tokio::fs::write(path, updated).await?;
+    Ok(true)
+}
+
+/// Migrate legacy `PIDASH_*` env var keys in the installed LaunchAgent plist
+/// (if present).
+#[cfg(target_os = "macos")]
+pub async fn migrate_legacy_unit() -> Result<bool> {
+    migrate_plist_file(&plist_path()?).await
+}
+
 /// Load the LaunchAgent. Equivalent to `start()` now that `start` handles
 /// both the "not yet loaded" and "already loaded" cases; kept as a named
 /// entry point so the install flow reads as `write_unit` → `enable_and_start`.
@@ -1065,5 +1099,37 @@ mod tests {
             path_idx > env_open && path_idx < dict_close,
             "PATH key must live inside EnvironmentVariables dict"
         );
+    }
+
+    #[test]
+    fn migrate_legacy_plist_env_rewrites_only_owned_keys() {
+        let legacy = "<?xml version=\"1.0\"?>\n<plist><dict>\n\
+            <key>Label</key><string>so.pidash.daemon</string>\n\
+            <key>EnvironmentVariables</key><dict>\n\
+              <key>PIDASH_CONFIG_DIR</key><string>/Users/u/cfg</string>\n\
+              <key>PIDASH_DATA_DIR</key><string>/Users/u/data</string>\n\
+              <key>PATH</key><string>/usr/bin</string>\n\
+            </dict>\n</dict></plist>\n";
+        let migrated = migrate_legacy_plist_env(legacy).expect("should migrate");
+        assert!(migrated.contains("<key>OPENDASH_CONFIG_DIR</key><string>/Users/u/cfg</string>"));
+        assert!(migrated.contains("<key>OPENDASH_DATA_DIR</key><string>/Users/u/data</string>"));
+        assert!(migrated.contains("<key>Label</key><string>so.pidash.daemon</string>"));
+        assert!(!migrated.contains("PIDASH_CONFIG_DIR"));
+        assert!(!migrated.contains("PIDASH_DATA_DIR"));
+        assert_eq!(migrate_legacy_plist_env(&migrated), None);
+    }
+
+    #[tokio::test]
+    async fn migrate_plist_file_rewrites_once_and_ignores_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("so.pidash.daemon.plist");
+        assert!(!migrate_plist_file(&path).await.unwrap());
+        tokio::fs::write(&path, "<key>PIDASH_CONFIG_DIR</key><string>/cfg</string>\n")
+            .await
+            .unwrap();
+        assert!(migrate_plist_file(&path).await.unwrap());
+        let after = tokio::fs::read_to_string(&path).await.unwrap();
+        assert_eq!(after, "<key>OPENDASH_CONFIG_DIR</key><string>/cfg</string>\n");
+        assert!(!migrate_plist_file(&path).await.unwrap());
     }
 }

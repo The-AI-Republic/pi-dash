@@ -72,13 +72,30 @@ RELEASE_TAG='@PIDASH_RELEASE_TAG@'
 LINE='@PIDASH_LINE@'
 RELEASES="https://github.com/The-AI-Republic/pi-dash/releases/download"
 CURL_PROTO='=https'
-RELEASES_OVERRIDE="${OPENDASH_RELEASE_DOWNLOAD_URL:-${PIDASH_RELEASE_DOWNLOAD_URL:-}}"
+
+# Warn once on stderr if any retired PIDASH_* installer variable is set without
+# its OPENDASH_* twin. Legacy values are never used (OPENDASH-522, 0.1.44).
+_legacy_vars=""
+if [ -n "${PIDASH_RELEASE_DOWNLOAD_URL:-}" ] && [ -z "${OPENDASH_RELEASE_DOWNLOAD_URL:-}" ]; then
+  _legacy_vars="${_legacy_vars:+$_legacy_vars, }PIDASH_RELEASE_DOWNLOAD_URL -> OPENDASH_RELEASE_DOWNLOAD_URL"
+fi
+if [ -n "${PIDASH_INSTALL_DIR:-}" ] && [ -z "${OPENDASH_INSTALL_DIR:-}" ]; then
+  _legacy_vars="${_legacy_vars:+$_legacy_vars, }PIDASH_INSTALL_DIR -> OPENDASH_INSTALL_DIR"
+fi
+if [ -n "${PIDASH_URL:-}" ] && [ -z "${OPENDASH_URL:-}" ]; then
+  _legacy_vars="${_legacy_vars:+$_legacy_vars, }PIDASH_URL -> OPENDASH_URL"
+fi
+if [ -n "$_legacy_vars" ]; then
+  echo "warning: legacy PIDASH_* variables are no longer used and were ignored; rename: $_legacy_vars." >&2
+fi
+
+RELEASES_OVERRIDE="${OPENDASH_RELEASE_DOWNLOAD_URL:-}"
 if [ -n "$RELEASES_OVERRIDE" ]; then
   RELEASES="$RELEASES_OVERRIDE"
   CURL_PROTO='=https,file'
 fi
 RELEASE_URL="${RELEASES%/}/$RELEASE_TAG"
-SERVER_URL="${OPENDASH_URL:-${PIDASH_URL:-}}"
+SERVER_URL="${OPENDASH_URL:-}"
 
 fail() {
   echo "" >&2
@@ -249,7 +266,7 @@ if grep -qi microsoft /proc/version 2>/dev/null || [ -n "${WSL_DISTRO_NAME:-}" ]
 fi
 
 ARCHIVE="$(platform_archive)"
-INSTALL_DIR="${OPENDASH_INSTALL_DIR:-${PIDASH_INSTALL_DIR:-${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}}}"
+INSTALL_DIR="${OPENDASH_INSTALL_DIR:-${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 130' INT TERM
@@ -329,12 +346,11 @@ echo "==> Verifying the signed release and installing the Open Dash Agent..."
 
 echo ""
 echo "==> Installing $LINE..."
-# Name the install directory explicitly, under every variable the line's
-# installer reads, so the commands land where the agent was just installed
-# and where the check below looks. The installer moves each binary into
-# place, which replaces an `opendash` alias link rather than writing
-# through it.
-OPENDASH_INSTALL_DIR="$INSTALL_DIR" PIDASH_INSTALL_DIR="$INSTALL_DIR" \
+# Name the install directory explicitly, clearing any retired PIDASH_INSTALL_DIR
+# so the commands land where the agent was just installed and where the check
+# below looks. The installer moves each binary into place, which replaces an
+# `opendash` alias link rather than writing through it.
+OPENDASH_INSTALL_DIR="$INSTALL_DIR" PIDASH_INSTALL_DIR="" \
   CARGO_DIST_FORCE_INSTALL_DIR="$INSTALL_DIR" \
   INSTALLER_DOWNLOAD_URL="file://$RELEASE_DIR" sh "$WORK/$LINE-installer.sh" ||
   fail_after_agent "the $LINE installer failed (see above)."
@@ -353,6 +369,31 @@ if [ ! -x "$RUNNER_BIN" ] || [ -L "$RUNNER_BIN" ]; then
   echo "Run this installer again, then \`$LINE auth login\`."
   exit 1
 fi
+
+# Rewrite legacy PIDASH_CONFIG_DIR / PIDASH_DATA_DIR lines in service units
+# written by older installers (OPENDASH-522, runner 0.1.44). Only the two
+# variables our service templates own are renamed; all other lines stay as-is.
+migrate_legacy_service_units() {
+  _unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/pidash.service"
+  if [ -f "$_unit" ] && grep -qE '^Environment="?(PIDASH_CONFIG_DIR|PIDASH_DATA_DIR)=' "$_unit" 2>/dev/null; then
+    _tmp="$_unit.opendash-migrate.$$"
+    if sed -E 's/^(Environment="?)PIDASH_(CONFIG_DIR|DATA_DIR)=/\1OPENDASH_\2=/' "$_unit" >"$_tmp" 2>/dev/null && mv "$_tmp" "$_unit"; then
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+    else
+      rm -f "$_tmp" 2>/dev/null || true
+    fi
+  fi
+  _plist="$HOME/Library/LaunchAgents/so.pidash.daemon.plist"
+  if [ -f "$_plist" ] && grep -qE '<key>PIDASH_(CONFIG_DIR|DATA_DIR)</key>' "$_plist" 2>/dev/null; then
+    _tmp="$_plist.opendash-migrate.$$"
+    if sed -E 's/<key>PIDASH_(CONFIG_DIR|DATA_DIR)<\/key>/<key>OPENDASH_\1<\/key>/g' "$_plist" >"$_tmp" 2>/dev/null && mv "$_tmp" "$_plist"; then
+      :
+    else
+      rm -f "$_tmp" 2>/dev/null || true
+    fi
+  fi
+}
+migrate_legacy_service_units
 
 if [ -n "$TAKEOVER" ]; then
   # The opendash install replaces the pidash one: one daemon per computer.

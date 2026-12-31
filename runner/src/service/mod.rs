@@ -190,6 +190,21 @@ impl Service {
         }
     }
 
+    /// Rewrite legacy `PIDASH_*` environment variables in an existing
+    /// service unit to `OPENDASH_*`, returning whether anything changed.
+    /// Non-destructive: preserves any other operator edits and returns
+    /// `Ok(false)` when no unit exists or it is already migrated.
+    pub async fn migrate_legacy_unit(&self) -> Result<bool> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Service::Systemd => systemd::migrate_legacy_unit().await,
+            #[cfg(target_os = "macos")]
+            Service::Launchd => launchd::migrate_legacy_unit().await,
+            #[cfg(windows)]
+            Service::WindowsTask => Ok(false),
+        }
+    }
+
     /// Enable at boot/login and start now. Must run after `write_unit`.
     pub async fn enable_and_start(&self) -> Result<()> {
         match self {

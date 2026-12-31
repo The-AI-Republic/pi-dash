@@ -696,6 +696,67 @@ case_wrappers_never_select_a_server() {
   done
 }
 
+case_rewrites_legacy_service_units() {
+  make_release
+  make_home
+  unit_dir="$WORK/home/.config/systemd/user"
+  mkdir -p "$unit_dir"
+  cat >"$unit_dir/pidash.service" <<'EOF'
+[Unit]
+Description=Pi Dash Runner
+
+[Service]
+Type=simple
+ExecStart=/home/u/.local/bin/pidash __run
+Environment=PIDASH_CONFIG_DIR=/home/u/.config/pidash
+Environment=PIDASH_DATA_DIR=/home/u/.local/share/pidash
+Environment="PATH=/home/u/.local/bin:/usr/bin"
+# Keep custom operator comment
+Restart=on-failure
+EOF
+  plist_dir="$WORK/home/Library/LaunchAgents"
+  mkdir -p "$plist_dir"
+  cat >"$plist_dir/so.pidash.daemon.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>Label</key><string>so.pidash.daemon</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PIDASH_CONFIG_DIR</key><string>/Users/u/cfg</string>
+    <key>PIDASH_DATA_DIR</key><string>/Users/u/data</string>
+    <key>PATH</key><string>/usr/bin</string>
+  </dict>
+</dict></plist>
+EOF
+  XDG_CONFIG_HOME="$WORK/home/.config" run_wrapper "$WORK/releases/$TAG/install.sh"
+  name="install.sh rewrites legacy PIDASH_* vars in systemd unit and launchd plist"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  grep -qx 'Environment=OPENDASH_CONFIG_DIR=/home/u/.config/pidash' "$unit_dir/pidash.service" &&
+    grep -qx 'Environment=OPENDASH_DATA_DIR=/home/u/.local/share/pidash' "$unit_dir/pidash.service" &&
+    grep -qx '# Keep custom operator comment' "$unit_dir/pidash.service" &&
+    ! grep -q 'PIDASH_CONFIG_DIR\|PIDASH_DATA_DIR' "$unit_dir/pidash.service" ||
+    { fail "$name: systemd unit was not rewritten cleanly"; return; }
+  grep -q '<key>OPENDASH_CONFIG_DIR</key><string>/Users/u/cfg</string>' "$plist_dir/so.pidash.daemon.plist" &&
+    grep -q '<key>OPENDASH_DATA_DIR</key><string>/Users/u/data</string>' "$plist_dir/so.pidash.daemon.plist" &&
+    ! grep -q 'PIDASH_CONFIG_DIR\|PIDASH_DATA_DIR' "$plist_dir/so.pidash.daemon.plist" ||
+    { fail "$name: launchd plist was not rewritten cleanly"; return; }
+  pass "$name"
+}
+
+case_legacy_installer_env_warns_and_is_ignored() {
+  make_release
+  make_home
+  PIDASH_URL="https://ignored.example.test" run_wrapper "$WORK/releases/$TAG/install.sh"
+  name="install.sh warns once and ignores legacy PIDASH_URL"
+  if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
+  grep -q 'warning:.*PIDASH_URL -> OPENDASH_URL' "$WORK/out" ||
+    { fail "$name: expected warning naming PIDASH_URL and OPENDASH_URL"; return; }
+  if grep -q 'ignored.example.test' "$WORK/out"; then
+    fail "$name: legacy PIDASH_URL value was used or printed"
+    return
+  fi
+  pass "$name"
+}
+
 case_good_release
 if [ -n "${CARGO_DIST_INSTALLER:-}" ]; then
   [ -f "$CARGO_DIST_INSTALLER" ] || { echo "CARGO_DIST_INSTALLER=$CARGO_DIST_INSTALLER is not a file"; exit 1; }
@@ -728,6 +789,8 @@ case_unstamped_wrapper
 case_foreign_tag
 case_self_host_url_reaches_login
 case_self_host_url_headless_hint
+case_rewrites_legacy_service_units
+case_legacy_installer_env_warns_and_is_ignored
 case_wrappers_never_select_a_server
 
 if [ "$failures" -ne 0 ]; then

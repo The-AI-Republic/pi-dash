@@ -91,8 +91,24 @@
         ("$line-x86_64-pc-windows-msvc.zip") = '@PIDASH_SHA256:LINE-x86_64-pc-windows-msvc.zip@'
         ("$line-installer.ps1") = '@PIDASH_SHA256:LINE-installer.ps1@'
     }
+    # Warn once if any retired PIDASH_* installer variable is set without its
+    # OPENDASH_* twin. Legacy values are never used (OPENDASH-522, 0.1.44).
+    $legacyVars = @()
+    if ($env:PIDASH_RELEASE_DOWNLOAD_URL -and -not $env:OPENDASH_RELEASE_DOWNLOAD_URL) {
+        $legacyVars += 'PIDASH_RELEASE_DOWNLOAD_URL -> OPENDASH_RELEASE_DOWNLOAD_URL'
+    }
+    if ($env:PIDASH_INSTALL_DIR -and -not $env:OPENDASH_INSTALL_DIR) {
+        $legacyVars += 'PIDASH_INSTALL_DIR -> OPENDASH_INSTALL_DIR'
+    }
+    if ($env:PIDASH_URL -and -not $env:OPENDASH_URL) {
+        $legacyVars += 'PIDASH_URL -> OPENDASH_URL'
+    }
+    if ($legacyVars.Count -gt 0) {
+        Write-Warning "legacy PIDASH_* variables are no longer used and were ignored; rename: $($legacyVars -join ', ')."
+    }
+
     $releases = 'https://github.com/The-AI-Republic/pi-dash/releases/download'
-    $releasesOverride = if ($env:OPENDASH_RELEASE_DOWNLOAD_URL) { $env:OPENDASH_RELEASE_DOWNLOAD_URL } else { $env:PIDASH_RELEASE_DOWNLOAD_URL }
+    $releasesOverride = $env:OPENDASH_RELEASE_DOWNLOAD_URL
     if ($releasesOverride) { $releases = $releasesOverride }
     $releaseUrl = "$($releases.TrimEnd('/', '\'))/$releaseTag"
 
@@ -119,7 +135,7 @@
         return
     }
 
-    $installDir = if ($env:OPENDASH_INSTALL_DIR) { $env:OPENDASH_INSTALL_DIR } elseif ($env:PIDASH_INSTALL_DIR) { $env:PIDASH_INSTALL_DIR } elseif ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
+    $installDir = if ($env:OPENDASH_INSTALL_DIR) { $env:OPENDASH_INSTALL_DIR } elseif ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
     $work = Join-Path ([System.IO.Path]::GetTempPath()) "$line-install-$([guid]::NewGuid())"
     # Only what the new binary verifies goes in here; the line's installer is
     # pointed at this directory.
@@ -237,10 +253,10 @@
         Write-Host "==> Installing $line..."
         $artifactUrl = ([uri]($releaseDir + [System.IO.Path]::DirectorySeparatorChar)).AbsoluteUri
         $quote = { param([string] $s) "'" + $s.Replace("'", "''") + "'" }
-        # The child is told the install directory explicitly, under every
-        # variable the line's installer reads, so the commands land where the
-        # agent was just installed and where the check below looks.
-        $childCommand = "`$env:OPENDASH_INSTALL_DIR = $(& $quote $installDir); `$env:PIDASH_INSTALL_DIR = $(& $quote $installDir); `$env:CARGO_DIST_FORCE_INSTALL_DIR = $(& $quote $installDir); & ([scriptblock]::Create((Get-Content -Raw -LiteralPath $(& $quote $installerPath)))) -ArtifactDownloadUrl $(& $quote $artifactUrl)"
+        # The child is told the install directory explicitly, clearing any
+        # retired PIDASH_INSTALL_DIR so the commands land where the agent was
+        # just installed and where the check below looks.
+        $childCommand = "`$env:OPENDASH_INSTALL_DIR = $(& $quote $installDir); Remove-Item Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue; `$env:CARGO_DIST_FORCE_INSTALL_DIR = $(& $quote $installDir); & ([scriptblock]::Create((Get-Content -Raw -LiteralPath $(& $quote $installerPath)))) -ArtifactDownloadUrl $(& $quote $artifactUrl)"
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($childCommand))
         $shellExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
         $shell = Join-Path $PSHOME $shellExe
@@ -395,7 +411,7 @@
         return
     }
 
-    $serverUrl = if ($env:OPENDASH_URL) { $env:OPENDASH_URL } else { $env:PIDASH_URL }
+    $serverUrl = $env:OPENDASH_URL
     if (-not [Environment]::UserInteractive) {
         Write-Host 'No interactive console detected — skipping auto-auth.'
         if ($serverUrl) {

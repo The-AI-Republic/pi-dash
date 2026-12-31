@@ -64,9 +64,11 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     let command = crate::util::self_exe::install_line().command();
     match check_or_swap(args.check, paths).await? {
         SwapOutcome::AlreadyLatest => {
+            migrate_service_unit_env_best_effort().await;
             println!("{command} is already on the latest version (v{RUNNER_VERSION}).");
         }
         SwapOutcome::Repaired { commands } => {
+            migrate_service_unit_env_best_effort().await;
             println!(
                 "{command} is already on the latest version (v{RUNNER_VERSION}); reinstalled {} from it.",
                 commands.join(", ")
@@ -84,6 +86,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         } => {
             let old = old_version.unwrap_or_else(|| RUNNER_VERSION.to_string());
             println!("installed v{new_version} (was v{old}).");
+            migrate_service_unit_env_best_effort().await;
             if args.restart {
                 println!("restarting daemon to apply...");
                 let outcome =
@@ -107,6 +110,21 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Rewrite any legacy `PIDASH_*` variables in the installed service unit to
+/// `OPENDASH_*` (OPENDASH-522). Best-effort: an absent or unreadable unit
+/// never fails `update`.
+async fn migrate_service_unit_env_best_effort() {
+    match crate::service::detect().migrate_legacy_unit().await {
+        Ok(true) => {
+            println!("updated service unit environment variables to OPENDASH_*.");
+        }
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!(error = %e, "could not migrate legacy service unit env vars");
+        }
+    }
 }
 
 /// What the update flow did. `check=true` short-circuits to either

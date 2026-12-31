@@ -10,7 +10,9 @@ carry their identity plus this run's id. Never pass credentials as flags,
 and never print, log or record any `OPENDASH_*` value or anything from the
 pidash config. Inside an agent run `OPENDASH_ISSUE_IDENTIFIER`,
 `OPENDASH_PROJECT`, `OPENDASH_RUN_ID` and `OPENDASH_AGENT_NAME` are set for you,
-so commands default to this issue and run.
+so commands default to this issue and run. The older `PIDASH_*` environment
+variable names no longer work (as of runner `0.1.44`): setting one without an
+`OPENDASH_*` twin prints a startup warning and its value is ignored.
 
 Every command prints one JSON document to stdout and exits 0 on success.
 On failure it prints `{"error": …}` on stderr and exits non-zero: read it,

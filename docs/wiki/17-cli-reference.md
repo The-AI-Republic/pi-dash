@@ -16,6 +16,8 @@ Available on every command:
 | `--help`              | —                     | —              | Show help for any command                            |
 | `--version`           | —                     | —              | Print version                                        |
 
+> **Note (`0.1.44`+):** All runner and CLI environment variables use the `OPENDASH_*` prefix (`OPENDASH_CONFIG_DIR`, `OPENDASH_DATA_DIR`, `OPENDASH_LOG`, `OPENDASH_API_URL`, `OPENDASH_WORKSPACE_SLUG`, `OPENDASH_TOKEN`, `OPENDASH_RUN_ID`, `OPENDASH_ISSUE_IDENTIFIER`, `OPENDASH_PROJECT`, `OPENDASH_AGENT_NAME`, `OPENDASH_CONTAINMENT`, `OPENDASH_KEYRING`, `OPENDASH_ALLOW_OPERATOR`). The older `PIDASH_*` names no longer work: starting the runner or CLI with a `PIDASH_*` variable set and no `OPENDASH_*` twin emits a one-line warning and ignores the value.
+
 ## `pidash` (no subcommand)
 
 First-run launcher. If no config exists, drops into `pidash auth login`. Otherwise prints help.

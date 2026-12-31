@@ -96,7 +96,6 @@ def run(engine, config_home, token_file):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     environment = {**os.environ, "CODEX_HOME": str(config_home)}
     environment.pop("OPENDASH_GATEWAY_TOKEN", None)
-    environment.pop("PIDASH_GATEWAY_TOKEN", None)
     command = [
         engine,
         "app-server",

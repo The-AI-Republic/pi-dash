@@ -147,6 +147,60 @@ pub(crate) async fn rewrite_unit_if_missing(paths: &Paths) -> Result<bool> {
     super::rewrite_unit_if_absent(&unit_path()?, || write_unit(paths)).await
 }
 
+/// Rewrite legacy `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` `Environment=` lines
+/// in a systemd unit body to `OPENDASH_*` while preserving every other line.
+/// Returns `Some(updated)` only when at least one line changed.
+pub fn migrate_legacy_unit_env(contents: &str) -> Option<String> {
+    let mut changed = false;
+    let mut out = String::with_capacity(contents.len() + 16);
+    for segment in contents.split_inclusive('\n') {
+        let updated = if let Some(rest) = segment.strip_prefix("Environment=PIDASH_CONFIG_DIR=") {
+            changed = true;
+            format!("Environment=OPENDASH_CONFIG_DIR={rest}")
+        } else if let Some(rest) = segment.strip_prefix("Environment=PIDASH_DATA_DIR=") {
+            changed = true;
+            format!("Environment=OPENDASH_DATA_DIR={rest}")
+        } else if let Some(rest) = segment.strip_prefix("Environment=\"PIDASH_CONFIG_DIR=") {
+            changed = true;
+            format!("Environment=\"OPENDASH_CONFIG_DIR={rest}")
+        } else if let Some(rest) = segment.strip_prefix("Environment=\"PIDASH_DATA_DIR=") {
+            changed = true;
+            format!("Environment=\"OPENDASH_DATA_DIR={rest}")
+        } else {
+            segment.to_owned()
+        };
+        out.push_str(&updated);
+    }
+    changed.then_some(out)
+}
+
+/// Rewrite legacy env vars in the systemd unit at `path` if present.
+/// Returns `Ok(true)` when the file was updated, `Ok(false)` when absent or
+/// already using `OPENDASH_*`.
+pub async fn migrate_unit_file(path: &std::path::Path) -> Result<bool> {
+    let body = match tokio::fs::read_to_string(path).await {
+        Ok(body) => body,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(updated) = migrate_legacy_unit_env(&body) else {
+        return Ok(false);
+    };
+    tokio::fs::write(path, updated).await?;
+    Ok(true)
+}
+
+/// Migrate legacy `PIDASH_*` env vars in the installed `pidash.service` unit
+/// (if present) and reload systemd's user manager.
+pub async fn migrate_legacy_unit() -> Result<bool> {
+    let path = unit_path()?;
+    if !migrate_unit_file(&path).await? {
+        return Ok(false);
+    }
+    run_systemctl(&["daemon-reload"]).await.ok();
+    Ok(true)
+}
+
 pub async fn start() -> Result<()> {
     run_systemctl(&["start", UNIT_NAME]).await
 }
@@ -480,5 +534,45 @@ mod tests {
         assert_eq!(parse_previous_exit("Result=timeout\n"), None);
         assert_eq!(parse_previous_exit(""), None);
         assert_eq!(parse_previous_exit("Result=oom-kill-something\n"), None);
+    }
+
+    #[test]
+    fn migrate_legacy_unit_env_rewrites_only_owned_vars() {
+        let legacy = "[Unit]\n\
+            Description=Pi Dash Runner\n\
+            [Service]\n\
+            ExecStart=/home/u/.local/bin/pidash __run\n\
+            Environment=PIDASH_CONFIG_DIR=/home/u/.config/pidash\n\
+            Environment=PIDASH_DATA_DIR=/home/u/.local/share/pidash\n\
+            Environment=\"PATH=/home/u/.local/bin:/usr/bin\"\n\
+            # Operator custom comment\n";
+        let migrated = migrate_legacy_unit_env(legacy).expect("should migrate");
+        assert!(migrated.contains("Environment=OPENDASH_CONFIG_DIR=/home/u/.config/pidash\n"));
+        assert!(migrated.contains("Environment=OPENDASH_DATA_DIR=/home/u/.local/share/pidash\n"));
+        assert!(migrated.contains("Environment=\"PATH=/home/u/.local/bin:/usr/bin\"\n"));
+        assert!(migrated.contains("# Operator custom comment\n"));
+        assert!(!migrated.contains("PIDASH_CONFIG_DIR"));
+        assert!(!migrated.contains("PIDASH_DATA_DIR"));
+        assert_eq!(migrate_legacy_unit_env(&migrated), None);
+    }
+
+    #[tokio::test]
+    async fn migrate_unit_file_rewrites_once_and_ignores_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("pidash.service");
+        assert!(!migrate_unit_file(&path).await.unwrap());
+        tokio::fs::write(
+            &path,
+            "[Service]\nEnvironment=PIDASH_CONFIG_DIR=/cfg\nEnvironment=\"PIDASH_DATA_DIR=/data\"\n",
+        )
+        .await
+        .unwrap();
+        assert!(migrate_unit_file(&path).await.unwrap());
+        let after = tokio::fs::read_to_string(&path).await.unwrap();
+        assert_eq!(
+            after,
+            "[Service]\nEnvironment=OPENDASH_CONFIG_DIR=/cfg\nEnvironment=\"OPENDASH_DATA_DIR=/data\"\n"
+        );
+        assert!(!migrate_unit_file(&path).await.unwrap());
     }
 }
