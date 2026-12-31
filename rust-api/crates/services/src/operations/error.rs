@@ -123,7 +123,7 @@ pub struct ArchivedInfo {
 }
 
 /// A field that can carry a field error or a role-only restriction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Field {
     Name,
     Description,
@@ -140,6 +140,20 @@ pub enum Field {
     CreatedBy,
     EstimatePoint,
     Type,
+    DeletedAt,
+    Point,
+    DescriptionStripped,
+    ComplexityScore,
+    SequenceId,
+    SortOrder,
+    CompletedAt,
+    ArchivedAt,
+    IsDraft,
+    ExternalSource,
+    ExternalId,
+    GitWorkBranch,
+    CreatedVia,
+    AgentExecutor,
     Project,
     Title,
     Body,
@@ -170,6 +184,20 @@ impl Field {
             Field::CreatedBy => "created_by",
             Field::EstimatePoint => "estimate_point",
             Field::Type => "type",
+            Field::DeletedAt => "deleted_at",
+            Field::Point => "point",
+            Field::DescriptionStripped => "description_stripped",
+            Field::ComplexityScore => "complexity_score",
+            Field::SequenceId => "sequence_id",
+            Field::SortOrder => "sort_order",
+            Field::CompletedAt => "completed_at",
+            Field::ArchivedAt => "archived_at",
+            Field::IsDraft => "is_draft",
+            Field::ExternalSource => "external_source",
+            Field::ExternalId => "external_id",
+            Field::GitWorkBranch => "git_work_branch",
+            Field::CreatedVia => "created_via",
+            Field::AgentExecutor => "agent_executor",
             Field::Project => "project",
             Field::Title => "title",
             Field::Body => "body",
@@ -192,11 +220,35 @@ pub struct FieldViolation {
     pub rule: &'static str,
     /// The key the caller used, when known.
     pub wire: Option<String>,
+    /// The exact frontend message when a wire adapter produced the
+    /// violation (dynamic bounds, choices, echoes, and so on). `None`
+    /// leaves rendering to the frontend's rule table.
+    pub message: Option<String>,
+    /// The list-item index for an indexed list-field error.
+    pub index: Option<usize>,
 }
 
 impl FieldViolation {
     pub fn new(field: Field, rule: &'static str, wire: Option<String>) -> Self {
-        Self { field, rule, wire }
+        Self {
+            field,
+            rule,
+            wire,
+            message: None,
+            index: None,
+        }
+    }
+
+    /// Attach the exact frontend message.
+    pub fn with_message(mut self, message: impl Into<String>) -> Self {
+        self.message = Some(message.into());
+        self
+    }
+
+    /// Attach the list-item index for an indexed list-field error.
+    pub fn with_index(mut self, index: usize) -> Self {
+        self.index = Some(index);
+        self
     }
 }
 
