@@ -99,6 +99,7 @@ pub mod domain {
     pub use pidash_services::domain::identity::update_user_relogin;
     pub use pidash_services::domain::identity::ProvisionedUser;
     pub use pidash_services::domain::identity::UserFieldUpdates;
+    pub use pidash_services::domain::project_settings::NOT_ISSUE_RUNNER_MESSAGE;
     pub use pidash_services::domain::projects::members::deactivate_by_workspace;
     pub use pidash_services::domain::projects::members::sync_active_role;
     pub use pidash_services::domain::tokens::issue_token;
@@ -269,10 +270,12 @@ pub mod read {
     pub use pidash_services::read::DecodedIssue;
     pub use pidash_services::read::Error;
     pub use pidash_services::read::IssueFlatView;
+    pub use pidash_services::read::IssueScope;
     pub use pidash_services::read::IssueSearchParams;
     pub use pidash_services::read::IssueSearchRow;
     pub use pidash_services::read::IssueSearchSort;
     pub use pidash_services::read::IssueSearchStatus;
+    pub use pidash_services::read::LoadedIssue;
     pub use pidash_services::read::OwnedAssigneeRow;
     pub use pidash_services::read::OwnedRelationItem;
     pub use pidash_services::read::PrLinkDbRow;
@@ -492,6 +495,7 @@ pub mod operations {
     pub use pidash_services::operations::comments;
     pub use pidash_services::operations::deps;
     pub use pidash_services::operations::error;
+    pub use pidash_services::operations::fields;
     pub use pidash_services::operations::issue;
     pub use pidash_services::operations::issues;
     pub use pidash_services::operations::pull_requests;

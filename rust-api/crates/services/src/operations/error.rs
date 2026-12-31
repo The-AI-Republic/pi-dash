@@ -281,7 +281,12 @@ pub enum RuleViolation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConflictKind {
     /// An issue already exists for the same external source and id.
-    ExternalDuplicate { existing: String },
+    ExternalDuplicate {
+        /// The issue being updated when the duplicate was found.
+        existing: String,
+        /// The other issue that holds the duplicate external pair.
+        conflicting: String,
+    },
     /// The issue is synced with git and cannot take this change here.
     GitSynced,
     /// A row with the same unique value already exists.
@@ -400,9 +405,11 @@ mod tests {
         assert_eq!(
             OpError::Conflict(ConflictKind::ExternalDuplicate {
                 existing: "abc".to_owned(),
+                conflicting: "def".to_owned(),
             }),
             OpError::Conflict(ConflictKind::ExternalDuplicate {
                 existing: "abc".to_owned(),
+                conflicting: "def".to_owned(),
             })
         );
         assert_ne!(

@@ -2624,6 +2624,7 @@ fn create_model_activity(
         actor,
         slug,
         origin,
+        allow_null_origin: false,
     })
 }
 
@@ -3145,6 +3146,7 @@ pub async fn update(
                             notification: None,
                             require_origin: false,
                             emit_version: false,
+                            allow_null_origin: false,
                         })
                     } else {
                         None

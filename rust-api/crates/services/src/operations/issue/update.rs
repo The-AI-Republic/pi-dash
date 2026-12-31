@@ -165,6 +165,9 @@ pub struct UpdateOptions {
     pub origin: Option<String>,
     pub require_origin: bool,
     pub emit_version: bool,
+    /// Emit the model activity with JSON null origin when `origin` is
+    /// absent instead of stopping the chain (MCP has no request host).
+    pub allow_null_origin: bool,
 }
 
 impl UpdateOptions {
@@ -181,6 +184,7 @@ impl UpdateOptions {
             origin: None,
             require_origin: false,
             emit_version: false,
+            allow_null_origin: false,
         }
     }
 
@@ -221,6 +225,11 @@ impl UpdateOptions {
 
     pub fn with_emit_version(mut self, emit_version: bool) -> Self {
         self.emit_version = emit_version;
+        self
+    }
+
+    pub fn with_allow_null_origin(mut self, allow_null_origin: bool) -> Self {
+        self.allow_null_origin = allow_null_origin;
         self
     }
 }
@@ -528,9 +537,10 @@ async fn apply_in_txn(
                 .one(&conn)
                 .await
                 .map_err(|_| OpError::Internal)?;
-            if hit.is_some() {
+            if let Some(conflicting) = hit {
                 return Err(OpError::Conflict(ConflictKind::ExternalDuplicate {
                     existing: locked.model.id.to_string(),
+                    conflicting: conflicting.to_string(),
                 }));
             }
         }
@@ -776,6 +786,7 @@ fn build_partial_issue(
             notification: options.notify.then_some(true),
             require_origin: options.require_origin,
             emit_version: options.emit_version,
+            allow_null_origin: options.allow_null_origin,
         }),
         ActivityMode::Suppressed => None,
     };

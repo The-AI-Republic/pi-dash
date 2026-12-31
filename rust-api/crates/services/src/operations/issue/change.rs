@@ -341,7 +341,7 @@ impl IssueChange {
 }
 
 /// Map an exact frontend message onto a stable rule id.
-pub(crate) fn rule_for_message(message: &str) -> &'static str {
+pub fn rule_for_message(message: &str) -> &'static str {
     if message == "This field is required." {
         "required"
     } else if message == "This field may not be null." {
@@ -370,18 +370,14 @@ pub(crate) fn rule_for_message(message: &str) -> &'static str {
 }
 
 /// One adapter-produced violation with its exact wire message.
-pub(crate) fn violation(field: Field, wire: &str, message: impl Into<String>) -> FieldViolation {
+pub fn violation(field: Field, wire: &str, message: impl Into<String>) -> FieldViolation {
     let message = message.into();
     let rule = rule_for_message(&message);
     FieldViolation::new(field, rule, Some(wire.to_owned())).with_message(message)
 }
 
 /// Several messages for one wire key.
-pub(crate) fn message_violations(
-    field: Field,
-    wire: &str,
-    messages: Vec<String>,
-) -> Vec<FieldViolation> {
+pub fn message_violations(field: Field, wire: &str, messages: Vec<String>) -> Vec<FieldViolation> {
     messages
         .into_iter()
         .map(|message| violation(field, wire, message))
@@ -389,7 +385,7 @@ pub(crate) fn message_violations(
 }
 
 /// Indexed list-field failures as indexed violations (index ascending).
-pub(crate) fn indexed_violations(
+pub fn indexed_violations(
     field: Field,
     wire: &str,
     indexed: std::collections::BTreeMap<usize, Vec<String>>,

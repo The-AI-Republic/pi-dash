@@ -3518,6 +3518,7 @@ async fn create_issue_inner(
             actor: user_id,
             slug: slug.clone(),
             origin: Some(origin),
+            allow_null_origin: false,
         },
     )
     .await;

@@ -393,6 +393,7 @@ pidash_sdk::domain::LlmConfigFullSave
 pidash_sdk::domain::LlmConfigInsert
 pidash_sdk::domain::MemberOverwrite
 pidash_sdk::domain::MemberSync
+pidash_sdk::domain::NOT_ISSUE_RUNNER_MESSAGE
 pidash_sdk::domain::NewAccount
 pidash_sdk::domain::NewApiToken
 pidash_sdk::domain::NewMemberWithActive
@@ -529,6 +530,7 @@ pidash_sdk::operations::Deps
 pidash_sdk::operations::Error
 pidash_sdk::operations::Outcome
 pidash_sdk::operations::comments
+pidash_sdk::operations::fields
 pidash_sdk::operations::issue
 pidash_sdk::operations::issues
 pidash_sdk::operations::pull_requests
@@ -706,12 +708,14 @@ pidash_sdk::read::InvalidPullRequestURL
 pidash_sdk::read::IssueFlatView
 pidash_sdk::read::IssueNotFound
 pidash_sdk::read::IssueRow
+pidash_sdk::read::IssueScope
 pidash_sdk::read::IssueSearchParams
 pidash_sdk::read::IssueSearchRow
 pidash_sdk::read::IssueSearchSort
 pidash_sdk::read::IssueSearchStatus
 pidash_sdk::read::LABEL_DELETE_SQL
 pidash_sdk::read::LABEL_IDS_SQL
+pidash_sdk::read::LoadedIssue
 pidash_sdk::read::MODULE_DELETE_SQL
 pidash_sdk::read::NewPrLink
 pidash_sdk::read::NewReviewLink

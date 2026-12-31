@@ -609,7 +609,7 @@ fn model_activity_kwargs(
     current_instance: Value,
     actor_id: &Uuid,
     slug: &str,
-    origin: &str,
+    origin: Option<&str>,
 ) -> Map<String, Value> {
     crate::v1_projects::tasks::model_activity_kwargs(
         "issue",
@@ -618,7 +618,7 @@ fn model_activity_kwargs(
         current_instance.as_str(),
         &actor_id.to_string(),
         slug,
-        Some(origin),
+        origin,
     )
 }
 
@@ -759,6 +759,9 @@ pub struct ModelActivitySpec {
     pub actor: Uuid,
     pub slug: String,
     pub origin: Option<String>,
+    /// When true a missing `origin` is emitted as JSON null (the MCP
+    /// layer has no request host); otherwise it stops the chain.
+    pub allow_null_origin: bool,
 }
 
 /// One post-commit effect, in handler order. The chain runs as a single
@@ -1067,9 +1070,13 @@ pub(crate) async fn run_chain(
                     .await;
             }
             ChainEffect::ModelActivity(spec) => {
-                let Some(origin) = spec.origin else {
-                    outcome.record(ChainStop::Origin);
-                    break;
+                let origin = match (spec.allow_null_origin, spec.origin) {
+                    (false, None) => {
+                        outcome.record(ChainStop::Origin);
+                        break;
+                    }
+                    (_, Some(origin)) => Some(origin),
+                    (true, None) => None,
                 };
                 let kwargs = model_activity_kwargs(
                     &spec.model,
@@ -1077,7 +1084,7 @@ pub(crate) async fn run_chain(
                     spec.current,
                     &spec.actor,
                     &spec.slug,
-                    &origin,
+                    origin.as_deref(),
                 );
                 enqueue
                     .enqueue_task(MODEL_ACTIVITY_TASK, vec![], kwargs)
@@ -1354,14 +1361,18 @@ pub async fn create(
 /// creating version task. Plain pool-free calls over the enqueue hook —
 /// no transaction, exactly the handlers' post-fetch order.
 pub async fn emit_model_activity(enqueue: &Arc<dyn TaskEnqueueHook>, spec: ModelActivitySpec) {
-    let Some(origin) = spec.origin else { return };
+    let origin = match (spec.allow_null_origin, spec.origin) {
+        (false, None) => return,
+        (_, Some(origin)) => Some(origin),
+        (true, None) => None,
+    };
     let kwargs = model_activity_kwargs(
         &spec.model,
         spec.requested,
         spec.current,
         &spec.actor,
         &spec.slug,
-        &origin,
+        origin.as_deref(),
     );
     enqueue
         .enqueue_task(MODEL_ACTIVITY_TASK, vec![], kwargs)
@@ -1441,6 +1452,7 @@ pub struct UpdateActivity {
     pub notification: Option<bool>,
     pub require_origin: bool,
     pub emit_version: bool,
+    pub allow_null_origin: bool,
 }
 
 /// `PATCH .../issues/<pk>/` (`base.py:621-721`): like [`update`], plus
@@ -1598,6 +1610,7 @@ async fn update_driver(
             actor,
             slug: activity.slug,
             origin: activity.origin,
+            allow_null_origin: activity.allow_null_origin,
         }));
         if activity.emit_version {
             chain.push(ChainEffect::VersionTask {
@@ -3589,7 +3602,7 @@ mod tests {
             Value::String("cur".to_owned()),
             &uid(1),
             "ws",
-            "https://app.example",
+            Some("https://app.example"),
         );
         let theirs_model = crate::v1_work_items::tasks::issue_model_activity_kwargs(
             &uid(2).to_string(),
@@ -4056,7 +4069,7 @@ mod tests {
             Value::String("cur".to_owned()),
             &uid(1),
             "ws",
-            "https://app.example",
+            Some("https://app.example"),
         );
         assert_eq!(
             kwargs.get("model_name").and_then(Value::as_str),
@@ -4594,6 +4607,7 @@ mod tests {
                             notification: Some(true),
                             require_origin: true,
                             emit_version: true,
+                            allow_null_origin: false,
                         }),
                     },
                 )

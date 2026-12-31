@@ -448,7 +448,7 @@ fn rule_body(rule: &RuleViolation) -> String {
 
 fn conflict_body(kind: ConflictKind) -> String {
     match kind {
-        ConflictKind::ExternalDuplicate { existing } => {
+        ConflictKind::ExternalDuplicate { existing, .. } => {
             let mut map = Map::with_capacity(2);
             map.insert(
                 "error".to_owned(),
@@ -682,6 +682,7 @@ mod tests {
             (
                 OpError::Conflict(ConflictKind::ExternalDuplicate {
                     existing: "issue-1".to_owned(),
+                    conflicting: "issue-2".to_owned(),
                 }),
                 StatusCode::CONFLICT,
                 r#"{"error":"Issue with the same external id and external source already exists","id":"issue-1"}"#
