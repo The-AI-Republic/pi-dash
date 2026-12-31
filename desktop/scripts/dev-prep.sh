@@ -58,11 +58,9 @@ print_bake_info() {
     fi
 }
 
-SERVER_URL="${OPENDASH_URL:-${PI_DASH_URL:-}}"
-
 if [[ "$HOT_RELOAD" == "1" ]]; then
     echo "[dev-prep] PIDASH_DESKTOP_HOT_RELOAD=1 — skipping bundle build."
-    echo "[dev-prep] Expecting a dev server reachable at: ${SERVER_URL:-http://localhost:3000}"
+    echo "[dev-prep] Expecting a dev server reachable at: ${PI_DASH_URL:-http://localhost:3000}"
     exit 0
 fi
 
@@ -89,7 +87,7 @@ API_BASE="${VITE_API_BASE_URL:-http://localhost:8000}"
 # sign-in origin, the same server the deep-link hand-off targets, and fall
 # back to main.rs's own bundled-dev default for PI_DASH_URL so the value is
 # never empty.
-WEB_BASE="${VITE_WEB_BASE_URL:-${SERVER_URL:-http://localhost:8000}}"
+WEB_BASE="${VITE_WEB_BASE_URL:-${PI_DASH_URL:-http://localhost:8000}}"
 
 VERIFY_HOOK="${PIDASH_DESKTOP_VERIFY_HOOK:-}"
 if [[ -n "$VERIFY_HOOK" && ! -f "$VERIFY_HOOK" ]]; then
@@ -125,7 +123,7 @@ echo "[dev-prep] Web base:    ${WEB_BASE:-<unset>}  (VITE_WEB_BASE_URL → baked
 echo "[dev-prep] Frontend:    web_new (PIDASH_TARGET=desktop)"
 echo "[dev-prep] Preparing bundled CLI"
 bash "$SCRIPT_DIR/prepare-agent.sh"
-echo "[dev-prep] Sign-in target: ${SERVER_URL:-<unset, main.rs default>}  (OPENDASH_URL / PI_DASH_URL → main.rs deep-link)"
+echo "[dev-prep] Sign-in target: ${PI_DASH_URL:-<unset, main.rs default>}  (PI_DASH_URL → main.rs deep-link)"
 
 if command -v corepack >/dev/null 2>&1; then
     corepack enable >/dev/null 2>&1 || true
@@ -231,8 +229,7 @@ cp -a "$CLIENT/." "$STAGING/"
     echo "frontend=web_new"
     echo "api_base=$API_BASE"
     echo "web_base=${WEB_BASE:-<unset>}"
-    echo "opendash_url=${SERVER_URL:-<unset>}"
-    echo "pi_dash_url=${SERVER_URL:-<unset>}"
+    echo "pi_dash_url=${PI_DASH_URL:-<unset>}"
     echo "oss_sha=${PI_DASH_OSS_SHA:-<unset>}"
     echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$STAGING/bake-info.txt"

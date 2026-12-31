@@ -310,20 +310,6 @@ class PrepareAgentReleaseTests(unittest.TestCase):
         self.assertEqual(self.calls("gh"), [])
         self.assertIn("--runner-tag opendash-v0.1.39", self.calls("python")[0])
 
-    def test_bundle_version_seam_prefers_opendash_with_legacy_fallback(self):
-        # 1. Only new name present.
-        self.prepare(OPENDASH_BUNDLE_VERSION="opendash-v0.1.40")
-        self.assertEqual(self.calls("gh"), [])
-        self.assertIn("--runner-tag opendash-v0.1.40", self.calls("python")[0])
-
-        # 2. Both present: new wins.
-        self.prepare(
-            OPENDASH_BUNDLE_VERSION="opendash-v0.1.41",
-            PIDASH_BUNDLE_VERSION="opendash-v0.1.39",
-        )
-        self.assertEqual(self.calls("gh"), [])
-        self.assertIn("--runner-tag opendash-v0.1.41", self.calls("python")[-1])
-
     def test_offline_keeps_the_release_already_staged(self):
         self.prepare()
         write(self.tmp / "stubs/gh", "#!/usr/bin/env bash\necho \"gh $*\" >> \"$STUB_LOG\"\nexit 1\n", executable=True)

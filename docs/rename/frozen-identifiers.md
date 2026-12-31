@@ -616,14 +616,10 @@ wire value appears only where the binary or originator is meant
 
 ## B. Stored data
 
-### B1. Migration history tables (legacy spelling, allowed only in its seam)
+### B1. Migration history tables
 
-Owner: OSS and Private respectively. Since OPENDASH-523 the migrators use
-`opendash_schema_migrations` and `opendash_cloud_schema_migrations`, adopt
-the old tables automatically without re-running history, and fall back to
-reading the old names on read-only `status`/`check`. Each name below is now
-a legacy spelling, allowed only in its seam (plus the forward/reverse SQL
-scripts and migration tests).
+Owner: OSS and Private respectively. Reason: critical. Renaming makes the
+migrator see no history and re-apply the baseline.
 
 ```frozen
 pidash_schema_migrations
@@ -1322,13 +1318,16 @@ The `pidash:` localStorage prefix is frozen with its colon for precision.
 
 ## E. Prod infra (private)
 
-### E1. Binaries inside images (legacy spelling, allowed only in its seam)
+### E1. Binaries inside images
 
-Owner: OSS (`rust-api`) and Private (`rust-cloud`, compose). Since
-OPENDASH-523 the images ship `opendash-api`, `opendash-cloud` and
-`opendash-migrate` as primary binaries and keep the old names as
-compatibility `[[bin]]` targets / image symlinks until compose is switched.
-Each name below is now a legacy spelling, allowed only in its seam.
+Owner: Private (`rust-cloud`, compose). Reason: prod compose runs them by
+name. Frozen as the `[[bin]]` name fragments
+(D3 precedent: the P4 package rename changes `[package] name`, which these
+fragments do not contain) and as the quoted invoked name: the bare package
+names are substrings of the renamed `[package] name` and `cargo -p` lines,
+so they cannot be frozen as substrings. The `pidash-migrate` `[[bin]]`
+already exists in `rust-cloud/crates/cloud-migration/Cargo.toml`, so no
+prep edit is needed before P4.
 
 ```frozen
 [[bin]]
@@ -1344,27 +1343,18 @@ name = "pidash-api"
 name = "pidash-migrate"
 ```
 
-### E2. Compose project, registry repositories, CI runners (legacy spelling, allowed only in its seam)
+### E2. Compose project, registry repositories, CI runners
 
-Owner: Private. Since OPENDASH-523 compose, systemd units, Terraform and
-workflows take image, project and runner-label names from one variable each
-(defaulting to the current names until the cutover runbook flips them). Each
-name below is now a legacy spelling, allowed only in its seam. The exact
+Owner: Private. Reason: prod deployment and its image pulls. The exact
 prod-only names are listed in `private-pi-dash`, not here.
 
 ```frozen
 airepublic/pidash
 ```
 
-### E3. Config paths and prod config keys (legacy spelling, allowed only in its seam)
+### E3. Config paths and prod config keys
 
-Owner: OSS and Private. Since OPENDASH-523 code reads the Open Dash name
-first (`OPENDASH_CONFIG_ENV_KEYS`, `OPENDASH_EDITION_MODULE`,
-`OPENDASH_BEAT_ONLY`, `OPENDASH_RUST_CLOUD_OPENHUB`,
-`OPENDASH_PUBLIC_BASE_URL`, `OPENDASH_DJANGO_UPSTREAM`,
-`OPENDASH_OSS_CHECKOUT`, `OPENDASH_BUNDLE_VERSION`, `OPENDASH_URL`,
-`/opendash/config/<env>/`, `/etc/opendash/`) and falls back to the Pi Dash
-spelling. Each name below is now a legacy spelling, allowed only in its seam.
+Owner: Private. Reason: prod config tree and the registry that reads it.
 
 ```frozen
 /pidash/config/

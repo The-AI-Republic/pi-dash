@@ -92,7 +92,7 @@ case "$host" in
     ;;
 esac
 
-tag="${OPENDASH_BUNDLE_VERSION:-${PIDASH_BUNDLE_VERSION:-}}"
+tag="${PIDASH_BUNDLE_VERSION:-}"
 if [[ -z "$tag" ]]; then
   # GitHub's "Latest" release is a pidash-v one (installed runners update
   # from it), so ask for the newest published opendash-v release instead.
@@ -110,7 +110,7 @@ fi
 if [[ -z "$tag" ]]; then
   echo "[prepare-agent] ERROR: could not find a runner release to bundle." >&2
   echo "[prepare-agent] Finding the newest opendash-v release needs the GitHub CLI (gh), signed in;" >&2
-  echo "[prepare-agent] or name one with OPENDASH_BUNDLE_VERSION=opendash-vX.Y.Z (or legacy PIDASH_BUNDLE_VERSION)." >&2
+  echo "[prepare-agent] or name one with PIDASH_BUNDLE_VERSION=opendash-vX.Y.Z." >&2
   exit 1
 fi
 
