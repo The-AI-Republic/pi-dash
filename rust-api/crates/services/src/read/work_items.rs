@@ -72,7 +72,7 @@ async fn fetch_dispatch_wait(
 /// `assigned_runner_detail` by runner id (`issue_assignment.py`,
 /// design §14.1): `None` when the issue is pod-assigned or the runner
 /// is gone.
-async fn fetch_assigned_runner_detail(
+pub(crate) async fn fetch_assigned_runner_detail(
     pool: &PgPool,
     runner_id: Option<Uuid>,
 ) -> Result<Option<Value>, Error> {
@@ -489,6 +489,48 @@ pub enum ActiveRunRender {
     /// The block when a run is active, `null` when idle: the three
     /// single-issue GETs, like Django.
     NullWhenIdle,
+}
+
+/// Owned render-request inputs for the full v1 write response and the
+/// persisted `current_instance` image: every field kept, no `expand`.
+pub struct IssueRenderQuery {
+    pub kept: Vec<String>,
+    pub expand: Vec<&'static str>,
+    pub is_list: bool,
+    pub viewer: Option<Uuid>,
+    pub web_base: Option<String>,
+    pub run: ActiveRunOptions,
+}
+
+impl IssueRenderQuery {
+    /// The borrowed request view [`load_issue_render_data`] and the pure
+    /// renderer take.
+    pub fn request(&self) -> RenderRequest<'_> {
+        RenderRequest {
+            field_specs: None,
+            kept: &self.kept,
+            expand: &self.expand,
+            is_list: self.is_list,
+            viewer: self.viewer,
+            web_base: self.web_base.as_deref(),
+        }
+    }
+}
+
+/// Owned read results the pure v1 issue renderer consumes; loaded by
+/// [`load_issue_render_data`].
+pub struct IssueRenderData {
+    pub assigned_runner_detail: Option<Value>,
+    pub dispatch_wait: Option<Value>,
+    pub assignee_ids: Vec<String>,
+    pub owned_assignees: Vec<OwnedAssigneeRow>,
+    pub label_ids: Vec<String>,
+    pub expanded_labels: Vec<Value>,
+    pub blocker_rows: Option<BlockerRows>,
+    pub relations: Option<Vec<(String, Vec<OwnedRelationItem>)>>,
+    pub expansions: Vec<(&'static str, Option<Value>)>,
+    pub active_run: Option<Option<shape::ActiveRunSummary>>,
+    pub code_reviews: Option<Vec<shape::CodeReviewItem>>,
 }
 
 /// One owned grouped-relation target: the `_item` fields plus the sort
@@ -1577,16 +1619,27 @@ pub async fn render_decoded_with_run(
     req: &RenderRequest<'_>,
     run: ActiveRunOptions,
 ) -> Result<Value, Error> {
+    let data = load_issue_render_data(pool, decoded, tz, req, run).await?;
+    crate::v1_work_items::render::render_issue_from_data(decoded, req, &data)
+        .map_err(|_| Error::Failed("render-decoded"))
+}
+
+/// Load every read the pure v1 issue renderer needs for one decoded issue:
+/// the `?fields=`-gated blocker summary and viewer relations, the kept
+/// `expand=` values, the actor/runner/run detail and attached reviews. Every
+/// fetch below mirrors a Python query that only runs when its gate passes,
+/// so gated-out keys cost no queries.
+pub async fn load_issue_render_data(
+    pool: &PgPool,
+    decoded: &DecodedIssue,
+    tz: &Tz,
+    req: &RenderRequest<'_>,
+    run: ActiveRunOptions,
+) -> Result<IssueRenderData, Error> {
     let kept = |name: &str| req.kept.iter().any(|kept| kept == name);
     let expand = |name: &str| req.expand.contains(&name);
     let requested = requested_names(req.field_specs);
 
-    let url = shape::issue_url(
-        req.web_base,
-        Some(decoded.workspace_slug.as_str()),
-        Some(decoded.project_identifier.as_str()),
-        Some(decoded.sequence_id),
-    );
     // The dedicated-runner detail (design §14.1): fetched only when the
     // field is kept, the same value Django's serializer method field
     // renders either way.
@@ -1615,45 +1668,6 @@ pub async fn render_decoded_with_run(
     } else {
         None
     };
-    let row = shape::IssueRow {
-        id: &decoded.id,
-        type_id: decoded.type_id.as_deref(),
-        url,
-        created_at: &decoded.created_at,
-        updated_at: &decoded.updated_at,
-        deleted_at: decoded.deleted_at.as_deref(),
-        point: decoded.point,
-        name: &decoded.name,
-        description_html: &decoded.description_html,
-        description_binary: decoded.description_binary.as_deref(),
-        priority: &decoded.priority,
-        complexity_score: decoded.complexity_score,
-        start_date: decoded.start_date.as_deref(),
-        target_date: decoded.target_date.as_deref(),
-        sequence_id: decoded.sequence_id,
-        sort_order: decoded.sort_order,
-        completed_at: decoded.completed_at.as_deref(),
-        archived_at: decoded.archived_at.as_deref(),
-        is_draft: decoded.is_draft,
-        external_source: decoded.external_source.as_deref(),
-        external_id: decoded.external_id.as_deref(),
-        git_work_branch: &decoded.git_work_branch,
-        created_via: decoded.created_via.as_deref(),
-        agent_executor: decoded.agent_executor.as_deref(),
-        work_type: decoded.work_type.as_deref(),
-        created_by: decoded.created_by.as_deref(),
-        updated_by: decoded.updated_by.as_deref(),
-        project: &decoded.project,
-        workspace: &decoded.workspace,
-        parent: decoded.parent.as_deref(),
-        state: decoded.state.as_deref(),
-        estimate_point: decoded.estimate_point.as_deref(),
-        assigned_pod: decoded.assigned_pod.as_deref(),
-        assigned_runner: decoded.assigned_runner.as_deref(),
-        assigned_runner_detail: assigned_runner_detail.as_ref(),
-        dispatch_wait: dispatch_wait.as_ref(),
-        state_detail: decoded.state_detail(),
-    };
 
     // `assignees` / `labels` (`issue.py:442-468`): ids always when kept,
     // objects under `expand=`.
@@ -1675,20 +1689,6 @@ pub async fn render_decoded_with_run(
             label_ids = fetch_label_ids(pool, &issue_id).await?;
         }
     }
-    let assignee_refs: Vec<&str> = assignee_ids.iter().map(String::as_str).collect();
-    let label_refs: Vec<&str> = label_ids.iter().map(String::as_str).collect();
-    let user_rows: Vec<crate::v1_projects::ser_collab::UserLiteRow<'_>> = owned_assignees
-        .iter()
-        .map(|row| crate::v1_projects::ser_collab::UserLiteRow {
-            id: &row.id,
-            first_name: &row.first_name,
-            last_name: &row.last_name,
-            email: row.email.as_deref(),
-            avatar: &row.avatar,
-            avatar_url: row.avatar_url.as_deref(),
-            display_name: &row.display_name,
-        })
-        .collect();
 
     // Blocker summary (`issue.py:470-481`): single payloads only,
     // `?fields=`-gated.
@@ -1697,78 +1697,23 @@ pub async fn render_decoded_with_run(
             || requested
                 .iter()
                 .any(|name| shape::RELATIONS_SUMMARY_KEYS.contains(name)));
-    let mut blocker_rows: Option<BlockerRows> = None;
-    if summary_gate {
-        blocker_rows = Some(fetch_blocker_rows(pool, &issue_id).await?);
-    }
-    let blockers = blocker_rows.as_ref().map(|rows| shape::BlockerSummary {
-        blocked_by: rows
-            .blocked_by
-            .iter()
-            .map(|(identifier, state, group)| shape::SummaryItem {
-                identifier: identifier.clone(),
-                state: state.as_deref(),
-                state_group: group.as_deref(),
-            })
-            .collect(),
-        blocking: rows
-            .blocking
-            .iter()
-            .map(|(identifier, state, group)| shape::SummaryItem {
-                identifier: identifier.clone(),
-                state: state.as_deref(),
-                state_group: group.as_deref(),
-            })
-            .collect(),
-        has_open_blockers: rows.has_open_blockers,
-    });
+    let blocker_rows = if summary_gate {
+        Some(fetch_blocker_rows(pool, &issue_id).await?)
+    } else {
+        None
+    };
 
     // Viewer relations (`issue.py:483-492`): viewer set, single payload,
     // `?fields=`-gated.
     let relations_gate = req.viewer.is_some()
         && !req.is_list
         && (requested.is_empty() || requested.contains(&"relations"));
-    let mut grouped: Vec<(String, Vec<OwnedRelationItem>)> = Vec::new();
-    if relations_gate {
+    let relations = if relations_gate {
         let workspace_id = decoded
             .workspace
             .parse::<Uuid>()
             .map_err(|_| Error::Failed("render-decoded"))?;
-        grouped =
-            fetch_grouped_rows(pool, &issue_id, &workspace_id, &req.viewer.expect("gated")).await?;
-    }
-    let mut relation_lists: Vec<Vec<shape::RelationItem<'_>>> = Vec::with_capacity(grouped.len());
-    for (_, items) in &grouped {
-        relation_lists.push(
-            items
-                .iter()
-                .map(|item| shape::RelationItem {
-                    id: &item.id,
-                    identifier: format!("{}-{}", item.project_identifier, item.sequence_id),
-                    name: &item.name,
-                    state: item.state.as_deref(),
-                    state_group: item.state_group.as_deref(),
-                })
-                .collect(),
-        );
-    }
-    // The ten lists in `RELATION_TYPES` order (the fetch returns them in
-    // that order); absent groups (never — the fetch always returns ten)
-    // read as empty.
-    let at = |index: usize| relation_lists.get(index).map(Vec::as_slice).unwrap_or(&[]);
-    let relations = if relations_gate {
-        Some(shape::GroupedRelations {
-            blocked_by: at(0).to_vec(),
-            blocking: at(1).to_vec(),
-            relates_to: at(2).to_vec(),
-            duplicate: at(3).to_vec(),
-            start_before: at(4).to_vec(),
-            start_after: at(5).to_vec(),
-            finish_before: at(6).to_vec(),
-            finish_after: at(7).to_vec(),
-            implemented_by: at(8).to_vec(),
-            implements: at(9).to_vec(),
-        })
+        Some(fetch_grouped_rows(pool, &issue_id, &workspace_id, &req.viewer.expect("gated")).await?)
     } else {
         None
     };
@@ -1776,7 +1721,7 @@ pub async fn render_decoded_with_run(
     // Base expansions (`base.py:76-116`): kept map-hit names only. Null
     // FKs map to `None` (`{}`); the fetch fns map hard-missing rows the
     // same way.
-    let mut expansions: Vec<(&str, Option<Value>)> = Vec::new();
+    let mut expansions: Vec<(&'static str, Option<Value>)> = Vec::new();
     let parse_id = |text: &str| {
         text.parse::<Uuid>()
             .map_err(|_| Error::Failed("render-decoded"))
@@ -1812,7 +1757,7 @@ pub async fn render_decoded_with_run(
             // issue fields, so they are never kept — unreachable.
             _ => return Err(Error::Failed("render-decoded")),
         };
-        expansions.push((name, value));
+        expansions.push((*name, value));
     }
 
     // Newest active run (NEWPIDASH-251): single payloads,
@@ -1847,27 +1792,19 @@ pub async fn render_decoded_with_run(
         None
     };
 
-    // Every `RenderError` arm is 500-class: `Fields` is unreachable
-    // (query strings only build `Include` specs), the binary/NaN arms
-    // reproduce Django 500s, and the `Missing*` arms are unreachable by
-    // construction (the gates above fetch what the branch needs).
-    let rendered = shape::render_issue(&shape::RepresentationInput {
-        row: &row,
-        fields: req.field_specs,
-        expand: req.expand,
-        is_list: req.is_list,
-        assignee_ids: &assignee_refs,
-        assignee_rows: &user_rows,
-        label_ids: &label_refs,
-        expanded_labels: &expanded_labels,
-        blockers: blockers.as_ref(),
-        relations: relations.as_ref(),
-        code_reviews: code_reviews.as_deref(),
-        active_run: active_run.as_ref().map(Option::as_ref),
-        expansions: &expansions,
+    Ok(IssueRenderData {
+        assigned_runner_detail,
+        dispatch_wait,
+        assignee_ids,
+        owned_assignees,
+        label_ids,
+        expanded_labels,
+        blocker_rows,
+        relations,
+        expansions,
+        active_run,
+        code_reviews,
     })
-    .map_err(|_| Error::Failed("render-decoded"))?;
-    Ok(Value::Object(rendered))
 }
 
 /// Fetch one row for the write paths (`Issue.objects.get(workspace__slug,

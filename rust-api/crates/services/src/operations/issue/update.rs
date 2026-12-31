@@ -248,6 +248,41 @@ pub struct IssueUpdated {
     pub after: LoadedIssue,
 }
 
+/// Load the detail reads a caller renders from an authorized issue snapshot:
+/// ticker, clock policy, agent runs, blocker summary, sync probe, epic flag
+/// and dedicated-runner detail.
+pub async fn issue_detail_reads(
+    deps: &Deps,
+    issue: &LoadedIssue,
+) -> Result<crate::read::WebIssueReads, OpError> {
+    crate::read::load_web_issue_reads(deps.pool(), issue)
+        .await
+        .map_err(|_| OpError::Internal)
+}
+
+/// Load the saved assignee and label ids of an issue (newest-first, through
+/// rows included) for a full-update response.
+pub async fn saved_m2m_ids(deps: &Deps, issue_id: Uuid) -> Result<crate::read::SavedM2m, OpError> {
+    crate::read::load_saved_m2m(deps.pool(), issue_id)
+        .await
+        .map_err(|_| OpError::Internal)
+}
+
+/// Load the read values a frontend's issue renderer consumes for one
+/// authorized snapshot under `query`.
+pub async fn issue_render_data(
+    deps: &Deps,
+    issue: &LoadedIssue,
+    tz: &chrono_tz::Tz,
+    query: &crate::read::IssueRenderQuery,
+) -> Result<crate::read::IssueRenderData, OpError> {
+    let decoded = crate::read::DecodedIssue::from_loaded(issue, tz);
+    let request = query.request();
+    crate::read::load_issue_render_data(deps.pool(), &decoded, tz, &request, query.run)
+        .await
+        .map_err(|_| OpError::Internal)
+}
+
 /// Authorize an issue update and load the snapshot to render it.
 pub async fn open(
     deps: &Deps,
