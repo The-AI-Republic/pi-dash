@@ -71,6 +71,8 @@ pub enum IssueListInclude {
     Workspace,
     /// v1 work-item list.
     V1,
+    /// Decoded issue rows ordered plainly, project- or workspace-scoped.
+    Decoded,
 }
 
 /// The read scope a list uses.
@@ -94,5 +96,6 @@ pub fn layers_for(include: IssueListInclude) -> FilterLayers {
         },
         IssueListInclude::V2 => FilterLayers::V2,
         IssueListInclude::Workspace | IssueListInclude::V1 => FilterLayers::FULL,
+        IssueListInclude::Decoded => FilterLayers::FULL,
     }
 }

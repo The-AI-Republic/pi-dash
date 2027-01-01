@@ -185,6 +185,17 @@ pub struct IssueV1Page {
     pub prev: Cursor,
 }
 
+/// The decoded issue list page: ordered loaded rows plus the fixed
+/// assignee/label prefetches.
+#[derive(Debug)]
+pub struct IssueDecodedPage {
+    pub rows: Vec<DecodedIssue>,
+    pub assignees: HashMap<String, Vec<String>>,
+    pub labels: HashMap<String, Vec<String>>,
+    pub total_count: i64,
+    pub limit: i64,
+}
+
 /// Loaded list data returned to the frontend renderer.
 #[derive(Debug)]
 pub enum IssueListPage {
@@ -194,6 +205,7 @@ pub enum IssueListPage {
     V2(IssueV2Page),
     Workspace(IssueWorkspacePage),
     V1(IssueV1Page),
+    Decoded(IssueDecodedPage),
     External(Vec<DecodedIssue>),
 }
 
@@ -263,15 +275,61 @@ pub async fn list_with_auth(
         AuthorizedScope::Project { gate, slug } => match include {
             IssueListInclude::Workspace => Err(IssueListError::ServerError),
             IssueListInclude::V1 => v1_list(deps, &gate, &slug, &query, auth.timezone).await,
+            IssueListInclude::Decoded => {
+                decoded_list(
+                    deps,
+                    Some(gate.project_id),
+                    &slug,
+                    gate.user_id,
+                    &query,
+                    auth.timezone,
+                )
+                .await
+            }
             _ => list_project_rows(deps, &gate, &slug, &query, include).await,
         },
         AuthorizedScope::Workspace { access, slug } => match include {
             IssueListInclude::Workspace => {
                 workspace_list(deps, &access, &slug, &query, auth.timezone).await
             }
+            IssueListInclude::Decoded => {
+                decoded_list(deps, None, &slug, access.actor_id(), &query, auth.timezone).await
+            }
             _ => Err(IssueListError::ServerError),
         },
     }
+}
+
+async fn decoded_list(
+    deps: &Deps,
+    project_id: Option<Uuid>,
+    slug: &str,
+    user_id: Uuid,
+    query: &IssueListQuery,
+    timezone: Tz,
+) -> Result<IssueListPage, IssueListError> {
+    let limit = query.per_page;
+    if limit <= 0 {
+        return Err(IssueListError::ServerError);
+    }
+    let request = crate::read::issue_decoded_list::DecodedListRequest {
+        workspace_slug: slug,
+        project_id,
+        user_id,
+        order_by: &query.order_by,
+        limit: limit.min(1000),
+        offset: 0,
+    };
+    let page = crate::read::issue_decoded_list::load_decoded_page(deps.pool(), &request, &timezone)
+        .await
+        .map_err(|_| IssueListError::ServerError)?;
+    Ok(IssueListPage::Decoded(IssueDecodedPage {
+        rows: page.rows,
+        assignees: page.assignees,
+        labels: page.labels,
+        total_count: page.total_count,
+        limit: limit.min(1000),
+    }))
 }
 
 /// The shared "list issues" operation.

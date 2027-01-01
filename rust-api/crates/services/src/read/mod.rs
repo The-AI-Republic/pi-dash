@@ -16,6 +16,7 @@
 pub mod comment;
 pub mod identity;
 pub mod issue;
+pub mod issue_decoded_list;
 pub mod issue_expand;
 pub mod issue_get;
 pub mod issue_list_engine;
