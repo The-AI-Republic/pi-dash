@@ -324,8 +324,10 @@ pidash_refresh
 ### A5. Run-ID header
 
 Owner: OSS (`runner`, `rust-api`). Legacy spelling, allowed only in its seam
-(design §5 P6, OPENDASH-502). The runner now sends `X-Open-Dash-Run-Id`;
-`rust-api` (`v1_work_items/perms.rs::run_id_header`) still accepts
+(design §5 P6, OPENDASH-502). The runner now sends `X-Open-Dash-Run-Id`,
+plus the legacy name (`runner/src/api_client.rs::LEGACY_RUN_ID_HEADER`)
+while the Django fallback, which reads only the legacy name, stays the prod
+rollback target; `rust-api` (`v1_work_items/perms.rs::run_id_header`) still accepts
 `X-Pi-Dash-Run-Id` via its seam constant until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
