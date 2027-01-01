@@ -21,7 +21,7 @@ use base64::Engine as _;
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use pidash_auth::{
-    jwt::{KeyEntry, KeyRing, ACCESS_TOKEN_ALG, ACCESS_TOKEN_ISS_OPEN_DASH},
+    jwt::{KeyEntry, KeyRing, ACCESS_TOKEN_ALG, ACCESS_TOKEN_ISS},
     token::{fingerprint, hash_token},
 };
 use rand::RngCore;
@@ -309,7 +309,7 @@ pub fn mint_access_token(params: &MintParams<'_>, kid: &str, secret: &[u8]) -> A
     );
     let payload = ensure_ascii(
         &serde_json::to_string(&AccessTokenPayload {
-            iss: ACCESS_TOKEN_ISS_OPEN_DASH,
+            iss: ACCESS_TOKEN_ISS,
             sub: params.runner_id,
             uid: params.user_id,
             wid: params.workspace_id,
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(header, r#"{"alg":"HS256","kid":"default","typ":"JWT"}"#);
         assert_eq!(
             payload,
-            r#"{"iss":"open-dash-cloud","sub":"11111111-1111-1111-1111-111111111111","uid":"22222222-2222-2222-2222-222222222222","wid":"33333333-3333-3333-3333-333333333333","iat":1700000000,"exp":1700003600,"rtg":3}"#
+            r#"{"iss":"pi-dash-cloud","sub":"11111111-1111-1111-1111-111111111111","uid":"22222222-2222-2222-2222-222222222222","wid":"33333333-3333-3333-3333-333333333333","iat":1700000000,"exp":1700003600,"rtg":3}"#
         );
         assert_eq!(
             token.expires_at,
@@ -592,17 +592,10 @@ mod tests {
     }
 
     #[test]
-    fn mint_emits_open_dash_issuer_and_legacy_pyjwt_vector_still_decodes() {
-        // Legacy PyJWT-minted kernel vector (`iss = "pi-dash-cloud"`):
-        // verification still accepts it during P6 step 2, while newly minted
-        // tokens emit `iss = "open-dash-cloud"` in the same compact claim order.
-        const JWT_LEGACY_VALID: &str = "eyJhbGciOiJIUzI1NiIsImtpZCI6ImRlZmF1bHQiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJwaS1kYXNoLWNsb3VkIiwic3ViIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1IiwidWlkIjoiN2M5ZTY2NzktNzQyNS00MGRlLTk0NGItZTI5YjVlNzM3OTAzIiwid2lkIjoiYWFhYWFhYWEtYmJiYi1jY2NjLWRkZGQtZWVlZWVlZWVlZWVlIiwiaWF0IjoyMDAwMDAwMDAwLCJleHAiOjIwMDAwMDM2MDAsInJ0ZyI6N30.d13__-h-ksMCqnA09HLhIrEbbHJluA4SGv-WaJhI5NU";
-        let ring = build_key_ring(&[], "f05-test-secret-key-12345");
-        let legacy_claims = pidash_auth::jwt::decode_access_token(JWT_LEGACY_VALID, &ring)
-            .expect("legacy pi-dash-cloud token still verifies");
-        assert_eq!(legacy_claims.sub, "11111111-2222-3333-4444-555555555555");
-        assert_eq!(legacy_claims.rtg, 7);
-
+    fn mint_is_byte_identical_to_pyjwt_vector() {
+        // PyJWT-minted kernel vector (`pidash_auth::jwt` tests): same inputs
+        // must produce the identical three segments.
+        const JWT_VALID: &str = "eyJhbGciOiJIUzI1NiIsImtpZCI6ImRlZmF1bHQiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJwaS1kYXNoLWNsb3VkIiwic3ViIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1IiwidWlkIjoiN2M5ZTY2NzktNzQyNS00MGRlLTk0NGItZTI5YjVlNzM3OTAzIiwid2lkIjoiYWFhYWFhYWEtYmJiYi1jY2NjLWRkZGQtZWVlZWVlZWVlZWVlIiwiaWF0IjoyMDAwMDAwMDAwLCJleHAiOjIwMDAwMDM2MDAsInJ0ZyI6N30.d13__-h-ksMCqnA09HLhIrEbbHJluA4SGv-WaJhI5NU";
         let params = MintParams {
             runner_id: "11111111-2222-3333-4444-555555555555",
             user_id: "7c9e6679-7425-40de-944b-e29b5e737903",
@@ -614,16 +607,7 @@ mod tests {
         };
         let token = mint_access_token_with_keys(&params, &[], "f05-test-secret-key-12345")
             .expect("derived");
-        let (header, payload) = segments(&token.raw);
-        assert_eq!(header, r#"{"alg":"HS256","kid":"default","typ":"JWT"}"#);
-        assert_eq!(
-            payload,
-            r#"{"iss":"open-dash-cloud","sub":"11111111-2222-3333-4444-555555555555","uid":"7c9e6679-7425-40de-944b-e29b5e737903","wid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","iat":2000000000,"exp":2000003600,"rtg":7}"#
-        );
-        let claims = pidash_auth::jwt::decode_access_token(&token.raw, &ring)
-            .expect("open-dash-cloud token verifies");
-        assert_eq!(claims.sub, params.runner_id);
-        assert_eq!(claims.rtg, 7);
+        assert_eq!(token.raw, JWT_VALID);
     }
 
     #[test]
