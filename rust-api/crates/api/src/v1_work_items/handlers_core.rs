@@ -1016,6 +1016,7 @@ async fn by_identifier_inner(
     // the 500. Out-of-`i64` magnitudes saturate and miss (Python's unbounded
     // int misses the same way).
     let parsed = parse_python_int(issue_identifier);
+    let tz_checked = activate_timezone(actor.as_actor().timezone.as_deref());
     let grant = match issue_get::by_identifier(
         &deps,
         actor.as_actor(),
@@ -1029,12 +1030,26 @@ async fn by_identifier_inner(
     .await
     {
         Ok(grant) => grant,
+        // The old by-identifier route gate checked project membership by
+        // identifier before anything else, so an unresolvable project
+        // identifier (or workspace slug) answers the class denial, not the
+        // detail route's project-resolve 404.
+        Err(OpError::NotFound(ErrorEntity::Project)) => {
+            return Err(PatchError::Denial(Denial::Forbidden));
+        }
         Err(OpError::NotFound(ErrorEntity::Issue)) if parsed.is_none() => {
             return Err(PatchError::Denial(Denial::ServerError));
         }
+        // The old handler activated the timezone before the issue lookup,
+        // so a missing issue yields the timezone error first when the zone
+        // is bad; auth and archived refusals still precede the timezone.
+        Err(OpError::NotFound(ErrorEntity::Issue)) => {
+            tz_checked?;
+            return Err(PatchError::from(OpError::NotFound(ErrorEntity::Issue)));
+        }
         Err(error) => return Err(PatchError::from(error)),
     };
-    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
+    let tz = tz_checked?;
     let (field_specs, kept, expand) = field_selection(query, shape::FIELDS_IN_ORDER)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
     let web_base = shape::web_base_url(
@@ -1269,6 +1284,7 @@ async fn issue_detail_inner(
     query: &QueryMap,
 ) -> Result<Response, PatchError> {
     use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::error::{Entity as ErrorEntity, OpError};
     use pidash_services::operations::issue::get as issue_get;
     use pidash_services::v1_work_items::render as v1_render;
 
@@ -1276,15 +1292,27 @@ async fn issue_detail_inner(
     let deps = state
         .v1_deps()
         .ok_or(PatchError::Denial(Denial::ServerError))?;
-    let grant = issue_get::by_id(
+    let tz_checked = activate_timezone(actor.as_actor().timezone.as_deref());
+    // The old handler activated the timezone before the issue lookup, so a
+    // missing issue yields the timezone error first when the zone is bad;
+    // auth and archived refusals still precede the timezone.
+    let grant = match issue_get::by_id(
         &deps,
         actor.as_actor(),
         ProjectRef::from_path(slug, project_id_raw),
         *pk,
         read::IssueScope::IssueObjects,
     )
-    .await?;
-    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
+    .await
+    {
+        Ok(grant) => grant,
+        Err(OpError::NotFound(ErrorEntity::Issue)) => {
+            tz_checked?;
+            return Err(PatchError::from(OpError::NotFound(ErrorEntity::Issue)));
+        }
+        Err(error) => return Err(PatchError::from(error)),
+    };
+    let tz = tz_checked?;
     let (field_specs, kept, expand) = field_selection(query, shape::FIELDS_IN_ORDER)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
     let web_base = shape::web_base_url(

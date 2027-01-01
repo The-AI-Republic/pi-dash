@@ -708,7 +708,7 @@ async fn workspace_list(
     access: &IssueListAccess,
     slug: &str,
     query: &IssueListQuery,
-    _timezone: Tz,
+    timezone: Tz,
 ) -> Result<IssueListPage, IssueListError> {
     let limit = query.per_page.min(1000);
     let cursor = match query.cursor.as_deref() {
@@ -722,6 +722,7 @@ async fn workspace_list(
         user_id: access.actor_id(),
         filters: query.filters.clone(),
         order_by: query.order_by.clone(),
+        timezone,
         limit,
         offset: window.offset,
         stop: window.stop,

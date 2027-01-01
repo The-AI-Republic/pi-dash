@@ -122,6 +122,9 @@ pub struct WorkspaceListRequest {
     pub user_id: Uuid,
     pub filters: IssueListFilters,
     pub order_by: String,
+    /// The actor's zone for the rich `filters` tree (legacy predicates
+    /// keep their UTC truncation).
+    pub timezone: Tz,
     pub limit: i64,
     pub offset: i64,
     pub stop: i64,
@@ -141,8 +144,6 @@ pub async fn load_workspace_list(
     pool: &PgPool,
     request: &WorkspaceListRequest,
 ) -> Result<WorkspaceLoadedRows, ListError> {
-    let timezone: Tz = chrono_tz::UTC;
-
     // Filter stack: the rich `filter=` tree plus the legacy GET
     // predicates, ANDed. Binds run through one renumbering binder seeded
     // with the base statement's own `$1`/`$2`.
@@ -154,7 +155,7 @@ pub async fn load_workspace_list(
     let tree = request.filters.rich.as_ref();
     let rich_inner: BTreeSet<&'static str> = tree
         .map(|tree| {
-            pidash_db::filterset::compile_tree(tree, &timezone)
+            pidash_db::filterset::compile_tree(tree, &request.timezone)
                 .map(|compiled| compiled.inner)
                 .unwrap_or_default()
         })
@@ -162,7 +163,8 @@ pub async fn load_workspace_list(
     let complex_where = match tree {
         None => None,
         Some(tree) => {
-            let condition = sql::compile_filter_tree(tree, &timezone).map_err(filter_error)?;
+            let condition =
+                sql::compile_filter_tree(tree, &request.timezone).map_err(filter_error)?;
             let (fragment, values) = sql::render_condition(&condition);
             Some(binder.splice(&fragment, values))
         }
