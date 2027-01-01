@@ -12,6 +12,7 @@ pub mod sql;
 pub mod update;
 pub mod validate;
 
+pub use crate::read::issue_list_engine::IssueListFilters;
 pub use change::{
     Description, IssueChange, Patch, Priority, RefCheck, RefTarget, SequenceId, WireBody, WireNames,
 };
@@ -21,7 +22,7 @@ pub use get::{
     WebIdentifierFlags,
 };
 pub use list::{
-    authorize_scope, list, list_with_auth, IssueListAuth, IssueListError, IssueListPage,
-    IssueV1Page, IssueWorkspacePage,
+    authorize_scope, list, list_with_auth, IssueDecodedPage, IssueListAuth, IssueListError,
+    IssueListPage, IssueV1Page, IssueWorkspacePage,
 };
 pub use query::{IssueListInclude, IssueListQuery, IssueListScope, WorkItemListFilters};
