@@ -21659,7 +21659,7 @@
         "mcp"
       ],
       "in_scope": true,
-      "state": "inventoried",
+      "state": "migrated",
       "origin": "curated",
       "handler_files": [
         "crates/api/src/app_issues/mod.rs",
@@ -21677,8 +21677,8 @@
           "handler_ref": "get_issue_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1223,
-            1233
+            1081,
+            1091
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21693,8 +21693,8 @@
           "handler_ref": "get_issue_list",
           "handler_file": "crates/api/src/v1_work_items/handlers_core.rs",
           "handler_line_range": [
-            1223,
-            1233
+            1081,
+            1091
           ],
           "contract_suite": "v1_work_items",
           "test_files": []
@@ -21709,8 +21709,8 @@
           "handler_ref": "view_issues_list",
           "handler_file": "crates/api/src/app_views_search/handlers_views.rs",
           "handler_line_range": [
-            3533,
-            3901
+            3419,
+            3529
           ],
           "contract_suite": "app_views_search",
           "test_files": []
@@ -21720,13 +21720,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/issues-detail/",
           "route_file": "crates/api/src/app_issues/mod.rs",
-          "route_line": 171,
+          "route_line": 170,
           "handler": "detail_list",
           "handler_ref": "detail_list",
           "handler_file": "crates/api/src/app_issues/mod.rs",
           "handler_line_range": [
-            2446,
-            2509
+            2601,
+            2628
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21736,13 +21736,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/issues/",
           "route_file": "crates/api/src/app_issues/mod.rs",
-          "route_line": 108,
+          "route_line": 107,
           "handler": "list_issues",
           "handler_ref": "list_issues",
           "handler_file": "crates/api/src/app_issues/mod.rs",
           "handler_line_range": [
-            1787,
-            1794
+            2054,
+            2061
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21752,13 +21752,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/issues/list/",
           "route_file": "crates/api/src/app_issues/mod.rs",
-          "route_line": 167,
+          "route_line": 166,
           "handler": "flat_list",
           "handler_ref": "flat_list",
           "handler_file": "crates/api/src/app_issues/mod.rs",
           "handler_line_range": [
-            2209,
-            2266
+            2436,
+            2497
           ],
           "contract_suite": "app_issues",
           "test_files": []
@@ -21768,13 +21768,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/v2/issues/",
           "route_file": "crates/api/src/app_issues/mod.rs",
-          "route_line": 175,
+          "route_line": 174,
           "handler": "v2_list",
           "handler_ref": "v2_list",
           "handler_file": "crates/api/src/app_issues/mod.rs",
           "handler_line_range": [
-            2512,
-            2575
+            2632,
+            2682
           ],
           "contract_suite": "app_issues",
           "test_files": []

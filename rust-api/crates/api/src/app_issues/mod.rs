@@ -79,13 +79,11 @@ use sqlx::{Postgres, Row};
 use crate::state::AppState;
 
 use pidash_services::app_issues::{
-    deleted_ids_body, envelope, on_results_fields, order_sql, raw_group_mismatch, v2_fields,
-    ListParams, ParseOptions, DETAIL_FIELDS, LIST_VALUES_FIELDS, PRIORITY_VALUES,
-    STATE_GROUP_VALUES,
+    deleted_ids_body, envelope, on_results_fields, raw_group_mismatch, v2_fields, ListParams,
+    ParseOptions, DETAIL_FIELDS, LIST_VALUES_FIELDS, PRIORITY_VALUES, STATE_GROUP_VALUES,
 };
 
 use pidash_compat::response::json_ok as json_response;
-use render::v2_page;
 
 /// Register the app-issues routes: the five list-family GETs, the
 /// engage-handler routes, the misc-reads/sub-issue routes, the D-26 core
@@ -1699,6 +1697,275 @@ pub async fn known_group_values(
 
 type HandlerResult = Result<Response, Denial>;
 
+/// Parse the list-family query params without touching the database; auth
+/// and tenant resolution run inside the shared list operation.
+fn parse_list_params(query: &QueryMap, mode: ListMode) -> Result<ListParams, Denial> {
+    let (require_issues, strict_per_page, check_mismatch) = match mode {
+        ListMode::Main => (false, true, true),
+        ListMode::Detail => (false, true, false),
+        ListMode::Flat => (true, false, false),
+        ListMode::Lenient => (false, false, false),
+    };
+    if check_mismatch {
+        let multi = multi_map(query);
+        let group_by = multi
+            .get("group_by")
+            .and_then(|values| values.last().map(String::as_str));
+        let sub_group_by = multi
+            .get("sub_group_by")
+            .and_then(|values| values.last().map(String::as_str));
+        if let Some(mismatch) = raw_group_mismatch(group_by, sub_group_by) {
+            return Err(denial_from_param(mismatch));
+        }
+    }
+    let options = ParseOptions {
+        require_issues,
+        strict_per_page,
+    };
+    let params = ListParams::parse_with(&multi_map(query), options).map_err(denial_from_param)?;
+    if check_mismatch {
+        if let Some(mismatch) = params.group_mismatch() {
+            return Err(Denial::BadError(mismatch.message));
+        }
+    }
+    Ok(params)
+}
+
+/// Frontend query adapter: parses the wire query into the operation's
+/// typed filters/query. No HTTP shape leaves this function.
+fn build_list_query(
+    params: &ListParams,
+    query: &QueryMap,
+    include: pidash_services::operations::issue::IssueListInclude,
+) -> Result<pidash_services::operations::issue::IssueListQuery, Denial> {
+    use pidash_services::operations::issue::IssueListInclude as I;
+    use pidash_services::read::issue_list_engine::{
+        filter_error, parse_datetime_param, FilterLayers, IssueListFilters,
+    };
+    let layers = match include {
+        I::Main { .. } => FilterLayers::FULL,
+        I::Detail | I::FlatValues => FilterLayers::NO_GUEST,
+        I::FlatSerializer => FilterLayers::SERIALIZER,
+        I::V2 => FilterLayers::V2,
+        _ => FilterLayers::FULL,
+    };
+    let rich = if layers.rich {
+        let raw = query_last(query, "filters").unwrap_or_default();
+        if raw.is_empty() {
+            None
+        } else {
+            pidash_db::filter::FilterTree::parse_param_opt(&raw).map_err(
+                |error| match filter_error(error) {
+                    pidash_services::read::issue_list_engine::ListError::BadFilter(m, c) => {
+                        Denial::BadFilter(m, c)
+                    }
+                    _ => Denial::ServerError,
+                },
+            )?
+        }
+    } else {
+        None
+    };
+    let legacy = if layers.legacy {
+        let flat: HashMap<String, String> = query
+            .keys()
+            .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
+            .collect();
+        let today = chrono::Utc::now().date_naive();
+        Some(
+            pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+                .map_err(|_| Denial::ServerError)?,
+        )
+    } else {
+        None
+    };
+    let updated_at_gt = match include {
+        I::Main { .. } | I::V2 => match params.updated_at_gt.as_deref() {
+            Some(raw) => Some(
+                parse_datetime_param(raw)
+                    .ok_or_else(|| Denial::BadError(INVALID_DETAIL_BODY_MSG.to_owned()))?,
+            ),
+            None => None,
+        },
+        _ => None,
+    };
+    let (group_by, sub_group_by, expand) = match include {
+        I::Main { .. } | I::FlatValues => {
+            (params.group_by.clone(), params.sub_group_by.clone(), None)
+        }
+        I::Detail => (None, None, params.expand.clone()),
+        I::FlatSerializer => (None, None, params.expand.clone()),
+        _ => (None, None, None),
+    };
+    Ok(pidash_services::operations::issue::IssueListQuery {
+        filters: IssueListFilters {
+            rich,
+            legacy,
+            updated_at_gt,
+        },
+        order_by: params.order_by.clone(),
+        group_by,
+        sub_group_by,
+        per_page: params.per_page,
+        cursor: Some(params.cursor_raw.clone()),
+        issue_ids: None,
+        description: params.description,
+        expand,
+        work_item_filters: None,
+        external_lookup: None,
+    })
+}
+
+pub(crate) fn list_error_response(
+    error: pidash_services::operations::issue::IssueListError,
+) -> Response {
+    use pidash_services::operations::issue::IssueListError as E;
+    match error {
+        E::Auth(op) => crate::surface::web::render_error(op),
+        E::BadDetail(message) => Denial::BadDetail(message).into_response(),
+        E::BadRequest(message) => Denial::BadError(message).into_response(),
+        E::BadFilter(message, code) => Denial::BadFilter(message, code).into_response(),
+        E::ServerError => Denial::ServerError.into_response(),
+    }
+}
+
+/// Render a loaded flat page (main list or detail list) from the shared
+/// operation's rows; no query runs here.
+fn render_flat_page(
+    page: &pidash_services::operations::issue::list::IssueFlatPage,
+    fields: &[String],
+    timezone: &Tz,
+    shift: bool,
+    expands_requested: bool,
+) -> Result<Response, Denial> {
+    let shaped: Vec<String> = if expands_requested {
+        let mut out = Vec::with_capacity(page.rows.len());
+        for (index, row) in page.rows.iter().enumerate() {
+            let mut body = shape_row_map(row, fields, timezone, shift)?;
+            if let Some(extra) = page.expand_rows.get(index) {
+                for (key, value) in extra {
+                    body.insert(key.clone(), value.clone());
+                }
+            }
+            out.push(serde_json::to_string(&Value::Object(body)).map_err(|_| Denial::ServerError)?);
+        }
+        out
+    } else {
+        page.rows
+            .iter()
+            .map(|row| shape_row(row, fields, timezone, shift))
+            .collect()
+    };
+    Ok(json_response(envelope(
+        None,
+        None,
+        page.total_count,
+        &page.next.to_string(),
+        &page.prev.to_string(),
+        page.next.has_results_or_false(),
+        page.prev.has_results_or_false(),
+        shaped.len(),
+        page.max_hits,
+        page.total_count,
+        &format!("[{}]", shaped.join(",")),
+    )))
+}
+
+/// Render a loaded grouped page from the shared operation's rows/totals.
+fn render_grouped_page(
+    page: &pidash_services::operations::issue::list::IssueGroupedPage,
+    group_by: &str,
+    sub_group_by: Option<&str>,
+    timezone: &Tz,
+) -> Result<Response, Denial> {
+    use crate::paginator::{
+        process_grouped_results, process_sub_grouped_results, sub_field_dict, sub_total_dicts,
+        total_dict,
+    };
+    let totals = total_dict(&page.group_totals);
+    let fields = on_results_fields(Some(group_by), sub_group_by);
+    let shaped: Vec<Map<String, Value>> = page
+        .rows
+        .iter()
+        .map(|row| shape_map(row, &fields, timezone, false))
+        .collect();
+    let results_value = match sub_group_by {
+        Some(sub) => {
+            let (_, sub_totals_map) = sub_total_dicts(&page.group_totals, &page.sub_totals);
+            let seeded = sub_field_dict(&page.group_fields, &totals, &sub_totals_map)
+                .map_err(|_| Denial::ServerError)?;
+            let Value::Object(cells) = seeded else {
+                return Err(Denial::ServerError);
+            };
+            process_sub_grouped_results(&shaped, group_by, sub, cells)
+                .map_err(|_| Denial::ServerError)?
+        }
+        None => process_grouped_results(&shaped, group_by, &page.group_fields, &totals)
+            .map_err(|_| Denial::ServerError)?,
+    };
+    let results_json = serde_json::to_string(&results_value).map_err(|_| Denial::ServerError)?;
+    Ok(json_response(envelope(
+        Some(group_by),
+        sub_group_by,
+        page.total_count,
+        &page.next.to_string(),
+        &page.prev.to_string(),
+        page.next.has_results_or_false(),
+        page.prev.has_results_or_false(),
+        page.window_len,
+        page.max_hits,
+        page.total_count,
+        &results_json,
+    )))
+}
+
+/// Run the shared list operation for a web project list endpoint.
+///
+/// Authorization runs before the frontend adapter parses the query, matching
+/// the old handler order (gate before params), and only once: the proof from
+/// `authorize_scope` is handed straight to `list_with_auth`.
+#[allow(clippy::result_large_err)]
+async fn run_web_list<P>(
+    state: &AppState,
+    slug: &str,
+    project_raw: &str,
+    extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
+    include: pidash_services::operations::issue::IssueListInclude,
+    parse: impl FnOnce() -> Result<(P, pidash_services::operations::issue::IssueListQuery), Denial>,
+) -> Result<
+    (
+        pidash_services::operations::issue::list::IssueListPage,
+        Tz,
+        P,
+    ),
+    Response,
+> {
+    use pidash_services::operations::authz::ProjectRef;
+    let deps = state.web_deps().ok_or_else(|| {
+        crate::surface::web::render_error(pidash_services::operations::error::OpError::Internal)
+    })?;
+    let session =
+        crate::surface::web::WebSession::resolve(state, extension.as_ref().map(|value| &value.0))
+            .await
+            .map_err(axum::response::IntoResponse::into_response)?;
+    let auth = pidash_services::operations::issue::authorize_scope(
+        &deps,
+        session.as_actor(),
+        pidash_services::operations::issue::IssueListScope::Project(ProjectRef::from_path(
+            slug,
+            project_raw,
+        )),
+    )
+    .await
+    .map_err(list_error_response)?;
+    let (parsed, typed) = parse().map_err(Denial::into_response)?;
+    let timezone = session.timezone();
+    let page = pidash_services::operations::issue::list_with_auth(&deps, auth, typed, include)
+        .await
+        .map_err(list_error_response)?;
+    Ok((page, timezone, parsed))
+}
+
 /// Shared preamble: gate + parsed params + filtered set + order key.
 /// `extra_where` carries path-specific predicates (`updated_at__gt`,
 /// `pk__in`); callers splice their binds through `extra_binds`.
@@ -1784,12 +2051,13 @@ pub async fn list_context(
 }
 
 /// `GET .../issues/`: grouped / sub-grouped / flat paginated list.
+#[allow(clippy::result_large_err)]
 pub async fn list_issues(
     State(state): State<AppState>,
     Path((slug, project_id)): Path<(String, String)>,
     Query(query): Query<QueryMap>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
-) -> HandlerResult {
+) -> Result<Response, Response> {
     list_issues_inner(state, slug, project_id, &query, extension, false).await
 }
 
@@ -1797,17 +2065,19 @@ pub async fn list_issues(
 /// list pipeline over the epic-filtered queryset — `IssueViewSet.list`
 /// with `type__is_epic=True`, so grouping, pagination, rich filters, and
 /// the guest rule all behave identically.
+#[allow(clippy::result_large_err)]
 pub async fn epic_list_issues(
     State(state): State<AppState>,
     Path((slug, project_id)): Path<(String, String)>,
     Query(query): Query<QueryMap>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
-) -> HandlerResult {
+) -> Result<Response, Response> {
     list_issues_inner(state, slug, project_id, &query, extension, true).await
 }
 
 /// The `IssueViewSet.list` pipeline after extraction: `epic_only`
 /// adds the epic boundary to the filtered set (`epics.py:65-66`).
+#[allow(clippy::result_large_err)]
 async fn list_issues_inner(
     state: AppState,
     slug: String,
@@ -1815,78 +2085,32 @@ async fn list_issues_inner(
     query: &QueryMap,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
     epic_only: bool,
-) -> HandlerResult {
-    let context = list_context(state, slug, project_id, query, extension, ListMode::Main).await?;
-    record_recent_visit(&context).await;
-    let order_spec = order_sql(&context.params.order_by, "state.\"group\"", |name| {
-        format!("min_{}", name.replace("__", "_"))
-    });
-    let updated_gt = list_engine::updated_at_gt(query)?;
-    // The epics collection filters `type__is_epic=True`
-    // (`epics.py:65-66`): Django inner-joins with no related-manager
-    // guard, so untyped rows fall outside while rows under inactive or
-    // soft-deleted epic types still match — the EXISTS is that join.
-    let extra = match (updated_gt, epic_only) {
-        (Some(updated), true) => Some(updated.and(list_engine::epic_only())),
-        (Some(updated), false) => Some(updated),
-        (None, true) => Some(list_engine::epic_only()),
-        (None, false) => None,
-    };
-    let set = list_engine::issue_set(
-        &context.gate,
-        &context.slug,
-        query,
-        context.params.group_by.as_deref(),
-        context.params.sub_group_by.as_deref(),
-        extra,
-        false,
-        FilterLayers::FULL,
-    )?;
-    // The project list annotates the grouped `Subquery` count form (empty
-    // counts render `NULL`), so its count keys order `NULL`-style. Its
-    // `FROM` always carries the unfiltered `issue_cycle` bridge join,
-    // which the cycle-name traversal reuses like Django (fresh joins
-    // would fan every link out twice).
-    let key = list_engine::order_expr(
-        &order_spec.out_param,
-        &context.params.order_by,
-        Some("issue_cycle"),
-        true,
-    )?;
-    // `per_page` already validated by the strict preamble; the cursor
-    // parses here with the paginator kernel's exact errors.
-    let per_page = context.params.per_page;
-    let cursor = crate::paginator::Cursor::from_string(&context.params.cursor_raw)
-        .map_err(|error| Denial::BadDetail(error.detail()))?;
-    let group_by = context.params.group_by.clone();
-    let sub_group_by = context.params.sub_group_by.clone();
-    if let Some(group) = group_by.clone() {
-        return grouped_response(
-            &context,
-            &set,
-            &group,
-            sub_group_by.clone(),
-            &key,
-            per_page,
-            cursor,
-            false,
-        )
-        .await;
+) -> Result<Response, Response> {
+    let include = pidash_services::operations::issue::IssueListInclude::Main { epic_only };
+    let (page, timezone, params) =
+        run_web_list(&state, &slug, &project_id, extension, include, || {
+            let params = parse_list_params(query, ListMode::Main)?;
+            let typed = build_list_query(&params, query, include)?;
+            Ok((params, typed))
+        })
+        .await?;
+    let group_by = params.group_by.clone();
+    let sub_group_by = params.sub_group_by.clone();
+    match page {
+        pidash_services::operations::issue::list::IssueListPage::Grouped(grouped) => {
+            let group = group_by
+                .as_deref()
+                .ok_or_else(|| Denial::ServerError.into_response())?;
+            render_grouped_page(&grouped, group, sub_group_by.as_deref(), &timezone)
+                .map_err(IntoResponse::into_response)
+        }
+        pidash_services::operations::issue::list::IssueListPage::Flat(flat) => {
+            let fields: Vec<String> = on_results_fields(None, None);
+            render_flat_page(&flat, &fields, &timezone, false, false)
+                .map_err(IntoResponse::into_response)
+        }
+        _ => Err(Denial::ServerError.into_response()),
     }
-    // Grouped `Count` annotations: empty counts render NULL.
-    let fields = on_results_fields(None, None);
-    flat_paginated_response(
-        &context,
-        &set,
-        &key,
-        per_page,
-        cursor,
-        LIST_ANNOTATIONS,
-        fields,
-        false,
-        None,
-    )
-    .await
 }
 
 /// The project list's annotations (`IssueViewSet.apply_annotations`):
@@ -2203,66 +2427,85 @@ fn skip_array_for(group_by: &str) -> Option<&'static str> {
 /// `get_result` guards `max_hits`).
 /// `GET .../issues/list/`: flat fetch of an explicit id set. With
 /// `fields`/`expand` present the view returns `IssueSerializer` rows over
-/// the rich-filtered `queryset` instead of the `.values()` list (see
-/// [`serializer_list`]); otherwise the `.values()` branch below runs.
-/// Neither branch scopes guests — the view has no role-5 check.
+/// the rich-filtered `queryset` instead of the `.values()` list; otherwise
+/// the `.values()` branch runs.
+/// Both branches apply the DR-73 guest scope through the operation.
+#[allow(clippy::result_large_err)]
 pub async fn flat_list(
     State(state): State<AppState>,
     Path((slug, project_id)): Path<(String, String)>,
     Query(query): Query<QueryMap>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
-) -> HandlerResult {
-    let context = list_context(state, slug, project_id, &query, extension, ListMode::Flat).await?;
-    record_recent_visit(&context).await;
-    let ids = context.params.issue_ids.clone().unwrap_or_default();
-    let mut validated = Vec::with_capacity(ids.len());
-    for id in &ids {
-        validated.push(
-            id.parse::<uuid::Uuid>()
-                .map_err(|_| Denial::BadError(INVALID_DETAIL_BODY_MSG.to_owned()))?,
-        );
-    }
-    if !context.params.is_flat_shape() {
-        return serializer_list(&context, &query, validated).await;
-    }
-    let order_spec = order_sql(&context.params.order_by, "state.\"group\"", |name| {
-        format!("min_{}", name.replace("__", "_"))
-    });
-    let set = list_engine::issue_set(
-        &context.gate,
-        &context.slug,
-        &query,
-        context.params.group_by.as_deref(),
-        context.params.sub_group_by.as_deref(),
-        Some(list_engine::id_in(validated)),
-        false,
-        FilterLayers::NO_GUEST,
-    )?;
-    // A grouped m2m field drops its array annotation, and then `.values()`
-    // cannot resolve it: Django's `FieldError` (generic 500).
-    if let Some(group) = context.params.group_by.as_deref() {
-        if skip_array_for(group).is_some() {
-            return Err(Denial::ServerError);
+) -> Result<Response, Response> {
+    let serializer_shape =
+        raw_has_list_values(&query, "fields") || raw_has_list_values(&query, "expand");
+    let include = if serializer_shape {
+        pidash_services::operations::issue::IssueListInclude::FlatSerializer
+    } else {
+        pidash_services::operations::issue::IssueListInclude::FlatValues
+    };
+    let parse = || -> Result<_, Denial> {
+        let params = parse_list_params(&query, ListMode::Flat)?;
+        let raw_ids = params.issue_ids.clone().unwrap_or_default();
+        let mut validated = Vec::with_capacity(raw_ids.len());
+        for id in &raw_ids {
+            validated.push(
+                id.parse::<uuid::Uuid>()
+                    .map_err(|_| Denial::BadError(INVALID_DETAIL_BODY_MSG.to_owned()))?,
+            );
         }
+        let mut typed = build_list_query(&params, &query, include)?;
+        typed.issue_ids = Some(validated);
+        Ok((params, typed))
+    };
+    let (page, timezone, params) =
+        run_web_list(&state, &slug, &project_id, extension, include, parse).await?;
+    if serializer_shape {
+        let pidash_services::operations::issue::list::IssueListPage::Rows(rows) = page else {
+            return Err(Denial::ServerError.into_response());
+        };
+        let fields: Vec<String> = SERIALIZER_FIELDS
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let mut shaped = Vec::with_capacity(rows.rows.len());
+        for (index, row) in rows.rows.iter().enumerate() {
+            let mut body =
+                serializer_row_map(row, &fields, &timezone).map_err(IntoResponse::into_response)?;
+            if let Some(values) = rows.expand_values.get(index) {
+                for (key, value) in values {
+                    body.insert(key.clone(), value.clone());
+                }
+            }
+            shaped.push(
+                serde_json::to_string(&Value::Object(body))
+                    .map_err(|_| Denial::ServerError.into_response())?,
+            );
+        }
+        return Ok(json_response(format!("[{}]", shaped.join(","))));
     }
-    // Flat ordering: the `order_issue_queryset` fragment directly — no
-    // paginator re-ordering, no `NULLS LAST` (Postgres defaults apply).
-    // The cycle-name traversal joins ride on the row query's `FROM`, so a
-    // multi-linked issue fans out into one row per link like Django.
-    // Scalar `Func(Count)` annotations: empty counts render 0.
-    let rows_stmt =
-        list_engine::flat_list_rows(&set, &order_spec.out_param, &context.params.order_by)?;
-    let rows = list_engine::fetch_rows(&context.pool, rows_stmt).await?;
-    // The flat `.values()` shape: 26 keys with `deleted_at`, no `state__group`.
+    let pidash_services::operations::issue::list::IssueListPage::Rows(rows) = page else {
+        return Err(Denial::ServerError.into_response());
+    };
+    let _ = params;
     let fields: Vec<String> = LIST_VALUES_FIELDS
         .iter()
         .map(|name| (*name).to_owned())
         .collect();
     let shaped: Vec<String> = rows
+        .rows
         .iter()
-        .map(|row| shape_row(row, &fields, &context.gate.timezone, true))
+        .map(|row| shape_row(row, &fields, &timezone, true))
         .collect();
     Ok(json_response(format!("[{}]", shaped.join(","))))
+}
+
+/// Whether a list-shaped query parameter carries at least one non-empty item
+/// after `app_issues::split_list`.
+fn raw_has_list_values(query: &QueryMap, name: &str) -> bool {
+    query_last(query, name)
+        .map(|raw| raw.split(',').any(|part| !part.is_empty()))
+        .unwrap_or(false)
 }
 
 /// `IssueSerializer` keys present on the flat `fields=`/`expand=` branch,
@@ -2300,91 +2543,6 @@ const SERIALIZER_FIELDS: &[&str] = &[
     "archived_at",
     "is_synced",
 ];
-
-/// `get_is_epic` (`issue.py:1109-1112`): false when the row is untyped,
-/// without a query; otherwise the type row's flag. A missing row is
-/// Django's `DoesNotExist` → the generic 500 (unreachable — the FK
-/// holds). No soft-delete guard: `IssueType` rides the plain manager.
-async fn serializer_is_epic(pool: &sqlx::PgPool, raw: Option<&Value>) -> Result<bool, Denial> {
-    let Some(Value::String(text)) = raw else {
-        return Ok(false);
-    };
-    let id = text
-        .parse::<uuid::Uuid>()
-        .map_err(|_| Denial::ServerError)?;
-    access::issue_type_is_epic(&pidash_db::pool::sea_orm_connection(pool), id)
-        .await
-        .map_err(|_| Denial::ServerError)?
-        .ok_or(Denial::ServerError)
-}
-
-/// The flat `fields=`/`expand=` branch: `IssueSerializer(queryset, ...)`
-/// rows, where `queryset` is the rich-filtered base — the legacy
-/// `issue_filters` never run on it (ported bug), there are no annotations
-/// and no explicit ordering (the model's `-created_at` default applies).
-/// `fields=` itself is discarded (`DynamicBaseSerializer` overwrites it
-/// with `expand`), and `expand` only ever *adds* nested keys, so the base
-/// shape below is what every `fields`-only request renders. `?expand=`
-/// sends the rows through the shared [`expand`] kernel (expansion mapper +
-/// `issue_attachments` leg + `sub_issues` 500); only `?expand=issue_cycle`
-/// stays an unrendered residual gap (see `expand`'s residual-gap list).
-async fn serializer_list(
-    context: &ListContext,
-    query: &QueryMap,
-    validated: Vec<uuid::Uuid>,
-) -> HandlerResult {
-    let set = list_engine::issue_set(
-        &context.gate,
-        &context.slug,
-        query,
-        None,
-        None,
-        Some(list_engine::id_in(validated)),
-        false,
-        FilterLayers::SERIALIZER,
-    )?;
-    // `is_synced`: empty `external_source` short-circuits false before any
-    // query; otherwise either sync table holds a live row (both use
-    // soft-deletion managers, so deleted rows do not count).
-    let mut rows =
-        list_engine::fetch_rows(&context.pool, list_engine::serializer_rows(&set)).await?;
-    let fields: Vec<String> = SERIALIZER_FIELDS
-        .iter()
-        .map(|name| (*name).to_owned())
-        .collect();
-    let expands = context.params.expand.clone();
-    let mut shaped = Vec::with_capacity(rows.len());
-    for row in &mut rows {
-        // `is_epic` rides the row map ahead of the field loop (the loop
-        // iterates `SERIALIZER_FIELDS`, so the map's own order is moot).
-        let epic = serializer_is_epic(&context.pool, row.get("type_id")).await?;
-        row.insert("is_epic".to_owned(), Value::Bool(epic));
-        let mut body = serializer_row_map(row, &fields, &context.gate.timezone)?;
-        if let Some(names) = expands.as_deref() {
-            let anchor = expand::ExpandAnchor {
-                issue_id: expand::row_uuid(row, "id")?.ok_or(Denial::ServerError)?,
-                workspace_id: expand::row_uuid(row, "workspace_id")?.ok_or(Denial::ServerError)?,
-                project_id: expand::row_uuid(row, "project_id")?.ok_or(Denial::ServerError)?,
-                created_by_id: expand::row_uuid(row, "created_by")?,
-                updated_by_id: expand::row_uuid(row, "updated_by")?,
-                state_id: expand::row_uuid(row, "state_id")?,
-                parent_id: expand::row_uuid(row, "parent_id")?,
-                estimate_point_id: expand::row_uuid(row, "estimate_point")?,
-            };
-            expand::apply_dynamic_expand(
-                &context.pool,
-                &anchor,
-                &context.gate.timezone,
-                expand::FLAT_EXPAND_FIELDS,
-                names,
-                &mut body,
-            )
-            .await?;
-        }
-        shaped.push(serde_json::to_string(&Value::Object(body)).map_err(|_| Denial::ServerError)?);
-    }
-    Ok(json_response(format!("[{}]", shaped.join(","))))
-}
 
 /// One `IssueSerializer` row: model fields in `Meta.fields` order with
 /// every DRF `DateTimeField` shifted into the actor's zone
@@ -2443,132 +2601,76 @@ fn serializer_row_map(
 ///   `expand=issue_relation|issue_related` appends the inline relation dicts
 ///   ([`expand::append_detail_list_expand`]); every other name — including
 ///   `sub_issues` — is silently ignored.
+#[allow(clippy::result_large_err)]
 pub async fn detail_list(
     State(state): State<AppState>,
     Path((slug, project_id)): Path<(String, String)>,
     Query(query): Query<QueryMap>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
-) -> HandlerResult {
-    let context =
-        list_context(state, slug, project_id, &query, extension, ListMode::Detail).await?;
-    let params = context.params.clone();
-    let gate = context.gate;
-    let order_spec = order_sql(&params.order_by, "state.\"group\"", |name| {
-        format!("min_{}", name.replace("__", "_"))
-    });
-    let set = list_engine::issue_set(
-        &gate,
-        &context.slug,
-        &query,
-        None,
-        None,
-        Some(list_engine::permission_exists(&gate)),
-        true,
-        FilterLayers::NO_GUEST,
-    )?;
-    // The detail endpoint annotates the plain `Func(Count)` form (empty
-    // counts render `0`), so its count keys order `0`-style. Its `FROM`
-    // always carries the unfiltered `issue_cycle` bridge join, which the
-    // cycle-name traversal reuses like Django.
-    let key = list_engine::order_expr(
-        &order_spec.out_param,
-        &params.order_by,
-        Some("issue_cycle"),
-        false,
-    )?;
-    // `per_page` already validated by the strict preamble; the cursor
-    // parses here with the paginator kernel's exact errors.
-    let per_page = params.per_page;
-    let cursor = crate::paginator::Cursor::from_string(&params.cursor_raw)
-        .map_err(|error| Denial::BadDetail(error.detail()))?;
-    // Scalar `Func(Count)` annotations (empty counts render 0); the
-    // prefetch arrays carry the managers' deleted guard only.
-    let annotations = list_engine::Annotations {
-        arrays: true,
-        skip_array: None,
-        assignee_active_member: false,
-        module_archived_guard: false,
-        scalar_counts: true,
+) -> Result<Response, Response> {
+    let include = pidash_services::operations::issue::IssueListInclude::Detail;
+    let (page, timezone, params) =
+        run_web_list(&state, &slug, &project_id, extension, include, || {
+            let params = parse_list_params(&query, ListMode::Detail)?;
+            let typed = build_list_query(&params, &query, include)?;
+            Ok((params, typed))
+        })
+        .await?;
+    let expands_requested = params.expand.is_some();
+    let pidash_services::operations::issue::list::IssueListPage::Flat(flat) = page else {
+        return Err(Denial::ServerError.into_response());
     };
     let fields: Vec<String> = DETAIL_FIELDS
         .iter()
         .map(|name| (*name).to_owned())
         .collect();
-    flat_paginated_response(
-        &context,
-        &set,
-        &key,
-        per_page,
-        cursor,
-        annotations,
-        fields,
-        false,
-        context.params.expand.as_deref(),
-    )
-    .await
+    render_flat_page(&flat, &fields, &timezone, false, expands_requested)
+        .map_err(IntoResponse::into_response)
 }
 
 /// `GET .../v2/issues/`: cursor page over `updated_at`.
+#[allow(clippy::result_large_err)]
 pub async fn v2_list(
     State(state): State<AppState>,
     Path((slug, project_id)): Path<(String, String)>,
     Query(query): Query<QueryMap>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
-) -> HandlerResult {
-    // Lenient params: v2 never reads `per_page`/`group_by` in Python.
-    // Only tenant + guest scoping and `updated_at__gt` shape the rows —
-    // the rich and legacy filter stacks never run here.
-    let context = list_context(
-        state,
-        slug,
-        project_id,
-        &query,
-        extension,
-        ListMode::Lenient,
-    )
-    .await?;
-    let cursor_raw = query_last(&query, "cursor");
-    let cursor_raw = cursor_raw.as_deref();
-    let set = list_engine::issue_set(
-        &context.gate,
-        &context.slug,
-        &query,
-        None,
-        None,
-        list_engine::updated_at_gt(&query)?,
-        false,
-        FilterLayers::V2,
-    )?;
-    let total_results =
-        list_engine::fetch_n(&context.pool, &list_engine::count_distinct(&set)).await?;
-    let page = v2_page(cursor_raw, total_results).map_err(|_| Denial::ServerError)?;
-    // Grouped `Count` annotations (empty counts render NULL) plus
-    // `description_html`, a plain model column v2 always selects (like
-    // `.values()` does) so `?description=true` renders it.
-    let rows_stmt = list_engine::v2_rows(&set, page.end - page.start, page.start)?;
-    let rows = list_engine::fetch_rows(&context.pool, rows_stmt).await?;
-    let fields: Vec<String> = v2_fields(context.params.description)
+) -> Result<Response, Response> {
+    let include = pidash_services::operations::issue::IssueListInclude::V2;
+    let (page, timezone, params) =
+        run_web_list(&state, &slug, &project_id, extension, include, || {
+            let params = parse_list_params(&query, ListMode::Lenient)?;
+            let typed = build_list_query(&params, &query, include)?;
+            Ok((params, typed))
+        })
+        .await?;
+    let pidash_services::operations::issue::list::IssueListPage::V2(v2) = page else {
+        return Err(Denial::ServerError.into_response());
+    };
+    let fields: Vec<String> = v2_fields(params.description)
         .into_iter()
         .map(str::to_owned)
         .collect();
-    let shaped: Vec<String> = rows
+    let shaped: Vec<String> = v2
+        .rows
         .iter()
-        .map(|row| shape_row(row, &fields, &context.gate.timezone, true))
+        .map(|row| shape_row(row, &fields, &timezone, true))
         .collect();
-    let next_cursor = page
+    let next_cursor = v2
+        .page
         .next_cursor
         .map(|cursor| format!("\"{cursor}\""))
         .unwrap_or_else(|| "null".to_owned());
     let body = format!(
         "{{\"prev_cursor\":\"{}\",\"cursor\":\"{}\",\"next_cursor\":{},\"prev_page_results\":{},\"next_page_results\":{},\"page_count\":{},\"total_results\":{},\"total_pages\":{},\"results\":[{}]}}",
-        page.prev_cursor,
-        page.cursor,
+        v2.page.prev_cursor,
+        v2.page.cursor,
         next_cursor,
-        page.prev_page_results,
-        page.next_page_results,
+        v2.page.prev_page_results,
+        v2.page.next_page_results,
         shaped.len(),
-        total_results,
-        page.total_pages,
+        v2.total_results,
+        v2.page.total_pages,
         shaped.join(","),
     );
     Ok(json_response(body))
@@ -2604,20 +2706,6 @@ pub async fn deleted_list(
     let ids = list_engine::fetch_ids(&context.pool, &stmt).await?;
     Ok(json_response(deleted_ids_body(&ids)))
 }
-
-/// `recent_visited_task.delay` is a deferred publish, not inline work: in
-/// every environment the contract suite runs (memory broker, no worker),
-/// Django writes *no* `user_recent_visits` row, and the suite's teardown
-/// proves it (it deletes projects without clearing visits). An earlier
-/// revision reproduced the task's row inline; live verification showed
-/// that breaks the gate's teardown with a `ForeignKeyViolation` Django
-/// never produces, so the call point is kept (same fire site as the
-/// `.delay()`) but performs no write. Faithful deferral — publishing the
-/// Celery-protocol message for a worker to consume — belongs to the tasks
-/// layer (it needs jobs-publish wiring the request path must not grow);
-/// until then the response bytes are identical and the observable DB state
-/// matches Django exactly. See `bgtasks/recent_visited_task.py`.
-async fn record_recent_visit(_context: &ListContext) {}
 
 #[cfg(test)]
 mod tests {

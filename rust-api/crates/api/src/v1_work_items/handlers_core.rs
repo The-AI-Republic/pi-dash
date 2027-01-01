@@ -49,7 +49,6 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{OriginalUri, Path, Query, State};
@@ -75,7 +74,6 @@ pub use pidash_services::html_normalize::lxml_roundtrip;
 use pidash_services::operations;
 use pidash_services::operations::issues::parse_python_int;
 use pidash_services::read::{self, DecodedIssue, RenderRequest, WriteProject};
-use pidash_services::v1_work_items::queries_core as core_queries;
 use pidash_services::v1_work_items::shape_issue as shape;
 use pidash_services::v1_work_items::{filter_fields, FieldSpec};
 
@@ -83,7 +81,6 @@ use crate::domain_hooks::AppTaskEnqueueHook;
 use crate::issue_transition::AppTransitionHook;
 use crate::state::AppState;
 
-use super::issue_reads;
 use super::perms::{decide, gate_for, V1WorkItemsRoute};
 pub use pidash_compat::response::SERVER_ERROR_BODY;
 
@@ -780,68 +777,6 @@ pub(super) async fn fetch_project_for_write(
         })
 }
 
-/// Fetch one list page (`IssueListCreateAPIEndpoint.get_queryset` + the
-/// ordering chain + the `[offset, stop)` window) and the
-/// `total_count_queryset` total: two sea-query statements
-/// ([`issue_reads::page_statement`], [`issue_reads::count_statement`]), as
-/// before. `order_param` is the raw `?order_by=` value (default
-/// `-created_at`); an ordering Django would fan out with new joins, a
-/// non-UUID filter id or a negative window answer the 500 the text
-/// builder answered.
-#[allow(clippy::too_many_arguments)]
-async fn fetch_issue_page(
-    pool: &PgPool,
-    slug: &str,
-    project_id: &Uuid,
-    filters: &pidash_db::issue_filters::IssueFilter,
-    order_param: &str,
-    offset: i64,
-    stop: i64,
-    tz: &Tz,
-) -> Result<(Vec<DecodedIssue>, i64), Denial> {
-    let page = issue_reads::page_statement(slug, *project_id, filters, order_param, offset, stop)
-        .map_err(|_| Denial::ServerError)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let decoded = issue_reads::fetch_issues(&db, &page, tz)
-        .await
-        .map_err(|error| db_error(error, "issue-list-page"))?;
-    let count = issue_reads::count_statement(slug, *project_id, filters)
-        .map_err(|_| Denial::ServerError)?;
-    let total = issue_reads::fetch_count(&db, &count)
-        .await
-        .map_err(|error| db_error(error, "issue-list-count"))?;
-    Ok((decoded, total))
-}
-
-/// Fetch rows for the single-`WHERE` lookups (detail/by-identifier/
-/// external): the `issues` columns plus the joined extras, `Meta.ordering`
-/// (`-created_at`) like the inline `.get()`s. The caller applies the
-/// `.get()` cardinality (0 → 404, 1 → row, 2+ → 500).
-async fn fetch_lookup_rows(
-    pool: &PgPool,
-    lookup: issue_reads::Lookup<'_>,
-    tz: &Tz,
-) -> Result<Vec<DecodedIssue>, Denial> {
-    issue_reads::fetch_issues(
-        &pidash_db::pool::sea_orm_connection(pool),
-        &issue_reads::lookup_statement(lookup),
-        tz,
-    )
-    .await
-    .map_err(|error| db_error(error, "issue-lookup"))
-}
-
-/// Apply `.get()` cardinality to [`fetch_lookup_rows`] output: exactly one
-/// row renders, none 404s (`ObjectDoesNotExist`), several 500
-/// (`MultipleObjectsReturned` — the `by_identifier_dup_sequence` pin).
-fn only_row(rows: Vec<DecodedIssue>) -> Result<DecodedIssue, Denial> {
-    match rows.len() {
-        1 => Ok(rows.into_iter().next().expect("one row")),
-        0 => Err(Denial::NotFound(RESOURCE_NOT_FOUND_BODY.to_owned())),
-        _ => Err(Denial::ServerError),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Write bodies
 // ---------------------------------------------------------------------------
@@ -1127,84 +1062,15 @@ async fn by_identifier_inner(
     ))
 }
 
-/// Resolve the `state`/`labels` lookup rows plus one parent id per
-/// `PROJ-123` token, then compile the list filters
-/// (`utils/issue_filters.py:573-654`). `resolve_parent` is sync, so the
-/// tokens pre-resolve through [`core_queries::resolve_parents`] with a
-/// recording stub (token-shape errors surface identically) and the
-/// compile closure reads the recorded map.
-async fn compile_list_filters(
-    pool: &PgPool,
-    slug: &str,
-    project_id: &Uuid,
-    query: &QueryMap,
-) -> Result<pidash_db::issue_filters::IssueFilter, Denial> {
-    let mut params: HashMap<String, String> = HashMap::new();
-    for key in core_queries::WORK_ITEM_LIST_FILTER_KEYS {
-        if let Some(value) = query_last(query, key) {
-            params.insert(key.to_string(), value);
-        }
-    }
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let state_rows = issue_reads::filter_states(&db, *project_id)
-        .await
-        .map_err(|error| db_error(error, "filter-states"))?;
-    let label_rows = issue_reads::filter_labels(&db, *project_id, slug)
-        .await
-        .map_err(|error| db_error(error, "filter-labels"))?;
-    let states: Vec<(String, String)> = state_rows
-        .into_iter()
-        .map(|(id, name)| (id.to_string(), name))
-        .collect();
-    let labels: Vec<(String, String)> = label_rows
-        .into_iter()
-        .map(|(id, name)| (id.to_string(), name))
-        .collect();
-    // Pre-resolve parent identifier tokens (see doc comment).
-    let parent_tokens = core_queries::split_tokens(params.get("parent").map(String::as_str));
-    let pairs = std::cell::RefCell::new(Vec::<(String, i64)>::new());
-    core_queries::resolve_parents(&parent_tokens, |identifier: &str, sequence: i64| {
-        pairs.borrow_mut().push((identifier.to_owned(), sequence));
-        Some(String::new())
-    })
-    .map_err(filter_denial)?;
-    let pairs = pairs.into_inner();
-    let mut resolved: HashMap<(String, i64), Option<String>> = HashMap::new();
-    for (identifier, sequence) in &pairs {
-        if resolved.contains_key(&(identifier.clone(), *sequence)) {
-            continue;
-        }
-        let found = issue_reads::resolve_parent(&db, slug, identifier, *sequence)
-            .await
-            .map_err(|error| db_error(error, "filter-parent"))?;
-        resolved.insert(
-            (identifier.clone(), *sequence),
-            found.map(|id| id.to_string()),
-        );
-    }
-    let today = chrono::Utc::now().date_naive();
-    core_queries::compile_work_item_filters(
-        &params,
-        &states,
-        &labels,
-        |identifier: &str, sequence: i64| {
-            resolved
-                .get(&(identifier.to_owned(), sequence))
-                .cloned()
-                .flatten()
-        },
-        today,
-    )
-    .map_err(filter_denial)
-}
-
-/// Map a filter compilation failure: message errors answer the
-/// view-inline `{"error": ...}` 400 (`views/issue.py:369-370`), the
-/// unreachable date overflow the generic 500.
-fn filter_denial(error: core_queries::WorkItemFilterError) -> Denial {
+/// Map a shared list-operation failure onto the v1 denial shapes.
+fn list_error_v1(error: pidash_services::operations::issue::IssueListError) -> PatchError {
+    use pidash_services::operations::issue::IssueListError as E;
     match error {
-        core_queries::WorkItemFilterError::Message(text) => Denial::BadError(text),
-        core_queries::WorkItemFilterError::DateOverflow => Denial::ServerError,
+        E::Auth(op) => PatchError::from(op),
+        E::BadDetail(message) => PatchError::Denial(Denial::BadDetail(message)),
+        E::BadRequest(message) => PatchError::Denial(Denial::BadError(message)),
+        E::BadFilter(_, _) => PatchError::Denial(Denial::ServerError),
+        E::ServerError => PatchError::Denial(Denial::ServerError),
     }
 }
 
@@ -1219,7 +1085,7 @@ pub async fn get_issue_list(
 ) -> Response {
     match issue_list_inner(&state, &headers, &slug, &project_id, &query).await {
         Ok(response) => response,
-        Err(denial) => denial.into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -1229,30 +1095,25 @@ async fn issue_list_inner(
     slug: &str,
     project_id_raw: &str,
     query: &QueryMap,
-) -> Result<Response, Denial> {
-    let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        Some(&project_id),
-        None,
-        V1WorkItemsRoute::IssueList,
-        "GET",
+) -> Result<Response, PatchError> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::issue::{
+        IssueListInclude, IssueListPage, IssueListQuery, IssueListScope, WorkItemListFilters,
+    };
+    use pidash_services::read::issue_list_engine::IssueListFilters;
+
+    let actor = crate::surface::v1::V1Actor::resolve_auth(state, headers).await?;
+    let deps = state
+        .v1_deps()
+        .ok_or(PatchError::Denial(Denial::ServerError))?;
+    let auth = operations::issue::authorize_scope(
+        &deps,
+        actor.as_actor(),
+        IssueListScope::Project(ProjectRef::from_path(slug, project_id_raw)),
     )
-    .await?;
-    if let Some(info) = crate::project_archived::archived_by_id(&pre.pool, project_id)
-        .await
-        .map_err(|_| Denial::ServerError)?
-    {
-        return Err(Denial::ProjectArchived(
-            crate::project_archived::archived_body(&info),
-        ));
-    }
-    let tz = activate_timezone(pre.actor.timezone.as_deref())?;
+    .await
+    .map_err(list_error_v1)?;
+    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
     let (field_specs, kept, expand) = field_selection(query, shape::FIELDS_IN_ORDER)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
     let web_base = shape::web_base_url(
@@ -1261,107 +1122,121 @@ async fn issue_list_inner(
     );
 
     // The external-id early return (`:346-359`): plain `objects` scope,
-    // no viewer relations.
+    // no viewer relations. It runs before filters and paging are parsed.
     let external_id = query_last(query, "external_id").unwrap_or_default();
     let external_source = query_last(query, "external_source").unwrap_or_default();
-    if !external_id.is_empty() && !external_source.is_empty() {
-        let rows = fetch_lookup_rows(
-            &pre.pool,
-            issue_reads::Lookup::ExternalId {
-                external_id: &external_id,
-                external_source: &external_source,
-                project_id,
-                slug,
-            },
-            &tz,
-        )
-        .await?;
-        let decoded = only_row(rows)?;
-        let rendered = render_decoded(
-            &pre.pool,
-            &decoded,
-            &tz,
-            &RenderRequest {
-                field_specs: field_specs.as_deref(),
-                kept: &kept,
-                expand: &expand_refs,
-                is_list: false,
-                viewer: None,
-                web_base: web_base.as_deref(),
-            },
-            read::ActiveRunOptions {
-                render: read::ActiveRunRender::NullWhenIdle,
-                viewer: Some(pre.actor.id),
-            },
-        )
-        .await?;
-        return Ok(json_response(
-            StatusCode::OK,
-            serde_json::to_string(&rendered).map_err(|_| Denial::ServerError)?,
-        ));
-    }
-
-    let order_param = query_last(query, "order_by");
-    let order_param = order_param.as_deref().unwrap_or("-created_at");
-    let filters = compile_list_filters(&pre.pool, slug, &project_id, query).await?;
-    let per_page =
-        crate::paginator::parse_per_page(query_last(query, "per_page").as_deref(), 1000, 1000)
-            .map_err(page_denial)?;
-    let cursor_raw = query_last(query, "cursor").unwrap_or_else(|| format!("{per_page}:0:0"));
-    let cursor = crate::paginator::Cursor::from_string(&cursor_raw).map_err(page_denial)?;
-    let window = crate::paginator::offset_window(
-        per_page,
-        cursor.offset,
-        cursor.value,
-        cursor.is_prev,
-        None,
-    )
-    .map_err(page_denial)?;
-    // `results[:limit]` runs on the lazy queryset, whose negative limit
-    // raises `ValueError` into the 500 — after the offset checks above
-    // (a negative offset still 400s first).
-    if per_page < 0 {
-        return Err(page_denial(crate::paginator::PageError::NegativeSlice));
-    }
-    let (rows, total) = fetch_issue_page(
-        &pre.pool,
-        slug,
-        &project_id,
-        &filters,
-        order_param,
-        window.offset,
-        window.stop,
-        &tz,
-    )
-    .await?;
-    let has_more = rows.len() as i64 > per_page;
-    let trim = (per_page as usize).min(rows.len());
-    let mut rendered: Vec<Value> = Vec::with_capacity(trim);
-    for decoded in &rows[..trim] {
-        rendered.push(
-            render_decoded(
-                &pre.pool,
-                decoded,
+    let external_lookup = if !external_id.is_empty() && !external_source.is_empty() {
+        Some((external_id, external_source))
+    } else {
+        None
+    };
+    let typed = if external_lookup.is_some() {
+        IssueListQuery {
+            filters: IssueListFilters::default(),
+            order_by: "-created_at".to_owned(),
+            group_by: None,
+            sub_group_by: None,
+            per_page: 1000,
+            cursor: None,
+            issue_ids: None,
+            description: false,
+            expand: None,
+            work_item_filters: None,
+            external_lookup,
+        }
+    } else {
+        let order_param = query_last(query, "order_by");
+        let order_by = order_param.unwrap_or_else(|| "-created_at".to_owned());
+        let per_page =
+            crate::paginator::parse_per_page(query_last(query, "per_page").as_deref(), 1000, 1000)
+                .map_err(|error| PatchError::Denial(page_denial(error)))?;
+        let cursor_raw = query_last(query, "cursor").unwrap_or_else(|| format!("{per_page}:0:0"));
+        let work_item_filters = WorkItemListFilters {
+            state: query_last(query, "state"),
+            state_group: query_last(query, "state_group"),
+            parent: query_last(query, "parent"),
+            labels: query_last(query, "labels"),
+            priority: query_last(query, "priority"),
+            assignees: query_last(query, "assignees"),
+        };
+        IssueListQuery {
+            filters: IssueListFilters::default(),
+            order_by,
+            group_by: None,
+            sub_group_by: None,
+            per_page,
+            cursor: Some(cursor_raw),
+            issue_ids: None,
+            description: false,
+            expand: None,
+            work_item_filters: Some(work_item_filters),
+            external_lookup: None,
+        }
+    };
+    let page = operations::issue::list_with_auth(&deps, auth, typed, IssueListInclude::V1)
+        .await
+        .map_err(list_error_v1)?;
+    match page {
+        IssueListPage::External(rows) => {
+            let decoded = rows.into_iter().next().ok_or(Denial::ServerError)?;
+            let rendered = render_decoded(
+                deps.pool(),
+                &decoded,
                 &tz,
                 &RenderRequest {
                     field_specs: field_specs.as_deref(),
                     kept: &kept,
                     expand: &expand_refs,
-                    is_list: true,
+                    is_list: false,
                     viewer: None,
                     web_base: web_base.as_deref(),
                 },
                 read::ActiveRunOptions {
-                    render: read::ActiveRunRender::Omit,
-                    viewer: None,
+                    render: read::ActiveRunRender::NullWhenIdle,
+                    viewer: Some(actor.as_actor().user_id),
                 },
             )
-            .await?,
-        );
+            .await?;
+            Ok(json_response(
+                StatusCode::OK,
+                serde_json::to_string(&rendered).map_err(|_| Denial::ServerError)?,
+            ))
+        }
+        IssueListPage::V1(v1) => {
+            let mut rendered: Vec<Value> = Vec::with_capacity(v1.rows.len());
+            for decoded in &v1.rows {
+                rendered.push(
+                    render_decoded(
+                        deps.pool(),
+                        decoded,
+                        &tz,
+                        &RenderRequest {
+                            field_specs: field_specs.as_deref(),
+                            kept: &kept,
+                            expand: &expand_refs,
+                            is_list: true,
+                            viewer: None,
+                            web_base: web_base.as_deref(),
+                        },
+                        read::ActiveRunOptions {
+                            render: read::ActiveRunRender::Omit,
+                            viewer: None,
+                        },
+                    )
+                    .await?,
+                );
+            }
+            envelope(
+                v1.total_count,
+                v1.per_page,
+                &v1.next,
+                &v1.prev,
+                Value::Array(rendered),
+            )
+            .map_err(PatchError::Denial)
+        }
+        _ => Err(PatchError::Denial(Denial::ServerError)),
     }
-    let next = crate::paginator::next_cursor(per_page, cursor.offset, has_more);
-    let prev = crate::paginator::prev_cursor(per_page, cursor.offset);
-    envelope(total, per_page, &next, &prev, Value::Array(rendered))
 }
 
 /// `GET .../work-items/<pk>/` and the deprecated twin

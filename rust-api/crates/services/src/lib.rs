@@ -32,6 +32,7 @@ pub mod r#loop;
 pub mod operations;
 pub mod ops;
 pub mod orchestration;
+pub mod paginator;
 pub mod prompting;
 pub mod read;
 pub mod run_creation;

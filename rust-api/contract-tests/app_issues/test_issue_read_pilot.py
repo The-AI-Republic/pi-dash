@@ -275,11 +275,14 @@ def test_web_list_response_contract(clients, seed):
     assert [r["id"] for r in scoped_detail["results"]] == [j2]
     scoped_v2 = guest.get(f"{_base(ws, pid2)}/v2/issues/").json()
     assert [r["id"] for r in scoped_v2["results"]] == [j2]
-    # The flat by-id path carries no guest rule today: both requested ids.
+    # Guest read scope on the flat by-id path (DR-73 / DIFF-105): the
+    # shared operation restricts a guest whose project has
+    # guest_view_all_features off to their own issues.
     scoped_flat = guest.get(
         f"{_base(ws, pid2)}/issues/list/?issues={j1},{j2}")
     assert scoped_flat.status_code == 200, scoped_flat.text
-    assert {r["id"] for r in scoped_flat.json()} == {j1, j2}
+    assert {r["id"] for r in scoped_flat.json()} == expect(
+        "DIFF-105", django={j1, j2}, rust={j2})
     # guest_view_all_features on (IS): the guest sees the whole project.
     unscoped = guest.get(f"{_base(ws, pid)}/issues/").json()
     assert unscoped["total_count"] == 3
