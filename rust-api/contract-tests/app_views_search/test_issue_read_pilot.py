@@ -7,6 +7,7 @@ response, permission outcomes, query count and timing before the list
 moves onto the shared read operation.
 """
 
+import json
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -108,6 +109,7 @@ def multi_world(seed, secret):
         seed, stranger, stranger["password"], secret)
     return {
         "workspace": owner["workspace"],
+        "owner_id": owner["user"]["id"],
         "slug": slug,
         "projects": {"p1": p1, "p2": p2, "p3": p3, "p4": p4},
         "issues": ids,
@@ -222,3 +224,52 @@ def test_workspace_list_query_count_and_timing(api, multi_world, db):
     assert queries > 0
     assert queries <= 300, queries
     assert median_ms <= 5000.0, median_ms
+
+
+def test_workspace_list_rich_filter_uses_actor_timezone(api, multi_world, db):
+    """I-06 fix: the rich ``filters=`` tree resolves naive datetimes in the
+    actor's stored timezone, while the legacy date predicates stay on UTC."""
+    world = multi_world
+    owner_id = world["owner_id"]
+    target = world["issues"]["p1_oldest"]
+    with db.cursor() as cur:
+        # 2026-05-02 02:00 UTC = 2026-05-01 22:00 in America/New_York.
+        cur.execute(
+            "UPDATE issues SET created_at = %s, updated_at = %s WHERE id = %s",
+            (
+                "2026-05-02T02:00:00+00:00",
+                "2026-05-02T02:00:00+00:00",
+                target,
+            ),
+        )
+        cur.execute(
+            "UPDATE users SET user_timezone = %s WHERE id = %s",
+            ("America/New_York", owner_id),
+        )
+    try:
+        rich = api.get(
+            _url(world),
+            params={
+                "filters": json.dumps(
+                    {"and": [{"created_at": "2026-05-01 22:00:00"}]}
+                ),
+                "order_by": "created_at",
+                "per_page": 10,
+            },
+            headers=world["auth"],
+        )
+        assert rich.status_code == 200, rich.text
+        assert [row["id"] for row in rich.json()["results"]] == [target]
+
+        legacy = api.get(
+            _url(world, "?created_at=2026-05-01;before&order_by=created_at&per_page=10"),
+            headers=world["auth"],
+        )
+        assert legacy.status_code == 200, legacy.text
+        assert target not in [row["id"] for row in legacy.json()["results"]]
+    finally:
+        with db.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET user_timezone = %s WHERE id = %s",
+                ("UTC", owner_id),
+            )

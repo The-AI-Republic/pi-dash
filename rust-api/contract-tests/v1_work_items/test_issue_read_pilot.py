@@ -6,11 +6,13 @@ they move onto the shared read operations.
 """
 
 import time
+import uuid
 
 import httpx
 import pytest
 
 from _harness import dbstats
+from _harness.db import fetchone, get_database_url
 from _harness.diffs import expect
 
 from .conftest import ENVELOPE_KEYS, issue_url
@@ -252,3 +254,123 @@ def test_v1_get_and_list_query_count_and_timing(api, world, db):
         assert queries > 0
         assert queries <= 300, (name, queries)
         assert median_ms <= 5000.0, (name, median_ms)
+
+
+TZ_ERROR = {"error": "The required key does not exist."}
+
+
+def test_v1_by_identifier_unknown_project_gate_denies(api, world):
+    """I-06 fix: the by-identifier route gate denies 403 when the project
+    identifier or workspace slug does not resolve, while the detail route
+    keeps its project-resolve 404."""
+    slug = world["workspace"]["slug"]
+    ident = f"NO-SUCH-{uuid.uuid4().hex[:8]}-1"
+    for prefix in ("work-items", "issues"):
+        resp = api.get(_by_ident(world, ident, prefix))
+        assert resp.status_code == 403, (prefix, resp.text)
+        assert resp.json() == GATE_DENIED, (prefix, resp.text)
+
+    existing = f"{project_identifier(world)}-{world['issue']['sequence_id']}"
+    unknown = (
+        f"/api/v1/workspaces/no-such-{uuid.uuid4().hex[:8]}"
+        f"/work-items/{existing}/"
+    )
+    resp = api.get(unknown)
+    assert resp.status_code == 403, resp.text
+    assert resp.json() == GATE_DENIED
+
+    detail = (
+        f"/api/v1/workspaces/{slug}/projects/NO-SUCH-PROJECT"
+        f"/work-items/{world['issue']['id']}/"
+    )
+    resp = api.get(detail)
+    assert resp.status_code == 404, resp.text
+    assert resp.json() == {"Detail": "Project not found"}
+
+
+def test_v1_get_timezone_precedes_lookup_after_gate(
+    api, world, seeder, settings, db
+):
+    """I-06 fix: auth and archived still come before the stored-timezone
+    check, and the timezone check comes before the issue lookup 404."""
+    owner_id = world["owner"]["id"]
+    ws_id = world["workspace"]["id"]
+    project_id = world["project"]["id"]
+    issue_id = world["issue"]["id"]
+    ident = f"{project_identifier(world)}-{world['issue']['sequence_id']}"
+    missing_id = "00000000-0000-0000-0000-000000000000"
+    missing_ident = f"{project_identifier(world)}-99999"
+
+    previous = fetchone(
+        get_database_url(),
+        "SELECT user_timezone FROM users WHERE id = %s",
+        (owner_id,),
+    )["user_timezone"]
+    db.execute(
+        "UPDATE users SET user_timezone = %s WHERE id = %s", ("No/Such", owner_id)
+    )
+    try:
+        for path in (
+            issue_url(world, missing_id),
+            _by_ident(world, missing_ident),
+            issue_url(world, issue_id),
+            _by_ident(world, ident),
+        ):
+            resp = api.get(path)
+            assert resp.status_code == 400, (path, resp.text)
+            assert resp.json() == TZ_ERROR, (path, resp.text)
+
+        resp = api.get(_by_ident(world, f"NO-SUCH-{uuid.uuid4().hex[:8]}-1"))
+        assert resp.status_code == 403, resp.text
+        assert resp.json() == GATE_DENIED
+
+        db.execute(
+            "UPDATE projects SET archived_at = %s WHERE id = %s",
+            ("2026-11-13T18:57:37Z", project_id),
+        )
+        try:
+            for path in (
+                issue_url(world, issue_id),
+                issue_url(world, missing_id),
+                _by_ident(world, ident),
+                _by_ident(world, missing_ident),
+            ):
+                resp = api.get(path)
+                assert resp.status_code == 409, (path, resp.text)
+        finally:
+            db.execute(
+                "UPDATE projects SET archived_at = NULL WHERE id = %s", (project_id,)
+            )
+    finally:
+        db.execute(
+            "UPDATE users SET user_timezone = %s WHERE id = %s",
+            (previous, owner_id),
+        )
+
+    outsider = seeder.create_user()
+    seeder.create_workspace_member(ws_id, outsider["id"], role=15)
+    token = seeder.create_api_token(outsider["id"], ws_id)
+    db.execute(
+        "UPDATE users SET user_timezone = %s WHERE id = %s",
+        ("No/Such", outsider["id"]),
+    )
+    try:
+        with httpx.Client(
+            base_url=settings.base_url,
+            timeout=30,
+            headers={"X-Api-Key": token["token"]},
+        ) as client:
+            for path in (
+                issue_url(world, missing_id),
+                _by_ident(world, missing_ident),
+                issue_url(world, issue_id),
+                _by_ident(world, ident),
+            ):
+                resp = client.get(path)
+                assert resp.status_code == 403, (path, resp.text)
+                assert resp.json() == GATE_DENIED, (path, resp.text)
+    finally:
+        db.execute(
+            "UPDATE users SET user_timezone = %s WHERE id = %s",
+            ("UTC", outsider["id"]),
+        )
