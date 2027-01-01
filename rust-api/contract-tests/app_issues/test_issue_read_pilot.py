@@ -21,6 +21,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from _harness import dbstats
+from _harness.diffs import expect, is_rust
 from _harness.auth import authed_client, forge_session_key, get_secret_key
 
 from .conftest import (
@@ -318,14 +319,17 @@ def test_web_get_permission_outcomes(clients, seed, pilot_extra):
     assert g2.status_code == 403 and g2.json() == GUEST_VIEW
     assert guest.get(_ident(ws, "IS2-2")).status_code == 200
 
-    # Creator bypass on web retrieve only (workspace member, no project row).
+    # Creator bypass applies on both routes: web retrieve and the identifier
+    # (DR-74 / DIFF-104; workspace member, no project row).
     pcreator = extra["pcreator"]
     assert pcreator.get(
         _issue(ws, pid, ids["issue_pc"])).status_code == 200
     denied = pcreator.get(_issue(ws, pid, i1))
     assert denied.status_code == 403 and denied.json() == FORBIDDEN
     ident = pcreator.get(_ident(ws, "IS-10"))
-    assert ident.status_code == 403 and ident.json() == GUEST_VIEW
+    assert ident.status_code == expect("DIFF-104", django=403, rust=200), ident.text
+    if is_rust():
+        assert ident.json()["id"] == ids["issue_pc"]
 
     # Workspace admin with no project membership is denied on both routes.
     pwsadmin = extra["pwsadmin"]

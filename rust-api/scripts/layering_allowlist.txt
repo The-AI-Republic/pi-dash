@@ -57,10 +57,9 @@ crates/api/src/app_issues/handlers_archive.rs | R2_DOMAIN | 8
 crates/api/src/app_issues/handlers_bulk.rs | R1_DB | 30
 crates/api/src/app_issues/handlers_bulk.rs | R2_DOMAIN | 4
 crates/api/src/app_issues/handlers_bulk.rs | R4_OUTSIDE | 4
-crates/api/src/app_issues/handlers_core.rs | R1_DB | 28
+crates/api/src/app_issues/handlers_core.rs | R1_DB | 23
 crates/api/src/app_issues/handlers_core.rs | R2_DOMAIN | 13
-crates/api/src/app_issues/handlers_core.rs | R3_READ | 1
-crates/api/src/app_issues/handlers_core.rs | R4_OUTSIDE | 3
+crates/api/src/app_issues/handlers_core.rs | R4_OUTSIDE | 1
 crates/api/src/app_issues/handlers_engage.rs | R1_DB | 45
 crates/api/src/app_issues/handlers_engage.rs | R2_DOMAIN | 4
 crates/api/src/app_issues/handlers_engage.rs | R4_OUTSIDE | 24
@@ -69,9 +68,9 @@ crates/api/src/app_issues/handlers_labels_attachments.rs | R1_DB | 21
 crates/api/src/app_issues/handlers_labels_attachments.rs | R2_DOMAIN | 1
 crates/api/src/app_issues/handlers_labels_attachments.rs | R3_READ | 1
 crates/api/src/app_issues/handlers_labels_attachments.rs | R4_OUTSIDE | 9
-crates/api/src/app_issues/handlers_reads.rs | R1_DB | 23
+crates/api/src/app_issues/handlers_reads.rs | R1_DB | 19
 crates/api/src/app_issues/handlers_reads.rs | R2_DOMAIN | 6
-crates/api/src/app_issues/handlers_reads.rs | R4_OUTSIDE | 7
+crates/api/src/app_issues/handlers_reads.rs | R4_OUTSIDE | 6
 crates/api/src/app_issues/handlers_relations.rs | R1_DB | 26
 crates/api/src/app_issues/handlers_relations.rs | R2_DOMAIN | 5
 crates/api/src/app_issues/handlers_relations.rs | R3_READ | 1

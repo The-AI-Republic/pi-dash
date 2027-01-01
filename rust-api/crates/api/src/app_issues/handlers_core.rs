@@ -112,12 +112,13 @@ use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
 use pidash_auth::scope::TenantScope;
 use pidash_db::entity::{
     assistant_user_llm_config, cycle_issues, estimate_points, file_assets, issue_assignees,
-    issue_labels, issue_links, issue_reactions, issue_subscribers, issue_types, issues, labels,
-    module_issues, modules, pod, project_issue_types, project_members, projects, runner, states,
-    users, workspaces,
+    issue_labels, issue_links, issue_types, issues, labels, module_issues, modules, pod,
+    project_issue_types, project_members, projects, runner, states, users, workspaces,
 };
+#[cfg(test)]
+use pidash_db::entity::{issue_reactions, issue_subscribers};
+#[cfg(test)]
 use pidash_db::tasks_ticker::models::issue_agent_ticker::{tickers_for_issue, IssueAgentTicker};
-use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
 use pidash_services::app_issues::render as app_render;
 use pidash_services::app_issues::serializers_create::{
     self, estimate_exists, fetch_pod_ref, fetch_resolved_project, filter_assignee_members,
@@ -125,10 +126,7 @@ use pidash_services::app_issues::serializers_create::{
     ExecutorPolicy, LockedIssueAttrs, LockedIssueValues, PodRef, ResolvedProject, ValidateAttrs,
     ValidateContext, ValidateInstance, ValidateProbes, ValidatedAttrs,
 };
-use pidash_services::app_issues::serializers_detail::{
-    issue_detail_to_representation, serialize_drf_datetime, AgentTickerInput, IssueDetailBaseRow,
-    IssueDetailRow,
-};
+use pidash_services::app_issues::serializers_detail::serialize_drf_datetime;
 use pidash_services::app_issues::serializers_engage;
 use pidash_services::app_issues::wire as app_wire;
 use pidash_services::auth_session::shapes::{base_host, HostSettings};
@@ -137,6 +135,7 @@ use pidash_services::domain::issues as domain_issues;
 use pidash_services::domain::issues::IssueFieldSet as IssueSaveRow;
 use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use pidash_services::operations::authz::ProjectRef;
 use pidash_services::operations::error::{Entity, OpError};
 pub(crate) use pidash_services::operations::fields::web::parse_drf_date;
 use pidash_services::operations::fields::web::{
@@ -145,11 +144,13 @@ use pidash_services::operations::fields::web::{
     IntegerValue, ListOutcome, MSG_BLANK, MSG_DATETIME_INVALID, MSG_DATE_INVALID, MSG_INVALID_BOOL,
     MSG_INVALID_FLOAT, MSG_INVALID_INT, MSG_INVALID_STR, MSG_JSON_INVALID, MSG_NULL, MSG_REQUIRED,
 };
+use pidash_services::operations::issue::get as issue_get;
 use pidash_services::operations::issue::update::{
     self as issue_update, ActivityMode, ActivityPayload, IssueRef, UpdateOptions,
 };
 use pidash_services::operations::issue::validate::{Context, Policy};
 use pidash_services::operations::issue::WireBody;
+#[cfg(test)]
 use pidash_services::orchestration::clock::ProjectClockPolicy;
 use pidash_services::read;
 use pidash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
@@ -158,7 +159,6 @@ use pidash_services::run_creation::pidash_agent_availability::{
     HEARTBEAT_GRACE_SECS,
 };
 use pidash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
-use pidash_types::orchestration::StateRef;
 use pidash_types::WorkspaceId;
 
 use super::access;
@@ -169,7 +169,6 @@ use crate::domain_hooks::AppTaskEnqueueHook;
 use crate::issue_transition::AppTransitionHook;
 use crate::middleware::body_limit::read_request_bytes;
 use crate::middleware::SessionHandle;
-use crate::serializer::render_datetime_in;
 use crate::state::AppState;
 use crate::surface::web::{self as web_surface, Body, WebSession};
 use crate::v1_cycles_modules::body as shared_body;
@@ -247,7 +246,6 @@ const SKIP_DISPATCH_HEADER: &str = "x-pi-dash-skip-immediate-dispatch";
 /// The same header under the Open Dash name; either is accepted.
 const SKIP_DISPATCH_HEADER_OPEN_DASH: &str = "x-open-dash-skip-immediate-dispatch";
 
-const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
 /// `now()` truncated to microseconds: Postgres `timestamptz` keeps micros,
 /// and two successive `now()` calls must not drift on the sub-micro tail.
 fn utc_now_micros() -> DateTime<Utc> {
@@ -304,7 +302,6 @@ struct CoreTenant {
     user_active: bool,
     user_bot: bool,
     default_assignee_id: Option<Uuid>,
-    guest_view_all_features: bool,
 }
 
 /// The session half of Django's auth: no session / key / UUID id means
@@ -394,7 +391,6 @@ async fn core_gate(
             user_active,
             user_bot,
             default_assignee_id: tenant.2,
-            guest_view_all_features: tenant.3,
         })
 }
 
@@ -2259,37 +2255,6 @@ fn domain_denial(error: domain::DomainError) -> Denial {
 // UPDATE moved to `domain::issues` (ORM-03).
 
 // ---------------------------------------------------------------------------
-// Task enqueues (best-effort: failures never change the response)
-// ---------------------------------------------------------------------------
-
-/// `recent_visited_task.delay(slug, entity_name, entity_identifier,
-/// user_id, project_id)` — all keywords.
-async fn enqueue_recent_visited(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    entity_identifier: &str,
-    user_id: &Uuid,
-    project_id: &Uuid,
-) {
-    let mut kwargs = Map::new();
-    kwargs.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    kwargs.insert("entity_name".to_owned(), Value::String("issue".to_owned()));
-    kwargs.insert(
-        "entity_identifier".to_owned(),
-        Value::String(entity_identifier.to_owned()),
-    );
-    kwargs.insert("user_id".to_owned(), Value::String(user_id.to_string()));
-    kwargs.insert(
-        "project_id".to_owned(),
-        Value::String(project_id.to_string()),
-    );
-    let enqueue = AppTaskEnqueueHook::new(pool);
-    enqueue
-        .enqueue_task(RECENT_VISITED_TASK, vec![], kwargs)
-        .await;
-}
-
-// ---------------------------------------------------------------------------
 // Datetime rendering (byte-exact)
 // ---------------------------------------------------------------------------
 
@@ -2599,6 +2564,7 @@ fn annotate_issue_select(
 /// Retrieve's `is_subscribed` `Exists` (`base.py:571-580`): a live
 /// subscription in this project and workspace slug, correlated on the
 /// outer issue (the subscriber's workspace aliased off the outer join).
+#[cfg(test)]
 fn is_subscribed_expr(slug: &str, project_id: Uuid, user_id: Uuid) -> SimpleExpr {
     let sub_ws = Alias::new("sw");
     Expr::exists(
@@ -2654,8 +2620,11 @@ fn is_subscribed_expr(slug: &str, project_id: Uuid, user_id: Uuid) -> SimpleExpr
 struct AnnotatedIssueRow {
     issue: issues::Model,
     annotations: IssueAnnotations,
+    #[cfg_attr(not(test), allow(dead_code))]
     is_subscribed: Option<bool>,
+    #[cfg_attr(not(test), allow(dead_code))]
     state_group: Option<String>,
+    #[cfg_attr(not(test), allow(dead_code))]
     state_name: Option<String>,
 }
 
@@ -2690,6 +2659,7 @@ impl FromQueryResult for AnnotatedIssueRow {
 /// One looked-up issue: the 35 storable columns, the scalar annotations
 /// (each `None`/empty when its leg is absent), and the joined state pair
 /// for the ticker leg.
+#[cfg(test)]
 struct CoreIssueRow {
     save: IssueSaveRow,
     cycle_id: Option<Uuid>,
@@ -2709,6 +2679,7 @@ struct CoreIssueRow {
 /// PATCH shape (`issue_objects` scope, no `is_subscribed`). The state pair
 /// comes off the `states` LEFT JOIN (no soft-delete guard, as Django
 /// compiles it).
+#[cfg(test)]
 fn annotated_issue_select(
     slug: &str,
     project_id: Uuid,
@@ -2743,7 +2714,7 @@ fn annotated_issue_select(
     }
     query
 }
-
+#[cfg(test)]
 async fn fetch_annotated_issue(
     pool: &sqlx::PgPool,
     slug: &str,
@@ -2790,11 +2761,7 @@ async fn fetch_destroy_issue(
 // ---------------------------------------------------------------------------
 // Detail assembly: ticker / runs / blockers / `IssueDetailSerializer`
 // ---------------------------------------------------------------------------
-
-/// The reaction + link prefetches (`base.py:559-570`): retrieve issues
-/// both (with their `select_related` joins) regardless of `expand`.
-/// Results are discarded — no expand leg consumes them — so these are
-/// count-parity selects over the same tables and live guards.
+#[cfg(test)]
 async fn touch_detail_prefetches(pool: &sqlx::PgPool, issue_id: &Uuid) -> Result<(), Denial> {
     let db = orm(pool);
     let _: Vec<Uuid> = issue_reactions::Entity::find()
@@ -2817,10 +2784,7 @@ async fn touch_detail_prefetches(pool: &sqlx::PgPool, issue_id: &Uuid) -> Result
         .map_err(|_| Denial::ServerError)?;
     Ok(())
 }
-
-/// `obj.agent_ticker` (`issue.py:1275-1281`): the reverse OneToOne read
-/// over live rows — a miss renders `agent_ticker: null` (and, without
-/// runs, a null `agent_status` too).
+#[cfg(test)]
 async fn fetch_ticker(
     pool: &sqlx::PgPool,
     issue_id: &Uuid,
@@ -2830,15 +2794,7 @@ async fn fetch_ticker(
         .map_err(|_| Denial::ServerError)?;
     Ok(rows.into_iter().find(|ticker| ticker.deleted_at.is_none()))
 }
-
-/// The clock policy behind `effective_max_ticks` /
-/// `effective_interval_seconds` (`ticker.issue.project`): the consumed
-/// project columns, read only past a ticker row. (Django re-fetches the
-/// issue + state intermediaries on the way; those rows are already in
-/// hand with identical values, so the reads narrow to the project.) The
-/// shared `orchestration::entries::clock_policy` carries no soft-delete
-/// guard, and this path re-fetches through the live-only manager, so it
-/// keeps its own guarded read.
+#[cfg(test)]
 async fn fetch_clock_policy(
     pool: &sqlx::PgPool,
     project_id: &Uuid,
@@ -2874,36 +2830,7 @@ async fn fetch_clock_policy(
     }
     .with_stages(&settings))
 }
-
-/// The issue's latest and active runs, the run count and the cumulative
-/// token total (`issue.py:1376-1421`) through the
-/// SeaORM agent-run reader. The live-state rule (`include_live_state`, the
-/// observed-run guard) is applied by `agent_status_to_representation`.
-async fn fetch_agent_runs(
-    pool: &sqlx::PgPool,
-    issue_id: &Uuid,
-) -> Result<(Option<RenderedAgentRun>, Option<RenderedAgentRun>, i64, i64), Denial> {
-    let runs = agent_runs::issue_agent_runs(pool, *issue_id)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    Ok((runs.latest, runs.active, runs.count, runs.total_tokens))
-}
-
-/// The cached blocker summary via the public read service: both
-/// direction lists plus the open-blockers `Exists`, in that order.
-async fn fetch_blocker_summary(
-    pool: &sqlx::PgPool,
-    issue_id: &Uuid,
-) -> Result<pidash_services::orchestration::blockers::RelationsSummary, Denial> {
-    read::fetch_blocker_summary(pool, issue_id)
-        .await
-        .map_err(|_| Denial::ServerError)
-}
-
-/// `get_is_epic` (`issue.py:1109-1112`): false when the row is untyped,
-/// without a query; otherwise the type row's flag. A missing row is
-/// Django's `DoesNotExist` → the generic 500 (unreachable — the FK
-/// holds). No soft-delete guard: `IssueType` rides the plain manager.
+#[cfg(test)]
 async fn fetch_is_epic(pool: &sqlx::PgPool, type_id: Option<Uuid>) -> Result<bool, Denial> {
     let Some(id) = type_id else {
         return Ok(false);
@@ -2912,151 +2839,6 @@ async fn fetch_is_epic(pool: &sqlx::PgPool, type_id: Option<Uuid>) -> Result<boo
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)
-}
-
-/// Render one `IssueDetailSerializer(...).data` body as an insertion-ordered
-/// map: the 37-key retrieve form, or the 36-key `current_instance` form
-/// without `is_subscribed` (the PATCH queryset never annotates it, so DRF
-/// `SkipField`s the key). `is_intake` is absent on both (neither queryset
-/// annotates it). The map form lets a caller append `?expand=` keys in the
-/// same positions DRF's `to_representation` would.
-async fn render_detail_map(
-    pool: &sqlx::PgPool,
-    row: &CoreIssueRow,
-    timezone: &Tz,
-    with_subscribed: bool,
-    touch_prefetches: bool,
-) -> Result<Map<String, Value>, Denial> {
-    if touch_prefetches {
-        touch_detail_prefetches(pool, &row.save.id).await?;
-    }
-    let ticker = fetch_ticker(pool, &row.save.id).await?;
-    let policy = match ticker {
-        Some(_) => fetch_clock_policy(pool, &row.save.project_id).await?,
-        None => ProjectClockPolicy::default(),
-    };
-    let state_ref = match (row.state_group.as_deref(), row.state_name.as_deref()) {
-        (Some(group), Some(name)) => Some(StateRef { group, name }),
-        _ => None,
-    };
-    let (latest, active, run_count, run_total_tokens) =
-        fetch_agent_runs(pool, &row.save.id).await?;
-    let blockers = fetch_blocker_summary(pool, &row.save.id).await?;
-    let synced = if row
-        .save
-        .external_source
-        .as_deref()
-        .is_some_and(|source| !source.is_empty())
-    {
-        git_issue_synced(pool, &row.save.id)
-            .await
-            .map_err(|_| Denial::ServerError)?
-    } else {
-        false
-    };
-
-    let save = &row.save;
-    let id = save.id.to_string();
-    let state_id = save.state_id.map(|value| value.to_string());
-    let estimate_point = save.estimate_point_id.map(|value| value.to_string());
-    let project_id = save.project_id.to_string();
-    let parent_id = save.parent_id.map(|value| value.to_string());
-    let cycle_id = row.cycle_id.map(|value| value.to_string());
-    let type_id = save.type_id.map(|value| value.to_string());
-    let is_epic = fetch_is_epic(pool, save.type_id).await?;
-    let assigned_pod_id = save.assigned_pod_id.map(|value| value.to_string());
-    let assigned_runner_id = save.assigned_runner_id.map(|value| value.to_string());
-    let orm = pidash_db::pool::sea_orm_connection(pool);
-    let assigned_runner_detail =
-        super::access::fetch_assigned_runner_detail(&orm, save.assigned_runner_id)
-            .await
-            .map_err(|_| Denial::ServerError)?;
-    let module_ids: Vec<String> = row.module_ids.iter().map(ToString::to_string).collect();
-    let label_ids: Vec<String> = row.label_ids.iter().map(ToString::to_string).collect();
-    let assignee_ids: Vec<String> = row.assignee_ids.iter().map(ToString::to_string).collect();
-    let module_refs: Vec<&str> = module_ids.iter().map(String::as_str).collect();
-    let label_refs: Vec<&str> = label_ids.iter().map(String::as_str).collect();
-    let assignee_refs: Vec<&str> = assignee_ids.iter().map(String::as_str).collect();
-    // Base datetimes are DRF `DateTimeField` output: the request user's
-    // zone (`enforce_timezone` over the `TimezoneMixin`-activated tz) with
-    // `+00:00` rewritten to `Z`. Runs/ticker legs instead `_serialize_datetime`
-    // (raw `.isoformat()`, always UTC `+00:00`) and bypass this.
-    let created_at = render_datetime_in(&save.created_at, timezone);
-    let updated_at = render_datetime_in(&save.updated_at, timezone);
-    let completed_at = save
-        .completed_at
-        .map(|moment| render_datetime_in(&moment, timezone));
-    let archived_at = save.archived_at.map(|date| date.to_string());
-    let start_date = save.start_date.map(|date| date.to_string());
-    let target_date = save.target_date.map(|date| date.to_string());
-    let created_by = save.created_by_id.map(|value| value.to_string());
-    let updated_by = save.updated_by_id.map(|value| value.to_string());
-    let base = IssueDetailBaseRow {
-        id: id.as_str(),
-        name: save.name.as_str(),
-        state_id: state_id.as_deref(),
-        sort_order: save.sort_order,
-        completed_at: completed_at.as_deref(),
-        estimate_point: estimate_point.as_deref(),
-        priority: save.priority.as_str(),
-        complexity_score: save.complexity_score,
-        start_date: start_date.as_deref(),
-        target_date: target_date.as_deref(),
-        sequence_id: save.sequence_id,
-        project_id: project_id.as_str(),
-        parent_id: parent_id.as_deref(),
-        cycle_id: Some(cycle_id.as_deref()),
-        type_id: type_id.as_deref(),
-        is_epic,
-        assigned_pod_id: assigned_pod_id.as_deref(),
-        assigned_runner_id: assigned_runner_id.as_deref(),
-        agent_executor: save.agent_executor.as_deref(),
-        work_type: save.work_type.as_deref(),
-        module_ids: Some(module_refs),
-        label_ids: Some(label_refs),
-        assignee_ids: Some(assignee_refs),
-        sub_issues_count: Some(row.sub_issues_count),
-        created_at: created_at.as_str(),
-        updated_at: updated_at.as_str(),
-        created_by: created_by.as_deref(),
-        updated_by: updated_by.as_deref(),
-        attachment_count: Some(row.attachment_count),
-        link_count: Some(row.link_count),
-        is_draft: save.is_draft,
-        archived_at: archived_at.as_deref(),
-        is_synced: synced,
-    };
-    let ticker_input = ticker.as_ref().map(|ticker| AgentTickerInput {
-        ticker,
-        policy: &policy,
-        state: state_ref,
-    });
-    let latest_row = latest.as_ref().map(RenderedAgentRun::detail_row);
-    let active_row = active.as_ref().map(RenderedAgentRun::detail_row);
-    let detail = IssueDetailRow {
-        base,
-        description_html: save.description_html.as_str(),
-        is_subscribed: row.is_subscribed,
-        is_intake: None,
-        ticker: ticker_input,
-        latest_run: latest_row,
-        active_run: active_row,
-        run_count,
-        run_total_tokens,
-        blockers: &blockers,
-        assigned_runner_detail,
-    };
-    let view = issue_detail_to_representation(&detail);
-    let value = serde_json::to_value(&view).map_err(|_| Denial::ServerError)?;
-    let Value::Object(mut body) = value else {
-        return Err(Denial::ServerError);
-    };
-    if !with_subscribed {
-        // The PATCH queryset never annotates `is_subscribed`, so DRF
-        // `SkipField`s the key before any expansion.
-        body.remove("is_subscribed");
-    }
-    Ok(body)
 }
 
 // ---------------------------------------------------------------------------
@@ -3689,12 +3471,12 @@ pub async fn put_update_issue(
     let Ok(pk) = pk_raw.parse::<Uuid>() else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let session = WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
-        .await
-        .map_err(IntoResponse::into_response)?;
     let deps = state
         .web_deps()
         .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let session = WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
+        .await
+        .map_err(IntoResponse::into_response)?;
     let tz = session.timezone();
     let grant = issue_update::open(
         &deps,
@@ -3877,95 +3659,75 @@ async fn destroy_issue_inner(
 /// the guest-view rule, the visit enqueue (which fires even when the
 /// `sub_issues` expansion 500s below it), and the 37-key detail body.
 /// Unknown expansions are ignored; every other expansion is a known gap.
+#[allow(clippy::result_large_err)]
 pub async fn retrieve_issue(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<SessionHandle>>,
     req: axum::extract::Request,
-) -> HandlerResult {
+) -> Result<Response, Response> {
     let Ok(pk) = pk_raw.parse::<Uuid>() else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let pool = pool_of(&state)?;
-    let user_id = core_session(extension)?;
-    let tenant = core_gate(
-        &pool,
-        &slug,
-        &project_raw,
-        &user_id,
-        &GATE_RETRIEVE,
-        Some(pk),
-        ProjectCheck::InSlug,
-    )
-    .await?;
-    let (parts, _) = split_core_parts(req).await?;
-    let Some(looked_up) =
-        fetch_annotated_issue(&pool, &slug, &tenant.project_id, &pk, &user_id, false).await?
-    else {
-        return Ok(not_found_detail(NOT_FOUND_BODY, StatusCode::NOT_FOUND));
-    };
-    // The guest-view rule evaluates the role-5 `EXISTS` on every call.
-    let guest: Option<Uuid> = project_members::Entity::find()
-        .select_only()
-        .column(project_members::Column::Id)
-        .join(
-            JoinType::InnerJoin,
-            project_members::Relation::Workspaces.def(),
-        )
-        .filter(project_members::Column::MemberId.eq(user_id))
-        .filter(project_members::Column::ProjectId.eq(tenant.project_id))
-        .filter(workspaces::Column::Slug.eq(slug.as_str()))
-        .filter(project_members::Column::Role.eq(ROLE_GUEST as i16))
-        .filter(project_members::Column::IsActive.eq(true))
-        .filter(project_members::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(&pool))
+    let deps = state
+        .web_deps()
+        .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let session = WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
         .await
-        .map_err(|_| Denial::ServerError)?;
-    if guest.is_some()
-        && !tenant.guest_view_all_features
-        && looked_up.save.created_by_id != Some(user_id)
-    {
-        return Ok(not_found_detail(GUEST_VIEW_BODY, StatusCode::FORBIDDEN));
-    }
-    enqueue_recent_visited(&pool, &slug, &pk.to_string(), &user_id, &tenant.project_id).await;
+        .map_err(IntoResponse::into_response)?;
+    let tz = session.timezone();
+    let grant = issue_get::by_id(
+        &deps,
+        session.as_actor(),
+        ProjectRef::from_path(&slug, &project_raw),
+        pk,
+        read::IssueScope::Live,
+    )
+    .await
+    .map_err(|error| match error {
+        OpError::Forbidden(pidash_services::operations::error::ForbidReason::GuestScoped) => {
+            not_found_detail(GUEST_VIEW_BODY, StatusCode::FORBIDDEN)
+        }
+        OpError::NotFound(_) => not_found_detail(NOT_FOUND_BODY, StatusCode::NOT_FOUND),
+        other => web_surface::render_error(other),
+    })?;
+    // The visit enqueue fires after authorization and the lookup, even when
+    // the expansion below fails (matching the old handler).
+    issue_get::enqueue_recent_visit(
+        &deps,
+        grant.authz().workspace_slug(),
+        pk,
+        session.as_actor().user_id,
+        grant.issue().model.project_id,
+    )
+    .await;
     // `?expand=` runs `DynamicBaseSerializer.to_representation`: mapper names
     // nest, declared names clobber, `issue_attachments` appends, and a mapped
     // name that is not an `Issue` attribute (`sub_issues`, `user`, …) raises
     // `AttributeError` → the generic 500 (the visit enqueue above already
-    // fired). Ported as the shared kernel, bugs included.
-    let expand_raw = parts.uri.query().and_then(|query| {
+    // fired).
+    let expand_raw = req.uri().query().and_then(|query| {
         query
             .split('&')
             .filter_map(|pair| pair.split_once('='))
             .filter_map(|(key, value)| (key == "expand").then_some(value))
             .next_back()
     });
-    let mut body = render_detail_map(&pool, &looked_up, &tenant.timezone, true, true).await?;
+    let reads = issue_get::web_detail_reads(&deps, grant.issue())
+        .await
+        .map_err(web_surface::render_error)?;
+    let rendered = app_render::retrieve_response(grant.issue(), &tz, &reads)
+        .map_err(web_surface::render_error)?;
+    let mut body = app_render::parse_body(&rendered).map_err(web_surface::render_error)?;
     if let Some(expands) = super::expand::split_expand(expand_raw) {
-        let anchor = super::expand::ExpandAnchor {
-            issue_id: looked_up.save.id,
-            workspace_id: looked_up.save.workspace_id,
-            project_id: looked_up.save.project_id,
-            created_by_id: looked_up.save.created_by_id,
-            updated_by_id: looked_up.save.updated_by_id,
-            state_id: looked_up.save.state_id,
-            parent_id: looked_up.save.parent_id,
-            estimate_point_id: looked_up.save.estimate_point_id,
-        };
-        super::expand::apply_dynamic_expand(
-            &pool,
-            &anchor,
-            &tenant.timezone,
-            super::expand::DETAIL_EXPAND_FIELDS,
-            &expands,
-            &mut body,
-        )
-        .await?;
+        let values = issue_get::web_detail_expand(&deps, grant.issue(), &tz, &expands)
+            .await
+            .map_err(web_surface::render_error)?;
+        app_render::apply_expand_values(&mut body, values);
     }
-    Ok(json_response(
-        serde_json::to_string(&Value::Object(body)).map_err(|_| Denial::ServerError)?,
-    ))
+    let body_text = serde_json::to_string(&Value::Object(body))
+        .map_err(|_| web_surface::render_error(OpError::Internal))?;
+    Ok(json_response(body_text))
 }
 
 /// `DELETE .../bulk-delete-issues/` (`base.py:786-812`): ADMIN gate, the
@@ -4290,13 +4052,16 @@ pub async fn epic_retrieve(
     if !epic_exists(&pool, &slug, &tenant.project_id, &pk).await? {
         return Ok(not_found_detail(NOT_FOUND_BODY, StatusCode::NOT_FOUND));
     }
-    let response = retrieve_issue(
+    let response = match retrieve_issue(
         State(state),
         Path((slug, project_raw, pk_raw)),
         extension,
         req,
     )
-    .await?;
+    .await
+    {
+        Ok(response) | Err(response) => response,
+    };
     if response.status() != StatusCode::OK {
         return Ok(response);
     }

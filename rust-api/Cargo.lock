@@ -2946,6 +2946,7 @@ dependencies = [
  "redis",
  "regex",
  "reqwest",
+ "rust_decimal",
  "rustls",
  "rustls-pki-types",
  "scraper",

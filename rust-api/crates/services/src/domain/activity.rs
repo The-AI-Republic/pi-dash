@@ -16,6 +16,10 @@ pub const ISSUE_ACTIVITY_TASK: &str = "pi_dash.bgtasks.issue_activities_task.iss
 /// `model_activity` (`bgtasks/webhook_task.py:463-464`): full Celery name.
 pub const MODEL_ACTIVITY_TASK: &str = "pi_dash.bgtasks.webhook_task.model_activity";
 
+/// `recent_visited_task` (`bgtasks/recent_visited_task.py`, bare
+/// `@shared_task` default): full Celery name.
+pub const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+
 /// `page_transaction` (`bgtasks/page_transaction_task.py:84-85`): full
 /// Celery name.
 pub const PAGE_TRANSACTION_TASK: &str = "pi_dash.bgtasks.page_transaction_task.page_transaction";

@@ -1055,7 +1055,7 @@ pub async fn get_by_identifier(
     .await
     {
         Ok(response) => response,
-        Err(denial) => denial.into_response(),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -1066,70 +1066,61 @@ async fn by_identifier_inner(
     project_identifier: &str,
     issue_identifier: &str,
     query: &QueryMap,
-) -> Result<Response, Denial> {
-    let pre = preamble(state, headers, slug).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
+) -> Result<Response, PatchError> {
+    use pidash_services::operations::error::{Entity as ErrorEntity, OpError};
+    use pidash_services::operations::issue::get as issue_get;
+    use pidash_services::read::IdentifierMatch;
+    use pidash_services::v1_work_items::render as v1_render;
+
+    let actor = crate::surface::v1::V1Actor::resolve_auth(state, headers).await?;
+    let deps = state
+        .v1_deps()
+        .ok_or(PatchError::Denial(Denial::ServerError))?;
+    // `sequence_id=issue_identifier` (`:259`): `IntegerField` runs `int()` —
+    // whitespace/sign/underscores accepted, anything else a `ValueError` into
+    // the 500. Out-of-`i64` magnitudes saturate and miss (Python's unbounded
+    // int misses the same way).
+    let parsed = parse_python_int(issue_identifier);
+    let grant = match issue_get::by_identifier(
+        &deps,
+        actor.as_actor(),
         slug,
-        &pre.actor.id,
-        None,
-        Some(project_identifier),
-        V1WorkItemsRoute::ByIdentifier,
-        "GET",
+        project_identifier,
+        parsed,
+        read::IssueScope::IssueObjects,
+        IdentifierMatch::Exact,
+        issue_get::DuplicateSequence::Refuse,
     )
-    .await?;
-    if let Some(info) =
-        crate::project_archived::archived_by_identifier(&pre.pool, slug, project_identifier)
-            .await
-            .map_err(|_| Denial::ServerError)?
+    .await
     {
-        return Err(Denial::ProjectArchived(
-            crate::project_archived::archived_body(&info),
-        ));
-    }
-    // `sequence_id=issue_identifier` (`:259`): `IntegerField` runs
-    // `int()` — whitespace/sign/underscores accepted, anything else a
-    // `ValueError` into the 500. Out-of-`i64` magnitudes saturate and
-    // miss (Python's unbounded int misses the same way).
-    let sequence = parse_python_int(issue_identifier).ok_or(Denial::ServerError)?;
-    let rows = fetch_lookup_rows(
-        &pre.pool,
-        issue_reads::Lookup::WorkspaceGet {
-            project_identifier,
-            sequence,
-            slug,
-        },
-        &activate_timezone(pre.actor.timezone.as_deref())?,
-    )
-    .await?;
-    let decoded = only_row(rows)?;
-    let tz = activate_timezone(pre.actor.timezone.as_deref())?;
+        Ok(grant) => grant,
+        Err(OpError::NotFound(ErrorEntity::Issue)) if parsed.is_none() => {
+            return Err(PatchError::Denial(Denial::ServerError));
+        }
+        Err(error) => return Err(PatchError::from(error)),
+    };
+    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
     let (field_specs, kept, expand) = field_selection(query, shape::FIELDS_IN_ORDER)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
     let web_base = shape::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
-    let rendered = render_decoded(
-        &pre.pool,
-        &decoded,
-        &tz,
-        &RenderRequest {
-            field_specs: field_specs.as_deref(),
-            kept: &kept,
-            expand: &expand_refs,
-            is_list: false,
-            viewer: Some(pre.actor.id),
-            web_base: web_base.as_deref(),
-        },
-        read::ActiveRunOptions {
-            render: read::ActiveRunRender::NullWhenIdle,
-            viewer: Some(pre.actor.id),
-        },
-    )
-    .await?;
+    let viewer = Some(actor.as_actor().user_id);
+    let request = RenderRequest {
+        field_specs: field_specs.as_deref(),
+        kept: &kept,
+        expand: &expand_refs,
+        is_list: false,
+        viewer,
+        web_base: web_base.as_deref(),
+    };
+    let run = read::ActiveRunOptions {
+        render: read::ActiveRunRender::NullWhenIdle,
+        viewer,
+    };
+    let view = issue_get::v1_render_data(&deps, grant.issue(), &tz, &request, run).await?;
+    let rendered = v1_render::render_issue_from_data(&view.decoded, &request, &view.data)?;
     Ok(json_response(
         StatusCode::OK,
         serde_json::to_string(&rendered).map_err(|_| Denial::ServerError)?,
@@ -1401,65 +1392,45 @@ async fn issue_detail_inner(
     project_id_raw: &str,
     pk: &Uuid,
     query: &QueryMap,
-) -> Result<Response, Denial> {
-    let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_id_raw).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        Some(&project_id),
-        None,
-        V1WorkItemsRoute::IssueDetail,
-        "GET",
+) -> Result<Response, PatchError> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::issue::get as issue_get;
+    use pidash_services::v1_work_items::render as v1_render;
+
+    let actor = crate::surface::v1::V1Actor::resolve_auth(state, headers).await?;
+    let deps = state
+        .v1_deps()
+        .ok_or(PatchError::Denial(Denial::ServerError))?;
+    let grant = issue_get::by_id(
+        &deps,
+        actor.as_actor(),
+        ProjectRef::from_path(slug, project_id_raw),
+        *pk,
+        read::IssueScope::IssueObjects,
     )
     .await?;
-    if let Some(info) = crate::project_archived::archived_by_id(&pre.pool, project_id)
-        .await
-        .map_err(|_| Denial::ServerError)?
-    {
-        return Err(Denial::ProjectArchived(
-            crate::project_archived::archived_body(&info),
-        ));
-    }
-    let tz = activate_timezone(pre.actor.timezone.as_deref())?;
-    let rows = fetch_lookup_rows(
-        &pre.pool,
-        issue_reads::Lookup::DetailGet {
-            pk: *pk,
-            project_id,
-            slug,
-        },
-        &tz,
-    )
-    .await?;
-    let decoded = only_row(rows)?;
+    let tz = activate_timezone(actor.as_actor().timezone.as_deref())?;
     let (field_specs, kept, expand) = field_selection(query, shape::FIELDS_IN_ORDER)?;
     let expand_refs: Vec<&str> = expand.iter().map(String::as_str).collect();
     let web_base = shape::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
-    let rendered = render_decoded(
-        &pre.pool,
-        &decoded,
-        &tz,
-        &RenderRequest {
-            field_specs: field_specs.as_deref(),
-            kept: &kept,
-            expand: &expand_refs,
-            is_list: false,
-            viewer: Some(pre.actor.id),
-            web_base: web_base.as_deref(),
-        },
-        read::ActiveRunOptions {
-            render: read::ActiveRunRender::NullWhenIdle,
-            viewer: Some(pre.actor.id),
-        },
-    )
-    .await?;
+    let viewer = Some(actor.as_actor().user_id);
+    let request = RenderRequest {
+        field_specs: field_specs.as_deref(),
+        kept: &kept,
+        expand: &expand_refs,
+        is_list: false,
+        viewer,
+        web_base: web_base.as_deref(),
+    };
+    let run = read::ActiveRunOptions {
+        render: read::ActiveRunRender::NullWhenIdle,
+        viewer,
+    };
+    let view = issue_get::v1_render_data(&deps, grant.issue(), &tz, &request, run).await?;
+    let rendered = v1_render::render_issue_from_data(&view.decoded, &request, &view.data)?;
     Ok(json_response(
         StatusCode::OK,
         serde_json::to_string(&rendered).map_err(|_| Denial::ServerError)?,

@@ -73,7 +73,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use chrono_tz::Tz;
 use pidash_db::entity::{
     issue_types, issues, project_user_properties, projects, states, workspaces,
@@ -88,6 +88,7 @@ use serde_json::{Map, Value};
 
 use crate::middleware::body_limit::read_request_bytes;
 use crate::state::AppState;
+use crate::surface::web::{self as web_surface, WebSession};
 
 use super::list_engine::{self, fetch_rows};
 use super::queries_core;
@@ -97,19 +98,17 @@ use crate::paginator::{
     apply_offset_window, max_hits, next_cursor, offset_window, parse_per_page, prev_cursor, Cursor,
 };
 use pidash_compat::response::json_response;
-use pidash_db::tasks_ticker::IssueAgentTicker;
-use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
 use pidash_services::app_issues::envelope_head;
+use pidash_services::app_issues::render as app_render;
 use pidash_services::app_issues::serializers_assoc::{
     project_user_property_to_representation, ProjectUserPropertyRow,
 };
 use pidash_services::app_issues::{
-    issue_detail_base_to_representation, issue_detail_to_representation, issue_is_actively_synced,
-    order_sql, AgentTickerInput, IssueDetailBaseRow, IssueDetailRow,
+    issue_detail_base_to_representation, issue_is_actively_synced, order_sql, IssueDetailBaseRow,
 };
-use pidash_services::orchestration::blockers::RelationsSummary;
-use pidash_services::orchestration::clock::ProjectClockPolicy;
-use pidash_types::orchestration::StateRef;
+use pidash_services::operations::error::OpError;
+use pidash_services::operations::issue::get as issue_get;
+use pidash_services::read::IdentifierMatch;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -485,44 +484,12 @@ fn get_f64(row: &Map<String, Value>, key: &str) -> Option<f64> {
     row.get(key).and_then(Value::as_f64)
 }
 
-/// A `row_to_json` timestamptz string as UTC.
-fn get_moment(row: &Map<String, Value>, key: &str) -> Option<DateTime<Utc>> {
-    let text = get_str(row, key)?;
-    chrono::DateTime::parse_from_rfc3339(text)
-        .ok()
-        .map(|aware| aware.with_timezone(&Utc))
-}
-
 /// DRF `DateTimeField` rendering through the activated actor zone (the
 /// `TimezoneMixin` rule pilot-2's serializer path follows).
 fn render_actor_moment(row: &Map<String, Value>, key: &str, timezone: &Tz) -> Option<String> {
     let text = get_str(row, key)?;
     let aware = chrono::DateTime::parse_from_rfc3339(text).ok()?;
     Some(crate::serializer::render_datetime_in(&aware, timezone))
-}
-
-/// DRF plain-JSON-encoder rendering for a stored-UTC datetime (the `.values()`
-/// / raw-dict paths): `isoformat` with `+00:00` rewritten to `Z`.
-fn render_utc_moment(row: &Map<String, Value>, key: &str) -> Option<String> {
-    let text = get_str(row, key)?;
-    let aware = chrono::DateTime::parse_from_rfc3339(text).ok()?;
-    Some(crate::serializer::render_datetime(
-        &aware.with_timezone(&Utc),
-    ))
-}
-
-/// A uuid-array column (`COALESCE(..., '{}')` — never null) as owned strings.
-fn get_id_list(row: &Map<String, Value>, key: &str) -> Vec<String> {
-    row.get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -532,6 +499,7 @@ fn get_id_list(row: &Map<String, Value>, key: &str) -> Vec<String> {
 // Canonical task name lives in `pidash_services::domain::activity`.
 use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 /// Celery wire name for `recent_visited_task` (bare `@shared_task` default).
+#[cfg_attr(not(test), allow(dead_code))]
 const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
 
 /// `base_host(request, is_app=True)` (`utils/host.py:17-66`):
@@ -640,6 +608,7 @@ fn sub_issue_activity_message(
 
 /// The identifier `recent_visited_task.delay(...)` (`base.py:1476-1482`):
 /// kwargs in call order, every id a string.
+#[cfg_attr(not(test), allow(dead_code))]
 fn identifier_visited_message(
     slug: &str,
     issue_id: &uuid::Uuid,
@@ -1383,9 +1352,9 @@ async fn meta(
 // ---------------------------------------------------------------------------
 
 /// `GET .../work-items/<ident>-<n>/`: the issue by human identifier, lite
-/// (`?lite=`) or 36-key full. NO `@allow_permission` decorator — the member
-/// and guest checks are manual, in view order: int shape → project → member
-/// → issue → guest gate → enqueue → render.
+/// (`?lite=`) or 36-key full. Through the shared issue-get operation: int
+/// shape → project → authorization → issue → guest scope → enqueue →
+/// render.
 async fn identifier(
     State(state): State<AppState>,
     Path((slug, tail)): Path<(String, String)>,
@@ -1398,110 +1367,63 @@ async fn identifier(
     let Some((project_identifier, issue_identifier)) = split_identifier_tail(&tail) else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let pool = pool_of(&state).map_err(IntoResponse::into_response)?;
-    let user_id = actor_user_id(extension).ok_or(Denial::Unauthorized.into_response())?;
-    let timezone = actor_timezone(&pool, &user_id)
+    let deps = state
+        .web_deps()
+        .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let session = WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
         .await
         .map_err(IntoResponse::into_response)?;
+    let tz = session.timezone();
     // The int check precedes the project fetch (`:1243-1253`).
     let sequence = match strict_str_to_int(issue_identifier) {
         None => {
             return Err(Denial::BadError("Invalid issue identifier".to_owned()).into_response());
         }
-        Some(value) => value,
+        Some(IdentifierInt::InRange(value)) => Some(i64::from(value)),
+        Some(IdentifierInt::OutOfRange) => None,
     };
-    let project = fetch_identifier_project(&pool, &slug, project_identifier)
-        .await
-        .map_err(IntoResponse::into_response)?;
-    let Some(project) = project else {
-        return Err(Denial::NotFound.into_response());
-    };
-    let project_id = get_str(&project, "id")
-        .and_then(|text| text.parse::<uuid::Uuid>().ok())
-        .ok_or(Denial::ServerError.into_response())?;
-    if !fetch_identifier_member(&pool, &slug, &project_id, &user_id)
-        .await
-        .map_err(IntoResponse::into_response)?
-    {
-        return Err(not_allowed_body());
-    }
-    // DIFF-45: like every other project-scoped read, the identifier paths
-    // 409 on an archived project after the auth and role gate, ahead of
-    // the issue fetch (covers lite and full with one gate).
-    if let Some(info) = crate::project_archived::archived_by_id(&pool, project_id)
-        .await
-        .map_err(|_| Denial::ServerError.into_response())?
-    {
-        return Err(
-            Denial::ProjectArchived(crate::project_archived::archived_body(&info)).into_response(),
-        );
-    }
-    // Out-of-`i32` integers are valid but unmatchable (`sequence_id` is an
-    // `IntegerField`): 404 at the query position, after the member check.
-    let sequence = match sequence {
-        IdentifierInt::InRange(value) => Some(value),
-        IdentifierInt::OutOfRange => None,
-    };
-    if is_lite_request(&query) {
-        let row = match sequence {
-            Some(value) => fetch_identifier_lite(&pool, &slug, &project_id, value)
-                .await
-                .map_err(IntoResponse::into_response)?,
-            None => None,
-        };
-        let Some(row) = row else {
-            return Err(Denial::NotFound.into_response());
-        };
-        check_identifier_guest(
-            &pool,
-            &slug,
-            &project,
-            &project_id,
-            &user_id,
-            get_str(&row, "created_by_id"),
-        )
-        .await
-        .map_err(IntoResponse::into_response)?;
-        let issue_id = get_str(&row, "id")
-            .and_then(|text| text.parse::<uuid::Uuid>().ok())
-            .ok_or(Denial::ServerError.into_response())?;
-        enqueue_message(
-            &pool,
-            identifier_visited_message(&slug, &issue_id, &user_id, &project_id),
-        )
-        .await;
-        return Ok(render_lite(&row));
-    }
-    let row = match sequence {
-        Some(value) => fetch_identifier_full(&pool, &slug, &project_id, value, &user_id)
-            .await
-            .map_err(IntoResponse::into_response)?,
-        None => None,
-    };
-    let Some(row) = row else {
-        return Err(Denial::NotFound.into_response());
-    };
-    check_identifier_guest(
-        &pool,
+    let grant = issue_get::by_identifier(
+        &deps,
+        session.as_actor(),
         &slug,
-        &project,
-        &project_id,
-        &user_id,
-        get_str(&row, "i_created_by_id"),
+        project_identifier,
+        sequence,
+        pidash_services::read::IssueScope::Live,
+        IdentifierMatch::IgnoreCase,
+        issue_get::DuplicateSequence::First,
     )
     .await
-    .map_err(IntoResponse::into_response)?;
-    let issue_id = get_str(&row, "i_id")
-        .and_then(|text| text.parse::<uuid::Uuid>().ok())
-        .ok_or(Denial::ServerError.into_response())?;
-    enqueue_message(
-        &pool,
-        identifier_visited_message(&slug, &issue_id, &user_id, &project_id),
+    .map_err(|error| match error {
+        OpError::Forbidden(_) => not_allowed_body(),
+        OpError::NotFound(_) => Denial::NotFound.into_response(),
+        other => web_surface::render_error(other),
+    })?;
+    let lite = is_lite_request(&query);
+    issue_get::enqueue_recent_visit(
+        &deps,
+        grant.authz().workspace_slug(),
+        grant.issue().model.id,
+        session.as_actor().user_id,
+        grant.issue().model.project_id,
     )
     .await;
-    render_full(&pool, &row, &issue_id, &timezone)
+    if lite {
+        let flags = issue_get::web_identifier_flags(&deps, grant.issue())
+            .await
+            .map_err(web_surface::render_error)?;
+        let body = app_render::identifier_lite_response(grant.issue(), &flags)
+            .map_err(web_surface::render_error)?;
+        return Ok(json_response(StatusCode::OK, body));
+    }
+    let reads = issue_get::web_detail_reads(&deps, grant.issue())
         .await
-        .map_err(IntoResponse::into_response)
+        .map_err(web_surface::render_error)?;
+    let is_intake = issue_get::web_issue_is_intake(&deps, grant.issue())
+        .await
+        .map_err(web_surface::render_error)?;
+    let body = app_render::identifier_full_response(grant.issue(), &tz, is_intake, &reads)
+        .map_err(web_surface::render_error)?;
+    Ok(json_response(StatusCode::OK, body))
 }
 
 /// `strict_str_to_int` (`:1215-1218`): ASCII digits with an optional leading
@@ -1544,185 +1466,12 @@ fn is_lite_request(query: &QueryMap) -> bool {
     )
 }
 
-async fn fetch_identifier_project(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_identifier: &str,
-) -> Result<Option<Map<String, Value>>, Denial> {
-    let stmt = queries_engage::identifier_project_select(slug, project_identifier);
-    let mut rows = fetch_rows(pool, stmt).await?;
-    Ok(rows.pop())
-}
-
-async fn fetch_identifier_member(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &uuid::Uuid,
-    user_id: &uuid::Uuid,
-) -> Result<bool, Denial> {
-    let hit = queries_engage::identifier_member_select(slug, *project_id, *user_id)
-        .into_tuple::<uuid::Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    Ok(hit.is_some())
-}
-
-async fn fetch_identifier_lite(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &uuid::Uuid,
-    sequence_id: i32,
-) -> Result<Option<Map<String, Value>>, Denial> {
-    let stmt = queries_engage::identifier_lite_select(slug, *project_id, sequence_id);
-    let mut rows = fetch_rows(pool, stmt).await?;
-    Ok(rows.pop())
-}
-
-/// The guest gate (`:1460-1474`): a role-5 member on a project WITHOUT
-/// `guest_view_all_features` sees only issues they created. Runs AFTER the
-/// issue 404.
-async fn check_identifier_guest(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project: &Map<String, Value>,
-    project_id: &uuid::Uuid,
-    user_id: &uuid::Uuid,
-    created_by: Option<&str>,
-) -> Result<(), Response> {
-    let is_guest = queries_core::guest_view_select(slug, *project_id, *user_id)
-        .into_tuple::<uuid::Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
-        .await
-        .map_err(|_| Denial::ServerError.into_response())?
-        .is_some();
-    let view_all = get_bool(project, "guest_view_all_features").unwrap_or(false);
-    let owned = created_by == Some(user_id.to_string()).as_deref();
-    if is_guest && !view_all && !owned {
-        return Err(not_allowed_body());
-    }
-    Ok(())
-}
-
-/// `serialize_lite_issue` (`:1223-1240`): the 15-key hand-built dict in
-/// source order. Datetimes render through DRF's plain JSON encoder (`Z`),
-/// like every raw-dict path.
-fn render_lite(row: &Map<String, Value>) -> Response {
-    let created_at = render_utc_moment(row, "created_at");
-    let updated_at = render_utc_moment(row, "updated_at");
-    let archived_at = render_utc_moment(row, "archived_at");
-    let is_synced = issue_is_actively_synced(
-        get_str(row, "external_source"),
-        get_bool(row, "is_synced"),
-        || false,
-    );
-    let null = Value::Null;
-    let mut body = String::from("{");
-    push_raw(&mut body, true, "id", row.get("id").unwrap_or(&null));
-    push_raw(
-        &mut body,
-        false,
-        "sequence_id",
-        row.get("sequence_id").unwrap_or(&null),
-    );
-    push_raw(&mut body, false, "name", row.get("name").unwrap_or(&null));
-    push_raw(
-        &mut body,
-        false,
-        "description_html",
-        row.get("description_html").unwrap_or(&null),
-    );
-    push_sort_order(&mut body, row.get("sort_order"));
-    push_raw(
-        &mut body,
-        false,
-        "project_id",
-        row.get("project_id").unwrap_or(&null),
-    );
-    push_moment(&mut body, "created_at", created_at.as_deref());
-    push_moment(&mut body, "updated_at", updated_at.as_deref());
-    push_raw(
-        &mut body,
-        false,
-        "created_by",
-        row.get("created_by_id").unwrap_or(&null),
-    );
-    push_raw(
-        &mut body,
-        false,
-        "updated_by",
-        row.get("updated_by_id").unwrap_or(&null),
-    );
-    push_raw(
-        &mut body,
-        false,
-        "is_draft",
-        row.get("is_draft").unwrap_or(&null),
-    );
-    push_raw(
-        &mut body,
-        false,
-        "is_epic",
-        row.get("is_epic").unwrap_or(&null),
-    );
-    push_raw(
-        &mut body,
-        false,
-        "is_intake",
-        row.get("is_intake").unwrap_or(&null),
-    );
-    body.push_str(&format!(",\"is_synced\":{is_synced}"));
-    push_moment(&mut body, "archived_at", archived_at.as_deref());
-    body.push('}');
-    json_response(StatusCode::OK, body)
-}
-
-fn push_raw(body: &mut String, first: bool, key: &str, value: &Value) {
-    if !first {
-        body.push(',');
-    }
-    let rendered = value.to_string();
-    body.push_str(&format!("{key}:{rendered}", key = json_string(key)));
-}
-
-fn push_moment(body: &mut String, key: &str, rendered: Option<&str>) {
-    body.push(',');
-    match rendered {
-        Some(text) => body.push_str(&format!("{}:{}", json_string(key), json_string(text))),
-        None => body.push_str(&format!("{}:null", json_string(key))),
-    }
-}
-
-fn push_sort_order(body: &mut String, value: Option<&Value>) {
-    body.push_str(",\"sort_order\":");
-    match value.and_then(Value::as_f64) {
-        Some(float) => body.push_str(&crate::paginator::py_float_str(float)),
-        None => body.push_str("null"),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Identifier full detail (`:1312-1489`)
 // ---------------------------------------------------------------------------
 
-async fn fetch_identifier_full(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &uuid::Uuid,
-    sequence_id: i32,
-    user_id: &uuid::Uuid,
-) -> Result<Option<Map<String, Value>>, Denial> {
-    let stmt = queries_engage::identifier_full_select(slug, *project_id, sequence_id, *user_id);
-    let mut rows = fetch_rows(pool, stmt).await?;
-    Ok(rows.pop())
-}
-
 fn req_str<'a>(row: &'a Map<String, Value>, key: &str) -> Result<&'a str, Denial> {
     get_str(row, key).ok_or(Denial::ServerError)
-}
-
-fn str_refs(ids: &[String]) -> Vec<&str> {
-    ids.iter().map(String::as_str).collect()
 }
 
 /// One git sync-table `.exists()` probe (`issue.py:76`, git-only after
@@ -1732,216 +1481,6 @@ async fn sync_probe(pool: &sqlx::PgPool, issue_id: &uuid::Uuid) -> Result<bool, 
     serializers_engage::git_issue_synced(&db, *issue_id)
         .await
         .map_err(|_| Denial::ServerError)
-}
-
-/// The full path carries no `is_synced` annotation, so a set
-/// `external_source` runs the git probe (PDASHOSS01-354).
-async fn full_is_synced(
-    pool: &sqlx::PgPool,
-    row: &Map<String, Value>,
-    issue_id: &uuid::Uuid,
-) -> Result<bool, Denial> {
-    let source = get_str(row, "i_external_source");
-    let has_source = source.is_some_and(|text| !text.is_empty());
-    let git_hit = if has_source {
-        sync_probe(pool, issue_id).await?
-    } else {
-        false
-    };
-    Ok(issue_is_actively_synced(source, None, || git_hit))
-}
-
-/// The per-instance `_blocker_summary_cache` (`:1250-1258`): one
-/// `relations_summary` call whose halves feed both blocker fields (the
-/// SeaORM builder form in `orchestration::blockers`: both open-first
-/// capped lists plus the full-set open check, 3 statements as before).
-async fn fetch_relations_summary(
-    pool: &sqlx::PgPool,
-    issue_id: &uuid::Uuid,
-) -> Result<RelationsSummary, Denial> {
-    pidash_services::orchestration::blockers::fetch_relations_summary(
-        &pidash_db::pool::sea_orm_connection(pool),
-        *issue_id,
-    )
-    .await
-    .map_err(|_| Denial::ServerError)
-}
-
-fn decode_ticker(row: &Map<String, Value>) -> Result<Option<IssueAgentTicker>, Denial> {
-    if get_str(row, "t_id").is_none() {
-        return Ok(None);
-    }
-    let id = |key: &str| -> Result<uuid::Uuid, Denial> {
-        get_str(row, key)
-            .and_then(|text| text.parse::<uuid::Uuid>().ok())
-            .ok_or(Denial::ServerError)
-    };
-    let maybe_id = |key: &str| -> Result<Option<uuid::Uuid>, Denial> {
-        match get_str(row, key) {
-            None => Ok(None),
-            Some(text) => text
-                .parse::<uuid::Uuid>()
-                .map(Some)
-                .map_err(|_| Denial::ServerError),
-        }
-    };
-    let moment = |key: &str| -> Result<DateTime<Utc>, Denial> {
-        get_moment(row, key).ok_or(Denial::ServerError)
-    };
-    let int = |key: &str| -> Result<i32, Denial> { get_i32(row, key).ok_or(Denial::ServerError) };
-    Ok(Some(IssueAgentTicker {
-        id: id("t_id")?,
-        created_at: moment("t_created_at")?,
-        updated_at: moment("t_updated_at")?,
-        created_by_id: maybe_id("t_created_by_id")?,
-        updated_by_id: maybe_id("t_updated_by_id")?,
-        deleted_at: get_moment(row, "t_deleted_at"),
-        issue_id: id("t_issue_id")?,
-        used: int("t_used")?,
-        granted: int("t_granted")?,
-        waited: int("t_waited")?,
-        user_disabled: get_bool(row, "t_user_disabled").ok_or(Denial::ServerError)?,
-        next_run_at: get_moment(row, "t_next_run_at"),
-        last_tick_at: get_moment(row, "t_last_tick_at"),
-        enabled: get_bool(row, "t_enabled").ok_or(Denial::ServerError)?,
-        disarm_reason: get_str(row, "t_disarm_reason")
-            .unwrap_or_default()
-            .to_owned(),
-        pending_entry: get_bool(row, "t_pending_entry").ok_or(Denial::ServerError)?,
-        pending_entry_free: get_bool(row, "t_pending_entry_free").ok_or(Denial::ServerError)?,
-        pending_entry_actor_id: maybe_id("t_pending_entry_actor_id")?,
-        pending_entry_trigger: get_str(row, "t_pending_entry_trigger")
-            .unwrap_or_default()
-            .to_owned(),
-        resume_parent_run_id: maybe_id("t_resume_parent_run_id")?,
-    }))
-}
-
-/// `IssueDetailSerializer(issue)` (`:1488`): the 38-key full body —
-/// `is_intake` INCLUDED on this path (unlike retrieve).
-async fn render_full(
-    pool: &sqlx::PgPool,
-    row: &Map<String, Value>,
-    issue_id: &uuid::Uuid,
-    timezone: &Tz,
-) -> Result<Response, Denial> {
-    let created_at =
-        render_actor_moment(row, "i_created_at", timezone).ok_or(Denial::ServerError)?;
-    let updated_at =
-        render_actor_moment(row, "i_updated_at", timezone).ok_or(Denial::ServerError)?;
-    let completed_at = render_actor_moment(row, "i_completed_at", timezone);
-    let module_ids = get_id_list(row, "module_ids");
-    let label_ids = get_id_list(row, "label_ids");
-    let assignee_ids = get_id_list(row, "assignee_ids");
-    let is_synced = full_is_synced(pool, row, issue_id).await?;
-    let is_epic = probe_is_epic(pool, get_str(row, "i_type_id")).await?;
-    let runs = agent_runs::issue_agent_runs(pool, *issue_id)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    let (latest, active, run_count, run_total_tokens) =
-        (runs.latest, runs.active, runs.count, runs.total_tokens);
-    let blockers = fetch_relations_summary(pool, issue_id).await?;
-    let ticker_row = decode_ticker(row)?;
-    let policy = ProjectClockPolicy {
-        agent_ticking_enabled: get_bool(row, "p_agent_ticking_enabled"),
-        agent_default_max_ticks: get_i32(row, "p_agent_default_max_ticks"),
-        agent_default_interval_seconds: get_i64(row, "p_agent_default_interval_seconds"),
-        agent_review_default_interval_seconds: get_i64(
-            row,
-            "p_agent_review_default_interval_seconds",
-        ),
-        agent_test_default_interval_seconds: get_i64(row, "p_agent_test_default_interval_seconds"),
-        ..Default::default()
-    };
-    // The stage switches (`settings.agent_stages`) gate `can_re_tick`;
-    // only read when there is a ticker to render. The detail already
-    // joins the project row, so the blob comes off it (`p_settings`,
-    // selected in `identifier_full_select`) — no second query
-    // (NEWPIDASH-338 item 8). A missing key reads as all defaults.
-    let policy = match (ticker_row.is_some(), row.get("p_settings")) {
-        (true, Some(settings)) => policy.with_stages(settings),
-        _ => policy,
-    };
-    let state_owned;
-    let state = match get_str(row, "i_state_id") {
-        None => None,
-        Some(_) => {
-            state_owned = (
-                get_str(row, "s_group").unwrap_or_default().to_owned(),
-                get_str(row, "s_name").unwrap_or_default().to_owned(),
-            );
-            Some(StateRef {
-                group: state_owned.0.as_str(),
-                name: state_owned.1.as_str(),
-            })
-        }
-    };
-    let ticker = ticker_row.as_ref().map(|ticker| AgentTickerInput {
-        ticker,
-        policy: &policy,
-        state,
-    });
-    let latest_row = latest.as_ref().map(RenderedAgentRun::detail_row);
-    let active_row = active.as_ref().map(RenderedAgentRun::detail_row);
-    let base = IssueDetailBaseRow {
-        id: req_str(row, "i_id")?,
-        name: req_str(row, "i_name")?,
-        state_id: get_str(row, "i_state_id"),
-        sort_order: get_f64(row, "i_sort_order").ok_or(Denial::ServerError)?,
-        completed_at: completed_at.as_deref(),
-        estimate_point: get_str(row, "i_estimate_point_id"),
-        priority: req_str(row, "i_priority")?,
-        complexity_score: get_i32(row, "i_complexity_score").ok_or(Denial::ServerError)?,
-        start_date: get_str(row, "i_start_date"),
-        target_date: get_str(row, "i_target_date"),
-        sequence_id: get_i32(row, "i_sequence_id").ok_or(Denial::ServerError)?,
-        project_id: req_str(row, "i_project_id")?,
-        parent_id: get_str(row, "i_parent_id"),
-        cycle_id: Some(get_str(row, "cycle_id")),
-        type_id: get_str(row, "i_type_id"),
-        is_epic,
-        assigned_pod_id: get_str(row, "i_assigned_pod_id"),
-        assigned_runner_id: get_str(row, "i_assigned_runner_id"),
-        agent_executor: get_str(row, "i_agent_executor"),
-        work_type: get_str(row, "i_work_type"),
-        module_ids: Some(str_refs(&module_ids)),
-        label_ids: Some(str_refs(&label_ids)),
-        assignee_ids: Some(str_refs(&assignee_ids)),
-        sub_issues_count: Some(get_i64(row, "sub_issues_count")),
-        created_at: &created_at,
-        updated_at: &updated_at,
-        created_by: get_str(row, "i_created_by_id"),
-        updated_by: get_str(row, "i_updated_by_id"),
-        attachment_count: Some(get_i64(row, "attachment_count")),
-        link_count: Some(get_i64(row, "link_count")),
-        is_draft: get_bool(row, "i_is_draft").ok_or(Denial::ServerError)?,
-        archived_at: get_str(row, "i_archived_at"),
-        is_synced,
-    };
-    let runner_uuid = get_str(row, "i_assigned_runner_id")
-        .map(|raw| raw.parse::<uuid::Uuid>())
-        .transpose()
-        .map_err(|_| Denial::ServerError)?;
-    let orm = pidash_db::pool::sea_orm_connection(pool);
-    let assigned_runner_detail = super::access::fetch_assigned_runner_detail(&orm, runner_uuid)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    let detail = IssueDetailRow {
-        base,
-        description_html: req_str(row, "i_description_html")?,
-        is_subscribed: get_bool(row, "is_subscribed").ok_or(Denial::ServerError)?,
-        is_intake: Some(get_bool(row, "is_intake").ok_or(Denial::ServerError)?),
-        ticker,
-        latest_run: latest_row,
-        active_run: active_row,
-        run_count,
-        run_total_tokens,
-        blockers: &blockers,
-        assigned_runner_detail,
-    };
-    let view = issue_detail_to_representation(&detail);
-    let body = serde_json::to_string(&view).map_err(|_| Denial::ServerError)?;
-    Ok(json_response(StatusCode::OK, body))
 }
 
 /// `get_is_epic` (`issue.py:1109-1112`): false when the row is untyped,

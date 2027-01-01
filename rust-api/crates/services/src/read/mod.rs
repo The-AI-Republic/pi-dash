@@ -16,6 +16,8 @@
 pub mod comment;
 pub mod identity;
 pub mod issue;
+pub mod issue_expand;
+pub mod issue_get;
 pub mod issue_update;
 pub mod issues;
 pub mod pr_links;
@@ -153,7 +155,14 @@ pub use identity::{
     ProfileRow, UserShape,
 };
 pub use issue::{
-    load_issue, load_issue_on, lock_issue_on, IssueAnnotations, IssueRefs, IssueScope, LoadedIssue,
+    load_issue, load_issue_by_sequence, load_issue_by_sequence_rows,
+    load_issue_by_sequence_rows_on, load_issue_on, lock_issue_on, IssueAnnotations, IssueRefs,
+    IssueScope, LoadedIssue,
+};
+pub use issue_expand::{load_dynamic_expand, ExpandAnchor, DETAIL_EXPAND_FIELDS};
+pub use issue_get::{
+    find_project_by_identifier, issue_git_synced, issue_is_intake, issue_synced,
+    issue_type_is_epic, IdentifierMatch,
 };
 pub use issue_update::{load_saved_m2m, load_web_issue_reads, SavedM2m, WebIssueReads};
 pub use issues::{

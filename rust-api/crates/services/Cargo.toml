@@ -25,6 +25,7 @@ serde = { version = "1", features = ["derive"] }
 # in rust-api/Cargo.lock via pidash-types — no lock churn).
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = { version = "2" }
+rust_decimal = { version = "1", features = ["serde"] }
 crc32fast = { version = "1" }
 flate2 = { version = "1" }
 # Version-task row builders carry typed UUIDs and timestamps.
