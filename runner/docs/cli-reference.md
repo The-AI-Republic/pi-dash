@@ -296,23 +296,28 @@ run). It is memory, not instructions for the next run, and it is **not**
 visible to humans in the comment thread.
 
 Before the agent launches, the runner writes the run's workpad snapshot
-to `.pidash/workpad.md` (empty when the workpad is empty) with its guard
-hash in `.pidash/workpad.sha256`. Edit that file, then run
-`pidash workpad update`; there is no append, so the file is always the
-full body. If the file is missing, run `pidash workpad get --to-file`
-first.
+to `.opendash/workpad.md` (empty when the workpad is empty) with its guard
+hash in `.opendash/workpad.sha256`. When a work folder only has a legacy
+`.pidash/` directory, the runner copies `.pidash/` to `.opendash/` first
+(leaving `.pidash/` unchanged) and then writes or cleans the snapshot in
+`.opendash/`. Edit that file, then run `pidash workpad update`; there is no
+append, so the file is always the full body. If the file is missing, run
+`pidash workpad get --to-file` first.
 
 - `pidash workpad get [<identifier>]` — fetch the current workpad body.
   Returns `{body, updated_at, body_sha256}`. Defaults the identifier to
   `PIDASH_ISSUE_IDENTIFIER` so you can call it bare.
 - `pidash workpad get [<identifier>] --to-file [<path>]` — write the body
-  to `<path>` (default `.pidash/workpad.md`) and the hash to its
+  to `<path>` (default `.opendash/workpad.md`) and the hash to its
   `workpad.sha256` sibling, and print `{updated_at, body_sha256, path}`
   instead of the body, so a refresh does not load the whole workpad into
   your context.
 - `pidash workpad update [--body-file <path>] [--allow-empty]` — overwrite
   the workpad body from a file (`--body-file` defaults to
-  `.pidash/workpad.md`). An empty file is refused unless `--allow-empty`
+  `.opendash/workpad.md`; if an older server or custom prompt directed the
+  agent to edit `.pidash/workpad.md` instead while `.opendash/workpad.md`
+  remained untouched, `workpad update` uploads the `.pidash/workpad.md`
+  edits automatically so notes are never lost). An empty file is refused unless `--allow-empty`
   is passed, so a failed get (e.g. 429) that produced an empty file cannot
   silently wipe the stored workpad; pass `--allow-empty` only for an
   intentional clear. The command sends the `workpad.sha256` sibling as the
@@ -632,26 +637,30 @@ available to you. Both carry a `generated_at` RFC 3339 UTC stamp so you can
 judge staleness, and each project entry carries a `repo_url` you can match
 against your working directory.
 
-- **Working-dir** `<working_dir>/.pidash/context.md` (`scope: "project"`)
+- **Working-dir** `<working_dir>/.opendash/context.md` (`scope: "project"`)
   — the single project this working directory belongs to. This is
-  **authoritative for "which project am I working in"**.
-- **Machine-level** `~/.pidash/context.md` (`scope: "machine"`) — every
+  **authoritative for "which project am I working in"**. If only the legacy
+  `.pidash/` folder exists, the CLI copies `.pidash/` to `.opendash/` first
+  and leaves `.pidash/` unchanged.
+- **Machine-level** `~/.opendash/context.md` (`scope: "machine"`) — every
   project in every workspace this machine is bound to, grouped under a
   `workspaces:` list keyed by slug. This is the **lookup table for "what
   else exists in this workspace"** — use it to find a related issue's
   project or file a follow-up in a different project — and the
-  **fallback** when there is no working-dir file.
+  **fallback** when there is no working-dir file. Follows the same
+  copy-on-first-use rule from `~/.pidash/` when no config-dir override is
+  set.
 
 Precedence: trust the working-dir file for your current project; consult
 the machine-level file for everything else. If the machine-level file looks
 stale or is missing, run `pidash context refresh` to rewrite it for the
 bound workspace. (Its path follows `PIDASH_CONFIG_DIR` when set, otherwise
-`~/.pidash`.)
+`~/.opendash`.)
 
 - `pidash context init --project <PROJ-or-UUID> [--workspace <path>]` — write the working-dir
-  `.pidash/context.md` for the current directory's project. `--workspace`
+  `.opendash/context.md` for the current directory's project. `--workspace`
   writes it for another local directory instead of the current one.
-- `pidash context refresh` — rewrite the machine-level `~/.pidash/context.md`
+- `pidash context refresh` — rewrite the machine-level `~/.opendash/context.md`
   for the bound workspace.
 
 ## Recipes
@@ -660,7 +669,7 @@ Short procedures that are neither end-of-run nor blocking (those live in
 the prompt sections that own them).
 
 Read your workpad, edit it, write it back. The runner already wrote the
-snapshot to `.pidash/workpad.md`, so there is no fetch step:
+snapshot to `.opendash/workpad.md`, so there is no fetch step:
 
 ```sh
 pidash workpad update
@@ -679,10 +688,10 @@ pass `pidash workpad update --allow-empty` for an intentional clear.
 File a finding as a new issue under the scheduler's project:
 
 ```sh
-pidash issue create --project ENG --title <title> --description-file .pidash/finding.md
+pidash issue create --project ENG --title <title> --description-file .opendash/finding.md
 ```
 
-Write `.pidash/finding.md` first: evidence, file path, severity,
+Write `.opendash/finding.md` first: evidence, file path, severity,
 suggested fix (markdown).
 
 ## Workspace
