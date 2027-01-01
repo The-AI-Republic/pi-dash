@@ -286,14 +286,16 @@ pi_dash.license.bgtasks.tracer.instance_traces
 
 ### A2. Runner-token issuer `pi-dash-cloud`
 
-Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
-OPENDASH-502). `rust-api` now mints runner access tokens with
-`open-dash-cloud` (`ACCESS_TOKEN_ISS_OPEN_DASH`); `jwt::decode_access_token`
-still accepts `pi-dash-cloud` via its seam constant until P6 step 3
-(`OPENDASH-503`):
+Owner: OSS. Reason: runner access tokens (~1 h TTL) are minted and
+verified by rust-api; a rename rejects tokens in flight during the deploy.
+P6 step 1 is done: `jwt::decode_access_token` accepts both this issuer
+and `open-dash-cloud`. The writer stays on this issuer (OPENDASH-502):
+the Django fallback verifier (`apps/api/pi_dash/runner/services/tokens.py`)
+accepts only the old issuer and is still deployed as the prod rollback
+target, so minting switches once that fallback is retired.
 
 ```frozen
-pub const ACCESS_TOKEN_ISS: &str = "pi-dash-cloud";
+pi-dash-cloud
 ```
 
 ### A3. iOS federation audience default
