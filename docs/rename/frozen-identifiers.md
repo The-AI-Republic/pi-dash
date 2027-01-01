@@ -35,9 +35,11 @@ The PR that introduces this file is itself exempt: it must NOT carry the
 ## A. Server to clients on the wire
 
 Since design P6 step 2 (`OPENDASH-502`), writers emit the Open Dash spelling
-of A1, A2, A4, A5, A6, A8, A11, A12, and A13; the legacy Pi Dash spellings
-below are allowed only in their respective fallback seams until P6 step 3
-(`OPENDASH-503`) removes them.
+of A1, A5, A6, A8, A11, A12, and A13; the legacy Pi Dash spellings of those
+are allowed only in their respective fallback seams until P6 step 3
+(`OPENDASH-503`) removes them. A2 and A4 are held back: their writers still
+emit the legacy spelling because the Django fallback (the prod rollback
+target) reads only that spelling.
 
 ### A1. Job names `pi_dash.bgtasks.*`
 
@@ -79,14 +81,21 @@ PLATFORM_IOS_AUDIENCE", "pi-dash"
 
 ### A4. Session cookies
 
-Owner: Private (`rust-cloud`). Legacy spelling, allowed only in its seam
-(design §5 P6, OPENDASH-502). `rust-cloud` defaults to `opendash_access`
-and `opendash_refresh`, clears the legacy twin cookies on sign-in and
-sign-out, and keeps reading `pidash_access` / `pidash_refresh` via
-`auth/drf.rs::twin_cookie_name` until P6 step 3 (`OPENDASH-503`):
+Owner: Private (`rust-cloud`). Reason: live browser sessions. P6 step 1 is
+done: `rust-cloud` reads both spellings (`auth/drf.rs::twin_cookie_name`).
+The writer stays on these names (OPENDASH-502): the Django fallback
+(`pi_dash_cloud/airepublic/middleware.py`, `drf.py`) reads only the
+configured legacy cookie and is still deployed as the prod rollback target,
+so a switch would sign every user out on rollback. Setting the new names
+switches once that fallback is retired, together with clearing the legacy
+cookies on sign-in and sign-out.
 
 ```frozen
-const OLD: &str = "pidash_";
+pidash_access
+```
+
+```frozen
+pidash_refresh
 ```
 
 ### A5. Run-ID header
