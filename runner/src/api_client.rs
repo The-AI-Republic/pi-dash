@@ -111,6 +111,12 @@ pub struct CliEnv {
 /// the legacy `X-Pi-Dash-Run-Id` spelling (rename design §5 P6).
 pub const RUN_ID_HEADER: &str = "X-Open-Dash-Run-Id";
 
+/// Legacy spelling of [`RUN_ID_HEADER`], sent alongside it until every
+/// deployed server accepts the new name. The Django fallback
+/// (`apps/api/pi_dash/api/views/issue.py`) reads only this one, and it is
+/// still the prod rollback target (rename design §5 P6, OPENDASH-502).
+pub const LEGACY_RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
+
 /// Environment variable the daemon sets on the agent process with the
 /// current `AgentRun` id. See `util::shell::RunEnv`.
 pub const RUN_ID_ENV: &str = "PIDASH_RUN_ID";
@@ -365,7 +371,9 @@ impl ApiClient {
         if method != Method::GET
             && let Some(run_id) = &self.env.run_id
         {
-            req = req.header(RUN_ID_HEADER, run_id);
+            req = req
+                .header(RUN_ID_HEADER, run_id)
+                .header(LEGACY_RUN_ID_HEADER, run_id);
         }
         if let Some(payload) = body {
             req = req.json(payload);
