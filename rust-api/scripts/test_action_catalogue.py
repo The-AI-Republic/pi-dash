@@ -343,7 +343,9 @@ class RealRepository(unittest.TestCase):
         for rec in seeded:
             self.assertTrue(rec["in_scope"])
             self.assertEqual(rec["kind"], "write")
-            self.assertEqual(rec["state"], "inventoried")
+            # Seeded actions move through the catalogue lifecycle as they are
+            # migrated, so any defined state is valid here.
+            self.assertIn(rec["state"], ac.STATES)
 
     def test_scope_matches_frontend_count(self):
         root = Path(__file__).resolve().parent.parent
