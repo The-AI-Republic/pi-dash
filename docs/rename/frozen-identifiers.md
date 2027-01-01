@@ -288,8 +288,8 @@ pi_dash.license.bgtasks.tracer.instance_traces
 
 Owner: OSS. Reason: runner access tokens (~1 h TTL) are minted and
 verified by rust-api; a rename rejects tokens in flight during the deploy.
-P6 step 1 is done: `jwt::decode_access_token` accepts both `pi-dash-cloud`
-and `open-dash-cloud`. The writer stays on `pi-dash-cloud` (OPENDASH-502):
+P6 step 1 is done: `jwt::decode_access_token` accepts both this issuer
+and `open-dash-cloud`. The writer stays on this issuer (OPENDASH-502):
 the Django fallback verifier (`apps/api/pi_dash/runner/services/tokens.py`)
 accepts only the old issuer and is still deployed as the prod rollback
 target, so minting switches once that fallback is retired.
