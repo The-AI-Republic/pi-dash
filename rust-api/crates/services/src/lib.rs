@@ -39,6 +39,7 @@ pub mod runner_enroll;
 pub mod runner_runs;
 pub mod runner_sessions;
 pub mod scheduler;
+pub mod serializer;
 pub mod space;
 pub mod tasks_cleanup;
 pub mod tasks_webhooks;

@@ -1,8 +1,9 @@
 """Contract: permission and tenancy floor for the work-items domain.
 
 - Every endpoint requires authentication: no ``X-Api-Key`` → 401.
-- A GUEST-role (5) project member may read but not write: unsafe methods → 403
-  on ``ProjectEntityPermission`` endpoints.
+- A GUEST-role (5) project member may not write: unsafe methods → 403 on
+  ``ProjectEntityPermission`` endpoints; reads follow the guest read scope
+  (DR-73 / DIFF-103).
 - Cross-tenant objects resolve to 404, never to another tenant's rows.
 
 Deliberate-removal tripwire: the write-denied tests below (guest 403s and
@@ -12,6 +13,8 @@ anonymous 401s on POST/PATCH/DELETE) fail if the view's
 """
 
 import pytest
+
+from _harness.diffs import expect
 
 from .conftest import issue_url
 
@@ -65,7 +68,9 @@ def test_anonymous_is_401_everywhere(anon, world):
 def test_guest_cannot_write_issue(guest_client, world):
     issue_id = world["issue"]["id"]
     assert guest_client.get(issue_url(world)).status_code == 200
-    assert guest_client.get(issue_url(world, issue_id)).status_code == 200
+    # Guest read scope with guest_view_all_features off (DR-73 / DIFF-103).
+    detail = guest_client.get(issue_url(world, issue_id))
+    assert detail.status_code == expect("DIFF-103", django=200, rust=403)
     for method, path in [
         ("POST", issue_url(world)),
         ("PATCH", issue_url(world, issue_id)),

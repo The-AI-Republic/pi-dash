@@ -117,7 +117,7 @@ pub async fn load_issue_on<C: ConnectionTrait>(
     let row = issue_load_select(
         workspace_slug,
         project_id,
-        issue_id,
+        IssueKey::Id(issue_id),
         scope,
         with_annotations,
         viewer,
@@ -148,7 +148,7 @@ pub async fn lock_issue_on<C: ConnectionTrait>(
     let mut select = issue_load_select(
         workspace_slug,
         project_id,
-        issue_id,
+        IssueKey::Id(issue_id),
         scope,
         with_annotations,
         viewer,
@@ -181,13 +181,108 @@ fn issue_objects_condition() -> Condition {
         .add(issues::Column::IsDraft.eq(false))
 }
 
+/// Load the issue with `sequence` in this workspace slug and project under
+/// `scope`, newest first (the first row when duplicates exist, matching the
+/// identifier lookups' `LIMIT 1` query).
+///
+/// `None` when no row matches the scope.
+#[allow(clippy::too_many_arguments)]
+pub async fn load_issue_by_sequence(
+    pool: &PgPool,
+    workspace_slug: &str,
+    project_id: Uuid,
+    sequence: i64,
+    scope: IssueScope,
+    with_annotations: bool,
+    viewer: Option<Uuid>,
+) -> Result<Option<LoadedIssue>, Error> {
+    Ok(load_issue_by_sequence_rows(
+        pool,
+        workspace_slug,
+        project_id,
+        sequence,
+        scope,
+        with_annotations,
+        viewer,
+    )
+    .await?
+    .into_iter()
+    .next())
+}
+
+/// Every issue with `sequence` in this workspace slug and project under
+/// `scope`, newest first (the frontends decide whether duplicates are a
+/// first-row read or a cardinality failure).
+#[allow(clippy::too_many_arguments)]
+pub async fn load_issue_by_sequence_rows(
+    pool: &PgPool,
+    workspace_slug: &str,
+    project_id: Uuid,
+    sequence: i64,
+    scope: IssueScope,
+    with_annotations: bool,
+    viewer: Option<Uuid>,
+) -> Result<Vec<LoadedIssue>, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    load_issue_by_sequence_rows_on(
+        &db,
+        workspace_slug,
+        project_id,
+        sequence,
+        scope,
+        with_annotations,
+        viewer,
+    )
+    .await
+}
+
+/// [`load_issue_by_sequence_rows`] on a caller-supplied connection.
+#[allow(clippy::too_many_arguments)]
+pub async fn load_issue_by_sequence_rows_on<C: ConnectionTrait>(
+    db: &C,
+    workspace_slug: &str,
+    project_id: Uuid,
+    sequence: i64,
+    scope: IssueScope,
+    with_annotations: bool,
+    viewer: Option<Uuid>,
+) -> Result<Vec<LoadedIssue>, Error> {
+    let rows = issue_load_select(
+        workspace_slug,
+        project_id,
+        IssueKey::Sequence(sequence),
+        scope,
+        with_annotations,
+        viewer,
+    )
+    .into_model::<LoadedIssueRow>()
+    .all(db)
+    .await
+    .map_err(|error| DbError::from_orm("load-issue-by-sequence", error))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| LoadedIssue {
+            model: row.model,
+            refs: row.refs,
+            annotations: with_annotations.then_some(row.annotations),
+        })
+        .collect())
+}
+
+/// How an issue row is keyed inside its project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IssueKey {
+    Id(Uuid),
+    Sequence(i64),
+}
+
 /// The issue lookup statement: the issue row in its workspace slug and
-/// project under `scope`, plus the joined reference columns and optional
-/// annotations.
+/// project under `scope` by id or sequence, plus the joined reference
+/// columns and optional annotations.
 fn issue_load_select(
     workspace_slug: &str,
     project_id: Uuid,
-    issue_id: Uuid,
+    key: IssueKey,
     scope: IssueScope,
     with_annotations: bool,
     viewer: Option<Uuid>,
@@ -197,9 +292,12 @@ fn issue_load_select(
         .join(JoinType::LeftJoin, issues::Relation::States.def())
         .join(JoinType::InnerJoin, issues::Relation::Projects.def())
         .filter(issues::Column::DeletedAt.is_null())
-        .filter(issues::Column::Id.eq(issue_id))
         .filter(issues::Column::ProjectId.eq(project_id))
         .filter(workspaces::Column::Slug.eq(workspace_slug));
+    query = match key {
+        IssueKey::Id(issue_id) => query.filter(issues::Column::Id.eq(issue_id)),
+        IssueKey::Sequence(sequence) => query.filter(issues::Column::SequenceId.eq(sequence)),
+    };
     if scope == IssueScope::IssueObjects {
         query = query.filter(issue_objects_condition());
     }
@@ -555,7 +653,7 @@ mod tests {
             &issue_load_select(
                 "acme",
                 Uuid::nil(),
-                Uuid::nil(),
+                IssueKey::Id(Uuid::nil()),
                 scope,
                 with_annotations,
                 viewer,

@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from _harness import dbstats
+from _harness.diffs import expect
 
 from .conftest import ENVELOPE_KEYS, issue_url
 from .test_work_items import (
@@ -158,14 +159,20 @@ def test_v1_get_permission_outcomes(anon, world, seeder, settings):
         assert resp.status_code == 401, path
         assert resp.json() == ANON
 
-    # Guest role-5 member reads everything in the project (v1 has no
-    # guest_view_all scoping).
+    # Guest role-5 member: the guest read scope applies to detail and
+    # by-identifier (DR-73 / DIFF-103) because guest_view_all_features is off.
     _, guest = _member_client(
         seeder, settings, world, workspace_role=5, project_role=5)
     with guest:
         assert guest.get(f"{base}/work-items/").json()["total_results"] == 1
-        assert guest.get(issue_url(world, issue_id)).status_code == 200
-        assert guest.get(_by_ident(world, ident)).status_code == 200
+        detail = guest.get(issue_url(world, issue_id))
+        assert detail.status_code == expect("DIFF-103", django=200, rust=403)
+        if detail.status_code == 403:
+            assert detail.json() == GATE_DENIED
+        by_ident = guest.get(_by_ident(world, ident))
+        assert by_ident.status_code == expect("DIFF-103", django=200, rust=403)
+        if by_ident.status_code == 403:
+            assert by_ident.json() == GATE_DENIED
 
     # Member role-15 reads.
     _, member = _member_client(
