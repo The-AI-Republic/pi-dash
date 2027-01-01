@@ -3319,121 +3319,6 @@ async fn favorite_destroy(
 // Workspace view-issues list
 // ---------------------------------------------------------------------------
 
-/// Relation joins the rich/legacy filter fragments may reference (the
-/// app_issues table verbatim: Django's `filter()` join aliases over the
-/// `issue` base alias, with no soft-delete guard on the joined tables).
-const FILTER_JOINS: &[(&str, &str)] = &[
-    ("issue_assignees", "issue_assignee"),
-    ("cycle_issues", "issue_cycle"),
-    ("module_issues", "issue_module"),
-    ("issue_mentions", "issue_mention"),
-    ("issue_labels", "label_issue"),
-    ("issue_subscribers", "issue_subscribers"),
-];
-
-/// True when the column right after an `alias.` reference is followed by
-/// an `IS NULL` / `IS NOT NULL` test (a `__isnull` predicate).
-fn ref_is_null_test(after: &str) -> bool {
-    let ident_len = after
-        .chars()
-        .take_while(|char| char.is_alphanumeric() || *char == '_' || *char == '"')
-        .map(|char| char.len_utf8())
-        .sum::<usize>();
-    let tail = after[ident_len..].trim_start();
-    tail.starts_with("IS NULL") || tail.starts_with("IS NOT NULL")
-}
-
-/// Byte offsets of every `alias.` reference in the filter SQL, in either
-/// fragment spelling: quoted (`"alias".`, the sea-query filterset kernel)
-/// or unquoted (`alias.`, `legacy_sql` columns). The unquoted spelling
-/// needs a word boundary before the alias: without it the `issue_mentions`
-/// table name would match the `issue_mention` alias (and `issue_assignees`
-/// the `issue_assignee` one).
-fn alias_ref_starts(where_sql: &str, alias: &str) -> Vec<usize> {
-    let mut starts = Vec::new();
-    let quoted = format!("\"{alias}\".");
-    let mut rest = where_sql;
-    let mut offset = 0;
-    while let Some(start) = rest.find(&quoted) {
-        starts.push(offset + start);
-        let consumed = start + quoted.len();
-        rest = &rest[consumed..];
-        offset += consumed;
-    }
-    let bare = format!("{alias}.");
-    let mut rest = where_sql;
-    let mut offset = 0;
-    while let Some(start) = rest.find(&bare) {
-        let absolute = offset + start;
-        let boundary = absolute == 0
-            || !matches!(
-                where_sql[..absolute].chars().next_back(),
-                Some(char) if char.is_alphanumeric() || char == '_'
-            );
-        if boundary {
-            starts.push(absolute);
-        }
-        let consumed = start + bare.len();
-        rest = &rest[consumed..];
-        offset += consumed;
-    }
-    starts
-}
-
-/// True when the filter SQL references `alias.` in either spelling
-/// (see [`alias_ref_starts`]).
-fn alias_referenced(where_sql: &str, alias: &str) -> bool {
-    !alias_ref_starts(where_sql, alias).is_empty()
-}
-
-/// True when every `alias.` reference in the filter SQL is an
-/// `IS NULL` / `IS NOT NULL` test (the `__isnull` predicates): Django
-/// LEFT-joins those, INNER-joins everything else. Both spellings count
-/// (see [`alias_ref_starts`]).
-fn alias_nullable_only(where_sql: &str, alias: &str) -> bool {
-    alias_ref_starts(where_sql, alias).iter().all(|start| {
-        let marker_len = if where_sql[*start..].starts_with('"') {
-            alias.len() + 3
-        } else {
-            alias.len() + 1
-        };
-        ref_is_null_test(&where_sql[start + marker_len..])
-    })
-}
-
-/// Rewrite every `alias.` reference in the filter SQL (both spellings,
-/// see [`alias_ref_starts`]) to `replacement.`. Used to give the legacy
-/// stack its own copy of a relation join (NEWPIDASH-195).
-fn rename_alias_refs(sql: &str, alias: &str, replacement: &str) -> String {
-    let mut starts = alias_ref_starts(sql, alias);
-    if starts.is_empty() {
-        return sql.to_owned();
-    }
-    starts.sort_unstable();
-    let mut out = String::with_capacity(sql.len() + starts.len() * replacement.len());
-    let mut cursor = 0;
-    for start in starts {
-        let quoted = sql[start..].starts_with('"');
-        let marker_len = if quoted {
-            alias.len() + 3
-        } else {
-            alias.len() + 1
-        };
-        out.push_str(&sql[cursor..start]);
-        if quoted {
-            out.push('"');
-        }
-        out.push_str(replacement);
-        if quoted {
-            out.push('"');
-        }
-        out.push('.');
-        cursor = start + marker_len;
-    }
-    out.push_str(&sql[cursor..]);
-    out
-}
-
 /// Shape one view-issues row in `ViewIssueListSerializer` source order
 /// (`app/serializers/view.py:28-55`): the four datetimes render as raw UTC
 /// `...Z` (DRF `JSONEncoder`, not a `DateTimeField`), `sort_order` through
@@ -3530,54 +3415,39 @@ fn shape_view_issue(
 /// predicates, the project permission Q, the four annotations, the
 /// `order_issue_queryset` ordering and the `paginate()` envelope with the
 /// `ViewIssueListSerializer` rows.
+#[allow(clippy::result_large_err)]
 async fn view_issues_list(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     Query(query): Query<crate::app_issues::QueryMap>,
     extension: Option<axum::Extension<SessionHandle>>,
-) -> Result<Response, Denial> {
-    use crate::paginator::{
-        apply_offset_window, max_hits, next_cursor, offset_window, parse_per_page, prev_cursor,
-        Cursor,
-    };
-    let resolved = actor(&state, extension).await?;
-    let pool = pool_of(&state)?.clone();
-    let user_id = resolved.id;
-    let timezone = resolved.timezone;
-    let member = membership(&pool, &slug, None, &user_id).await?;
-    permissions::view_issues_list_gate(&member).map_err(gate_denial)?;
+) -> Result<Response, Response> {
+    use pidash_services::operations::authz::{IssueListScope, WorkspaceRef};
+    use pidash_services::operations::issue::{IssueListInclude, IssueListQuery};
+    use pidash_services::read::issue_list_engine::IssueListFilters;
+    let deps = state.web_deps().ok_or_else(|| {
+        crate::surface::web::render_error(pidash_services::operations::error::OpError::Internal)
+    })?;
+    let session =
+        crate::surface::web::WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
+            .await
+            .map_err(axum::response::IntoResponse::into_response)?;
+    let auth = pidash_services::operations::issue::authorize_scope(
+        &deps,
+        session.as_actor(),
+        IssueListScope::Workspace(WorkspaceRef::new(&slug)),
+    )
+    .await
+    .map_err(crate::app_issues::list_error_response)?;
 
-    // Filter stack (`:221-227`): the rich `filter=` tree plus the legacy
-    // GET predicates, ANDed. Binds run through one renumbering binder
-    // seeded with the base statement's own `$1`/`$2`.
-    let mut binder = crate::app_issues::Binder::new();
-    binder.bind(sea_query::Value::String(Some(Box::new(slug.clone()))));
-    binder.bind(sea_query::Value::Uuid(Some(Box::new(user_id))));
+    // Query adapter: parse the wire params into the operation's typed
+    // query after authorization, matching the old gate-before-params order.
     let filters_raw = crate::app_issues::query_last(&query, "filters").unwrap_or_default();
-    let tree = if filters_raw.is_empty() {
+    let rich = if filters_raw.is_empty() {
         None
     } else {
-        pidash_db::filter::FilterTree::parse_param_opt(&filters_raw).map_err(filter_denial)?
-    };
-    // Relation aliases with a plain positive rich occurrence (INNER);
-    // `or`-only aliases join LEFT and `not`'d aliases compile to
-    // `NOT EXISTS` (Django `split_exclude` / LEFT-OUTER disjuncts).
-    let rich_inner: std::collections::BTreeSet<&'static str> = tree
-        .as_ref()
-        .map(|tree| {
-            pidash_db::filterset::compile_tree(tree, &timezone)
-                .map(|compiled| compiled.inner)
-                .unwrap_or_default()
-        })
-        .unwrap_or_default();
-    let complex_where = match tree {
-        None => None,
-        Some(tree) => {
-            let condition =
-                crate::app_issues::compile_filter_tree(&tree, &timezone).map_err(filter_denial)?;
-            let (fragment, values) = crate::app_issues::render_condition(&condition);
-            Some(binder.splice(&fragment, values))
-        }
+        pidash_db::filter::FilterTree::parse_param_opt(&filters_raw)
+            .map_err(|error| filter_denial(error).into_response())?
     };
     let flat: HashMap<String, String> = query
         .keys()
@@ -3585,316 +3455,70 @@ async fn view_issues_list(
             crate::app_issues::query_last(&query, key).map(|last| (key.clone(), last))
         })
         .collect();
-    // `order_by`, `per_page`, `cursor`, `fields`, `expand` are paginator /
-    // serializer params, not issue filters — keep them out of the legacy
-    // compiler's input like Django's `issue_filters` key loop does (it
-    // only reads its known keys anyway; the kernel skips the rest).
     let today = chrono::Utc::now().date_naive();
     let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
-        .map_err(|_| Denial::ServerError)?;
-    let mut legacy_parts: Vec<String> = Vec::new();
-    for (name, value) in legacy.predicates() {
-        // UTC keeps this slice's current truncation; its own actor-zone
-        // fix follows the app_issues pattern separately.
-        let fragment = crate::app_issues::legacy_sql(&mut binder, name, value, &chrono_tz::UTC)
-            .map_err(|e| match e {
-                crate::app_issues::Denial::BadError(msg) => Denial::BadError(msg),
-                crate::app_issues::Denial::BadDetail(msg) => Denial::BadDetail(msg),
-                crate::app_issues::Denial::BadFilter(msg, code) => Denial::BadFilter(msg, code),
-                _ => Denial::ServerError,
-            })?;
-        legacy_parts.push(fragment);
-    }
-    let legacy_where = if legacy_parts.is_empty() {
-        None
-    } else {
-        Some(legacy_parts.join(" AND "))
-    };
-    // NEWPIDASH-195: Django applies the rich `filter=` tree and the
-    // legacy predicates as two separate `.filter()` calls, so a
-    // relation filtered by BOTH stacks joins the link table twice and
-    // an issue linked to both rows matches. Give the legacy stack's
-    // copy of each shared relation its own alias (`<alias>_legacy`) —
-    // otherwise one link row must satisfy both predicates and the
-    // result is empty whenever the two sides name different rows.
-    // A request can only produce one legacy predicate per relation
-    // (`issue_filters` emits `__in` xor `__isnull`, plus the
-    // `\*_deleted_at__isnull` guard on the same alias), so one extra
-    // alias per shared relation is enough. The primary join still
-    // covers the rich side; the legacy alias join is INNER when the
-    // legacy predicates are positive, LEFT when only `__isnull`.
-    let mut legacy_where = legacy_where;
-    let mut legacy_joins: Vec<(&str, String, bool)> = Vec::new();
-    if let (Some(complex), Some(legacy)) = (complex_where.as_deref(), legacy_where.clone()) {
-        let mut renamed = legacy;
-        for (table, alias) in FILTER_JOINS {
-            if alias_referenced(complex, alias) && alias_referenced(&renamed, alias) {
-                let nullable_only = alias_nullable_only(&renamed, alias);
-                let legacy_alias = format!("{alias}_legacy");
-                renamed = rename_alias_refs(&renamed, alias, &legacy_alias);
-                legacy_joins.push((*table, legacy_alias, nullable_only));
-            }
-        }
-        legacy_where = Some(renamed);
-    }
-
-    // Ordering (`:242-244`): the rewritten paginator key over the
-    // annotation expressions, `NULLS LAST`, `issue.created_at` tiebreak —
-    // exactly `OffsetPaginator.get_result`. The view annotates the plain
-    // `Func(Count)` form (empty counts render `0`), so its count keys
-    // order `0`-style. A filter that referenced the cycle bridge lends
-    // its join to the cycle-name traversal (Django reuses it, scope
-    // included, instead of joining again); otherwise the traversal joins
-    // fresh.
-    let order_param =
+        .map_err(|_| Denial::ServerError.into_response())?;
+    let order_by =
         crate::app_issues::query_last(&query, "order_by").unwrap_or("-created_at".to_owned());
-    let spec = queries_views::view_issues_order_sql(&order_param);
-    let filter_sql = format!(
-        "{} {}",
-        complex_where.as_deref().unwrap_or(""),
-        legacy_where.as_deref().unwrap_or(""),
-    );
-    // Both alias spellings count: legacy predicates spell the bridge
-    // unquoted (`issue_cycle.`), and the traversal must reuse the
-    // filter's scoped join for those too — a cycle filter's `issue_cycle`
-    // join wins over joining fresh (see [`alias_referenced`]). A shared
-    // cycle relation (NEWPIDASH-195) resolves over the primary join
-    // first, like Django's first `.filter()` call.
-    let cycle_bridge = if alias_referenced(&filter_sql, "issue_cycle") {
-        Some("issue_cycle")
-    } else if alias_referenced(&filter_sql, "issue_cycle_legacy") {
-        Some("issue_cycle_legacy")
-    } else {
-        None
-    };
-    let key = crate::app_issues::order_key(&spec.out_param, &order_param, cycle_bridge, false)
-        .map_err(|_| Denial::ServerError)?;
-    let direction = if key.descending { "DESC" } else { "ASC" };
-    let order_by_sql = format!(
-        "({expr}) {direction} NULLS LAST, issue.created_at DESC",
-        expr = key.expr,
-    );
-
-    // Relation joins for filter references (Django's `filter()` joins):
-    // INNER when referenced positively (a plain rich occurrence or a
-    // positive legacy predicate), LEFT when only `__isnull`-tested or
-    // under `or`; `not`'d aliases are in the SQL only as `NOT EXISTS`
-    // subqueries and never promote a join.
-    // The probe is the filter fragments only: the base statement never
-    // mentions these aliases, and the ORDER BY key resolves to `issue.*`,
-    // `state.*`, self-contained subqueries, or the cycle-name traversal
-    // over the filter's own bridge join (`order_key`) — never a new
-    // alias of its own. The builders splice the fragment after the `pm`
-    // join, before WHERE — appending it after the WHERE clause is a
-    // syntax error.
-    let mut filter_probe = String::new();
-    if let Some(complex) = complex_where.as_deref() {
-        filter_probe.push_str(complex);
-        filter_probe.push(' ');
-    }
-    if let Some(legacy) = legacy_where.as_deref() {
-        filter_probe.push_str(legacy);
-    }
-    let mut joins = String::new();
-    for (table, alias) in FILTER_JOINS {
-        if !alias_referenced(&filter_probe, alias) {
-            continue;
-        }
-        // Legacy `__isnull`-only references stay LEFT; a rich `or`-only
-        // alias joins LEFT too (Django LEFT-OUTERs disjuncts). Only a
-        // plain positive occurrence upgrades to INNER.
-        let legacy_positive = legacy_where.as_deref().is_some_and(|legacy| {
-            alias_referenced(legacy, alias) && !alias_nullable_only(legacy, alias)
-        });
-        let inner = rich_inner.contains(alias) || legacy_positive;
-        let kind = if inner { "INNER JOIN" } else { "LEFT JOIN" };
-        joins.push_str(&format!(
-            " {kind} {table} AS {alias} ON {alias}.issue_id = issue.id"
-        ));
-    }
-    // The legacy stacks' own copy of each shared relation join
-    // (NEWPIDASH-195); the probe above only sees the primary aliases
-    // because the renamed fragment spells these `<alias>_legacy`.
-    for (table, legacy_alias, nullable_only) in &legacy_joins {
-        let kind = if *nullable_only {
-            "LEFT JOIN"
-        } else {
-            "INNER JOIN"
-        };
-        joins.push_str(&format!(
-            " {kind} {table} AS {legacy_alias} ON {legacy_alias}.issue_id = issue.id"
-        ));
-    }
-    if alias_referenced(&filter_probe, "issue_intake") {
-        joins.push_str(
-            " INNER JOIN intake_issues AS issue_intake ON issue_intake.issue_id = issue.id",
-        );
-    }
-    let mut list_sql = queries_views::view_issues_list_sql(
-        complex_where.as_deref(),
-        legacy_where.as_deref(),
-        &order_by_sql,
-        &joins,
-    );
-    // The cycle-name traversal joins ride on the row query only, ahead of
-    // the top-level `WHERE` (anchored on the builder's slug predicate —
-    // the annotation subqueries carry their own `WHERE`s, so a plain
-    // first-`WHERE` splice would land inside the select list). Fan-out
-    // rows flow through the `LIMIT`/`OFFSET` window like Django's.
-    if !key.joins.is_empty() {
-        list_sql = list_sql.replacen(
-            "WHERE w.slug = ($1)",
-            &format!("{} WHERE w.slug = ($1)", key.joins),
-            1,
-        );
-    }
-    let count_sql = queries_views::view_issues_count_sql(
-        complex_where.as_deref(),
-        legacy_where.as_deref(),
-        &joins,
-    );
-    // The queries layer's `project_permission_filter` names the issue
-    // alias `i`, but every statement it composes into aliases the table
-    // `issue` — the fragment as shipped references a missing alias and no
-    // view-issues query can execute with it. Normalize the alias at the
-    // composition boundary (filed as a foundation issue for the real
-    // fix); the replace turns into a no-op once the helper is corrected,
-    // and no other fragment spells the bare `i.` alias.
-    let list_sql = list_sql.replace("i.created_by_id", "issue.created_by_id");
-    let count_sql = count_sql.replace("i.created_by_id", "issue.created_by_id");
-
-    // Pagination (`:247-253`): `per_page` (default/max 1000), the
-    // `cursor` protocol, total over the pre-annotation deepcopy.
     let per_page_raw = crate::app_issues::query_last(&query, "per_page");
-    let per_page = parse_per_page(per_page_raw.as_deref(), 1000, 1000).map_err(page_denial)?;
-    let limit = per_page.min(1000);
+    let per_page = crate::paginator::parse_per_page(per_page_raw.as_deref(), 1000, 1000)
+        .map_err(|error| page_denial(error).into_response())?;
     let cursor_raw = crate::app_issues::query_last(&query, "cursor");
-    let cursor = match cursor_raw {
-        None => Cursor::default_for(per_page),
-        Some(raw) => Cursor::from_string(&raw).map_err(page_denial)?,
+    let typed = IssueListQuery {
+        filters: IssueListFilters {
+            rich,
+            legacy: Some(legacy),
+            updated_at_gt: None,
+        },
+        order_by,
+        group_by: None,
+        sub_group_by: None,
+        per_page,
+        cursor: cursor_raw,
+        issue_ids: None,
+        description: false,
+        expand: None,
+        work_item_filters: None,
+        external_lookup: None,
     };
-    let window = offset_window(limit, cursor.offset, cursor.value, cursor.is_prev, None)
-        .map_err(page_denial)?;
-    let values = binder.values();
-    let page_sql = format!(
-        "{} LIMIT {} OFFSET {}",
-        list_sql,
-        window.stop - window.offset,
-        window.offset
-    );
-    let rows = crate::app_issues::fetch_json_rows(&pool, &page_sql, values.clone())
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    let has_more = rows.len() as i64 > limit;
-    let page: Vec<Map<String, Value>> = apply_offset_window(&rows, limit).map_err(page_denial)?;
-    let total_count = crate::app_issues::fetch_count(&pool, &count_sql, values)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-
-    // Prefetches (`:192-209`): three separate `ANY($1)` queries over the
-    // page's issue ids. Each carries `ORDER BY created_at DESC` so the id
-    // arrays match Django, whose `IssueAssignee`/`IssueLabel`/`ModuleIssue`
-    // set `Meta.ordering = ("-created_at",)` and whose prefetch SQL therefore
-    // orders newest-created first.
-    let page_ids: Vec<uuid::Uuid> = page
-        .iter()
-        .filter_map(|row| {
-            row.get("id")
-                .and_then(|value| value.as_str())
-                .and_then(|raw| raw.parse::<uuid::Uuid>().ok())
-        })
-        .collect();
-    let mut assignee_map: HashMap<String, Vec<String>> = HashMap::new();
-    let mut label_map: HashMap<String, Vec<String>> = HashMap::new();
-    let mut module_map: HashMap<String, Vec<String>> = HashMap::new();
-    if !page_ids.is_empty() {
-        use pidash_db::entity::{issue_assignees, issue_labels, module_issues};
-        use sea_orm::{QueryOrder, QuerySelect};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
-        let assignee_rows: Vec<(uuid::Uuid, uuid::Uuid)> = issue_assignees::Entity::find()
-            .select_only()
-            .columns([
-                issue_assignees::Column::IssueId,
-                issue_assignees::Column::AssigneeId,
-            ])
-            .filter(issue_assignees::Column::IssueId.is_in(page_ids.clone()))
-            .filter(issue_assignees::Column::DeletedAt.is_null())
-            .order_by_desc(issue_assignees::Column::CreatedAt)
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(|_| Denial::ServerError)?;
-        for (issue_id, assignee_id) in assignee_rows {
-            assignee_map
-                .entry(issue_id.to_string())
-                .or_default()
-                .push(assignee_id.to_string());
-        }
-        let label_rows: Vec<(uuid::Uuid, uuid::Uuid)> = issue_labels::Entity::find()
-            .select_only()
-            .columns([issue_labels::Column::IssueId, issue_labels::Column::LabelId])
-            .filter(issue_labels::Column::IssueId.is_in(page_ids.clone()))
-            .filter(issue_labels::Column::DeletedAt.is_null())
-            .order_by_desc(issue_labels::Column::CreatedAt)
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(|_| Denial::ServerError)?;
-        for (issue_id, label_id) in label_rows {
-            label_map
-                .entry(issue_id.to_string())
-                .or_default()
-                .push(label_id.to_string());
-        }
-        let module_rows: Vec<(uuid::Uuid, uuid::Uuid)> = module_issues::Entity::find()
-            .select_only()
-            .columns([
-                module_issues::Column::IssueId,
-                module_issues::Column::ModuleId,
-            ])
-            .filter(module_issues::Column::IssueId.is_in(page_ids.clone()))
-            .filter(module_issues::Column::DeletedAt.is_null())
-            .order_by_desc(module_issues::Column::CreatedAt)
-            .into_tuple()
-            .all(&db)
-            .await
-            .map_err(|_| Denial::ServerError)?;
-        for (issue_id, module_id) in module_rows {
-            module_map
-                .entry(issue_id.to_string())
-                .or_default()
-                .push(module_id.to_string());
-        }
-    }
+    let page = pidash_services::operations::issue::list_with_auth(
+        &deps,
+        auth,
+        typed,
+        IssueListInclude::Workspace,
+    )
+    .await
+    .map_err(crate::app_issues::list_error_response)?;
+    let pidash_services::operations::issue::list::IssueListPage::Workspace(page) = page else {
+        return Err(Denial::ServerError.into_response());
+    };
     let empty: Vec<String> = Vec::new();
-    let mut shaped: Vec<String> = Vec::with_capacity(page.len());
-    for row in &page {
+    let mut shaped: Vec<String> = Vec::with_capacity(page.rows.len());
+    for row in &page.rows {
         let id = row
             .get("id")
             .and_then(|value| value.as_str())
             .unwrap_or_default();
         shaped.push(shape_view_issue(
             row,
-            assignee_map.get(id).unwrap_or(&empty),
-            label_map.get(id).unwrap_or(&empty),
-            module_map.get(id).unwrap_or(&empty),
+            page.assignees.get(id).unwrap_or(&empty),
+            page.labels.get(id).unwrap_or(&empty),
+            page.modules.get(id).unwrap_or(&empty),
         ));
     }
-    let next = next_cursor(limit, window.page, has_more);
-    let prev = prev_cursor(limit, window.page);
     Ok(json_response(
         StatusCode::OK,
         pidash_services::app_issues::envelope(
             None,
             None,
-            total_count,
-            &next.to_string(),
-            &prev.to_string(),
-            next.has_results_or_false(),
-            prev.has_results_or_false(),
+            page.total_count,
+            &page.next.to_string(),
+            &page.prev.to_string(),
+            page.next.has_results_or_false(),
+            page.prev.has_results_or_false(),
             shaped.len(),
-            max_hits(total_count, limit).map_err(page_denial)?,
-            total_count,
+            page.max_hits,
+            page.total_count,
             &format!("[{}]", shaped.join(",")),
         ),
     ))
@@ -4343,69 +3967,6 @@ mod pidashconv_923_tests {
         );
         assert_eq!(message.kwargs.len(), 1);
         assert_eq!(message.kwargs.get("using"), Some(&Value::Null));
-    }
-}
-
-#[cfg(test)]
-mod pidashconv_1446_tests {
-    use super::{alias_nullable_only, alias_referenced};
-
-    #[test]
-    fn alias_detection_covers_quoted_and_unquoted_spellings() {
-        // Rich `filters=` fragments quote the alias (sea-query);
-        // `legacy_sql` columns spell it bare. Both must trigger the join.
-        assert!(alias_referenced(
-            "\"issue_assignee\".\"assignee_id\" = 'x'",
-            "issue_assignee"
-        ));
-        assert!(alias_referenced(
-            "issue_assignee.assignee_id IN ($3)",
-            "issue_assignee"
-        ));
-        assert!(alias_referenced(
-            "(issue_subscribers.subscriber_id IN ($3))",
-            "issue_subscribers"
-        ));
-        assert!(!alias_referenced(
-            "issue.state_id IN ($3)",
-            "issue_assignee"
-        ));
-        // Table names must not match their alias prefix: `issue_mentions`
-        // / `issue_assignees` carry no dot after the alias text.
-        assert!(!alias_referenced(
-            "SELECT 1 FROM issue_mentions WHERE issue_id = $1",
-            "issue_mention"
-        ));
-        assert!(!alias_referenced(
-            "x_issue_assignee.assignee_id IN ($3)",
-            "issue_assignee"
-        ));
-    }
-
-    #[test]
-    fn nullable_only_covers_both_spellings() {
-        // `__isnull` predicates LEFT-join; anything else INNER-joins.
-        assert!(alias_nullable_only(
-            "issue_assignee.assignee_id IS NULL",
-            "issue_assignee"
-        ));
-        assert!(alias_nullable_only(
-            "\"issue_assignee\".\"deleted_at\" IS NOT NULL",
-            "issue_assignee"
-        ));
-        assert!(!alias_nullable_only(
-            "issue_assignee.assignee_id IN ($3)",
-            "issue_assignee"
-        ));
-        assert!(!alias_nullable_only(
-            "\"issue_assignee\".\"assignee_id\" = 'x'",
-            "issue_assignee"
-        ));
-        // One positive reference anywhere forces INNER.
-        assert!(!alias_nullable_only(
-            "issue_assignee.assignee_id IS NULL AND issue_assignee.assignee_id IN ($3)",
-            "issue_assignee"
-        ));
     }
 }
 

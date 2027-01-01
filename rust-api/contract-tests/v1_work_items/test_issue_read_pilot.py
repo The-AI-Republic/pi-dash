@@ -164,7 +164,10 @@ def test_v1_get_permission_outcomes(anon, world, seeder, settings):
     _, guest = _member_client(
         seeder, settings, world, workspace_role=5, project_role=5)
     with guest:
-        assert guest.get(f"{base}/work-items/").json()["total_results"] == 1
+        # The shared list operation enforces the guest read scope on v1
+        # list too (DR-73 / DIFF-105): the guest created neither issue.
+        assert guest.get(f"{base}/work-items/").json()["total_results"] == expect(
+            "DIFF-105", django=1, rust=0)
         detail = guest.get(issue_url(world, issue_id))
         assert detail.status_code == expect("DIFF-103", django=200, rust=403)
         if detail.status_code == 403:

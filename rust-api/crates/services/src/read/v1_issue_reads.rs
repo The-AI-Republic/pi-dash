@@ -3,7 +3,7 @@
 //! joins, the four list annotations, the compiled `work_item_list_filters`
 //! predicates, the ordering chain (`views/issue.py:404-437`) and the
 //! inline `.get()` lookups that
-//! [`pidash_services::v1_work_items::queries_core`] documents as SQL text.
+//! [`crate::v1_work_items::queries_core`] documents as SQL text.
 //! Same statements, built with the query builder (no SQL text, no
 //! `:named` splicing) and decoded by name into [`DecodedIssue`].
 //!
@@ -24,15 +24,15 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
+use crate::app_issues::ordering::{PRIORITY_ORDER, STATE_ORDER};
+use crate::read::DecodedIssue;
+use crate::v1_work_items::queries_core as core_queries;
 use pidash_compat::datetime::render_datetime_in;
 use pidash_db::entity::{
     cycle_issues, file_assets, issue_assignees, issue_labels, issue_links, issues, labels,
-    projects, states, users, workspaces,
+    project_members, projects, states, users, workspaces,
 };
 use pidash_db::issue_filters::{FilterValue, IssueFilter};
-use pidash_services::app_issues::ordering::{PRIORITY_ORDER, STATE_ORDER};
-use pidash_services::read::DecodedIssue;
-use pidash_services::v1_work_items::queries_core as core_queries;
 
 // ---------------------------------------------------------------------------
 // Builder helpers
@@ -676,6 +676,21 @@ pub fn page_statement(
     offset: i64,
     stop: i64,
 ) -> Result<SelectStatement, ListError> {
+    page_statement_scoped(slug, project_id, filters, order_param, offset, stop, None)
+}
+
+/// [`page_statement`] with the optional guest read scope (a role-5 guest
+/// outside `guest_view_all_features` only reads issues they created, DR-73).
+#[allow(clippy::too_many_arguments)]
+pub fn page_statement_scoped(
+    slug: &str,
+    project_id: Uuid,
+    filters: &IssueFilter,
+    order_param: &str,
+    offset: i64,
+    stop: i64,
+    guest_scope: Option<Uuid>,
+) -> Result<SelectStatement, ListError> {
     let order = order_clause(order_param)?;
     let limit = u64::try_from(stop - offset).map_err(|_| ListError::BadWindow)?;
     let offset = u64::try_from(offset).map_err(|_| ListError::BadWindow)?;
@@ -702,6 +717,9 @@ pub fn page_statement(
     let mut cond = base_manager_scope().add(project_scope(project_id, slug));
     if let Some(filter_cond) = filter_cond {
         cond = cond.add(filter_cond);
+    }
+    if let Some(user_id) = guest_scope {
+        cond = cond.add(issue(issues::Column::CreatedById).eq(user_id));
     }
     stmt.cond_where(cond);
     if order.requires_grouping {
@@ -740,6 +758,16 @@ pub fn count_statement(
     project_id: Uuid,
     filters: &IssueFilter,
 ) -> Result<SelectStatement, ListError> {
+    count_statement_scoped(slug, project_id, filters, None)
+}
+
+/// [`count_statement`] with the optional guest read scope (DR-73).
+pub fn count_statement_scoped(
+    slug: &str,
+    project_id: Uuid,
+    filters: &IssueFilter,
+    guest_scope: Option<Uuid>,
+) -> Result<SelectStatement, ListError> {
     let mut stmt = Query::select();
     let count: SimpleExpr = if filters.is_empty() {
         Func::count(Expr::col(sea_orm::sea_query::Asterisk)).into()
@@ -754,6 +782,9 @@ pub fn count_statement(
         if let Some(filter_cond) = filter_condition(filters)? {
             cond = cond.add(filter_cond);
         }
+    }
+    if let Some(user_id) = guest_scope {
+        cond = cond.add(issue(issues::Column::CreatedById).eq(user_id));
     }
     stmt.cond_where(cond);
     Ok(stmt)
@@ -795,6 +826,12 @@ pub enum Lookup<'a> {
 /// manager-scope joins (`states` LEFT, `projects` and `workspaces` INNER;
 /// the extras need all three), `Meta.ordering` (`-created_at`).
 pub fn lookup_statement(lookup: Lookup<'_>) -> SelectStatement {
+    lookup_statement_scoped(lookup, None)
+}
+
+/// [`lookup_statement`] with the optional guest read scope (DR-73): the
+/// external-id list lookup only sees the guest's own issues.
+pub fn lookup_statement_scoped(lookup: Lookup<'_>, guest_scope: Option<Uuid>) -> SelectStatement {
     let slug_is = |slug: &str| Expr::col((workspaces::Entity, workspaces::Column::Slug)).eq(slug);
     let cond = match lookup {
         Lookup::WorkspaceGet {
@@ -824,6 +861,10 @@ pub fn lookup_statement(lookup: Lookup<'_>) -> SelectStatement {
             .add(issue(issues::Column::Id).eq(pk))
             .add(issue(issues::Column::ProjectId).eq(project_id))
             .add(slug_is(slug)),
+    };
+    let cond = match guest_scope {
+        Some(user_id) => cond.add(issue(issues::Column::CreatedById).eq(user_id)),
+        None => cond,
     };
     let mut stmt = Query::select();
     select_issue_columns(&mut stmt);
@@ -1046,6 +1087,120 @@ pub async fn fetch_count<C: ConnectionTrait>(db: &C, stmt: &SelectStatement) -> 
     row.map(|row| row.try_get::<i64>("", "n"))
         .transpose()
         .map(|n| n.unwrap_or(0))
+}
+
+// ---------------------------------------------------------------------------
+// Plain ordered issue page for the decoded list shape
+// ---------------------------------------------------------------------------
+
+/// The ordering keys of the plain decoded list shape (`order_by` with an
+/// optional leading `-`). Unlike the v1 ordering chain these carry no
+/// ported quirks: every key orders by its named column, with Postgres'
+/// default null placement.
+fn plain_order_expr(order_param: &str) -> Result<(SimpleExpr, Order), ListError> {
+    let (descending, key) = match order_param.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, order_param),
+    };
+    let expr: SimpleExpr = match key {
+        "created_at" => issue(issues::Column::CreatedAt).into(),
+        "updated_at" => issue(issues::Column::UpdatedAt).into(),
+        "sequence_id" => issue(issues::Column::SequenceId).into(),
+        "priority" => issue(issues::Column::Priority).into(),
+        "name" => issue(issues::Column::Name).into(),
+        "state__name" => Expr::col((states::Entity, states::Column::Name)).into(),
+        _ => return Err(ListError::UnsupportedOrder),
+    };
+    let direction = if descending { Order::Desc } else { Order::Asc };
+    Ok((expr, direction))
+}
+
+/// The active per-project membership filter of the workspace-wide read:
+/// the row's project has an active, live membership for `user_id` whose
+/// role is above guest, or a guest on a view-all project, or a guest on a
+/// restricted project for an issue they created.
+fn project_permission_exists(user_id: Uuid) -> SimpleExpr {
+    let role = || col("_read_pm", project_members::Column::Role);
+    let branch = |role_cond: Condition| {
+        let mut stmt = Query::select();
+        stmt.expr(Expr::val(1))
+            .from_as(project_members::Entity, a("_read_pm"));
+        stmt.join_as(
+            JoinType::InnerJoin,
+            projects::Entity,
+            a("_read_pp"),
+            col("_read_pp", projects::Column::Id)
+                .equals((a("_read_pm"), project_members::Column::ProjectId)),
+        )
+        .and_where(
+            col("_read_pm", project_members::Column::ProjectId)
+                .equals((issues::Entity, issues::Column::ProjectId)),
+        )
+        .and_where(col("_read_pm", project_members::Column::MemberId).eq(user_id))
+        .and_where(col("_read_pm", project_members::Column::IsActive).into())
+        .and_where(col("_read_pm", project_members::Column::DeletedAt).is_null())
+        .cond_where(role_cond);
+        Expr::exists(stmt)
+    };
+    let any = Condition::any()
+        .add(branch(Condition::all().add(role().gt(5i16))))
+        .add(branch(Condition::all().add(role().eq(5i16)).add(
+            col("_read_pp", projects::Column::GuestViewAllFeatures).eq(true),
+        )))
+        .add(branch(
+            Condition::all()
+                .add(role().eq(5i16))
+                .add(col("_read_pp", projects::Column::GuestViewAllFeatures).eq(false))
+                .add(issue(issues::Column::CreatedById).eq(user_id)),
+        ));
+    any.into()
+}
+
+fn plain_scope_condition(slug: &str, project_id: Option<Uuid>, user_id: Uuid) -> Condition {
+    let mut cond = base_manager_scope();
+    match project_id {
+        Some(project_id) => cond = cond.add(project_scope(project_id, slug)),
+        None => cond = cond.add(Expr::col((workspaces::Entity, workspaces::Column::Slug)).eq(slug)),
+    }
+    cond.add(project_permission_exists(user_id))
+}
+
+/// The decoded list page: the manager scope plus per-project membership
+/// filter (project- or workspace-wide) and a plain order, limited to
+/// `[offset, offset + limit)`.
+pub fn plain_page_statement(
+    slug: &str,
+    project_id: Option<Uuid>,
+    user_id: Uuid,
+    order_param: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<SelectStatement, ListError> {
+    let limit = u64::try_from(limit).map_err(|_| ListError::BadWindow)?;
+    let offset = u64::try_from(offset).map_err(|_| ListError::BadWindow)?;
+    let (order_expr, direction) = plain_order_expr(order_param)?;
+    let mut stmt = Query::select();
+    select_issue_columns(&mut stmt);
+    select_extras(&mut stmt);
+    from_issues(&mut stmt, false);
+    stmt.cond_where(plain_scope_condition(slug, project_id, user_id));
+    stmt.order_by_expr(order_expr, direction)
+        .limit(limit)
+        .offset(offset);
+    Ok(stmt)
+}
+
+/// The total count matching [`plain_page_statement`].
+pub fn plain_count_statement(
+    slug: &str,
+    project_id: Option<Uuid>,
+    user_id: Uuid,
+) -> Result<SelectStatement, ListError> {
+    let mut stmt = Query::select();
+    stmt.expr_as(Func::count(Expr::col(sea_orm::sea_query::Asterisk)), a("n"));
+    from_issues(&mut stmt, false);
+    stmt.cond_where(plain_scope_condition(slug, project_id, user_id));
+    Ok(stmt)
 }
 
 #[cfg(test)]

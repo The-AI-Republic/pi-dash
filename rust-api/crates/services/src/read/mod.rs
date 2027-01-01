@@ -16,8 +16,11 @@
 pub mod comment;
 pub mod identity;
 pub mod issue;
+pub mod issue_decoded_list;
 pub mod issue_expand;
 pub mod issue_get;
+pub mod issue_list_engine;
+pub mod issue_ordering;
 pub mod issue_update;
 pub mod issues;
 pub mod pr_links;
@@ -218,3 +221,6 @@ mod surface {
         let _ = pidash_agent_profile_for_user(true);
     }
 }
+pub mod v1_issue_filters;
+pub mod v1_issue_reads;
+pub mod workspace_issue_list;
