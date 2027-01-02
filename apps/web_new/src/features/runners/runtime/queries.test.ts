@@ -10,7 +10,7 @@ vi.mock("@open-dash/api-client", async (importOriginal) => {
 
 import { getProject, type ProjectDetail } from "@open-dash/api-client";
 
-import { isPidashAgentAvailable, projectAvailabilityQueryOptions, runtimeKeys } from "./queries.js";
+import { isOpenDashAgentAvailable, projectAvailabilityQueryOptions, runtimeKeys } from "./queries.js";
 
 describe("runtimeKeys", () => {
   it("scopes availability under the workspace", () => {
@@ -38,9 +38,9 @@ describe("projectAvailabilityQueryOptions", () => {
   });
 });
 
-describe("isPidashAgentAvailable", () => {
+describe("isOpenDashAgentAvailable", () => {
   it("is false without a project", () => {
-    expect(isPidashAgentAvailable(undefined)).toBe(false);
+    expect(isOpenDashAgentAvailable(undefined)).toBe(false);
   });
 
   it("is true when the managed runner is available", () => {
@@ -50,17 +50,17 @@ describe("isPidashAgentAvailable", () => {
         { kind: "managed_runner", available: true, reason_code: "" },
       ],
     } as ProjectDetail;
-    expect(isPidashAgentAvailable(project)).toBe(true);
+    expect(isOpenDashAgentAvailable(project)).toBe(true);
   });
 
   it("is false when the managed runner is missing or unavailable", () => {
     const missing = { agent_executor_options: [{ kind: "local_runner", available: true, reason_code: "" }] };
-    expect(isPidashAgentAvailable(missing as ProjectDetail)).toBe(false);
+    expect(isOpenDashAgentAvailable(missing as ProjectDetail)).toBe(false);
     const unavailable = {
       agent_executor_options: [{ kind: "managed_runner", available: false, reason_code: "offline" }],
     };
-    expect(isPidashAgentAvailable(unavailable as ProjectDetail)).toBe(false);
+    expect(isOpenDashAgentAvailable(unavailable as ProjectDetail)).toBe(false);
     const empty = { agent_executor_options: [] as ProjectDetail["agent_executor_options"] };
-    expect(isPidashAgentAvailable(empty as ProjectDetail)).toBe(false);
+    expect(isOpenDashAgentAvailable(empty as ProjectDetail)).toBe(false);
   });
 });

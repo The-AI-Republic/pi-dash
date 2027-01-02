@@ -10,7 +10,7 @@
 
 import type { Runner, RunnerReconfigure } from "@open-dash/api-client";
 
-import { isPidashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
+import { isOpenDashAgentRunner } from "../../../shared/lib/runnerIdentity.js";
 import { DEFAULT_MODEL_ID, RUNNER_AGENTS, type ModelChoice, type RunnerAgent } from "../addRunner/catalog.js";
 import { NAME_SHAPE } from "../addRunner/model.js";
 
@@ -160,7 +160,7 @@ export function canEditRunner(
   userId: string | null
 ): boolean {
   if (userId === null || runner.owner !== userId) return false;
-  if (isPidashAgentRunner(runner)) return false;
+  if (isOpenDashAgentRunner(runner)) return false;
   return runner.revoked_at === null && runner.status !== "revoked";
 }
 

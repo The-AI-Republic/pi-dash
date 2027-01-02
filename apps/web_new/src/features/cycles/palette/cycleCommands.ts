@@ -8,7 +8,7 @@
 // and project member-or-better standing. The shell owns the key, the
 // palette frame and the search box; nothing here listens for a keypress.
 
-import type { PidashCommand } from "../../../shared/commands/index.js";
+import type { OpenDashCommand } from "../../../shared/commands/index.js";
 
 /** Palette command that opens the cycles area's create dialog. */
 export const CYCLE_CREATE_COMMAND_ID = "cycles.create-cycle";
@@ -35,7 +35,7 @@ export interface CycleCreateCommandContext {
  * guest. There is no project-less variant: the command only exists on a
  * project page, so leaving it unregistered is what hides it elsewhere.
  */
-export function buildCycleCreateCommand(context: CycleCreateCommandContext): PidashCommand | null {
+export function buildCycleCreateCommand(context: CycleCreateCommandContext): OpenDashCommand | null {
   if (!context.cyclesEnabled || !context.canCreate) return null;
   return {
     id: CYCLE_CREATE_COMMAND_ID,

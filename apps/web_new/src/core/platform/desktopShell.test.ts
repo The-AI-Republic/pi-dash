@@ -28,7 +28,7 @@ class FakeChannel<T> {
 
 function installBridge(invoke: InvokeFn, listen?: (event: string, handler: Listener) => Promise<() => void>): void {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+  win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
   win["__TAURI__"] = {
     core: { invoke, Channel: FakeChannel },
     ...(listen === undefined ? {} : { event: { listen } }),
@@ -37,7 +37,7 @@ function installBridge(invoke: InvokeFn, listen?: (event: string, handler: Liste
 
 function removeBridge(): void {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  delete win["__PIDASH_NATIVE_HTTP__"];
+  delete win["__OPENDASH_NATIVE_HTTP__"];
   delete win["__TAURI__"];
 }
 
@@ -635,8 +635,8 @@ describe("desktop CLI tool bindings", () => {
     const commands: string[] = [];
     installBridge(async (command) => {
       commands.push(command);
-      if (command === "detect_pidash_cli") return { installed: false, path: null, version: null };
-      if (command === "install_pidash_cli") {
+      if (command === "detect_opendash_cli") return { installed: false, path: null, version: null };
+      if (command === "install_opendash_cli") {
         await new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -648,7 +648,7 @@ describe("desktop CLI tool bindings", () => {
     await expect(tauri.platform.cliSetup!.install()).rejects.toThrow("already being installed");
     release?.();
     await expect(first).resolves.toEqual({ installed: false, path: null, version: null });
-    expect(commands.filter((name) => name === "install_pidash_cli")).toHaveLength(1);
+    expect(commands.filter((name) => name === "install_opendash_cli")).toHaveLength(1);
   });
 
   it("subscribes to the shell's event bus for installer output", async () => {
@@ -687,7 +687,7 @@ describe("desktop CLI tool bindings", () => {
     let release: (() => void) | undefined;
     let handler: Listener | undefined;
     const win = globalThis.window as unknown as Record<string, unknown>;
-    win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+    win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
     win["__TAURI__"] = {
       core: { invoke: async () => undefined, Channel: FakeChannel },
       event: {
@@ -714,7 +714,7 @@ describe("desktop CLI tool bindings", () => {
   it("ignores a listen helper outside the event bus", async () => {
     const legacyListen = vi.fn(async () => () => undefined);
     const win = globalThis.window as unknown as Record<string, unknown>;
-    win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+    win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
     win["__TAURI__"] = {
       core: { invoke: async () => undefined, Channel: FakeChannel, listen: legacyListen },
     };
@@ -733,7 +733,7 @@ describe("desktop CLI tool bindings", () => {
       cloudUrl: "https://app.example.test",
       workspace: "acme",
     });
-    expect(invoke).toHaveBeenCalledWith("pidash_cli_login", {
+    expect(invoke).toHaveBeenCalledWith("opendash_cli_login", {
       deviceCode: "device-1",
       cloudUrl: "https://app.example.test",
       workspace: "acme",
@@ -758,7 +758,7 @@ describe("desktop shell sign-in", () => {
     const win = globalThis.window as unknown as Record<string, unknown>;
     win["__TAURI__"] = { core: { invoke: async () => undefined, Channel: FakeChannel } };
     expect(tauri.platform.shellSignIn?.bakedOrigin).toBeUndefined();
-    win["__PIDASH_NATIVE_HTTP__"] = 42;
+    win["__OPENDASH_NATIVE_HTTP__"] = 42;
     expect(tauri.platform.shellSignIn?.bakedOrigin).toBeUndefined();
   });
 
@@ -766,11 +766,11 @@ describe("desktop shell sign-in", () => {
     installBridge(async () => undefined);
     const win = globalThis.window as unknown as Record<string, unknown>;
     expect(tauri.platform.shellSignIn?.callbackScheme).toBeUndefined();
-    win["__PIDASH_SIGN_IN_SCHEME__"] = "opendash-test";
+    win["__OPENDASH_SIGN_IN_SCHEME__"] = "opendash-test";
     try {
       expect(tauri.platform.shellSignIn?.callbackScheme).toBe("opendash-test");
     } finally {
-      delete win["__PIDASH_SIGN_IN_SCHEME__"];
+      delete win["__OPENDASH_SIGN_IN_SCHEME__"];
     }
   });
 

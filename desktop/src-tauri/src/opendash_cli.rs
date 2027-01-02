@@ -24,9 +24,9 @@
 //! feature (desktop+runner on the same machine talk directly, bypassing the
 //! cloud's WebSocket reroute). This module exposes two Tauri commands:
 //!
-//!   * [`detect_pidash_cli`] — non-destructive probe; returns whether and
+//!   * [`detect_opendash_cli`] — non-destructive probe; returns whether and
 //!     where the binary is installed plus its reported version.
-//!   * [`install_pidash_cli`] — gated behind UI confirmation; copies the
+//!   * [`install_opendash_cli`] — gated behind UI confirmation; copies the
 //!     app's bundled `pidash` into `$HOME/.local/bin`
 //!     (`%USERPROFILE%\.local\bin` on Windows, where the runner's own
 //!     installer puts it) and streams progress back to the webview as
@@ -35,7 +35,7 @@
 //! Security posture: the app installs only the `pidash` it shipped with.
 //! It never downloads an installer: a build with no bundled copy refuses
 //! and points at the runner's verified install wrappers. JS in the webview
-//! can only `invoke('install_pidash_cli')`; the command decides the rest.
+//! can only `invoke('install_opendash_cli')`; the command decides the rest.
 //! This is the explicit reason we did NOT add `tauri-plugin-shell` and
 //! surface raw shell execution.
 //!
@@ -334,7 +334,7 @@ pub(crate) fn check_update(
     )
 }
 
-/// Result of [`detect_pidash_cli`].
+/// Result of [`detect_opendash_cli`].
 #[derive(Debug, Serialize, Clone)]
 pub struct OpenDashStatus {
     /// `true` if a usable `opendash` or `pidash` binary was found.
@@ -888,14 +888,14 @@ pub(crate) fn install_bundled(
 /// Output is streamed to the webview as `opendash-install-log`, the same channel
 /// the installer uses.
 #[tauri::command]
-pub async fn pidash_cli_login<R: Runtime>(
+pub async fn opendash_cli_login<R: Runtime>(
     app: AppHandle<R>,
     device_code: String,
     cloud_url: String,
     workspace: Option<String>,
     force: Option<bool>,
 ) -> Result<(), String> {
-    let status = detect_pidash_cli().await;
+    let status = detect_opendash_cli().await;
     let Some(cli) = status.path else {
         return Err("The Open Dash CLI is not installed yet.".to_string());
     };
@@ -928,7 +928,7 @@ fn cli_cloud_url(bound: Option<String>, app: String) -> String {
         .unwrap_or(app)
 }
 
-/// The argv and stdin for the `pidash auth login` child of [`pidash_cli_login`].
+/// The argv and stdin for the `pidash auth login` child of [`opendash_cli_login`].
 ///
 /// The approved device code goes on **stdin** rather than argv, so it never
 /// appears in the process table: the token endpoint asks for nothing but the
@@ -1007,7 +1007,7 @@ pub(crate) fn detect_opendash_cli_sync() -> OpenDashStatus {
 }
 
 #[tauri::command]
-pub async fn detect_pidash_cli() -> OpenDashStatus {
+pub async fn detect_opendash_cli() -> OpenDashStatus {
     // The sync helper makes blocking subprocess calls. Hand it to the
     // blocking pool rather than running it on the Tauri async runtime
     // thread (which is shared with all other IPC dispatch). A misbehaving
@@ -1082,9 +1082,9 @@ struct InstallLogLine {
 /// Returns Ok(()) once the bundled copy is in place. Returns Err(message) on
 /// any failure mode the UI should surface (no bundled copy in this build, a
 /// failed copy, install already in progress). The UI is expected to follow
-/// up with a fresh [`detect_pidash_cli`] regardless.
+/// up with a fresh [`detect_opendash_cli`] regardless.
 #[tauri::command]
-pub async fn install_pidash_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+pub async fn install_opendash_cli<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     // Concurrency guard — rejects re-entry (double-click, or a collision with
     // the background startup auto-install) rather than spawning a second
     // installer against the same destination. The guard clears the flag on

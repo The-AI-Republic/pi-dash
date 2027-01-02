@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { LocalChatApi, LocalChatFrame, LocalChatSessionRecord } from "../../../core/platform/index.js";
 import {
   BUILTIN_CHAT_ID,
-  pidashAgentRunnerRow,
+  openDashAgentRunnerRow,
   chatRoleFor,
   createFrameFolder,
   createLocalChatTransport,
@@ -186,7 +186,7 @@ describe("row mapping", () => {
   });
 
   it("presents the Open Dash Agent as an always-online runner", () => {
-    const runner = pidashAgentRunnerRow();
+    const runner = openDashAgentRunnerRow();
     expect(runner.id).toBe(BUILTIN_CHAT_ID);
     expect(runner.status).toBe("online");
     expect(runner.enrolled_at).not.toBeNull();

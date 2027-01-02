@@ -13,7 +13,7 @@
 
 import * as React from "react";
 
-import { registerCommands, type PidashCommand } from "../../../shared/commands/index.js";
+import { registerCommands, type OpenDashCommand } from "../../../shared/commands/index.js";
 import { useProjectRoles, useProjectRow } from "../../auth/index.js";
 import { isProjectAuthorized } from "../../projects/index.js";
 import { buildCycleCreateCommand } from "./cycleCommands.js";
@@ -51,7 +51,7 @@ export function CyclesPaletteEntries({
           canCreate,
           onCreate: () => setCreateOpen(true),
         }),
-      ].filter((command): command is PidashCommand => command !== null)
+      ].filter((command): command is OpenDashCommand => command !== null)
     )
   );
 

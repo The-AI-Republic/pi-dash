@@ -53,11 +53,11 @@ export function parseBakedWebBaseUrl(raw: unknown): string | undefined {
   return typeof raw === "string" && raw.length > 0 ? raw : undefined;
 }
 
-declare const __PIDASH_WEB_BASE_URL__: string | undefined;
+declare const __OPENDASH_WEB_BASE_URL__: string | undefined;
 
 /** The baked web base URL for this bundle, or undefined when unset. */
 export function bakedWebBaseUrl(): string | undefined {
-  return typeof __PIDASH_WEB_BASE_URL__ === "string" ? parseBakedWebBaseUrl(__PIDASH_WEB_BASE_URL__) : undefined;
+  return typeof __OPENDASH_WEB_BASE_URL__ === "string" ? parseBakedWebBaseUrl(__OPENDASH_WEB_BASE_URL__) : undefined;
 }
 
 /** Plain same-tab navigation for when no native bridge answers. */

@@ -35,7 +35,7 @@ export function DevMachinesContainer({ workspaceSlug }: { workspaceSlug: string 
   const update = useUpdateDevMachine(workspaceSlug, workspaceId);
   const merge = useMergeDevMachine(workspaceSlug);
   // Revoking invalidates every runners read, the expanded rows' included.
-  const removePidashAgent = useRevokeRunner(workspaceSlug);
+  const removeOpenDashAgent = useRevokeRunner(workspaceSlug);
   if (workspace === undefined) return null;
   const area = buildRunnersAreaValue({ workspaceSlug }, workspace.id, "allowed");
   return (
@@ -57,7 +57,7 @@ export function DevMachinesContainer({ workspaceSlug }: { workspaceSlug: string 
       onDelete={(id) => remove.mutateAsync(id)}
       onUpdate={(machineId, patch) => update.mutateAsync({ machineId, patch })}
       onMerge={(sourceId, targetId) => merge.mutateAsync({ sourceId, targetId })}
-      onRemovePidashAgent={(runnerId) => removePidashAgent.mutateAsync(runnerId)}
+      onRemoveOpenDashAgent={(runnerId) => removeOpenDashAgent.mutateAsync(runnerId)}
     />
   );
 }

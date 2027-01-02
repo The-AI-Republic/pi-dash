@@ -10,7 +10,7 @@ import type { BadgeTone } from "@open-dash/kit";
 export { parseRunsPage, runsHref, runsPageSearch } from "./runsPage.js";
 import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/api-client";
 
-import { PIDASH_AGENT_NAME, isPidashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
+import { PIDASH_AGENT_NAME, isOpenDashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
 
 /** Footer text; only shown while the scope has runs. */
 export function pageLabel(page: number, totalPages: number): string {
@@ -40,7 +40,7 @@ export function runExecutorLabel(
   runners: readonly Runner[] | undefined
 ): string {
   const runner = run.runner === null ? undefined : runners?.find((entry) => entry.id === run.runner);
-  if (runner !== undefined && run.executor_kind !== "cloud_agent" && isPidashAgentRunner(runner)) {
+  if (runner !== undefined && run.executor_kind !== "cloud_agent" && isOpenDashAgentRunner(runner)) {
     return runnerDisplayName(runner);
   }
   return executorLabel(run.executor_kind);

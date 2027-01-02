@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 function bakeWebBase(value: string): void {
-  vi.stubGlobal("__PIDASH_WEB_BASE_URL__", value);
+  vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", value);
 }
 
 describe("DesktopHostedScreen", () => {

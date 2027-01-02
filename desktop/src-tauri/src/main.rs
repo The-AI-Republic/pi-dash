@@ -198,7 +198,7 @@ fn allow_connect_sources(config: &mut tauri::Config, sources: Vec<String>) -> Re
 const DEV_API_BASE: &str = "http://localhost:8000";
 
 /// API origin the native transport allowlists and advertises to the SPA as
-/// `__PIDASH_NATIVE_HTTP__`. It has to be the origin the SPA was built
+/// `__OPENDASH_NATIVE_HTTP__`. It has to be the origin the SPA was built
 /// against: a request to any other origin leaves the native transport for
 /// the webview's own, which sends no API cookies.
 ///
@@ -730,9 +730,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             desktop_http::desktop_api_request,
             desktop_http::desktop_api_stream,
             desktop_http::desktop_api_cancel,
-            opendash_cli::detect_pidash_cli,
-            opendash_cli::install_pidash_cli,
-            opendash_cli::pidash_cli_login,
+            opendash_cli::detect_opendash_cli,
+            opendash_cli::install_opendash_cli,
+            opendash_cli::opendash_cli_login,
             // Direct local chat with the Open Dash Agent (PDASHOSS01-159):
             // these reach the daemon over its IPC socket and stream Chat*
             // frames back to the webview as `chat://frame` events — never via
@@ -771,8 +771,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             setup::daemon_install_service,
             setup::daemon_ensure_engine,
             setup::daemon_update_cli,
-            setup::pidash_cli_engine_login,
-            setup::pidash_cli_logout,
+            setup::opendash_cli_engine_login,
+            setup::opendash_cli_logout,
             // Moving older builds' private daemon trees to the shared daemon.
             migration::legacy_scan,
             migration::legacy_finish,
@@ -856,9 +856,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let sign_in_scheme = app.state::<AppConfig>().schemes.last().cloned();
             let mut window = WebviewWindowBuilder::new(app, "main", initial_webview)
                 .initialization_script(format!(
-                    "Object.defineProperty(window, '__PIDASH_NATIVE_HTTP__', {{ value: {} }});\
-                     Object.defineProperty(window, '__PIDASH_NATIVE_SESSION__', {{ value: Object.freeze({}) }});\
-                     Object.defineProperty(window, '__PIDASH_SIGN_IN_SCHEME__', {{ value: {} }});",
+                    "Object.defineProperty(window, '__OPENDASH_NATIVE_HTTP__', {{ value: {} }});\
+                     Object.defineProperty(window, '__OPENDASH_NATIVE_SESSION__', {{ value: Object.freeze({}) }});\
+                     Object.defineProperty(window, '__OPENDASH_SIGN_IN_SCHEME__', {{ value: {} }});",
                     serde_json::to_string(&api_origin)?,
                     native_session,
                     serde_json::to_string(&sign_in_scheme)?

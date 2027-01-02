@@ -34,8 +34,8 @@ type RotationOutcome = "rotated" | "rejected" | "soft";
  */
 function nativeRefreshesSession(): boolean {
   try {
-    const win = (globalThis as unknown as { window?: { __PIDASH_NATIVE_SESSION__?: { refresh?: unknown } } }).window;
-    return win?.__PIDASH_NATIVE_SESSION__?.refresh === true;
+    const win = (globalThis as unknown as { window?: { __OPENDASH_NATIVE_SESSION__?: { refresh?: unknown } } }).window;
+    return win?.__OPENDASH_NATIVE_SESSION__?.refresh === true;
   } catch {
     return false;
   }

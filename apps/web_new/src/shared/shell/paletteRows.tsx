@@ -9,21 +9,21 @@
 import { Kbd } from "@open-dash/kit";
 import * as React from "react";
 
-import { formatSequenceKeys, type PidashCommand, type SearchResultHit } from "../commands/index.js";
+import { formatSequenceKeys, type OpenDashCommand, type SearchResultHit } from "../commands/index.js";
 
 /** One keyboard-navigable palette row. */
 export type PaletteRow =
-  | { kind: "command"; command: PidashCommand }
+  | { kind: "command"; command: OpenDashCommand }
   | { kind: "hit"; hit: SearchResultHit }
   | { kind: "clear-search" };
 
 export interface CommandGroup {
   section: string;
-  entries: Array<{ command: PidashCommand; index: number }>;
+  entries: Array<{ command: OpenDashCommand; index: number }>;
 }
 
 /** Groups commands under section headings while keeping flat row indices. */
-export function groupCommands(commands: PidashCommand[]): CommandGroup[] {
+export function groupCommands(commands: OpenDashCommand[]): CommandGroup[] {
   const sections = new Map<string, CommandGroup["entries"]>();
   for (const [index, command] of commands.entries()) {
     const section = command.section ?? "General";

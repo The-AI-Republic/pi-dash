@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Self-contained API mocks for the perf specs (NEWFRONT-21). The payloads
-// follow the @pidash/api-client contracts; the app parses every one with
+// follow the @open-dash/api-client contracts; the app parses every one with
 // zod at runtime, so a malformed mock fails the spec loudly instead of
 // silently rendering nothing. Anything outside the eleven endpoints the
 // issue-list slice calls is aborted, keeping the specs hermetic: a new

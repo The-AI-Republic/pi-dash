@@ -8,7 +8,7 @@
 // areas that own their routes, through the same registry. Gating hides
 // entries entirely instead of disabling them (SHELL-092).
 
-import type { PidashCommand } from "../../commands/index.js";
+import type { OpenDashCommand } from "../../commands/index.js";
 
 /** Project tab flags behind the project-level entries (SHELL-087). */
 export interface NavigationProjectViews {
@@ -50,7 +50,7 @@ interface Jump {
   hint: string;
 }
 
-function jump(context: NavigationEntryContext, entry: Jump): PidashCommand {
+function jump(context: NavigationEntryContext, entry: Jump): OpenDashCommand {
   return {
     id: entry.id,
     title: entry.title,
@@ -66,9 +66,9 @@ function jump(context: NavigationEntryContext, entry: Jump): PidashCommand {
  * and both pickers always register; project-level jumps need the project
  * context plus their tab flag, and the member-gated ones need canEdit.
  */
-export function buildNavigationCommands(context: NavigationEntryContext): PidashCommand[] {
+export function buildNavigationCommands(context: NavigationEntryContext): OpenDashCommand[] {
   const ws = `/${context.workspaceSlug}`;
-  const commands: PidashCommand[] = [
+  const commands: OpenDashCommand[] = [
     {
       id: "shell.open-project",
       title: "Open a project",

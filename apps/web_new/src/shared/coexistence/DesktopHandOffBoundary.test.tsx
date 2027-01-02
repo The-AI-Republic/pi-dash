@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe("DesktopHandOffBoundary", () => {
   it("hands an address another frontend owns to the browser", async () => {
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test");
     window.history.replaceState(null, "", "/god-mode/users?tab=all#top");
     render(<DesktopHandOffBoundary />);
 
@@ -46,7 +46,7 @@ describe("DesktopHandOffBoundary", () => {
   });
 
   it("keeps a web-only subtree on the hand-off card, not the not-found page", async () => {
-    vi.stubGlobal("__PIDASH_WEB_BASE_URL__", "https://app.example.test");
+    vi.stubGlobal("__OPENDASH_WEB_BASE_URL__", "https://app.example.test");
     window.history.replaceState(null, "", "/spaces/parity-anchor/");
     render(<DesktopHandOffBoundary />);
 

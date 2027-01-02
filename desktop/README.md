@@ -90,9 +90,9 @@ no file swapping and no overlaid tree.
 `scripts/dev-prep.sh` runs before every `cargo tauri dev` and `cargo tauri
 build` (from `tauri.conf.json`'s `beforeDevCommand` / `beforeBuildCommand`).
 It stages the bundled CLI (`prepare-agent.sh`, see "The bundled CLI" below), runs
-`pnpm install --frozen-lockfile`, builds `@pidash/kit` (the app imports its
+`pnpm install --frozen-lockfile`, builds `@open-dash/kit` (the app imports its
 built stylesheet, which the source alias cannot stand in for) and
-`@pidash/api-client`, then runs
+`@open-dash/api-client`, then runs
 `pnpm --filter web_new build:desktop` with `VITE_API_BASE_URL` and
 `VITE_WEB_BASE_URL` exported. The result in `apps/web_new/dist/desktop/` is
 copied into `desktop/src-tauri/dist/`, which the Tauri binary loads via
@@ -159,8 +159,8 @@ rendering in the window as soon as its route joins that list.
 **Bundled (default)** — `cargo tauri dev` runs the same code path as
 release: `WebviewUrl::App` loading from `dist/`. The `beforeDevCommand`
 hook automatically runs `scripts/dev-prep.sh`, which stages the bundled
-CLI (`prepare-agent.sh`), runs `pnpm install`, builds `@pidash/kit`,
-`@pidash/api-client` and `apps/web_new` for the desktop target, and copies
+CLI (`prepare-agent.sh`), runs `pnpm install`, builds `@open-dash/kit`,
+`@open-dash/api-client` and `apps/web_new` for the desktop target, and copies
 the output into `dist/`. First run is a few minutes cold (pnpm install, kit
 build); subsequent runs are much faster. Catches bundle-only bugs (`tauri://localhost` scheme quirks,
 absolute base URLs, asset resolution) that hot-reload mode never exercises.

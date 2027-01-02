@@ -169,7 +169,7 @@ describe("external open address guard", () => {
   it("refuses a non-web address on the desktop platform before invoking native code", async () => {
     const invoke = vi.fn();
     vi.stubGlobal("window", {
-      __PIDASH_NATIVE_HTTP__: "https://api.test",
+      __OPENDASH_NATIVE_HTTP__: "https://api.test",
       __TAURI__: { core: { invoke, Channel: class {} } },
     });
     await expect(desktopPlatform.openExternal("file:///etc/passwd")).rejects.toThrow("non-web address");
@@ -179,7 +179,7 @@ describe("external open address guard", () => {
   it("opens a web address through the native command", async () => {
     const invoke = vi.fn(async () => undefined);
     vi.stubGlobal("window", {
-      __PIDASH_NATIVE_HTTP__: "https://api.test",
+      __OPENDASH_NATIVE_HTTP__: "https://api.test",
       __TAURI__: { core: { invoke, Channel: class {} } },
     });
     await desktopPlatform.openExternal("https://app.example.test/");
@@ -193,7 +193,7 @@ describe("external open address guard", () => {
     });
     vi.stubGlobal("window", {
       open,
-      __PIDASH_NATIVE_HTTP__: "https://api.test",
+      __OPENDASH_NATIVE_HTTP__: "https://api.test",
       __TAURI__: { core: { invoke, Channel: class {} } },
     });
     await desktopPlatform.openExternal("https://app.example.test/");

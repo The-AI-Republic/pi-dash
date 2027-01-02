@@ -4,7 +4,7 @@
 // Live turn events (parity/specs/agents.md §10/§17, AGT-042). The backend
 // serves one SSE channel per thread under the `chat.event` type; every
 // frame is the contracted event union (assistant-events in
-// @pidash/api-client). The channel opens through `core/platform`, so the
+// @open-dash/api-client). The channel opens through `core/platform`, so the
 // web build reads it from fetch and the desktop build relays the same
 // frames over its native stream — the view never branches on the host.
 // Frames that do not parse are reported, never dropped as if they were a

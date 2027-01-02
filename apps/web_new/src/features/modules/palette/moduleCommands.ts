@@ -9,7 +9,7 @@
 // that can read the project gets it. The shell owns the keys, the palette
 // frame and the search box; nothing here listens for a keypress.
 
-import type { PidashCommand } from "../../../shared/commands/index.js";
+import type { OpenDashCommand } from "../../../shared/commands/index.js";
 
 /** Palette command that opens the modules area's create dialog. */
 export const MODULE_CREATE_COMMAND_ID = "modules.create-module";
@@ -49,7 +49,7 @@ export interface ModuleJumpCommandContext {
  * guest. There is no project-less variant: the command only exists on a
  * project page, so leaving it unregistered is what hides it elsewhere.
  */
-export function buildModuleCreateCommand(context: ModuleCreateCommandContext): PidashCommand | null {
+export function buildModuleCreateCommand(context: ModuleCreateCommandContext): OpenDashCommand | null {
   if (!context.modulesEnabled || !context.canCreate) return null;
   return {
     id: MODULE_CREATE_COMMAND_ID,
@@ -63,7 +63,7 @@ export function buildModuleCreateCommand(context: ModuleCreateCommandContext): P
 }
 
 /** The jump entry, or null while the project's modules switch is off. */
-export function buildModuleJumpCommand(context: ModuleJumpCommandContext): PidashCommand | null {
+export function buildModuleJumpCommand(context: ModuleJumpCommandContext): OpenDashCommand | null {
   if (!context.modulesEnabled) return null;
   return {
     id: MODULE_JUMP_COMMAND_ID,

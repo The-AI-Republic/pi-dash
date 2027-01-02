@@ -731,7 +731,7 @@ async function desk021Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
     await expect
       .poll(() => driver.page.getByTestId("cli-setup-status").innerText(), POLL_60)
       .toContain("Installed, version 0.0.0-mock.");
-    const logins = await desktopInvocations(driver.page, "pidash_cli_login");
+    const logins = await desktopInvocations(driver.page, "opendash_cli_login");
     expect(logins.length).toBe(1);
     const login = (logins[0]?.args ?? {}) as { deviceCode?: unknown; workspace?: unknown };
     expect(login.workspace).toBe(seed.workspaceSlug);
@@ -740,7 +740,7 @@ async function desk021Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
     const token = await serverDeskShellDeviceToken(String(login.deviceCode));
     expect(token.accessToken.length).toBeGreaterThan(0);
     expect(token.userEmail).toBe(seed.email);
-    const installs = await desktopInvocations(driver.page, "install_pidash_cli");
+    const installs = await desktopInvocations(driver.page, "install_opendash_cli");
     expect(installs.length).toBe(1);
   });
 

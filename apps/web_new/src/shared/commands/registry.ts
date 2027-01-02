@@ -26,7 +26,7 @@ export interface PaletteCommandContext {
   subject: string;
 }
 
-export interface PidashCommand {
+export interface OpenDashCommand {
   /** Stable id, namespaced by owner ("shell.sign-out", "issues.go-to-list"). */
   id: string;
   /** Shown in the palette. */
@@ -60,13 +60,13 @@ export interface PidashCommand {
   run: () => void | Promise<void>;
 }
 
-const commands = new Map<string, PidashCommand>();
+const commands = new Map<string, OpenDashCommand>();
 
 /**
  * Register commands for the lifetime of the caller. Returns an unregister
  * function; React screens call it as their effect cleanup.
  */
-export function registerCommands(entries: PidashCommand[]): () => void {
+export function registerCommands(entries: OpenDashCommand[]): () => void {
   for (const entry of entries) {
     commands.set(entry.id, entry);
   }
@@ -106,7 +106,7 @@ function sectionRank(section: string): number {
  * (SHELL-087/090: the entity group appears ahead of the generic groups),
  * then palette section order, then title.
  */
-export function listCommands(): PidashCommand[] {
+export function listCommands(): OpenDashCommand[] {
   return [...commands.values()].sort(
     (a, b) =>
       Number(b.context !== undefined) - Number(a.context !== undefined) ||
@@ -116,7 +116,7 @@ export function listCommands(): PidashCommand[] {
   );
 }
 
-export function findCommand(id: string): PidashCommand | undefined {
+export function findCommand(id: string): OpenDashCommand | undefined {
   return commands.get(id);
 }
 
@@ -125,7 +125,7 @@ export function findCommand(id: string): PidashCommand | undefined {
  * case-insensitively (SHELL-086/087). Undefined when no live command
  * claims the sequence — unregistered entries never fire (SHELL-092).
  */
-export function findCommandBySequence(sequence: string): PidashCommand | undefined {
+export function findCommandBySequence(sequence: string): OpenDashCommand | undefined {
   const needle = sequence.toLowerCase();
   for (const command of commands.values()) {
     if (command.sequence !== undefined && command.sequence.toLowerCase() === needle) {
@@ -139,7 +139,7 @@ export function findCommandBySequence(sequence: string): PidashCommand | undefin
  * Every registered command with a chord or a sequence, in palette order.
  * The shortcuts dialog lists exactly these (SHELL-094).
  */
-export function listBoundCommands(): PidashCommand[] {
+export function listBoundCommands(): OpenDashCommand[] {
   return listCommands().filter((command) => command.shortcut !== undefined || command.sequence !== undefined);
 }
 
@@ -242,7 +242,7 @@ export function filterPageOptions(options: PalettePageOption[], query: string): 
  * The hint (navigation destination) matches too; a blank query returns
  * the snapshot unchanged.
  */
-export function filterCommands(commands: PidashCommand[], query: string): PidashCommand[] {
+export function filterCommands(commands: OpenDashCommand[], query: string): OpenDashCommand[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [...commands];
   return commands.filter(

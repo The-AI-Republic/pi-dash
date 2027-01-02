@@ -22,7 +22,7 @@ export interface SpaceAuthCapabilities {
   emailPasswordEnabled: boolean;
 }
 
-/** Answer of the spaces email check (see @pidash/api-client SpaceEmailCheck). */
+/** Answer of the spaces email check (see @open-dash/api-client SpaceEmailCheck). */
 export interface SpaceAuthCheckAnswer {
   existing: boolean;
   status: "MAGIC_CODE" | "CREDENTIAL";

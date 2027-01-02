@@ -38,7 +38,7 @@ describe("prerender", () => {
   });
 
   it("canonicalizes with the origin the build baked in", () => {
-    vi.stubGlobal("__PIDASH_PUBLIC_SITE_ORIGIN__", "https://example.org/");
+    vi.stubGlobal("__OPENDASH_PUBLIC_SITE_ORIGIN__", "https://example.org/");
     expect(canonicalFor("/home")).toBe("https://example.org/home");
     expect(renderMarketingPage("/docs").canonical).toBe("https://example.org/docs");
   });

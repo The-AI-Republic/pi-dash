@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 import { describe, expect, it } from "vitest";
 
-describe("@pidash/kit entry", () => {
+describe("@open-dash/kit entry", () => {
   it("imports cleanly", async () => {
     const entry = await import("./index");
     expect(entry).toBeDefined();

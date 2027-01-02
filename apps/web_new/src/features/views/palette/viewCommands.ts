@@ -9,7 +9,7 @@
 // the switch, because it only navigates. Sequences fire through the
 // shell registry; nothing here handles keys.
 
-import type { PidashCommand } from "../../../shared/commands/index.js";
+import type { OpenDashCommand } from "../../../shared/commands/index.js";
 
 /** Palette command opening the views-owned create dialog. */
 export const VIEW_CREATE_COMMAND_ID = "views.create-view";
@@ -50,7 +50,7 @@ export interface ViewJumpCommandContext {
  * The creation entry, or null when the caller may not use it: the
  * switch off, or a guest. Hidden in every other context (VIEW-042).
  */
-export function buildViewCreateCommand(context: ViewCreateCommandContext): PidashCommand | null {
+export function buildViewCreateCommand(context: ViewCreateCommandContext): OpenDashCommand | null {
   if (!context.viewsEnabled || !context.canCreateView) return null;
   return {
     id: VIEW_CREATE_COMMAND_ID,
@@ -67,7 +67,7 @@ export function buildViewCreateCommand(context: ViewCreateCommandContext): Pidas
  * The jump entry, or null while the switch is off. Every role sees it
  * when the switch is on, guests included: it only navigates (VIEW-042).
  */
-export function buildViewJumpCommand(context: ViewJumpCommandContext): PidashCommand | null {
+export function buildViewJumpCommand(context: ViewJumpCommandContext): OpenDashCommand | null {
   if (!context.viewsEnabled) return null;
   return {
     id: VIEW_JUMP_COMMAND_ID,

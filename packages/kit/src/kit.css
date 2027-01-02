@@ -1,7 +1,7 @@
 /* Copyright (c) Open Dash contributors */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* See the LICENSE file for details. */
-/* Compiled component styles for @pidash/kit. Tailwind scans the kit */
+/* Compiled component styles for @open-dash/kit. Tailwind scans the kit */
 /* sources at build time and emits the utilities the components use. Type */
 /* sizes and shadows read the tokens.css variables, which consumers import */
 /* separately, so the type scale stays single-sourced in the tokens. */

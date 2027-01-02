@@ -29,8 +29,8 @@ Dev server runs on port **3010** (`strictPort`: it fails instead of moving).
 
 ```sh
 pnpm --filter web_new test
-pnpm --filter @pidash/kit test
-pnpm --filter @pidash/api-client test
+pnpm --filter @open-dash/kit test
+pnpm --filter @open-dash/api-client test
 ```
 
 Unit tests: Vitest. Contract tests (against local Django) land in NEWFRONT-14:
@@ -88,8 +88,8 @@ the v8 provider, so no extra setup is needed:
 
 ```sh
 pnpm --filter web_new test:coverage
-pnpm --filter @pidash/kit test:coverage
-pnpm --filter @pidash/api-client test:coverage
+pnpm --filter @open-dash/kit test:coverage
+pnpm --filter @open-dash/api-client test:coverage
 ```
 
 To report only the area a slice touched, narrow the include glob; the
@@ -142,7 +142,7 @@ LICENSE_HEADER.txt    the ONE file defining the license header (interim
 2. A feature imports another feature only through its `index.ts`.
 3. Only `core/api` performs network I/O. Components never call `fetch`.
 4. Only `core/platform` touches Tauri. No `if (isDesktop)` outside it.
-5. `@pidash/kit` has no Pi Dash domain knowledge.
+5. `@open-dash/kit` has no Pi Dash domain knowledge.
 6. Heavy dependencies (editor, charts, drag-and-drop, PDF, emoji, collaboration)
    are only reached through `import()` — never a static import.
 7. Adding a runtime dependency needs review: update `allowlist.json`, explain

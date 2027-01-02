@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Runtime theme and density helpers for @pidash/kit. The visual values live
+// Runtime theme and density helpers for @open-dash/kit. The visual values live
 // in tokens.css; these helpers only switch the data attributes that select
 // them. Theme follows the OS by default; density defaults to compact.
 

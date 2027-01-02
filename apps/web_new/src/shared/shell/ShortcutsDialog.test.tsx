@@ -5,11 +5,11 @@
 // Shortcut reference dialog (shell spec, SHELL-094).
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerCommands, type PidashCommand } from "../commands/index.js";
+import { registerCommands, type OpenDashCommand } from "../commands/index.js";
 import { groupBoundCommands, ShortcutsDialog } from "./ShortcutsDialog.js";
 import { useShortcutsDialog } from "./shortcutsDialogStore.js";
 
-function command(overrides: Partial<PidashCommand> & { id: string; title: string }): PidashCommand {
+function command(overrides: Partial<OpenDashCommand> & { id: string; title: string }): OpenDashCommand {
   return { run: () => undefined, ...overrides };
 }
 

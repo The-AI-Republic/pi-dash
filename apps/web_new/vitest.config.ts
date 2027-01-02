@@ -21,7 +21,7 @@ export default defineConfig({
       { find: "@open-dash/edition", replacement: editionModule },
       // Same public-sources alias as vite.config.ts (see there).
       { find: /^@web_new\/(.+)$/, replacement: `${resolve(here, "src")}/$1` },
-      { find: "@pidash/platform-target", replacement: resolve(here, "src/core/platform/web.ts") },
+      { find: "@open-dash/platform-target", replacement: resolve(here, "src/core/platform/web.ts") },
     ],
   },
   test: {

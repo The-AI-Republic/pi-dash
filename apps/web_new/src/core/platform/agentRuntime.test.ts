@@ -12,13 +12,13 @@ const NATIVE_ORIGIN = "http://localhost:8000";
 
 function installBridge(invoke: InvokeFn): void {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+  win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
   win["__TAURI__"] = { core: { invoke } };
 }
 
 function removeBridge(): void {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  delete win["__PIDASH_NATIVE_HTTP__"];
+  delete win["__OPENDASH_NATIVE_HTTP__"];
   delete win["__TAURI__"];
 }
 
@@ -74,8 +74,8 @@ describe("desktop agent runtime", () => {
       working_dir: "/t",
     }));
     installBridge(invoke);
-    await platform.agentRuntime?.addPidashAgentRunner({ workspace: "ws", project: "P" });
-    await platform.agentRuntime?.addPidashAgentRunner({ workspace: "ws", project: "P", workingDir: "/w" });
+    await platform.agentRuntime?.addOpenDashAgentRunner({ workspace: "ws", project: "P" });
+    await platform.agentRuntime?.addOpenDashAgentRunner({ workspace: "ws", project: "P", workingDir: "/w" });
     expect(invoke).toHaveBeenCalledWith("daemon_engine_runner_add", {
       workspace: "ws",
       project: "P",
@@ -92,13 +92,13 @@ describe("desktop agent runtime", () => {
     const invoke = vi.fn(async () => undefined);
     installBridge(invoke);
     await platform.agentRuntime?.installService();
-    await platform.agentRuntime?.ensurePidashAgent();
-    await platform.agentRuntime?.pidashAgentLogin("dev-code");
+    await platform.agentRuntime?.ensureOpenDashAgent();
+    await platform.agentRuntime?.openDashAgentLogin("dev-code");
     await platform.agentRuntime?.reloadCredentials();
     expect(invoke.mock.calls).toEqual([
       ["daemon_install_service", undefined],
       ["daemon_ensure_engine", undefined],
-      ["pidash_cli_engine_login", { deviceCode: "dev-code" }],
+      ["opendash_cli_engine_login", { deviceCode: "dev-code" }],
       ["daemon_credentials_reload", undefined],
     ]);
   });
@@ -154,7 +154,7 @@ describe("desktop agent runtime", () => {
       notices: { legacy_folders: [], pod_member_projects: [] },
     });
     expect(invoke).toHaveBeenCalledWith("desktop_notices_dismiss", { account: "u1", keys: ["folder:/t"] });
-    expect(invoke).toHaveBeenCalledWith("pidash_cli_logout", { localOnly: false });
+    expect(invoke).toHaveBeenCalledWith("opendash_cli_logout", { localOnly: false });
   });
 
   it("runs the handoff and sync record commands", async () => {
@@ -185,18 +185,20 @@ describe("desktop agent runtime", () => {
     expect(invoke).toHaveBeenCalledWith("auth_sync_get", undefined);
     expect(invoke).toHaveBeenCalledWith("auth_sync_set", { record: { own_event: null, last_seen_seq: 4 } });
     expect(invoke).toHaveBeenCalledWith("auth_sync_mark_sign_in", undefined);
-    expect(invoke).toHaveBeenCalledWith("pidash_cli_logout", { localOnly: true });
+    expect(invoke).toHaveBeenCalledWith("opendash_cli_logout", { localOnly: true });
   });
 
   it("rejects runtime calls without the bridge", async () => {
     await expect(platform.agentRuntime?.discover({ userId: "u1", cloudUrl: "https://c.test" })).rejects.toThrow(
       "daemon_discover needs the native bridge"
     );
-    await expect(platform.agentRuntime?.pidashAgentLogin("d")).rejects.toThrow(
-      "pidash_cli_engine_login needs the native bridge"
+    await expect(platform.agentRuntime?.openDashAgentLogin("d")).rejects.toThrow(
+      "opendash_cli_engine_login needs the native bridge"
     );
     await expect(platform.agentRuntime?.requestReconnect()).rejects.toThrow("daemon_reconnect needs the native bridge");
-    await expect(platform.agentRuntime?.signOutComputer()).rejects.toThrow("pidash_cli_logout needs the native bridge");
+    await expect(platform.agentRuntime?.signOutComputer()).rejects.toThrow(
+      "opendash_cli_logout needs the native bridge"
+    );
   });
 });
 

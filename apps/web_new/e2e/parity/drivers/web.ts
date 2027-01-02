@@ -57001,7 +57001,7 @@ export class WebDriver implements ParityDriver {
     // The desktop transport flag is defined by the shell's initialization
     // script (main.rs); the web build never sets it, so its absence (with
     // no __TAURI__ bridge) leaves the browser fetch adapter in charge.
-    return this.page.evaluate(() => "__PIDASH_NATIVE_HTTP__" in window);
+    return this.page.evaluate(() => "__OPENDASH_NATIVE_HTTP__" in window);
   }
 
   private deskShellTraffic: string[] = [];

@@ -133,11 +133,11 @@ fi
 echo "[dev-prep] pnpm install"
 ( cd "$OSS_DIR" && VITE_API_BASE_URL="$API_BASE" VITE_WEB_BASE_URL="$WEB_BASE" pnpm install --frozen-lockfile )
 
-# web_new imports "@pidash/kit/kit.css" (apps/web_new/src/styles/app.css)
+# web_new imports "@open-dash/kit/kit.css" (apps/web_new/src/styles/app.css)
 # and the package exports it from ./dist/kit.css, which is gitignored.
 # `pnpm --filter web_new build:desktop` alone does not build workspace
 # dependencies, so a clean checkout fails with
-# "Package path ./kit.css is exported from package .../@pidash/kit,
+# "Package path ./kit.css is exported from package .../@open-dash/kit,
 # but no valid target file was found". Build both workspace deps first,
 # mirroring .github/workflows/web-new.yml (builds kit + api-client
 # before web_new) (PIDESKAPP-185).

@@ -141,7 +141,7 @@ describe("modules desktop scan (MOD-042)", () => {
   it("flags desktop-only members and build paths", () => {
     expect(hits(scanBody("platform.agentRuntime?.isAvailable()"), DESKTOP_TOKENS)).not.toEqual([]);
     expect(hits(scanBody("const shell = window.__TAURI__"), DESKTOP_TOKENS)).not.toEqual([]);
-    expect(hits(scanBody('import { platform } from "@pidash/platform-target"'), DESKTOP_TOKENS)).not.toEqual([]);
+    expect(hits(scanBody('import { platform } from "@open-dash/platform-target"'), DESKTOP_TOKENS)).not.toEqual([]);
     expect(hits(scanBody('import { isDesktop } from "../core/platform/index.js"'), DESKTOP_TOKENS)).not.toEqual([]);
     expect(hits(scanBody("if (platform.isDesktop) hideBanner()"), DESKTOP_TOKENS)).not.toEqual([]);
   });

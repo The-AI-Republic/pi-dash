@@ -14,8 +14,8 @@ import * as React from "react";
 
 import type { Pod, Runner, RunnerPatch } from "@open-dash/api-client";
 import {
-  PIDASH_AGENT_BADGE,
-  isPidashAgentRunner,
+  OPENDASH_AGENT_BADGE,
+  isOpenDashAgentRunner,
   runnerDisplayName,
   runnerMachineName,
 } from "../../../shared/lib/runnerIdentity.js";
@@ -29,7 +29,7 @@ import { EditRunnerDialog } from "./EditRunnerDialog.js";
 import { canEditRunner } from "../edit/model.js";
 import { EditPodDialog } from "./EditPodDialog.js";
 import { PodMembersPanel } from "./PodMembersPanel.js";
-import { REMOVE_PIDASH_AGENT_LABEL, RunnerConfirmDialog, type RunnerConfirmAction } from "./RunnerConfirmDialog.js";
+import { REMOVE_OPENDASH_AGENT_LABEL, RunnerConfirmDialog, type RunnerConfirmAction } from "./RunnerConfirmDialog.js";
 import { RunnerStatusBadge } from "./RunnerStatusBadge.js";
 import { PodFilterBar } from "./RunnersPodFilter.js";
 import { RunnersPods } from "./RunnersPods.js";
@@ -38,7 +38,7 @@ export const RUNNERS_EMPTY_TEXT = "No runners yet. Add a runner to give this sco
 export const RUNNER_ACTION_FAILED_TITLE = "Error!";
 export const DELETE_RUNNER_FAILED = "Failed to delete runner";
 export const REVOKE_RUNNER_FAILED = "Failed to revoke runner";
-export const REMOVE_PIDASH_AGENT_FAILED = "Failed to remove the Open Dash Agent from the project";
+export const REMOVE_OPENDASH_AGENT_FAILED = "Failed to remove the Open Dash Agent from the project";
 export const PAUSE_RUNNER_FAILED = "Failed to pause runner";
 export const RESUME_RUNNER_FAILED = "Failed to resume runner";
 export const RUNNER_PAUSED_TITLE = "Runner paused";
@@ -100,7 +100,7 @@ export function runnerHeartbeat(
  * on underneath when one is known.
  */
 export function RunnerNameCell({ runner }: { runner: Runner }): React.ReactElement {
-  const engine = isPidashAgentRunner(runner);
+  const engine = isOpenDashAgentRunner(runner);
   const machine = runnerMachineName(runner);
   return (
     <div className="flex flex-col gap-(--space-1)">
@@ -110,7 +110,7 @@ export function RunnerNameCell({ runner }: { runner: Runner }): React.ReactEleme
         </span>
         {engine ? (
           <span data-testid="runner-built-in-badge" className="inline-flex">
-            <Badge tone="accent">{PIDASH_AGENT_BADGE}</Badge>
+            <Badge tone="accent">{OPENDASH_AGENT_BADGE}</Badge>
           </span>
         ) : null}
       </span>
@@ -170,7 +170,7 @@ export interface RunnerRowActions {
 export function runnerRowActions(
   runner: Pick<Runner, "status" | "enrolled_at" | "revoked_at" | "provisioning">
 ): RunnerRowActions {
-  if (isPidashAgentRunner(runner)) {
+  if (isOpenDashAgentRunner(runner)) {
     const removed = runner.revoked_at !== null || runner.status === "revoked";
     return { revoke: false, remove: !removed, delete: removed };
   }
@@ -239,7 +239,7 @@ export function RunnersOverview({
     try {
       if (action.action === "delete") {
         // A Pi Dash Agent's folder is kept (design §11): never purge it.
-        await (isPidashAgentRunner(action.runner)
+        await (isOpenDashAgentRunner(action.runner)
           ? onDelete(action.runner.id, { purgeLocal: false })
           : onDelete(action.runner.id));
       } else {
@@ -253,7 +253,7 @@ export function RunnersOverview({
         action.action === "delete"
           ? DELETE_RUNNER_FAILED
           : action.action === "remove"
-            ? REMOVE_PIDASH_AGENT_FAILED
+            ? REMOVE_OPENDASH_AGENT_FAILED
             : REVOKE_RUNNER_FAILED
       );
     } finally {
@@ -367,7 +367,7 @@ export function RunnersOverview({
                       ) : null}
                       {actions.remove ? (
                         <Button size="small" variant="danger" onClick={() => setPending({ action: "remove", runner })}>
-                          {REMOVE_PIDASH_AGENT_LABEL}
+                          {REMOVE_OPENDASH_AGENT_LABEL}
                         </Button>
                       ) : null}
                       {actions.delete ? (
@@ -416,7 +416,7 @@ export function RunnersOverview({
           open
           action={pending.action}
           runnerName={runnerDisplayName(pending.runner)}
-          engine={isPidashAgentRunner(pending.runner)}
+          engine={isOpenDashAgentRunner(pending.runner)}
           pending={working}
           onCancel={() => setPending(null)}
           onConfirm={() => void confirm(pending)}

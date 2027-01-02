@@ -26,7 +26,7 @@ vi.mock("@tanstack/react-router", () => ({
 
 import {
   DASH,
-  PIDASH_AGENT_RENAME_HINT,
+  OPENDASH_AGENT_RENAME_HINT,
   RUNNER_DETAIL_BACK,
   RUNNER_DETAIL_CHAT,
   RUNNER_DETAIL_FAILED,
@@ -164,7 +164,7 @@ describe("RunnerDetailScreen", () => {
     setup({ runner: runner({ provisioning: "desktop_bundled", pod_dispatch: "pinned_only", name: "builtin-x" }) });
     expect(screen.getByRole("heading", { name: "Open Dash Agent · build box" })).toBeInTheDocument();
     expect(screen.getByTestId("runner-built-in-badge")).toHaveTextContent("Built-in");
-    expect(screen.getByText(PIDASH_AGENT_RENAME_HINT)).toBeInTheDocument();
+    expect(screen.getByText(OPENDASH_AGENT_RENAME_HINT)).toBeInTheDocument();
     expect(meta()["Pod work"]).toBe("Off");
     expect(meta()["Working directory"]).toBe("/tmp/wd");
   });
@@ -172,7 +172,7 @@ describe("RunnerDetailScreen", () => {
   it("shows no built-in marks on an own-agent runner", () => {
     setup({ runner: runner({ pod_dispatch: "pod_member" }) });
     expect(screen.queryByTestId("runner-built-in-badge")).toBeNull();
-    expect(screen.queryByText(PIDASH_AGENT_RENAME_HINT)).toBeNull();
+    expect(screen.queryByText(OPENDASH_AGENT_RENAME_HINT)).toBeNull();
     expect(meta()["Pod work"]).toBe("On");
   });
 

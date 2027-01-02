@@ -23,14 +23,14 @@ const NATIVE_ABOUT = {
 function installBridge(invoke: (command: string, args?: unknown) => Promise<unknown>): ReturnType<typeof vi.fn> {
   const spy = vi.fn(invoke);
   const win = globalThis.window as unknown as Record<string, unknown>;
-  win["__PIDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
+  win["__OPENDASH_NATIVE_HTTP__"] = NATIVE_ORIGIN;
   win["__TAURI__"] = { core: { invoke: spy } };
   return spy;
 }
 
 afterEach(() => {
   const win = globalThis.window as unknown as Record<string, unknown>;
-  delete win["__PIDASH_NATIVE_HTTP__"];
+  delete win["__OPENDASH_NATIVE_HTTP__"];
   delete win["__TAURI__"];
 });
 

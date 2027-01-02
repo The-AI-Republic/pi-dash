@@ -313,7 +313,7 @@ describe("main", () => {
     );
   });
 
-  it("resolves @pidash/edition the way vitest does", () => {
+  it("resolves @open-dash/edition the way vitest does", () => {
     const edition = {
       ...tree,
       "apps/web_new/src/core/edition/cloud.ts": "export const edition = 2;",

@@ -236,7 +236,7 @@ export function localMessageRow(record: {
 }
 
 /** The runner row the header renders for the bundled engine. */
-export function pidashAgentRunnerRow(): Runner {
+export function openDashAgentRunnerRow(): Runner {
   const status: RunnerStatus = "online";
   return {
     id: BUILTIN_CHAT_ID,
@@ -516,7 +516,7 @@ export function createLocalChatTransport(deps: LocalTransportDeps): LocalChatTra
     setApprovalMode: (sessionId, mode) => sessionModes.set(sessionId, mode),
     getApprovalMode: (sessionId) => sessionModes.get(sessionId) ?? DEFAULT_APPROVAL_MODE,
     setRunnerApprovalMode: (runnerId, mode) => runnerModes.set(canonicalBuiltinRunnerId(runnerId), mode),
-    chatRunner: (runnerId) => Promise.resolve(isBuiltinChatId(runnerId) ? pidashAgentRunnerRow() : null),
+    chatRunner: (runnerId) => Promise.resolve(isBuiltinChatId(runnerId) ? openDashAgentRunnerRow() : null),
 
     listChatSessions: async (workspaceId, runnerId) => {
       // Only the bundled engine is served from this machine; the history

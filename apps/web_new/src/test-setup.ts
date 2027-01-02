@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Shared setup for web_new component tests: jest-dom matchers and DOM
-// cleanup between tests (mirrors @pidash/kit).
+// cleanup between tests (mirrors @open-dash/kit).
 import "@testing-library/jest-dom/vitest";
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { cleanup, configure } from "@testing-library/react";

@@ -18,7 +18,7 @@ export interface SpaceAuthCodeMapping {
 }
 
 // Wire values first: what the server sends in error_code (spec §5.4;
-// cross-checked against SPACE_AUTH_ERROR_CODES in @pidash/api-client).
+// cross-checked against SPACE_AUTH_ERROR_CODES in @open-dash/api-client).
 const CATALOG: Record<string, SpaceAuthCodeMapping> = {
   "5000": { message: "This instance isn't set up yet. Contact your administrator." },
   "5005": { message: "That email address doesn't look right." },

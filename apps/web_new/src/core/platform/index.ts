@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Build-time platform selection. The bundler (and vitest) resolve
-// @pidash/platform-target to web.ts or tauri.ts, so the web bundle never
+// @open-dash/platform-target to web.ts or tauri.ts, so the web bundle never
 // contains desktop code. Features import { platform } from here and never
 // branch on the target themselves.
 
@@ -22,14 +22,14 @@ export type {
   DaemonAuthState,
   DaemonCliInfo,
   DaemonDiscovery,
-  DaemonPidashAgentRunner,
-  DaemonPidashAgentSignInState,
-  DaemonPidashAgentState,
-  DaemonPidashAgentStatus,
+  DaemonOpenDashAgentRunner,
+  DaemonOpenDashAgentSignInState,
+  DaemonOpenDashAgentState,
+  DaemonOpenDashAgentStatus,
   DaemonHello,
   DaemonLocalRunner,
   DeepLinkApi,
-  LegacyPidashAgentRunner,
+  LegacyOpenDashAgentRunner,
   LegacyFolderNotice,
   LegacyTree,
   NoticesView,
@@ -56,7 +56,7 @@ export type {
   Unsubscribe,
   UpdaterApi,
 } from "./types.js";
-export { platform } from "@pidash/platform-target";
+export { platform } from "@open-dash/platform-target";
 
 export {
   bakedHostedOrigin,

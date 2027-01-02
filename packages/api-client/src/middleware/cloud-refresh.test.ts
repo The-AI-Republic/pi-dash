@@ -154,7 +154,7 @@ describe("createCloudRefreshMiddleware", () => {
   });
 
   it("stands down when the desktop binary already refreshed in Rust", async () => {
-    vi.stubGlobal("window", { __PIDASH_NATIVE_SESSION__: { refresh: true, strict: true } });
+    vi.stubGlobal("window", { __OPENDASH_NATIVE_SESSION__: { refresh: true, strict: true } });
     try {
       const next = vi.fn(async (_request: MiddlewareContext) => answer(401, "https://api.test/api/issues/"));
       const middleware = createCloudRefreshMiddleware();
@@ -172,7 +172,7 @@ describe("createCloudRefreshMiddleware", () => {
   });
 
   it("still rotates when the desktop binary does not advertise native refresh", async () => {
-    vi.stubGlobal("window", { __PIDASH_NATIVE_SESSION__: { refresh: false, strict: true } });
+    vi.stubGlobal("window", { __OPENDASH_NATIVE_SESSION__: { refresh: false, strict: true } });
     try {
       const seen: MiddlewareContext[] = [];
       const next = vi.fn(async (request: MiddlewareContext) => {

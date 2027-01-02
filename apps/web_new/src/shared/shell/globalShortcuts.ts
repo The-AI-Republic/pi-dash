@@ -16,7 +16,7 @@ import {
   listCommands,
   matchesShortcut,
   useCommandPalette,
-  type PidashCommand,
+  type OpenDashCommand,
 } from "../commands/index.js";
 
 /** Palette chord; the one binding exempt from the typing guard (SHELL-080). */
@@ -26,7 +26,7 @@ export const PALETTE_SHORTCUT = "mod+k";
 export const SEQUENCE_WINDOW_MS = 1000;
 
 function fireCommand(
-  command: PidashCommand,
+  command: OpenDashCommand,
   actions: { openPalette: () => void; openPage: (page: string) => void }
 ): void {
   if (command.page !== undefined) {

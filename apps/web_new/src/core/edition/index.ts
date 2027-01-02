@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 // Features import { edition } from here. The value comes from the single
-// @pidash/edition alias (oss.ts in this repo), which the cloud build
+// @open-dash/edition alias (oss.ts in this repo), which the cloud build
 // replaces with its own module implementing the same interface.
 
 export type {

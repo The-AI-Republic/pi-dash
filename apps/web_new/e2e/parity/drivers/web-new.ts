@@ -49467,7 +49467,7 @@ export class WebNewDriver implements ParityDriver {
     // The shell advertises its API origin; without it the desktop
     // transport keeps the page fetch. Set by the gate's desktop mock.
     return this.page.evaluate(() => {
-      const advertised = (globalThis as { __PIDASH_NATIVE_HTTP__?: unknown }).__PIDASH_NATIVE_HTTP__;
+      const advertised = (globalThis as { __OPENDASH_NATIVE_HTTP__?: unknown }).__OPENDASH_NATIVE_HTTP__;
       return typeof advertised === "string" && advertised.length > 0;
     });
   }

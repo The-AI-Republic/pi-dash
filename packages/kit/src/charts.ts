@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Chart colors for @pidash/kit (parity/specs/analytics.md §10,
+// Chart colors for @open-dash/kit (parity/specs/analytics.md §10,
 // NEWFRONT-732). SVG chart libraries take concrete color strings,
 // not CSS variables, so this module mirrors the --chart-N series
 // plus the accent/grid/tick tokens from tokens.css; charts.test.ts

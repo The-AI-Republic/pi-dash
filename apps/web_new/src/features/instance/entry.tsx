@@ -21,7 +21,7 @@ import {
   persistReferenceOnly,
   type CachePersistor,
 } from "../../core/query/index.js";
-import type { PidashTarget } from "../../target.js";
+import type { OpenDashTarget } from "../../target.js";
 import { InstanceAppGate } from "./InstanceAppGate.js";
 import { persistAppCache } from "./queries.js";
 
@@ -31,14 +31,14 @@ import { persistAppCache } from "./queries.js";
  * restored answer would skip the read and could strand the app on a stale
  * setup or maintenance branch. Web persists reference data only.
  */
-export function appCacheShouldPersist(target: PidashTarget): (queryKey: readonly unknown[]) => boolean {
+export function appCacheShouldPersist(target: OpenDashTarget): (queryKey: readonly unknown[]) => boolean {
   if (target !== "desktop") return persistReferenceOnly;
   return (queryKey) => persistEverything() && persistAppCache(queryKey);
 }
 
 /** Build the launch persistor for a target and restore nothing yet. */
 export function createAppCachePersistor(
-  target: PidashTarget,
+  target: OpenDashTarget,
   queryClient: QueryClient,
   storage: KeyValueStore
 ): CachePersistor {

@@ -1,7 +1,7 @@
 // Copyright (c) Open Dash contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
-// Public entry of @pidash/kit (NEWFRONT-16): design tokens live in
+// Public entry of @open-dash/kit (NEWFRONT-16): design tokens live in
 // tokens.css, component styles in kit.css, everything else here.
 export { Avatar } from "./components/Avatar";
 export type { AvatarProps, AvatarSize } from "./components/Avatar";

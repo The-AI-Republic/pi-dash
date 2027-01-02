@@ -6,7 +6,7 @@
 // the F-06 shell already exposes the sidebar and palette entries through
 // it, and NEWFRONT-70 registers the same descriptor into the full menus.
 
-import type { PidashCommand } from "../../shared/commands/index.js";
+import type { OpenDashCommand } from "../../shared/commands/index.js";
 
 /** Stable palette id for sign-out, owned by the auth area. */
 export const SIGN_OUT_COMMAND_ID = "shell.sign-out";
@@ -16,7 +16,7 @@ export const SIGN_OUT_COMMAND_ID = "shell.sign-out";
  * and navigates to its landing target; the descriptor only carries the
  * stable id, title, and section every surface shares.
  */
-export function signOutCommand(options: { userLabel: string; onSignOut: () => void }): PidashCommand {
+export function signOutCommand(options: { userLabel: string; onSignOut: () => void }): OpenDashCommand {
   return {
     id: SIGN_OUT_COMMAND_ID,
     title: "Sign out",

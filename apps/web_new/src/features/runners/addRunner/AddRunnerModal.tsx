@@ -58,12 +58,12 @@ import {
 import { runRemoteCreate } from "./remoteCreate.js";
 
 /** Build-time API base, baked by the harness as `VITE_API_BASE_URL`. */
-declare const __PIDASH_API_BASE_URL__: string | undefined;
+declare const __OPENDASH_API_BASE_URL__: string | undefined;
 
 /** The configured API base, or null when the build carries none. */
 export function configuredApiBase(): string | null {
-  if (typeof __PIDASH_API_BASE_URL__ !== "string") return null;
-  const trimmed = __PIDASH_API_BASE_URL__.trim();
+  if (typeof __OPENDASH_API_BASE_URL__ !== "string") return null;
+  const trimmed = __OPENDASH_API_BASE_URL__.trim();
   return trimmed === "" ? null : trimmed;
 }
 

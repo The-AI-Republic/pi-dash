@@ -21,7 +21,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   };
 });
 
-import { PIDASH_AGENT_SECTION_HEADER, RunnersRail, chatHref, RAIL_HEADER } from "./RunnersRail.js";
+import { OPENDASH_AGENT_SECTION_HEADER, RunnersRail, chatHref, RAIL_HEADER } from "./RunnersRail.js";
 
 const runner = (id: string, name: string, status: Runner["status"] = "online"): Runner =>
   ({ id, name, status, enrolled_at: "2024-01-01T00:00:00Z" }) as Runner;
@@ -84,7 +84,7 @@ describe("RunnersRail", () => {
         localContacts={[{ id: "pidash-builtin", name: "Open Dash Agent", label: "Local", unavailableReason: null }]}
       />
     );
-    expect(screen.getAllByText(PIDASH_AGENT_SECTION_HEADER)[0]).toBeInTheDocument();
+    expect(screen.getAllByText(OPENDASH_AGENT_SECTION_HEADER)[0]).toBeInTheDocument();
     expect(screen.getByTestId("runners-rail-local-contact")).toHaveAttribute(
       "href",
       "/acme/runners/chat/pidash-builtin"
@@ -94,7 +94,7 @@ describe("RunnersRail", () => {
     expect(screen.queryByTestId("runners-rail-local-reason")).toBeNull();
     // The Pi Dash Agent section reads before the runner section.
     const sections = screen.getAllByText(/^(Built-in|Runners)$/).map((node) => node.textContent);
-    expect(sections[0]).toBe(PIDASH_AGENT_SECTION_HEADER);
+    expect(sections[0]).toBe(OPENDASH_AGENT_SECTION_HEADER);
     expect(sections).toContain("Runners");
     expect(sections.indexOf("Runners") > 0).toBe(true);
   });
@@ -121,7 +121,7 @@ describe("RunnersRail", () => {
 
   it("renders no built-in section on a build without the local contact", () => {
     render(<RunnersRail scope={{ workspaceSlug: "acme" }} runners={[runner("r-1", "alpha")]} isProjectScope={false} />);
-    expect(screen.queryByText(PIDASH_AGENT_SECTION_HEADER)).toBeNull();
+    expect(screen.queryByText(OPENDASH_AGENT_SECTION_HEADER)).toBeNull();
     expect(screen.queryByTestId("runners-rail-local-contact")).toBeNull();
   });
 

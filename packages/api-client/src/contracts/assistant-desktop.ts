@@ -16,7 +16,7 @@ import { AssistantApiError } from "./assistant-errors.js";
  * Never carries a credential — the profile is safe to poll, and the
  * operator kill switch folds into `available` without an app update.
  */
-export const PidashAgentProfile = z.object({
+export const OpenDashAgentProfile = z.object({
   managed_runner_enabled: z.boolean(),
   lane: z.string(),
   base_url: z.string(),
@@ -30,12 +30,12 @@ export const PidashAgentProfile = z.object({
    */
   top_up_url: z.optional(z.string()),
 });
-export type PidashAgentProfile = z.infer<typeof PidashAgentProfile>;
+export type OpenDashAgentProfile = z.infer<typeof OpenDashAgentProfile>;
 
 /** Read the engine profile (desktop sessions only). */
-export async function getPidashAgentProfile(client: ApiClient): Promise<PidashAgentProfile> {
+export async function getOpenDashAgentProfile(client: ApiClient): Promise<OpenDashAgentProfile> {
   const body = await client.getJson<unknown>("/api/users/me/ai-assistant/agent-profile/");
-  return client.parse(PidashAgentProfile, body, "GET /api/users/me/ai-assistant/agent-profile/");
+  return client.parse(OpenDashAgentProfile, body, "GET /api/users/me/ai-assistant/agent-profile/");
 }
 
 /** The minted credential: the token plus its expiry. */
@@ -59,7 +59,7 @@ export interface PostAgentTokenOptions {
  * Mint a short-lived engine credential with an empty-body POST. The
  * desktop re-fetches before expiry; nothing persists server-side.
  */
-export async function postPidashAgentToken(
+export async function postOpenDashAgentToken(
   client: ApiClient,
   options: PostAgentTokenOptions = {}
 ): Promise<AgentToken> {

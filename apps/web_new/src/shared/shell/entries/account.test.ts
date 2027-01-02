@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../clipboard.js", () => ({ copyCurrentPageUrl: vi.fn().mockResolvedValue(undefined) }));
 
-import type { PidashCommand } from "../../commands/index.js";
+import type { OpenDashCommand } from "../../commands/index.js";
 import { copyCurrentPageUrl } from "../clipboard.js";
 import { SIDEBAR_DEFAULT_WIDTH, useShellChrome } from "../chromeState.js";
 import { useShortcutsDialog } from "../shortcutsDialogStore.js";
@@ -26,7 +26,7 @@ afterEach(() => {
   vi.mocked(copyCurrentPageUrl).mockClear();
 });
 
-function byId(commands: PidashCommand[]): Map<string, PidashCommand> {
+function byId(commands: OpenDashCommand[]): Map<string, OpenDashCommand> {
   return new Map(commands.map((command) => [command.id, command]));
 }
 

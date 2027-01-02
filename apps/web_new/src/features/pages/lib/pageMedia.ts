@@ -3,7 +3,7 @@
 // See the LICENSE file for details.
 // Toolbar image upload path (parity/specs/pages.md §5.3, §11.4,
 // PAGE-034). One file goes through the shared file pipeline — the
-// `@pidash/api-client` page-asset grant, byte leg and confirm — and comes
+// `@open-dash/api-client` page-asset grant, byte leg and confirm — and comes
 // back as the stored asset id plus the served address the editor paints.
 // This is the toolbar entry's path; the block handlers (NEWFRONT-842)
 // extend the same contract module rather than forking a copy, and the

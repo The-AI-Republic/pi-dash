@@ -87,15 +87,15 @@ export interface AgentAppIdentity {
 }
 
 /** The engine's state as the daemon reports it (`opendash-ipc`, snake_case). */
-export type DaemonPidashAgentState = "available" | "signed_out" | "expiring" | "unavailable";
+export type DaemonOpenDashAgentState = "available" | "signed_out" | "expiring" | "unavailable";
 
 /** The engine's sign-in state, mirrored from the server per machine. */
-export type DaemonPidashAgentSignInState = "never" | "active" | "expiring" | "expired" | "signed_out" | "revoked";
+export type DaemonOpenDashAgentSignInState = "never" | "active" | "expiring" | "expired" | "signed_out" | "revoked";
 
-export interface DaemonPidashAgentStatus {
-  state: DaemonPidashAgentState;
+export interface DaemonOpenDashAgentStatus {
+  state: DaemonOpenDashAgentState;
   reason_code?: string | undefined;
-  sign_in_state: DaemonPidashAgentSignInState;
+  sign_in_state: DaemonOpenDashAgentSignInState;
   credential_expires_at?: string | undefined;
   model?: string | undefined;
 }
@@ -126,8 +126,8 @@ export interface DaemonHello {
   auth_event?: DaemonAuthEvent | undefined;
   workspaces: Array<{ slug: string; signed_in: boolean; runners: number }>;
   machine_id?: string | undefined;
-  engine: DaemonPidashAgentState;
-  engine_detail?: DaemonPidashAgentStatus | undefined;
+  engine: DaemonOpenDashAgentState;
+  engine_detail?: DaemonOpenDashAgentStatus | undefined;
 }
 
 /** One sign-in event on the app's side (desktop_unified_signin §6.2). */
@@ -189,7 +189,7 @@ export interface DaemonLocalRunner {
 }
 
 /** What `EngineRunnerAdd` answers: the engine runner now set up for a project. */
-export interface DaemonPidashAgentRunner {
+export interface DaemonOpenDashAgentRunner {
   runner: string;
   runner_id: string;
   workspace: string;
@@ -198,7 +198,7 @@ export interface DaemonPidashAgentRunner {
 }
 
 /** One engine runner block of a legacy per-workspace tree still on disk. */
-export interface LegacyPidashAgentRunner {
+export interface LegacyOpenDashAgentRunner {
   name: string;
   runner_id: string | null;
   project: string;
@@ -211,7 +211,7 @@ export interface LegacyTree {
   dir: string;
   cloud_url: string | null;
   dev_machine_id: string | null;
-  engine_runners: LegacyPidashAgentRunner[];
+  engine_runners: LegacyOpenDashAgentRunner[];
 }
 
 /** A legacy task folder the migration left unused (design §13, "Collision"). */
@@ -283,17 +283,17 @@ export interface AgentRuntimeApi {
    */
   daemonActiveRuns(): Promise<number>;
   /** Turn the Pi Dash Agent on for a project on this computer (enrol on use). */
-  addPidashAgentRunner(input: {
+  addOpenDashAgentRunner(input: {
     workspace: string;
     project: string;
     workingDir?: string | undefined;
-  }): Promise<DaemonPidashAgentRunner>;
+  }): Promise<DaemonOpenDashAgentRunner>;
   /** Install and start the daemon's user service through the CLI (`pidash install` + `pidash start`). */
   installService(): Promise<void>;
   /** Install the Pi Dash Agent through the CLI when it is not there. */
-  ensurePidashAgent(): Promise<void>;
+  ensureOpenDashAgent(): Promise<void>;
   /** Hand an engine-only device grant the app approved to the CLI (stdin, never argv). */
-  pidashAgentLogin(deviceCode: string): Promise<void>;
+  openDashAgentLogin(deviceCode: string): Promise<void>;
   /** Have the daemon re-read its workspace tokens after a CLI sign-in. */
   reloadCredentials(): Promise<void>;
   /**

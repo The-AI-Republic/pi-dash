@@ -13,7 +13,7 @@
 // the local executor.
 import type { ExecutorKind, Pod, PodList, Runner, RunnerList, WorkspaceMemberList } from "@open-dash/api-client";
 
-import { isPidashAgentRunner, pidashAgentLabel, runnerMachineName } from "../lib/runnerIdentity.js";
+import { isOpenDashAgentRunner, openDashAgentLabel, runnerMachineName } from "../lib/runnerIdentity.js";
 
 /** The one executor issues and projects run on. */
 export const LOCAL_EXECUTOR: ExecutorKind = "local_runner";
@@ -167,8 +167,8 @@ export function buildExecutionTargets(
         runnerId: runner.id,
         podId: pod.id,
         label:
-          isPidashAgentRunner(runner) && runnerMachineName(runner)
-            ? pidashAgentLabel(runnerMachineName(runner))
+          isOpenDashAgentRunner(runner) && runnerMachineName(runner)
+            ? openDashAgentLabel(runnerMachineName(runner))
             : runner.name,
         machineName: runnerMachineName(runner) ?? "",
         statusLine: runnerStatusLine(runner),

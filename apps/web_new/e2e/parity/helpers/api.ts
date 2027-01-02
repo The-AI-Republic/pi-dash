@@ -21231,7 +21231,7 @@ export async function cloudProjectRaw(
 }
 
 /** Raw desktop-engine model profile read (CLOUD-040). */
-export async function pidashAgentProfileRaw(
+export async function openDashAgentProfileRaw(
   sessionCookie: string,
   apiBase: string = apiBaseFromEnv()
 ): Promise<CloudAssistantAnswer> {
@@ -21239,7 +21239,7 @@ export async function pidashAgentProfileRaw(
 }
 
 /** Raw desktop-engine credential mint (CLOUD-040). */
-export async function pidashAgentTokenRaw(
+export async function openDashAgentTokenRaw(
   sessionCookie: string,
   apiBase: string = apiBaseFromEnv()
 ): Promise<CloudAssistantAnswer> {

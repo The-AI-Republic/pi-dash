@@ -15,7 +15,7 @@ import {
   registerCommands,
   useCommandPalette,
   type PaletteSearchScope,
-  type PidashCommand,
+  type OpenDashCommand,
   type SearchResultHit,
 } from "../commands/index.js";
 import { useSessionExpiredRedirect } from "./expiredRedirect.js";
@@ -40,7 +40,7 @@ export interface AppShellProps {
   topBar: React.ReactNode;
   sidebar: React.ReactNode;
   /** Global commands owned by the current screen (sign-out, navigation). */
-  commands?: PidashCommand[];
+  commands?: OpenDashCommand[];
   /** Where the palette searches; null renders it commands-only. */
   searchScope: PaletteSearchScope | null;
   /** Runs when a palette server hit activates (route-owned navigation). */

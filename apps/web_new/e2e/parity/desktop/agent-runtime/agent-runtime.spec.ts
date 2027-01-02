@@ -796,7 +796,7 @@ async function desk001Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
 
       await test.step("nothing enrolls or is set up on project open", async () => {
         expect(enrollPosts(await driver.desktopRuntimeSpyUrls())).toEqual([]);
-        for (const command of ["daemon_engine_runner_add", "daemon_install_service", "install_pidash_cli"]) {
+        for (const command of ["daemon_engine_runner_add", "daemon_install_service", "install_opendash_cli"]) {
           expect(await desktopInvocations(driver.page, command)).toEqual([]);
         }
         const keys = await driver.desktopRuntimeStorageKeys();
@@ -883,7 +883,7 @@ async function desk002Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
       // The press prepared nothing locally: no enrollment post, no daemon
       // set-up verb, and the executor selection is left untouched.
       expect(dispatch.requestUrls.filter((url) => url.includes("/desktop-enroll/"))).toEqual([]);
-      for (const command of ["daemon_engine_runner_add", "daemon_install_service", "install_pidash_cli"]) {
+      for (const command of ["daemon_engine_runner_add", "daemon_install_service", "install_opendash_cli"]) {
         expect(await desktopInvocations(driver.page, command)).toEqual([]);
       }
       expect(await serverDeskRuntimeIssueExecutor(seed.workspaceSlug, seed.projectId, issue.id, session)).toEqual(
@@ -926,8 +926,8 @@ async function desk003Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
       await test.step("nothing is installed or enrolled without consent", async () => {
         expect(enrollPosts(await driver.desktopRuntimeSpyUrls())).toEqual([]);
         for (const command of [
-          "install_pidash_cli",
-          "pidash_cli_login",
+          "install_opendash_cli",
+          "opendash_cli_login",
           "daemon_install_service",
           "daemon_ensure_engine",
           "daemon_engine_runner_add",
@@ -1385,7 +1385,7 @@ async function desk010Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
       expect(await desktopInvocations(driver.page, "desktop_clear_web_data")).not.toEqual([]);
       // The daemon is the computer's, not the app's: the default sign-out
       // signs out only the app (design §4.6).
-      expect(await desktopInvocations(driver.page, "pidash_cli_logout")).toEqual([]);
+      expect(await desktopInvocations(driver.page, "opendash_cli_logout")).toEqual([]);
       expect(enrollPosts(await driver.desktopRuntimeSpyUrls())).toEqual([]);
       const keys = await driver.desktopRuntimeStorageKeys();
       expect(keys.session.filter((key) => key.startsWith("pidash-managed-workspaces:"))).toEqual([]);
@@ -1461,7 +1461,7 @@ async function desk026Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
           .toBeGreaterThan(before);
         const urls = await driver.desktopRuntimeSpyUrls();
         expect(urls.some((url) => url.includes("agent-profile") || url.includes("agent-token"))).toBe(false);
-        expect(await desktopInvocations(driver.page, "pidash_cli_engine_login")).toEqual([]);
+        expect(await desktopInvocations(driver.page, "opendash_cli_engine_login")).toEqual([]);
         expect(await driver.desktopRuntimeRuntimeBannerVisible()).toBe(false);
       } finally {
         await driver.desktopRuntimeStopRequestSpy().catch(() => undefined);

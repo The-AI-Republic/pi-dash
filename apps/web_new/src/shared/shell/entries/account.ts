@@ -7,7 +7,7 @@
 // the auth area (features/auth/commands.ts); the route registers that
 // descriptor beside this catalog. Open to every signed-in user.
 
-import type { PidashCommand } from "../../commands/index.js";
+import type { OpenDashCommand } from "../../commands/index.js";
 import { useShellChrome } from "../chromeState.js";
 import { copyCurrentPageUrl } from "../clipboard.js";
 import { useShortcutsDialog } from "../shortcutsDialogStore.js";
@@ -32,7 +32,7 @@ export interface AccountEntryContext {
 }
 
 /** The account, utility and help entries for the current screen. */
-export function buildAccountCommands(context: AccountEntryContext): PidashCommand[] {
+export function buildAccountCommands(context: AccountEntryContext): OpenDashCommand[] {
   return [
     {
       id: "shell.workspace-invites",

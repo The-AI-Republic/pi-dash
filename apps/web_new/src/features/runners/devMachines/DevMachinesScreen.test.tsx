@@ -178,14 +178,14 @@ describe("DevMachinesScreen", () => {
   });
 
   it("removes one engine from its project through a confirmation", async () => {
-    const onRemovePidashAgent = vi.fn(async (_id: string) => undefined);
-    setup({ onRemovePidashAgent, machines: [machine("one")], runners: [engineRunner("one")] });
+    const onRemoveOpenDashAgent = vi.fn(async (_id: string) => undefined);
+    setup({ onRemoveOpenDashAgent, machines: [machine("one")], runners: [engineRunner("one")] });
     fireEvent.click(screen.getByRole("button", { name: "Show runners and settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove the Open Dash Agent from P" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("folder on the computer is kept");
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove from project" }));
-    await waitFor(() => expect(onRemovePidashAgent).toHaveBeenCalledWith("engine-one"));
+    await waitFor(() => expect(onRemoveOpenDashAgent).toHaveBeenCalledWith("engine-one"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

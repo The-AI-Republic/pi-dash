@@ -10,7 +10,7 @@
 
 import { MODULE_STATUSES, type ModuleStatus } from "@open-dash/api-client";
 
-import type { PalettePage, PalettePageOption, PalettePageState, PidashCommand } from "../../commands/registry.js";
+import type { PalettePage, PalettePageOption, PalettePageState, OpenDashCommand } from "../../commands/registry.js";
 import type { NamedProjectMember } from "./api.js";
 import { canEditInProject, CONTEXT_INDICATORS, CONTEXT_SECTIONS, type ProjectStanding } from "./types.js";
 
@@ -46,7 +46,7 @@ export interface ModuleContextInput {
 }
 
 export interface ModuleContextSelection {
-  commands: PidashCommand[];
+  commands: OpenDashCommand[];
   pages: PalettePage[];
 }
 
@@ -67,7 +67,7 @@ export function selectModuleContext(input: ModuleContextInput): ModuleContextSel
   const section = CONTEXT_SECTIONS.module;
   const context = { kind: "module" as const, indicator: CONTEXT_INDICATORS.module, subject: input.moduleName };
   const prefix = `context.module.${input.moduleId}`;
-  const commands: PidashCommand[] = [];
+  const commands: OpenDashCommand[] = [];
   const pages: PalettePage[] = [];
 
   if (canEditInProject(input.standing) && !input.archived) {

@@ -24,7 +24,7 @@ const HOST_COMMANDS = [
   "desktop_notices_load",
   "desktop_notices_record",
   "desktop_notices_dismiss",
-  "pidash_cli_logout",
+  "opendash_cli_logout",
 ];
 
 async function signIn(driver: ParityDriver, seed: ParitySeedFacts): Promise<void> {
@@ -50,7 +50,7 @@ test(
       // Desktop leg: the supervisor scanned and found nothing, then checked notices.
       expect(invocations.some((i) => i.command === "legacy_scan")).toBe(true);
       expect(invocations.some((i) => i.command === "desktop_notices_load")).toBe(true);
-      expect(invocations.some((i) => i.command === "pidash_cli_logout")).toBe(false);
+      expect(invocations.some((i) => i.command === "opendash_cli_logout")).toBe(false);
       return;
     }
     await signIn(driver, seed);
@@ -93,7 +93,7 @@ test(
       await signIn(driver, seed);
       // The dialog offers the computer switch; without it nothing is logged.
       const invocations = await desktopInvocations(driver.page);
-      expect(invocations.some((i) => i.command === "pidash_cli_logout")).toBe(false);
+      expect(invocations.some((i) => i.command === "opendash_cli_logout")).toBe(false);
       return;
     }
     await signIn(driver, seed);
