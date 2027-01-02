@@ -176,7 +176,7 @@ pub use pr_links::{
     fetch_pr_detail_row, fetch_pr_link_by_id, fetch_pr_link_list, PrLinkDbRow, PR_DETAIL_SQL,
     PR_LINK_BY_ID_SQL, PR_LINK_LIST_SQL, PR_LIST_SQL,
 };
-pub use project::{resolve_project, LoadedProject};
+pub use project::{live_project_exists_on, resolve_project, LoadedProject};
 pub use projects::{fetch_project_rows, fetch_state_columns};
 pub use relations::fetch_live_relation_ids;
 pub use render::{render_state, state_row_from, StateRow, StateRowTuple};
