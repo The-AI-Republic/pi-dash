@@ -20331,13 +20331,13 @@
           "method": "POST",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7127,
+          "route_line": 7108,
           "handler": "add_cycle_issues",
           "handler_ref": "add_cycle_issues",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6981,
-            6996
+            6962,
+            6977
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20347,13 +20347,13 @@
           "method": "POST",
           "path": "/api/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/",
           "route_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
-          "route_line": 110,
+          "route_line": 112,
           "handler": "cycle_issue_create",
           "handler_ref": "cycle_issue_create",
           "handler_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
           "handler_line_range": [
-            1637,
-            1886
+            1630,
+            1879
           ],
           "contract_suite": "app_cycles",
           "test_files": []
@@ -20383,13 +20383,13 @@
           "method": "POST",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{pk}/archive/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7139,
+          "route_line": 7120,
           "handler": "archive_cycle",
           "handler_ref": "archive_cycle",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            7064,
-            7081
+            7045,
+            7062
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20435,13 +20435,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/archived-cycles/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7143,
+          "route_line": 7124,
           "handler": "list_archived_cycles",
           "handler_ref": "list_archived_cycles",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            7084,
-            7094
+            7065,
+            7075
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20487,13 +20487,13 @@
           "method": "POST",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7119,
+          "route_line": 7100,
           "handler": "create_cycle",
           "handler_ref": "create_cycle",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6897,
-            6907
+            6878,
+            6888
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20539,13 +20539,13 @@
           "method": "DELETE",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{pk}/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7123,
+          "route_line": 7104,
           "handler": "delete_cycle",
           "handler_ref": "delete_cycle",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6946,
-            6960
+            6927,
+            6941
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20591,13 +20591,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{pk}/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7123,
+          "route_line": 7104,
           "handler": "retrieve_cycle",
           "handler_ref": "retrieve_cycle",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6910,
-            6925
+            6891,
+            6906
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20643,13 +20643,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/{issue_id}/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7131,
+          "route_line": 7112,
           "handler": "get_cycle_issue",
           "handler_ref": "get_cycle_issue",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6999,
-            7024
+            6980,
+            7005
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20659,13 +20659,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/{issue_id}/",
           "route_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
-          "route_line": 120,
+          "route_line": 122,
           "handler": "cycle_issue_retrieve",
           "handler_ref": "cycle_issue_retrieve",
           "handler_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
           "handler_line_range": [
-            1127,
-            1166
+            1120,
+            1159
           ],
           "contract_suite": "app_cycles",
           "test_files": []
@@ -20695,13 +20695,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7119,
+          "route_line": 7100,
           "handler": "list_cycles",
           "handler_ref": "list_cycles",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6884,
-            6894
+            6865,
+            6875
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20747,13 +20747,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7127,
+          "route_line": 7108,
           "handler": "list_cycle_issues",
           "handler_ref": "list_cycle_issues",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6963,
-            6978
+            6944,
+            6959
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20763,13 +20763,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/",
           "route_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
-          "route_line": 110,
+          "route_line": 112,
           "handler": "cycle_issue_list",
           "handler_ref": "cycle_issue_list",
           "handler_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
           "handler_line_range": [
-            1000,
-            1121
+            993,
+            1114
           ],
           "contract_suite": "app_cycles",
           "test_files": []
@@ -20787,7 +20787,7 @@
         "v1"
       ],
       "in_scope": true,
-      "state": "inventoried",
+      "state": "migrated",
       "origin": "seed",
       "handler_files": [
         "crates/api/src/app_cycles/handlers_cycle_issues.rs",
@@ -20799,13 +20799,13 @@
           "method": "DELETE",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/{issue_id}/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7131,
+          "route_line": 7112,
           "handler": "remove_cycle_issue",
           "handler_ref": "remove_cycle_issue",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            7027,
-            7042
+            7008,
+            7023
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20815,13 +20815,13 @@
           "method": "DELETE",
           "path": "/api/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/{issue_id}/",
           "route_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
-          "route_line": 120,
+          "route_line": 122,
           "handler": "cycle_issue_destroy",
           "handler_ref": "cycle_issue_destroy",
           "handler_file": "crates/api/src/app_cycles/handlers_cycle_issues.rs",
           "handler_line_range": [
-            1900,
-            1965
+            1893,
+            1962
           ],
           "contract_suite": "app_cycles",
           "test_files": []
@@ -20851,13 +20851,13 @@
           "method": "POST",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/transfer-issues/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7135,
+          "route_line": 7116,
           "handler": "transfer_cycle_issues",
           "handler_ref": "transfer_cycle_issues",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            7045,
-            7061
+            7026,
+            7042
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20903,13 +20903,13 @@
           "method": "DELETE",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/archived-cycles/{pk}/unarchive/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7147,
+          "route_line": 7128,
           "handler": "unarchive_cycle",
           "handler_ref": "unarchive_cycle",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            7097,
-            7111
+            7078,
+            7092
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -20955,13 +20955,13 @@
           "method": "PATCH",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/cycles/{pk}/",
           "route_file": "crates/api/src/v1_cycles_modules/cycle.rs",
-          "route_line": 7123,
+          "route_line": 7104,
           "handler": "patch_cycle",
           "handler_ref": "patch_cycle",
           "handler_file": "crates/api/src/v1_cycles_modules/cycle.rs",
           "handler_line_range": [
-            6928,
-            6943
+            6909,
+            6924
           ],
           "contract_suite": "v1_cycles_modules",
           "test_files": []
@@ -24874,7 +24874,7 @@
           "method": "POST",
           "path": "/api/v1/workspaces/{slug}/schedulers/",
           "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 67,
+          "route_line": 72,
           "handler": "definition_create",
           "handler_ref": "super::writes::definition_create",
           "handler_file": "crates/api/src/v1_schedulers/writes.rs",
@@ -24890,13 +24890,13 @@
           "method": "POST",
           "path": "/api/workspaces/{slug}/schedulers/",
           "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1284,
+          "route_line": 1348,
           "handler": "scheduler_create",
           "handler_ref": "scheduler_create",
           "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
           "handler_line_range": [
-            879,
-            911
+            943,
+            975
           ],
           "contract_suite": "app_scheduler",
           "test_files": []
@@ -24943,13 +24943,13 @@
           "method": "DELETE",
           "path": "/api/workspaces/{slug}/schedulers/{scheduler_id}/",
           "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1291,
+          "route_line": 1355,
           "handler": "scheduler_delete",
           "handler_ref": "scheduler_delete",
           "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
           "handler_line_range": [
-            1193,
-            1250
+            1257,
+            1314
           ],
           "contract_suite": "app_scheduler",
           "test_files": []
@@ -24980,13 +24980,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/",
           "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 81,
+          "route_line": 86,
           "handler": "project_scheduler_detail",
           "handler_ref": "project_scheduler_detail",
           "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
           "handler_line_range": [
-            1120,
-            1143
+            1061,
+            1084
           ],
           "contract_suite": "v1_schedulers",
           "test_files": []
@@ -24996,13 +24996,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/schedulers/{scheduler_id}/",
           "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1291,
+          "route_line": 1355,
           "handler": "scheduler_detail",
           "handler_ref": "scheduler_detail",
           "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
           "handler_line_range": [
-            988,
-            1033
+            1052,
+            1097
           ],
           "contract_suite": "app_scheduler",
           "test_files": []
@@ -25033,13 +25033,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/schedulers/",
           "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 67,
+          "route_line": 72,
           "handler": "ws_scheduler_list",
           "handler_ref": "ws_scheduler_list",
           "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
           "handler_line_range": [
-            953,
-            960
+            849,
+            856
           ],
           "contract_suite": "v1_schedulers",
           "test_files": []
@@ -25049,13 +25049,13 @@
           "method": "GET",
           "path": "/api/workspaces/{slug}/schedulers/",
           "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1284,
+          "route_line": 1348,
           "handler": "scheduler_list",
           "handler_ref": "scheduler_list",
           "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
           "handler_line_range": [
-            837,
-            874
+            861,
+            938
           ],
           "contract_suite": "app_scheduler",
           "test_files": []
@@ -25102,13 +25102,13 @@
           "method": "PATCH",
           "path": "/api/workspaces/{slug}/schedulers/{scheduler_id}/",
           "route_file": "crates/api/src/app_scheduler/handlers_sched.rs",
-          "route_line": 1291,
+          "route_line": 1355,
           "handler": "scheduler_patch",
           "handler_ref": "scheduler_patch",
           "handler_file": "crates/api/src/app_scheduler/handlers_sched.rs",
           "handler_line_range": [
-            1038,
-            1125
+            1102,
+            1189
           ],
           "contract_suite": "app_scheduler",
           "test_files": []
@@ -25174,13 +25174,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/{scheduler_id}/runs/",
           "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 85,
+          "route_line": 90,
           "handler": "project_scheduler_runs",
           "handler_ref": "project_scheduler_runs",
           "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
           "handler_line_range": [
-            1199,
-            1219
+            1140,
+            1160
           ],
           "contract_suite": "v1_schedulers",
           "test_files": []
@@ -25227,7 +25227,7 @@
           "method": "POST",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/",
           "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 74,
+          "route_line": 79,
           "handler": "binding_install",
           "handler_ref": "super::writes::binding_install",
           "handler_file": "crates/api/src/v1_schedulers/writes.rs",
@@ -25279,13 +25279,13 @@
           "method": "GET",
           "path": "/api/v1/workspaces/{slug}/projects/{project_id}/schedulers/",
           "route_file": "crates/api/src/v1_schedulers/handlers.rs",
-          "route_line": 74,
+          "route_line": 79,
           "handler": "project_scheduler_list",
           "handler_ref": "project_scheduler_list",
           "handler_file": "crates/api/src/v1_schedulers/handlers.rs",
           "handler_line_range": [
-            1032,
-            1041
+            973,
+            982
           ],
           "contract_suite": "v1_schedulers",
           "test_files": []

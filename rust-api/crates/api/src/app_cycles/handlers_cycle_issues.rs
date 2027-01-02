@@ -54,8 +54,7 @@ use axum::response::Response;
 use axum::Router;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QuerySelect, QueryTrait,
-    RelationTrait,
+    ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QuerySelect, RelationTrait,
 };
 use serde_json::{Map, Value};
 use sqlx::{Postgres, Row};
@@ -75,6 +74,9 @@ pub(crate) use pidash_compat::response::{empty_response, json_response};
 use pidash_db::entity::{
     cycle_issues, cycles, project_members, projects, workspace_members, workspaces,
 };
+use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+use pidash_services::operations::authz::ProjectRef;
+use pidash_services::operations::cycle::remove_issue as cycle_remove_issue;
 use sea_orm::FromQueryResult;
 
 #[derive(Debug, FromQueryResult)]
@@ -485,15 +487,6 @@ fn gate_for_create() -> &'static gates::Gate {
         "workspaces/<slug>/projects/<id>/cycles/<uuid>/cycle-issues/",
     )
     .expect("cycle-issues create gate")
-    .gate
-}
-
-fn gate_for_destroy() -> &'static gates::Gate {
-    &gates::gate_for(
-        "DELETE",
-        "workspaces/<slug>/projects/<id>/cycles/<uuid>/cycle-issues/<uuid>/",
-    )
-    .expect("cycle-issues destroy gate")
     .gate
 }
 
@@ -1906,8 +1899,26 @@ async fn cycle_issue_destroy(
     if super::is_noncanonical_uuid(&cycle_raw) || super::is_noncanonical_uuid(&issue_raw) {
         return Ok(crate::edge::proxy(State(state), req).await);
     }
-    let (pool, user_id, project_id) =
-        cycle_issue_context(&state, &slug, &project_raw, gate_for_destroy(), extension).await?;
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let user_id = actor_user_id(extension)?;
+    let op_actor = OpActor {
+        user_id,
+        timezone: None,
+        credential: Credential::Session,
+        surface: Surface::Web,
+        run: None,
+    };
+    let grant = match cycle_remove_issue::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let project_id = grant.project_id();
     let cycle_id = parse_uuid_or_invalid(&cycle_raw)?;
     let issue_id = parse_uuid_or_invalid(&issue_raw)?;
     let origin = super::activity_origin(&state).ok_or(Denial::ServerError)?;
@@ -1939,29 +1950,15 @@ async fn cycle_issue_destroy(
     );
     kwargs.insert("notification".to_owned(), Value::Bool(true));
     kwargs.insert("origin".to_owned(), Value::String(origin));
-    enqueue_activity(&pool, kwargs).await;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    let workspace_id_subquery = workspaces::Entity::find()
-        .filter(workspaces::Column::Slug.eq(slug.as_str()))
-        .select_only()
-        .column(workspaces::Column::Id)
-        .into_query();
-    cycle_issues::Entity::update_many()
-        .col_expr(
-            cycle_issues::Column::DeletedAt,
-            Expr::value(sea_orm::prelude::DateTimeWithTimeZone::from(
-                chrono::Utc::now(),
-            )),
-        )
-        .filter(cycle_issues::Column::IssueId.eq(issue_id))
-        .filter(cycle_issues::Column::ProjectId.eq(project_id))
-        .filter(cycle_issues::Column::CycleId.eq(cycle_id))
-        .filter(cycle_issues::Column::WorkspaceId.in_subquery(workspace_id_subquery))
-        .filter(cycle_issues::Column::DeletedAt.is_null())
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    Ok(empty_response(StatusCode::NO_CONTENT))
+    enqueue_activity(deps.pool(), kwargs).await;
+    let grant = match cycle_remove_issue::open_with_authz(&deps, grant, cycle_id, issue_id).await {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    match cycle_remove_issue::apply(&deps, grant).await {
+        Ok(_) => Ok(empty_response(StatusCode::NO_CONTENT)),
+        Err(error) => Ok(crate::surface::web::render_error(error)),
+    }
 }
 
 #[cfg(test)]
@@ -1969,6 +1966,7 @@ mod tests {
     use super::*;
     use crate::app_issues::OneOrMany;
     use pidash_services::app_cycles::queries as cycle_queries;
+    use sea_orm::QueryTrait;
 
     fn empty_query() -> QueryMap {
         HashMap::new()
