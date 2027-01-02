@@ -92,16 +92,16 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
-    agent_run, pod, projects, runner, scheduler_bindings, schedulers, workspaces,
-};
+use pidash_db::entity::{agent_run, pod, projects, scheduler_bindings, schedulers, workspaces};
 use pidash_db::orm_tx;
 use pidash_db::tasks_ticker::models::{scheduler, scheduler_binding};
 use pidash_services::app_scheduler::{queries, shape};
 use pidash_services::operations::authz::ProjectRef;
 use pidash_services::operations::scheduler::binding_list;
+use pidash_services::operations::scheduler::runs;
 use pidash_services::runner_runs::guards;
-use sea_orm::sea_query::{Condition, Expr};
+use pidash_services::runner_runs::shape as runner_shape;
+use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, RelationTrait, Set,
@@ -109,10 +109,7 @@ use sea_orm::{
 
 use crate::app_issues::{query_last, QueryMap};
 use crate::middleware::SessionHandle;
-use crate::runner_runs::runs::{
-    binding_details_for_many, render_list_row, run_from_model, tool_calls_for_many, total_pages,
-    PodMiniStrings, RunPageRow,
-};
+use crate::runner_runs::runs::total_pages;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
 
@@ -698,188 +695,90 @@ pub async fn binding_runs(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let (resolved, project_id) = match resolve_binding_request(
+    // The project rewrite runs after a session is present (Django's
+    // `initial`); anonymous callers 401 before the slug can 404.
+    let project_id = if session_authenticated(&extension) {
+        match resolve_project_id(pool, &slug, &project_raw).await {
+            Ok(id) => Some(id),
+            Err(response) => return response,
+        }
+    } else {
+        None
+    };
+    let resolved = match crate::license::resolve_actor(
         pool,
-        &state,
-        &slug,
-        &project_raw,
-        gate::Gate::ProjectOpen,
+        state.settings().secret_key.as_bytes(),
         extension,
     )
     .await
     {
-        Ok(context) => context,
-        Err(response) => return response,
+        Ok(Some(actor)) => actor,
+        Ok(None) => return gate::Denial::Unauthorized.into_response(),
+        Err(_) => return gate::Denial::ServerError.into_response(),
     };
+    let Some(project_id) = project_id else {
+        return gate::Denial::ServerError.into_response();
+    };
+    let deps = match state.web_deps() {
+        Some(deps) => deps,
+        None => return gate::Denial::ServerError.into_response(),
+    };
+    let op_actor = super::handlers_sched::scheduler_operation_actor(&resolved);
+    let target = runs::RunsTarget::Binding(binding_id);
+    let grant =
+        match runs::authorize_project_runs(&deps, &op_actor, ProjectRef::by_id(&slug, project_id))
+            .await
+        {
+            Ok(grant) => grant,
+            Err(error) => return super::handlers_sched::scheduler_runs_error_response(error),
+        };
     // `get_object_or_404` precedes pagination: a foreign binding 404s
     // even with garbage `page`/`per_page`.
-    let mut conn = match pool.acquire().await {
-        Ok(conn) => conn,
-        Err(_) => return Denial::ServerError.into_response(),
-    };
-    if let Err(response) = require_binding(&mut conn, &binding_id, &project_id, &slug).await {
-        return response;
+    if let Err(error) = runs::require_installed_binding(&deps, &grant, target).await {
+        return super::handlers_sched::scheduler_runs_error_response(error);
     }
     let page_raw = query_last(&query, "page");
     let per_page_raw = query_last(&query, "per_page");
-    let (page, per_page) = guards::parse_pagination(page_raw.as_deref(), per_page_raw.as_deref());
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let total_count: i64 = match binding_runs_base(binding_id, resolved.user_id)
-        .count(&db)
-        .await
-    {
-        Ok(count) => count as i64,
-        Err(_) => return Denial::ServerError.into_response(),
+    let (page_number, per_page) =
+        guards::parse_pagination(page_raw.as_deref(), per_page_raw.as_deref());
+    let runs_query = runs::RunsQuery::Web {
+        page: page_number,
+        per_page,
     };
-    let pages = total_pages(total_count, per_page);
-    // `page` is unbounded (`max(1, huge)`); saturate the offset into
-    // `u64` — a huge page reads an empty slice either way.
-    let offset = i128::from(page - 1) * i128::from(per_page);
-    let offset = offset.max(0).min(i128::from(u64::MAX)) as u64;
-    let rows = match binding_runs_page_statement(
-        binding_id,
-        resolved.user_id,
-        per_page.max(0) as u64,
-        offset,
-    )
-    .all(&db)
-    .await
-    {
-        Ok(rows) => rows,
-        Err(_) => return Denial::ServerError.into_response(),
+    let page = match runs::list_runs(&deps, &grant, target, &runs_query).await {
+        Ok(runs::RunsPage::Web(page)) => page,
+        Ok(runs::RunsPage::Project(_)) => return gate::Denial::ServerError.into_response(),
+        Err(error) => return super::handlers_sched::scheduler_runs_error_response(error),
     };
-    let mut runs: Vec<(pidash_db::runner_runs::AgentRun, PodMiniStrings)> =
-        Vec::with_capacity(rows.len());
-    for row in rows {
-        let RunPageRow {
-            run: model,
-            mini_id,
-            mini_name,
-            mini_is_default,
-            mini_project_id,
-            mini_project_identifier,
-        } = row;
-        let run = match run_from_model(model) {
-            Ok(run) => run,
-            Err(_) => return Denial::ServerError.into_response(),
+    let pages = total_pages(page.total_count, page.per_page);
+    let mut results: Vec<Value> = Vec::with_capacity(page.rows.len());
+    for row in page.rows {
+        let extras = runner_shape::AgentRunExtras {
+            pinned_runner_name: row.pinned_runner_name,
+            dispatch_wait: row.dispatch_wait,
         };
-        runs.push((
-            run,
-            PodMiniStrings {
-                id: mini_id.to_string(),
-                name: mini_name,
-                is_default: mini_is_default,
-                project: mini_project_id.to_string(),
-                project_identifier: mini_project_identifier,
-            },
-        ));
-    }
-    let run_ids: Vec<Uuid> = runs.iter().map(|(run, _)| run.id).collect();
-    let tool_calls = match tool_calls_for_many(pool, &run_ids).await {
-        Ok(grouped) => grouped,
-        Err(response) => return response,
-    };
-    let binding_ids: Vec<Uuid> = runs
-        .iter()
-        .filter_map(|(run, _)| run.scheduler_binding_id)
-        .collect();
-    let bindings = match binding_details_for_many(pool, &binding_ids).await {
-        Ok(grouped) => grouped,
-        Err(response) => return response,
-    };
-    let empty_calls = Vec::new();
-    let mut results: Vec<Value> = Vec::with_capacity(runs.len());
-    for (run, pod) in &runs {
-        let calls = tool_calls.get(&run.id).unwrap_or(&empty_calls);
-        // Set-but-unresolvable binding id: Django raises on the FK
-        // access — a 500, never a null detail.
-        let binding = match run.scheduler_binding_id {
-            None => None,
-            Some(binding_id) => match bindings.get(&binding_id) {
-                Some(detail) => Some(detail),
-                None => return Denial::ServerError.into_response(),
-            },
-        };
-        match render_list_row(pool, run, pod, calls, binding, None).await {
-            Ok(value) => results.push(value),
-            Err(response) => return response.into_response(),
-        }
+        let pod_row = row.pod.as_row();
+        let binding_row = row.binding.as_ref().map(|binding| binding.as_row());
+        let view = runner_shape::run_list_to_representation(
+            &row.run,
+            &pod_row,
+            &row.tool_calls,
+            binding_row.as_ref(),
+            &extras,
+        );
+        results.push(serde_json::to_value(&view).expect("serializable run view"));
     }
     // `count` is the page length, not the total (`views.py:363`).
     let count = results.len();
     let body = serde_json::json!({
         "results": results,
         "count": count,
-        "total_count": total_count,
+        "total_count": page.total_count,
         "total_pages": pages,
-        "page": page,
-        "per_page": per_page,
+        "page": page.page,
+        "per_page": page.per_page,
     });
     json_response(StatusCode::OK, body.to_string())
-}
-
-/// Binding-runs base (`views.py:339-356`): this binding's runs passing
-/// the private-runner gate. The runner leg survives the count (the
-/// gate needs it); every join is many-to-one, so nothing fans out.
-fn binding_runs_base(binding_id: Uuid, user_id: Uuid) -> sea_orm::Select<agent_run::Entity> {
-    let gate = Condition::any()
-        .add(agent_run::Column::RunnerId.is_null())
-        .add(runner::Column::OwnerId.eq(user_id))
-        .add(agent_run::Column::CreatedById.eq(user_id));
-    agent_run::Entity::find()
-        .join(JoinType::LeftJoin, agent_run::Relation::Runner.def())
-        .filter(agent_run::Column::SchedulerBindingId.eq(binding_id))
-        .filter(gate)
-}
-
-/// Binding-runs page (`views.py:353-359`): the run image plus the
-/// pod-mini columns, `-created_at`, `LIMIT` / `OFFSET`. Django's page
-/// additionally INNER JOINs `scheduler_bindings` + `schedulers` (the
-/// `scheduler_binding__scheduler` select_related leg); those joins are
-/// result-identical no-ops here — the base already pins
-/// `scheduler_binding_id` to one existing row and both joins follow
-/// non-null FKs with no `deleted_at` scope — and the current shape
-/// reads nothing from them, so the page carries only the legs the
-/// gate and the shape need. (PIDASHCONV-1060 renders the joined
-/// scheduler columns; it extends this SELECT, not the row set.)
-fn binding_runs_page_statement(
-    binding_id: Uuid,
-    user_id: Uuid,
-    limit: u64,
-    offset: u64,
-) -> sea_orm::Selector<sea_orm::SelectModel<RunPageRow>> {
-    let pod_relation = agent_run::Entity::belongs_to(pod::Entity)
-        .from(agent_run::Column::PodId)
-        .to(pod::Column::Id)
-        .into();
-    binding_runs_base(binding_id, user_id)
-        .join(JoinType::InnerJoin, pod_relation)
-        .join(JoinType::InnerJoin, pod::Relation::Projects.def())
-        .column_as(pod::Column::Id, "mini_id")
-        .column_as(pod::Column::Name, "mini_name")
-        .column_as(pod::Column::IsDefault, "mini_is_default")
-        .column_as(pod::Column::ProjectId, "mini_project_id")
-        .column_as(projects::Column::Identifier, "mini_project_identifier")
-        .order_by_desc(agent_run::Column::CreatedAt)
-        .limit(limit)
-        .offset(offset)
-        .into_model::<RunPageRow>()
-}
-
-/// The binding lookup shared by the runs endpoint: `Ok(())` when the
-/// row exists in this project + workspace, else the 404/error response.
-#[allow(clippy::result_large_err)]
-async fn require_binding(
-    conn: &mut sqlx::PgConnection,
-    binding_id: &Uuid,
-    project_id: &Uuid,
-    slug: &str,
-) -> Result<(), Response> {
-    match fetch_binding_detail(conn, binding_id, project_id, slug).await {
-        Ok(Some(_)) => Ok(()),
-        Ok(None) => Err(Denial::NotFound(NOT_FOUND_BINDING_BODY).into_response()),
-        Err(denial) => Err(denial.into_response()),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3749,57 +3648,6 @@ mod tests {
             uninstall.contains("\"updated_by_id\""),
             "uninstall sets the actor: {uninstall}"
         );
-    }
-
-    /// Binding-runs statements keep the old join/gate/order shape:
-    /// the runner leg + private-runner gate on both, the pod/project
-    /// inner pair on the page, pod-mini aliases, newest-first order
-    /// and limit/offset.
-    #[test]
-    fn binding_runs_statements_pin_gate_joins_and_order() {
-        use sea_orm::{DbBackend, QueryTrait};
-        let base_sql = binding_runs_base(binding_id(), user_id())
-            .build(DbBackend::Postgres)
-            .to_string();
-        assert!(
-            base_sql.contains("LEFT JOIN"),
-            "base runner leg: {base_sql}"
-        );
-        assert!(
-            base_sql.contains("\"runner\""),
-            "base joins runner: {base_sql}"
-        );
-        assert!(
-            base_sql.contains("\"runner_id\""),
-            "base gates null runners: {base_sql}"
-        );
-        assert!(
-            base_sql.contains("\"created_by_id\""),
-            "base gates own runs: {base_sql}"
-        );
-
-        let page_sql = binding_runs_page_statement(binding_id(), user_id(), 20, 0)
-            .into_statement(DbBackend::Postgres)
-            .to_string();
-        assert!(
-            page_sql.contains("INNER JOIN"),
-            "page inner joins: {page_sql}"
-        );
-        assert!(page_sql.contains("\"pod\""), "page joins pod: {page_sql}");
-        assert!(
-            page_sql.contains("\"mini_id\""),
-            "page aliases mini_id: {page_sql}"
-        );
-        assert!(
-            page_sql.contains("\"mini_project_identifier\""),
-            "page aliases identifier: {page_sql}"
-        );
-        assert!(
-            page_sql.contains("ORDER BY \"agent_run\".\"created_at\" DESC"),
-            "page newest-first order: {page_sql}"
-        );
-        assert!(page_sql.contains("LIMIT"), "page limit: {page_sql}");
-        assert!(page_sql.contains("OFFSET"), "page offset: {page_sql}");
     }
 
     // -- Render ---------------------------------------------------------------

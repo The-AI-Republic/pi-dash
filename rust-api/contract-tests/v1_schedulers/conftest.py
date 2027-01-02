@@ -21,6 +21,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _harness import db  # noqa: E402
+from _harness.seed import Seed  # noqa: E402
 
 DTSTART = "2026-10-01T00:00:00+00:00"
 NEXT_RUN_AT = "2026-10-20T00:00:00+00:00"
@@ -82,37 +83,37 @@ def _seed_run(
     started_at=None,
     error_code="",
     phase_kind="",
+    runner_id=None,
 ):
-    return db.insert_row(
-        conn,
-        "agent_run",
-        {
-            "status": status,
-            "prompt": "Seeded run",
-            "run_config": {},
-            "required_capabilities": {},
-            "thread_id": "seed-thread",
-            # ``error_code`` is the ``code`` key of the bag (PDASHOSS01-187).
-            "error_details": {"code": error_code} if error_code else {},
-            "failure_reason": "",
-            "workspace_id": workspace_id,
-            "pod_id": pod_id,
-            "created_by_id": created_by_id,
-            "llm_model": "seed-model",
-            "trigger": "scheduler",
-            "executor_kind": "local_runner",
-            "dispatch_attempts": 0,
-            "cancel_reason": "",
-            "tool_plan": {},
-            "phase_kind": phase_kind,
-            "agent_metadata": {},
-            "usage": {"input": 1, "output": 1, "total": 2},
-            "pin_kind": "locality",
-            "started_at": started_at,
-            "scheduler_binding_id": binding_id,
-            "created_at": created_at,
-        },
-    )
+    row = {
+        "status": status,
+        "prompt": "Seeded run",
+        "run_config": {},
+        "required_capabilities": {},
+        "thread_id": "seed-thread",
+        # ``error_code`` is the ``code`` key of the bag (PDASHOSS01-187).
+        "error_details": {"code": error_code} if error_code else {},
+        "failure_reason": "",
+        "workspace_id": workspace_id,
+        "pod_id": pod_id,
+        "created_by_id": created_by_id,
+        "llm_model": "seed-model",
+        "trigger": "scheduler",
+        "executor_kind": "local_runner",
+        "dispatch_attempts": 0,
+        "cancel_reason": "",
+        "tool_plan": {},
+        "phase_kind": phase_kind,
+        "agent_metadata": {},
+        "usage": {"input": 1, "output": 1, "total": 2},
+        "pin_kind": "locality",
+        "started_at": started_at,
+        "scheduler_binding_id": binding_id,
+        "created_at": created_at,
+    }
+    if runner_id is not None:
+        row["runner_id"] = runner_id
+    return db.insert_row(conn, "agent_run", row)
 
 
 def _seed_issue(conn, *, workspace_id, project_id, name, sequence_id):
@@ -458,5 +459,99 @@ def repeat_seed(conn):
         "run": run,
         "issue_1": issue_1,
         "issue_2": issue_2,
+        "keys": keys,
+    }
+
+
+PRIVATE_RUN_OLD_AT = "2026-10-14T00:00:00+00:00"
+PRIVATE_RUN_NEW_AT = "2026-10-15T00:00:00+00:00"
+
+
+@pytest.fixture(scope="session")
+def private_runner_seed(conn):
+    """One install with an unassigned run and a run on the member's private
+    runner; the owner token must not see the private-runner run (DR-123)."""
+    tag = db.new_tag()
+    owner = db.create_user(conn, tag + "o", first_name="CtPrivateOwner")
+    member = db.create_user(conn, tag + "m", first_name="CtPrivateMember")
+    ws = db.create_workspace(conn, tag + "w", owner["id"])
+    db.add_workspace_member(conn, ws["id"], owner["id"], db.ADMIN)
+    db.add_workspace_member(conn, ws["id"], member["id"], db.MEMBER)
+    project = db.create_project(
+        conn, ws["id"], tag + "p", created_by_id=owner["id"]
+    )
+    db.add_project_member(conn, ws["id"], project["id"], owner["id"], db.ADMIN)
+    db.add_project_member(conn, ws["id"], project["id"], member["id"], db.MEMBER)
+
+    scheduler = _seed_scheduler(
+        conn,
+        workspace_id=ws["id"],
+        slug=f"priv-{tag}",
+        name=f"CT Private {tag}",
+        created_by_id=owner["id"],
+    )
+    binding = _seed_binding(
+        conn,
+        workspace_id=ws["id"],
+        project_id=project["id"],
+        scheduler_id=scheduler["id"],
+        actor_id=owner["id"],
+    )
+    pod = db.insert_row(
+        conn,
+        "pod",
+        {
+            "name": f"pod-priv-{tag}",
+            "description": "Seeded for contract tests",
+            "is_default": True,
+            "workspace_id": ws["id"],
+            "project_id": project["id"],
+        },
+    )
+    helper = Seed(conn)
+    machine = helper.dev_machine(member["id"], host_label=f"priv-{tag}.local")
+    runner = helper.runner(
+        member["id"],
+        ws["id"],
+        pod["id"],
+        name=f"private-runner-{tag}",
+        dev_machine_id=machine,
+    )
+    public_run = _seed_run(
+        conn,
+        workspace_id=ws["id"],
+        pod_id=pod["id"],
+        binding_id=binding["id"],
+        created_by_id=owner["id"],
+        status="completed",
+        created_at=PRIVATE_RUN_OLD_AT,
+        started_at=PRIVATE_RUN_OLD_AT,
+    )
+    private_run = _seed_run(
+        conn,
+        workspace_id=ws["id"],
+        pod_id=pod["id"],
+        binding_id=binding["id"],
+        created_by_id=member["id"],
+        status="completed",
+        created_at=PRIVATE_RUN_NEW_AT,
+        started_at=PRIVATE_RUN_NEW_AT,
+        runner_id=runner,
+    )
+    keys = {
+        "owner": db.create_api_token(conn, owner["id"], tag + "rn")["token"],
+        "member": db.create_api_token(conn, member["id"], tag + "rm")["token"],
+    }
+    return {
+        "tag": tag,
+        "owner": owner,
+        "member": member,
+        "ws_a": ws,
+        "project": project,
+        "scheduler": scheduler,
+        "binding": binding,
+        "pod": pod,
+        "public_run": public_run,
+        "private_run": private_run,
         "keys": keys,
     }

@@ -31,6 +31,7 @@ use pidash_services::operations::authz::{ProjectRef, WorkspaceRef};
 use pidash_services::operations::deps::Deps;
 use pidash_services::operations::scheduler::binding_list;
 use pidash_services::operations::scheduler::list as scheduler_list;
+use pidash_services::operations::scheduler::runs;
 
 use super::handlers;
 use super::perms;
@@ -318,35 +319,39 @@ pub async fn list_runs(
 ) -> Result<Outcome, Denial> {
     let wid = workspace_id(&ctx.pool, &ctx.workspace_slug).await?;
     let project_id = rewrite_project_id(&ctx.pool, &ctx.workspace_slug, project_raw).await?;
-    require_project_entity(
-        &ctx.pool,
-        wid.as_ref(),
-        &ctx.workspace_slug,
-        &ctx.user_id,
-        &project_id,
-        perms::V1Route::ProjectRuns,
+    let deps = service_deps(ctx, settings);
+    let actor = OpActor {
+        user_id: ctx.user_id,
+        timezone: ctx.actor_timezone.clone(),
+        credential: Credential::ApiToken,
+        surface: Surface::Mcp,
+        run: None,
+    };
+    let grant = runs::authorize_project_runs(
+        &deps,
+        &actor,
+        ProjectRef::by_id(&ctx.workspace_slug, project_id),
     )
-    .await?;
-    ensure_feature_enabled(settings)?;
+    .await
+    .map_err(handlers::scheduler_runs_error)?;
     let timezone = activate_timezone(ctx.actor_timezone.as_deref())?;
     let workspace_id = wid.ok_or(Denial::Forbidden)?;
     let scheduler_id = writes::resolve_scheduler_ref(&ctx.pool, &workspace_id, scheduler_ref)
         .await?
         .ok_or(Denial::BindingNotFound)?;
+    let target = runs::RunsTarget::Scheduler(scheduler_id);
+    runs::require_installed_binding(&deps, &grant, target)
+        .await
+        .map_err(handlers::scheduler_runs_error)?;
     let query = params.query_map();
-    outcome_of(
-        handlers::project_scheduler_runs_core(
-            &ctx.pool,
-            &ctx.user_id,
-            &ctx.workspace_slug,
-            &project_id,
-            &scheduler_id,
-            &timezone,
-            &query,
-        )
-        .await,
-    )
-    .await
+    let runs_query = handlers::parse_project_runs_query(&query)?;
+    let page = runs::list_runs(&deps, &grant, target, &runs_query)
+        .await
+        .map_err(handlers::scheduler_runs_error)?;
+    let runs::RunsPage::Project(page) = page else {
+        return Err(Denial::ServerError);
+    };
+    outcome_of(handlers::render_project_runs_page(page, &timezone)).await
 }
 
 // ---------------------------------------------------------------------------
