@@ -179,7 +179,7 @@ fn installed_cli() -> Result<PathBuf, String> {
 
 fn log<R: Runtime>(app: &AppHandle<R>, line: impl Into<String>) {
     let _ = app.emit(
-        "pidash-install-log",
+        pidash_cli::CLI_INSTALL_LOG_EVENT,
         serde_json::json!({ "line": line.into() }),
     );
 }

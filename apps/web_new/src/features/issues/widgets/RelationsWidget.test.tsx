@@ -613,7 +613,7 @@ describe("relations widget", () => {
     expect(screen.getByText("Blocking item")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Relations/ }));
     expect(screen.queryByText("Peer work item")).not.toBeInTheDocument();
-    expect(window.localStorage.getItem("pidash:issue-widget-open:Relations")).toBe("false");
+    expect(window.localStorage.getItem("opendash:issue-widget-open:Relations")).toBe("false");
     view.unmount();
   });
 });
