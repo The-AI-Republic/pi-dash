@@ -14,8 +14,10 @@ only generous ceilings, so the same tests stay green once the operation
 changes the query plan.
 """
 
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -688,6 +690,38 @@ def _measure(client, url, db, runs=5):
     counts.sort()
     times.sort()
     return last, counts[len(counts) // 2], times[len(times) // 2], counts
+
+
+def test_v1_label_concurrent_create_same_name(world, settings, db):
+    name = f"Race-{uuid.uuid4().hex[:8]}"
+    barrier = threading.Barrier(2)
+
+    def attempt():
+        with httpx.Client(
+            base_url=settings.base_url, timeout=30,
+            headers=world["headers"],
+        ) as client:
+            barrier.wait(timeout=10)
+            return client.post(label_url(world), json={"name": name})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: attempt(), range(2)))
+
+    statuses = sorted(r.status_code for r in responses)
+    assert statuses == [201, 409], [r.text for r in responses]
+    created = next(r for r in responses if r.status_code == 201)
+    duplicate = next(r for r in responses if r.status_code == 409)
+    assert set(created.json()) == LABEL_KEYS
+    assert duplicate.json() == {
+        "error": "Label with the same name already exists in the project",
+        "id": created.json()["id"],
+    }
+    count = db.fetchone(
+        "SELECT count(*) AS n FROM labels WHERE project_id = %s AND name = %s"
+        " AND deleted_at IS NULL",
+        (world["project"]["id"], name),
+    )["n"]
+    assert count == 1
 
 
 def test_v1_label_query_count_and_timing(api, world, db):

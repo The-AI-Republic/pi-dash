@@ -12,8 +12,10 @@ only generous ceilings, so the same tests stay green once the operation
 changes the query plan; the report records the before/after numbers.
 """
 
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -979,6 +981,40 @@ def _measure(client, url, stats, runs=5):
     counts.sort()
     times.sort()
     return last, counts[len(counts) // 2], times[len(times) // 2], counts
+
+
+def test_web_label_concurrent_create_same_name(clients, seed, db_conn,
+                                               label_cleanup):
+    admin = clients["admin"]
+    name = f"Race-{uuid.uuid4().hex[:8]}"
+    barrier = threading.Barrier(2)
+
+    def attempt():
+        with httpx.Client(
+            base_url=admin.base_url,
+            headers={"Cookie": admin.headers["cookie"]},
+            timeout=30,
+        ) as client:
+            barrier.wait(timeout=10)
+            return client.post(_labels_url(seed), json={"name": name})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: attempt(), range(2)))
+
+    statuses = sorted(r.status_code for r in responses)
+    assert statuses == [201, 400], [r.text for r in responses]
+    created = next(r for r in responses if r.status_code == 201)
+    duplicate = next(r for r in responses if r.status_code == 400)
+    assert set(created.json()) == LABEL_KEYS
+    label_cleanup(created.json()["id"])
+    assert duplicate.json() == PATCH_DUP
+    with db_conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) FROM labels WHERE project_id = %s AND name = %s"
+            " AND deleted_at IS NULL",
+            (seed["project"], name),
+        )
+        assert cur.fetchone()[0] == 1
 
 
 def test_web_label_query_count_and_timing(clients, seed, db_conn):
