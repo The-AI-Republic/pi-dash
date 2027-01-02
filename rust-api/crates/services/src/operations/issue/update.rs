@@ -95,6 +95,21 @@ impl<'a> IssueRef<'a> {
             scope,
         )
     }
+
+    /// The project reference the route carried.
+    pub const fn project(&self) -> ProjectRef<'a> {
+        self.project
+    }
+
+    /// The issue id the route carried.
+    pub const fn issue_id(&self) -> Uuid {
+        self.issue_id
+    }
+
+    /// The visibility scope the lookup uses.
+    pub const fn scope(&self) -> IssueScope {
+        self.scope
+    }
 }
 
 /// Proof that the actor may update this issue, with the state loaded to do

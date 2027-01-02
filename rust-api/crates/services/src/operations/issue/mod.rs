@@ -5,6 +5,7 @@
 //! JSON body or a wire field name.
 
 pub mod change;
+pub mod delete;
 pub mod get;
 pub mod list;
 pub mod query;
@@ -16,6 +17,7 @@ pub use crate::read::issue_list_engine::IssueListFilters;
 pub use change::{
     Description, IssueChange, Patch, Priority, RefCheck, RefTarget, SequenceId, WireBody, WireNames,
 };
+pub use delete::{DeleteActivity, DeleteGrant, DeleteOptions};
 pub use get::{
     by_id, by_identifier, enqueue_recent_visit, web_detail_expand, web_detail_reads,
     web_identifier_flags, web_issue_is_intake, DuplicateSequence, GetGrant, V1IssueView,

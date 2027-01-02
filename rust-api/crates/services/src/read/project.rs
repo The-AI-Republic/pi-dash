@@ -1,8 +1,9 @@
 //! Project loader: one resolver by id or identifier returns the project
 //! model plus the workspace slug it lives in.
 
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use pidash_db::entity::{projects, workspaces};
 use pidash_db::v1_projects::models::project::ProjectLookup;
@@ -36,6 +37,25 @@ pub async fn resolve_project(
             workspace_slug: workspace.slug,
         })
     }))
+}
+
+/// Whether a live (not soft-deleted) project with `project_id` exists in
+/// this workspace slug, read through a caller-supplied connection.
+pub async fn live_project_exists_on<C: ConnectionTrait>(
+    db: &C,
+    workspace_slug: &str,
+    project_id: Uuid,
+) -> Result<bool, Error> {
+    let row = projects::Entity::find()
+        .find_also_related(workspaces::Entity)
+        .filter(projects::Column::DeletedAt.is_null())
+        .filter(projects::Column::Id.eq(project_id))
+        .filter(workspaces::Column::Slug.eq(workspace_slug))
+        .limit(1)
+        .one(db)
+        .await
+        .map_err(|error| DbError::from_orm("live-project", error))?;
+    Ok(row.is_some())
 }
 
 /// The project lookup statement: the project row joined to its workspace,
