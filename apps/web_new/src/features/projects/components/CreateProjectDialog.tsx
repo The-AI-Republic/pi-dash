@@ -37,6 +37,8 @@ import {
   CREATE_ICON_CHOICES,
   CREATE_IDENTIFIER_MAX_LENGTH,
   CREATE_DESCRIPTION_PLACEHOLDER,
+  CREATE_PROJECT_CONTEXT_HINT,
+  CREATE_PROJECT_CONTEXT_PLACEHOLDER,
   CREATE_NETWORK_PRIVATE,
   CREATE_NETWORK_PUBLIC,
   deriveProjectIdentifier,
@@ -68,6 +70,7 @@ export function CreateProjectDialog({
   const [identifier, setIdentifier] = React.useState("");
   const [autoSync, setAutoSync] = React.useState(true);
   const [description, setDescription] = React.useState("");
+  const [projectContext, setProjectContext] = React.useState("");
   const [repos, setRepos] = React.useState<RepoRow[]>([]);
   const [network, setNetwork] = React.useState<number>(CREATE_NETWORK_PUBLIC);
   const [lead, setLead] = React.useState<string | null>(null);
@@ -83,6 +86,7 @@ export function CreateProjectDialog({
     setIdentifier("");
     setAutoSync(true);
     setDescription("");
+    setProjectContext("");
     setRepos([]);
     setNetwork(CREATE_NETWORK_PUBLIC);
     setLead(null);
@@ -146,6 +150,7 @@ export function CreateProjectDialog({
           name,
           identifier,
           description,
+          projectContext,
           repos,
           network,
           projectLead: lead,
@@ -246,6 +251,16 @@ export function CreateProjectDialog({
           onChange={(event) => setDescription(event.target.value)}
           placeholder={CREATE_DESCRIPTION_PLACEHOLDER}
           rows={3}
+        />
+        <Textarea
+          label="Project context"
+          value={projectContext}
+          onChange={(event) => setProjectContext(event.target.value)}
+          placeholder={CREATE_PROJECT_CONTEXT_PLACEHOLDER}
+          hint={CREATE_PROJECT_CONTEXT_HINT}
+          rows={10}
+          autoGrow
+          className="min-h-52 max-h-[640px]"
         />
         <React.Suspense fallback={null}>
           <RepositoriesSection

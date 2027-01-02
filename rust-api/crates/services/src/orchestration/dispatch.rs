@@ -2124,6 +2124,7 @@ mod tests {
             identifier: "FX8".to_owned(),
             name: "FX8".to_owned(),
             description: None,
+            project_context: None,
             repo_url: None,
             base_branch: None,
             repos: vec![],

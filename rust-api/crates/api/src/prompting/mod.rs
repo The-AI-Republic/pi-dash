@@ -2203,6 +2203,7 @@ async fn load_issue_context(
         project_id: project.id.clone(),
         project_name: project.name.clone(),
         project_description: project.description.clone(),
+        project_context: project.project_context.clone(),
         issue_work_type: issue.work_type.clone(),
         project_default_work_type: Some(project.default_work_type.clone()),
         repo,
@@ -2266,6 +2267,7 @@ struct ProjectRow {
     identifier: String,
     name: String,
     description: Option<String>,
+    project_context: Option<String>,
     repo_url: Option<String>,
     base_branch: Option<String>,
     settings: Value,
@@ -2284,6 +2286,9 @@ async fn load_project(pool: &sqlx::PgPool, project_id: &uuid::Uuid) -> Result<Pr
         .await
         .map_err(|_| Denial::ServerError)?;
     let m = m.ok_or(Denial::ServerError)?;
+    let settings_value = serde_json::to_value(&m.settings).map_err(|_| Denial::ServerError)?;
+    let project_context =
+        pidash_services::domain::project_settings::project_context_of(&settings_value);
     Ok(ProjectRow {
         id: m.id.to_string(),
         identifier: m.identifier,
@@ -2293,6 +2298,7 @@ async fn load_project(pool: &sqlx::PgPool, project_id: &uuid::Uuid) -> Result<Pr
         } else {
             Some(m.description)
         },
+        project_context,
         repo_url: if m.repo_url.is_empty() {
             None
         } else {
@@ -2303,7 +2309,7 @@ async fn load_project(pool: &sqlx::PgPool, project_id: &uuid::Uuid) -> Result<Pr
         } else {
             Some(m.base_branch)
         },
-        settings: serde_json::to_value(&m.settings).map_err(|_| Denial::ServerError)?,
+        settings: settings_value,
         pool: i64::from(m.agent_default_max_ticks),
         interval_impl: i64::from(m.agent_default_interval_seconds),
         interval_review: i64::from(m.agent_review_default_interval_seconds),
@@ -3202,18 +3208,20 @@ async fn load_scheduler_context(
     else {
         return Err(Denial::ServerError);
     };
-    let (project_id_str, project_identifier, project_name, project_description) = match project_id {
-        Some(pid) => {
-            let project = load_project(pool, &pid).await?;
-            (
-                project.id,
-                project.identifier,
-                project.name,
-                project.description,
-            )
-        }
-        None => (String::new(), String::new(), String::new(), None),
-    };
+    let (project_id_str, project_identifier, project_name, project_description, project_context) =
+        match project_id {
+            Some(pid) => {
+                let project = load_project(pool, &pid).await?;
+                (
+                    project.id,
+                    project.identifier,
+                    project.name,
+                    project.description,
+                    project.project_context,
+                )
+            }
+            None => (String::new(), String::new(), String::new(), None, None),
+        };
     let outcome_directive =
         context::outcome_mode_directive(outcome_mode.as_deref().unwrap_or("")).to_owned();
     let input = context::SchedulerContextInput {
@@ -3227,6 +3235,7 @@ async fn load_scheduler_context(
         project_identifier,
         project_name,
         project_description,
+        project_context,
         scheduler_slug,
         scheduler_name,
         scheduler_description,

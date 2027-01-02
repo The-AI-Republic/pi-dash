@@ -282,12 +282,15 @@ impl From<ProjectRow> for ProjectView {
             &row.repo_url,
             &row.base_branch,
         );
+        let project_context =
+            pidash_services::domain::project_settings::project_context_of(&row.settings);
         Self {
             id: row.id,
             workspace_id: row.workspace_id,
             identifier: row.identifier,
             name: row.name,
             description: Some(row.description),
+            project_context,
             repo_url: Some(row.repo_url),
             base_branch: Some(row.base_branch),
             repos,

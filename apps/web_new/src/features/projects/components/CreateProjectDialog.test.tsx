@@ -166,7 +166,9 @@ describe("CreateProjectDialog", () => {
     expect((screen.getByPlaceholderText("Project name") as HTMLInputElement).value).toBe("");
     expect((screen.getByPlaceholderText("Project ID") as HTMLInputElement).value).toBe("");
     expect(screen.queryByRole("button", { name: "Project template" })).toBeNull();
-    expect(screen.getByPlaceholderText("Project Context (Will be shown to AI agents)")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Description")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Project context" })).toBeInTheDocument();
+    expect(screen.getByText("Shown to AI agents on every run in this project.")).toBeInTheDocument();
     // Repositories are a list now: the dialog starts empty with an add
     // control, and no single URL or branch input remains.
     expect(screen.getByTestId("general-repos")).toBeInTheDocument();
@@ -280,7 +282,7 @@ describe("CreateProjectDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Project icon" }));
     fireEvent.click(screen.getByRole("button", { name: `Use ${CREATE_ICON_CHOICES[3]} as the project icon` }));
     fireEvent.change(screen.getByPlaceholderText("Project name"), { target: { value: "  Nebula Craft " } });
-    fireEvent.change(screen.getByPlaceholderText("Project Context (Will be shown to AI agents)"), {
+    fireEvent.change(screen.getByPlaceholderText("Description"), {
       target: { value: "Team space" },
     });
     await user.click(screen.getByTestId("general-repos-add"));
@@ -329,6 +331,26 @@ describe("CreateProjectDialog", () => {
       expect(key.startsWith("cover_")).toBe(false);
     }
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("posts the Project context field alongside the description", async () => {
+    const { bodies } = succeed();
+    setup();
+
+    fireEvent.change(screen.getByPlaceholderText("Project name"), { target: { value: "Nebula Craft" } });
+    fireEvent.change(screen.getByPlaceholderText("Description"), { target: { value: "Summary" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Project context" }), {
+      target: { value: "Never push to main." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith(CREATED_TITLE, "Project created successfully"));
+
+    const payload = JSON.parse(bodies[0] ?? "{}") as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      name: "Nebula Craft",
+      description: "Summary",
+      project_context: "Never push to main.",
+    });
   });
 
   it("creates with no settings bag when no repository is listed", async () => {

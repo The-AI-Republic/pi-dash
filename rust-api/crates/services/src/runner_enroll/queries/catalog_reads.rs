@@ -350,6 +350,7 @@ pub fn workspace_projects_query(workspace_id: Uuid) -> Select<projects::Entity> 
             projects::Column::Description,
             projects::Column::Identifier,
             projects::Column::IsDefault,
+            projects::Column::Settings,
         ])
         .filter(projects::Column::DeletedAt.is_null())
         .filter(projects::Column::WorkspaceId.eq(workspace_id))
@@ -364,6 +365,9 @@ pub struct ProjectSummary {
     pub description: String,
     pub identifier: String,
     pub is_default: bool,
+    /// `projects.settings` (PDASHOSS01-294): the runner project list carries
+    /// the stored `project_context` next to `description`.
+    pub settings: serde_json::Value,
 }
 
 pub async fn workspace_projects(

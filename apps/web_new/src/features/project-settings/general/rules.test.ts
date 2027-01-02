@@ -28,6 +28,7 @@ import {
   IDENTIFIER_UNAVAILABLE_MESSAGE,
   identifierUnavailable,
   markEmblem,
+  projectContextWasSet,
   unifiedEmoji,
   NAME_REQUIRED_MESSAGE,
   NAME_TAKEN_CODE,
@@ -64,6 +65,7 @@ const STORED: ProjectSettingsDetail = {
   workspace: "123e4567-e89b-12d3-a456-426614174000",
   name: "Website relaunch",
   description: "Public site work",
+  project_context: "Never push to main.",
   description_text: null,
   description_html: null,
   network: 2,
@@ -133,6 +135,7 @@ describe("generalFormFrom", () => {
       name: "Website relaunch",
       identifier: "WEB",
       description: "Public site work",
+      projectContext: "Never push to main.",
       network: 2,
       timezone: "Europe/Lisbon",
       repoUrl: "https://github.com/acme/site",
@@ -200,6 +203,7 @@ describe("buildGeneralPayload", () => {
       name: "New name",
       identifier: "WEB",
       description: "Public site work",
+      project_context: "Never push to main.",
       network: 2,
       timezone: "Europe/Lisbon",
       logo_props: STORED.logo_props,
@@ -216,6 +220,32 @@ describe("buildGeneralPayload", () => {
     expect("agent_review_default_interval_seconds" in payload).toBe(false);
     expect("agent_test_default_interval_seconds" in payload).toBe(false);
     expect("settings" in payload).toBe(false);
+  });
+
+  it("omits an unset empty context and keeps a deliberate clear", () => {
+    // Unset project, field left empty: omit so the description fallback stays.
+    const unset = buildGeneralPayload({ values: values({ projectContext: "" }), projectContextSet: false });
+    expect("project_context" in unset).toBe(false);
+    // Explicitly set (even to empty): the empty value is written.
+    const cleared = buildGeneralPayload({ values: values({ projectContext: "" }), projectContextSet: true });
+    expect(cleared.project_context).toBe("");
+    // Typed value on an unset project is always sent.
+    const filled = buildGeneralPayload({ values: values({ projectContext: "Run tests." }), projectContextSet: false });
+    expect(filled.project_context).toBe("Run tests.");
+  });
+});
+
+describe("projectContextWasSet", () => {
+  it("reads the settings bag and falls back to the top-level value", () => {
+    // The API reports "" at the top level for an unset key too.
+    expect(projectContextWasSet({ ...STORED, project_context: "" })).toBe(false);
+    // A set-but-empty settings key is distinguishable from unset.
+    expect(projectContextWasSet({ ...STORED, project_context: "", settings: { project_context: "" } })).toBe(true);
+    expect(projectContextWasSet({ ...STORED, project_context: "", settings: { project_context: "Never push." } })).toBe(
+      true
+    );
+    // A non-empty top-level value with no settings bag still counts as set.
+    expect(projectContextWasSet({ ...STORED })).toBe(true);
   });
 });
 

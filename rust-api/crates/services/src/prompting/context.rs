@@ -963,6 +963,10 @@ pub struct IssueContextInput {
     pub project_id: String,
     pub project_name: String,
     pub project_description: Option<String>,
+    /// Stored `projects.settings.project_context` (PDASHOSS01-294):
+    /// `None` while unset (fall back to the description), `Some` when set
+    /// (including an empty string).
+    pub project_context: Option<String>,
     /// `issue.work_type` — the per-issue work-type override (NULL inherits).
     pub issue_work_type: Option<String>,
     /// `issue.project.default_work_type`.
@@ -1023,6 +1027,33 @@ fn or_empty(value: &Option<String>) -> &str {
     }
 }
 
+/// The `project` template context (PDASHOSS01-294): `description` stays
+/// the raw human description for custom templates, while `context` is
+/// the agent-facing text — `project_context` when set (including set to
+/// an empty string), else the description fallback. `context_label` and
+/// `context_phrase` let built-ins keep main's wording while the context is
+/// unset (fallback) and label it `Project context` once set.
+pub fn project_template_context(
+    id: &str,
+    identifier: &str,
+    name: &str,
+    description: Option<&str>,
+    project_context: Option<&str>,
+) -> Value {
+    let description = description.unwrap_or("");
+    let is_set = project_context.is_some();
+    let context = project_context.unwrap_or(description);
+    json!({
+        "id": id,
+        "identifier": identifier,
+        "name": name,
+        "description": description,
+        "context": context,
+        "context_label": if is_set { "Project context" } else { "Project description" },
+        "context_phrase": if is_set { "project context" } else { "description" },
+    })
+}
+
 /// The dict passed into Jinja (`context.py:521-643`). Never fails on
 /// missing optional fields — empty strings, empty lists and null are
 /// fine; templates branch with `{% if %}`.
@@ -1081,12 +1112,13 @@ pub fn build_context(input: &IssueContextInput) -> Value {
             "slug": input.workspace_slug,
             "name": input.workspace_name,
         },
-        "project": {
-            "id": input.project_id,
-            "identifier": input.project_identifier,
-            "name": input.project_name,
-            "description": or_empty(&input.project_description),
-        },
+        "project": project_template_context(
+            &input.project_id,
+            &input.project_identifier,
+            &input.project_name,
+            input.project_description.as_deref(),
+            input.project_context.as_deref(),
+        ),
         // The effective work type composed with (PDASHOSS01-234) — exposed so
         // sections can name it ("work type: software") without re-deriving it.
         "work_type": work_type_context(
@@ -1343,6 +1375,8 @@ pub struct SchedulerContextInput {
     pub project_identifier: String,
     pub project_name: String,
     pub project_description: Option<String>,
+    /// Stored `projects.settings.project_context` (PDASHOSS01-294).
+    pub project_context: Option<String>,
     pub scheduler_slug: String,
     pub scheduler_name: String,
     pub scheduler_description: Option<String>,
@@ -1375,12 +1409,13 @@ pub fn build_scheduler_context(input: &SchedulerContextInput) -> Value {
             "slug": input.workspace_slug,
             "name": input.workspace_name,
         },
-        "project": {
-            "id": input.project_id.clone().unwrap_or_default(),
-            "identifier": input.project_identifier,
-            "name": input.project_name,
-            "description": or_empty(&input.project_description),
-        },
+        "project": project_template_context(
+            &input.project_id.clone().unwrap_or_default(),
+            &input.project_identifier,
+            &input.project_name,
+            input.project_description.as_deref(),
+            input.project_context.as_deref(),
+        ),
         "scheduler": {
             "slug": input.scheduler_slug,
             "name": input.scheduler_name,
@@ -1970,6 +2005,7 @@ mod tests {
             project_id: "project-1".to_owned(),
             project_name: "Project".to_owned(),
             project_description: None,
+            project_context: None,
             issue_work_type: None,
             project_default_work_type: Some("software".to_owned()),
             repo: repo_context(
@@ -2404,6 +2440,7 @@ mod tests {
             project_identifier: "FX".to_owned(),
             project_name: "Project".to_owned(),
             project_description: None,
+            project_context: None,
             scheduler_slug: "security-audit".to_owned(),
             scheduler_name: "Security Audit".to_owned(),
             scheduler_description: Some("Scans.".to_owned()),

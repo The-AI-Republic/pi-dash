@@ -335,6 +335,31 @@ describe("buildCreatePayload", () => {
     expect(payload.project_lead).toBe("323e4567-e89b-12d3-a456-426614174002");
   });
 
+  it("carries a non-empty project context and omits an empty one", () => {
+    const withContext = buildCreatePayload({
+      name: "Nebula",
+      identifier: "NEB",
+      description: "Team space",
+      projectContext: "Never push to main.",
+      network: 0,
+      projectLead: null,
+      icon: "🌊",
+      timezone: "UTC",
+    });
+    expect(withContext.project_context).toBe("Never push to main.");
+    const withoutContext = buildCreatePayload({
+      name: "Nebula",
+      identifier: "NEB",
+      description: "Team space",
+      projectContext: "",
+      network: 0,
+      projectLead: null,
+      icon: "🌊",
+      timezone: "UTC",
+    });
+    expect("project_context" in withoutContext).toBe(false);
+  });
+
   it("sends no settings bag when no repository is listed", () => {
     const payload = buildCreatePayload({
       name: "Nebula",

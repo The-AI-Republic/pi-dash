@@ -2032,6 +2032,7 @@ async fn render_list_row(
     slug: &str,
     actor: &Actor,
     user: &ExecutorUser,
+    include_project_context: bool,
 ) -> Result<String, Denial> {
     use pidash_services::app_project::ser_project::ProjectListRead;
     if row.sort_order.is_some_and(|float| !float.is_finite()) {
@@ -2054,9 +2055,16 @@ async fn render_list_row(
         cover_image_url(pool, row.cover_image_asset_id, row.cover_image.as_deref()).await?;
     let timezone = actor.timezone;
     // NEWPIDASH-278: validated settings with defaults filled in.
-    let settings = pidash_services::domain::project_settings::parse_row_settings(&row.settings)
+    let mut settings = pidash_services::domain::project_settings::parse_row_settings(&row.settings)
         .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
         .map_err(|_| Denial::ServerError)?;
+    if !include_project_context {
+        // PDASHOSS01-294: keep `project_context` out of list payloads,
+        // including the nested settings bag.
+        if let Some(object) = settings.as_object_mut() {
+            object.remove("project_context");
+        }
+    }
     let read = ProjectListRead {
         id: row.id.to_string(),
         is_favorite: Some(row.is_favorite),
@@ -2087,6 +2095,10 @@ async fn render_list_row(
         is_time_tracking_enabled: row.is_time_tracking_enabled,
         is_issue_type_enabled: row.is_issue_type_enabled,
         description: row.description.clone(),
+        project_context: include_project_context.then(|| {
+            pidash_services::domain::project_settings::project_context_of(&row.settings)
+                .unwrap_or_default()
+        }),
         description_text: row.description_text.clone(),
         description_html: row.description_html.clone(),
         workspace: row.workspace_id.to_string(),
@@ -2196,6 +2208,10 @@ async fn render_current_instance(
         deleted_at: None,
         name: row.name.clone(),
         description: row.description.clone(),
+        project_context: Some(
+            pidash_services::domain::project_settings::project_context_of(&row.settings)
+                .unwrap_or_default(),
+        ),
         description_text: row.description_text.clone(),
         description_html: row.description_html.clone(),
         network: i64::from(row.network),
@@ -3748,6 +3764,9 @@ enum ValidateMode {
 struct Validated {
     name: Option<String>,
     description: Option<String>,
+    /// Top-level `project_context` (PDASHOSS01-294): persisted into
+    /// `projects.settings.project_context` rather than a column.
+    project_context: Option<String>,
     description_text: Option<Option<Value>>,
     description_html: Option<Option<Value>>,
     network: Option<i16>,
@@ -3828,6 +3847,7 @@ const WRITE_FIELDS: &[&str] = &[
     "deleted_at",
     "name",
     "description",
+    "project_context",
     "description_text",
     "description_html",
     "network",
@@ -4007,6 +4027,10 @@ async fn validate_one_field(
         }
         "description" => match validate_char(value, None, true) {
             Ok(text) => out.description = Some(text),
+            Err(messages) => return fail_many(messages),
+        },
+        "project_context" => match validate_char(value, None, true) {
+            Ok(text) => out.project_context = Some(text),
             Err(messages) => return fail_many(messages),
         },
         "description_text" => {
@@ -5638,7 +5662,7 @@ async fn project_list_detail(
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         let project = project_row_from(row.clone());
-        items.push(render_list_row(&pool, &state, &project, &slug, &actor, &user).await?);
+        items.push(render_list_row(&pool, &state, &project, &slug, &actor, &user, false).await?);
     }
     Ok(json_ok(format!("[{}]", items.join(","))))
 }
@@ -6097,7 +6121,7 @@ async fn paginate_list_detail(
     let mut bodies = Vec::with_capacity(kept.len());
     for index in kept {
         let project = project_row_from(fetched[index].clone());
-        let rendered = render_list_row(pool, state, &project, slug, actor, &user).await?;
+        let rendered = render_list_row(pool, state, &project, slug, actor, &user, false).await?;
         bodies.push(serde_json::from_str::<Value>(&rendered).map_err(|_| Denial::ServerError)?);
     }
     let next = paginator::next_cursor(limit, window.page, has_more);
@@ -6174,7 +6198,7 @@ async fn project_retrieve(
     }
     enqueue_message(&pool, recent_visited_message(&project_id, &actor.id, &slug)).await;
     let user = executor_user(&pool, &actor.id).await?;
-    let body = render_list_row(&pool, &state, &project, &slug, &actor, &user).await?;
+    let body = render_list_row(&pool, &state, &project, &slug, &actor, &user, true).await?;
     Ok(json_ok(body))
 }
 
@@ -6217,7 +6241,7 @@ async fn project_create(
     // Rust type-checks it with the PATCH rules but no role gate — the
     // creator owns the initial settings), so the create dialog's repo
     // list lands in one round trip.
-    let create_settings = match data.get("settings") {
+    let mut create_settings = match data.get("settings") {
         None => None,
         Some(fragment) => {
             match pidash_services::domain::project_settings::validate_update(fragment) {
@@ -6230,6 +6254,15 @@ async fn project_create(
             }
         }
     };
+    // PDASHOSS01-294: top-level `project_context` rides the same settings
+    // merge into `projects.settings.project_context`.
+    if let Some(text) = &validated.project_context {
+        create_settings
+            .get_or_insert_with(|| Value::Object(Map::new()))
+            .as_object_mut()
+            .expect("validated settings fragment is an object")
+            .insert("project_context".to_owned(), Value::String(text.clone()));
+    }
     let now = utc_now_micros();
     let project_id = insert_project(
         &pool,
@@ -6278,7 +6311,7 @@ async fn project_create(
     )
     .await;
     let user = executor_user(&pool, &actor.id).await?;
-    let body = render_list_row(&pool, &state, &project, &slug, &actor, &user).await?;
+    let body = render_list_row(&pool, &state, &project, &slug, &actor, &user, true).await?;
     Ok(json_created(body))
 }
 
@@ -6355,11 +6388,23 @@ async fn project_put(
         .await
         .map_err(|_| Denial::ServerError)?;
     }
+    if let Some(text) = &validated.project_context {
+        let merge = serde_json::json!({"project_context": text});
+        pidash_services::domain::project_settings::apply_settings_merge(
+            &sea_conn(&pool),
+            &merge,
+            now,
+            actor.id,
+            project_id,
+        )
+        .await
+        .map_err(|_| Denial::ServerError)?;
+    }
     let project = fetch_project_row_opts(&pool, &project_id, &actor.id, &slug, false, false)
         .await?
         .ok_or(Denial::ServerError)?;
     let user = executor_user(&pool, &actor.id).await?;
-    let body = render_list_row(&pool, &state, &project, &slug, &actor, &user).await?;
+    let body = render_list_row(&pool, &state, &project, &slug, &actor, &user, true).await?;
     Ok(json_ok(body))
 }
 
@@ -6562,6 +6607,13 @@ async fn project_patch(
             .expect("settings merge is an object")
             .insert("repos".to_owned(), fragment);
     }
+    if let Some(text) = &validated.project_context {
+        settings_merge
+            .get_or_insert_with(|| Value::Object(Map::new()))
+            .as_object_mut()
+            .expect("settings merge is an object")
+            .insert("project_context".to_owned(), Value::String(text.clone()));
+    }
     let now = utc_now_micros();
     apply_update(&pool, &validated, &instance, &actor.id, now).await?;
     if let Some(merge) = &settings_merge {
@@ -6614,7 +6666,7 @@ async fn project_patch(
     // The actor's executor inputs resolve only for the response render
     // (`base.py:378`): the `current_instance` dump above carries no viewer.
     let user = executor_user(&pool, &actor.id).await?;
-    let body = render_list_row(&pool, &state, &updated, &slug, &actor, &user).await?;
+    let body = render_list_row(&pool, &state, &updated, &slug, &actor, &user, true).await?;
     Ok(json_ok(body))
 }
 
@@ -7751,7 +7803,7 @@ mod tests {
         assert!(position("identifier") < position("workspace"));
         assert_eq!(WRITE_FIELDS[WRITE_FIELDS.len() - 1], "default_state");
         assert_eq!(WRITE_FIELDS[WRITE_FIELDS.len() - 6], "workspace");
-        assert_eq!(WRITE_FIELDS.len(), 45);
+        assert_eq!(WRITE_FIELDS.len(), 46);
     }
 
     #[test]

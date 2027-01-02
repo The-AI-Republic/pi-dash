@@ -162,6 +162,9 @@ struct ProjectRow {
     identifier: String,
     name: String,
     description: Option<String>,
+    /// Stored `projects.settings.project_context` (PDASHOSS01-294):
+    /// empty while unset, matching the project API field.
+    project_context: String,
     is_default: bool,
     default_pod_id: Option<String>,
     pod_count: usize,
@@ -217,14 +220,19 @@ async fn serialize_projects(
             description,
             identifier,
             is_default,
+            settings,
         } = project;
         let description = Some(description);
+        let project_context =
+            pidash_services::domain::project_settings::project_context_of(&settings)
+                .unwrap_or_default();
         let (pods, default_pod_id) = groups.get(&id).cloned().unwrap_or_default();
         out.push(ProjectRow {
             id: id.to_string(),
             identifier,
             name,
             description,
+            project_context,
             is_default,
             default_pod_id: default_pod_id.map(|pod| pod.to_string()),
             pod_count: pods.len(),
@@ -415,6 +423,7 @@ mod tests {
             identifier: "WEB".to_owned(),
             name: "Web".to_owned(),
             description: Some("desc".to_owned()),
+            project_context: String::new(),
             is_default: true,
             default_pod_id: None,
             pod_count: 0,
@@ -422,7 +431,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&row).expect("json"),
-            "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"identifier\":\"WEB\",\"name\":\"Web\",\"description\":\"desc\",\"is_default\":true,\"default_pod_id\":null,\"pod_count\":0,\"pods\":[]}"
+            "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"identifier\":\"WEB\",\"name\":\"Web\",\"description\":\"desc\",\"project_context\":\"\",\"is_default\":true,\"default_pod_id\":null,\"pod_count\":0,\"pods\":[]}"
         );
         let pod = PodEntry {
             id: "00000000-0000-0000-0000-000000000002".to_owned(),
@@ -444,6 +453,7 @@ mod tests {
             identifier: "W".to_owned(),
             name: "n".to_owned(),
             description: None,
+            project_context: String::new(),
             is_default: false,
             default_pod_id: Some("p".to_owned()),
             pod_count: 1,

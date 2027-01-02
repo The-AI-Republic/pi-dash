@@ -969,6 +969,7 @@ pub const PROJECT_KEY_ORDER: &[&str] = &[
     "deleted_at",
     "name",
     "description",
+    "project_context",
     "description_text",
     "description_html",
     "network",
@@ -1034,6 +1035,7 @@ pub const PROJECT_LIST_KEY_ORDER: &[&str] = &[
     "deleted_at",
     "name",
     "description",
+    "project_context",
     "description_text",
     "description_html",
     "network",
@@ -1111,6 +1113,7 @@ pub const PROJECT_DETAIL_KEY_ORDER: &[&str] = &[
     "deleted_at",
     "name",
     "description",
+    "project_context",
     "description_text",
     "description_html",
     "network",
@@ -1219,6 +1222,11 @@ pub struct ProjectRead {
     pub name: String,
     /// `TextField(blank=True)`.
     pub description: String,
+    /// Agent-facing instructions (PDASHOSS01-294), stored in
+    /// `projects.settings.project_context`; empty while unset. Omitted
+    /// from list payloads (`None`), rendered on create/update/detail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_context: Option<String>,
     /// `JSONField(blank=True, null=True)`.
     pub description_text: Option<Value>,
     /// `JSONField(blank=True, null=True)`.
@@ -1363,6 +1371,11 @@ pub struct ProjectListRead {
     pub name: String,
     /// `TextField(blank=True)`.
     pub description: String,
+    /// Agent-facing instructions (PDASHOSS01-294), stored in
+    /// `projects.settings.project_context`; empty while unset. Omitted
+    /// from list payloads (`None`), rendered on create/update/detail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_context: Option<String>,
     /// `JSONField(blank=True, null=True)`.
     pub description_text: Option<Value>,
     /// `JSONField(blank=True, null=True)`.
@@ -1524,6 +1537,11 @@ pub struct ProjectDetailRead {
     pub name: String,
     /// `TextField(blank=True)`.
     pub description: String,
+    /// Agent-facing instructions (PDASHOSS01-294), stored in
+    /// `projects.settings.project_context`; empty while unset. Omitted
+    /// from list payloads (`None`), rendered on create/update/detail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_context: Option<String>,
     /// `JSONField(blank=True, null=True)`.
     pub description_text: Option<Value>,
     /// `JSONField(blank=True, null=True)`.
@@ -2613,7 +2631,7 @@ mod tests {
     #[test]
     fn key_order_consts_match_fixture() {
         let fx = fixture();
-        assert_eq!(PROJECT_KEY_ORDER.len(), 53);
+        assert_eq!(PROJECT_KEY_ORDER.len(), 54);
         assert_eq!(
             PROJECT_KEY_ORDER,
             str_list(
@@ -2624,7 +2642,7 @@ mod tests {
             )
             .as_slice()
         );
-        assert_eq!(PROJECT_LIST_KEY_ORDER.len(), 59);
+        assert_eq!(PROJECT_LIST_KEY_ORDER.len(), 60);
         assert_eq!(
             PROJECT_LIST_KEY_ORDER,
             str_list(
@@ -2639,7 +2657,7 @@ mod tests {
             PROJECT_LITE_FIELDS,
             str_list(fx.get("lite").expect("lite").get("key_order").expect("ko")).as_slice()
         );
-        assert_eq!(PROJECT_DETAIL_KEY_ORDER.len(), 55);
+        assert_eq!(PROJECT_DETAIL_KEY_ORDER.len(), 56);
         assert_eq!(
             PROJECT_DETAIL_KEY_ORDER,
             str_list(

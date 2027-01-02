@@ -18,6 +18,8 @@ pub struct ProjectInfo {
     #[serde(default)]
     pub description: String,
     #[serde(default)]
+    pub project_context: Option<String>,
+    #[serde(default)]
     pub is_default: bool,
     pub default_pod_id: Option<Uuid>,
     #[serde(default)]

@@ -37,7 +37,7 @@ use serde::Serialize;
 use crate::api_client::{ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_UNKNOWN, report_error};
 use crate::util::work_folder;
 
-use super::project::{ProjectRow, list_projects, resolve_project};
+use super::project::{ProjectRow, get_project, list_projects, resolve_project};
 
 #[derive(Debug, Args)]
 pub struct ContextArgs {
@@ -129,6 +129,19 @@ pub async fn run(args: ContextArgs, paths: &crate::util::paths::Paths) -> i32 {
     }
 }
 
+/// Resolve a project for `context.md`: the detail endpoint carries the
+/// project's `project_context` (PDASHOSS01-294), which the list projection
+/// omits; an older server or a miss falls back to the list resolver.
+async fn resolve_project_for_context(
+    client: &ApiClient,
+    project_ref: &str,
+) -> Result<ProjectRow, CliError> {
+    match get_project(client, project_ref).await {
+        Ok(project) => Ok(project),
+        Err(_) => resolve_project(client, project_ref).await,
+    }
+}
+
 /// Write `<workspace_dir>/.opendash/context.md` scoped to a single project, and
 /// best-effort exclude `.opendash/` and `.pidash/` from git before creating or
 /// copying `.opendash/`. Callers: `runner add` and the daemon after it resolves
@@ -142,7 +155,7 @@ pub async fn write_context_for_project(
 ) -> Result<PathBuf, CliError> {
     let env = CliEnv::resolve(paths)?;
     let client = ApiClient::new(env).map_err(|e| CliError::new(EXIT_UNKNOWN, format!("{e}")))?;
-    let project = resolve_project(&client, project_ref).await?;
+    let project = resolve_project_for_context(&client, project_ref).await?;
     let path = write_project_context_file(workspace_dir, &client.env.workspace_slug, &project)?;
     if let Err(err) = write_machine_context(paths, &client).await {
         tracing::debug!(error = %err, "could not refresh machine-level context.md");
@@ -172,7 +185,7 @@ async fn cmd_init(client: &ApiClient, args: InitArgs) -> Result<(), CliError> {
             CliError::new(EXIT_UNKNOWN, format!("resolving current directory: {e}"))
         })?,
     };
-    let project = resolve_project(client, &args.project).await?;
+    let project = resolve_project_for_context(client, &args.project).await?;
     let path = write_project_context_file(&workspace, &client.env.workspace_slug, &project)?;
     println!("{}", serde_json::json!({"path": path, "project": project}));
     Ok(())
@@ -229,7 +242,16 @@ async fn write_machine_context(
     paths: &crate::util::paths::Paths,
     client: &ApiClient,
 ) -> Result<PathBuf, CliError> {
-    let projects = list_projects(client).await?;
+    let mut projects = list_projects(client).await?;
+    // PDASHOSS01-294: the list projection omits `project_context`; read each
+    // project's detail so the machine-level context carries it like the
+    // working-dir file. A detail miss keeps the list row's fallback.
+    for project in &mut projects {
+        if let Ok(detail) = get_project(client, &project.id).await {
+            project.project_context = detail.project_context;
+            project.settings = detail.settings;
+        }
+    }
     let default_project_id = projects
         .iter()
         .find(|p| p.is_default)
@@ -289,7 +311,9 @@ impl From<&ProjectRow> for ContextProject {
             id: project.id.clone(),
             identifier: project.identifier.clone(),
             name: project.name.clone(),
-            description: project.description.clone(),
+            // PDASHOSS01-294: the agent-facing context replaces the
+            // description in context.md, falling back while unset.
+            description: project.agent_context(),
             repo_url: project.repo_url.clone(),
             repos: project
                 .repos
@@ -946,6 +970,53 @@ mod tests {
     }
 
     #[test]
+    fn project_context_replaces_description_and_falls_back_when_unset() {
+        let row = ProjectRow {
+            id: "p1".to_string(),
+            identifier: "WEB".to_string(),
+            name: "Website".to_string(),
+            description: "Human summary".to_string(),
+            project_context: Some("Never push to main.".to_string()),
+            settings: Some(serde_json::json!({"project_context": "Never push to main."})),
+            repo_url: String::new(),
+            repos: vec![],
+            is_default: true,
+        };
+        assert_eq!(
+            ContextProject::from(&row).description,
+            "Never push to main."
+        );
+
+        // Unset key in the settings bag falls back to the description.
+        let mut unset = row.clone();
+        unset.project_context = Some(String::new());
+        unset.settings = Some(serde_json::json!({}));
+        assert_eq!(ContextProject::from(&unset).description, "Human summary");
+
+        // Explicitly empty context suppresses the description fallback.
+        let mut cleared = row;
+        cleared.settings = Some(serde_json::json!({"project_context": ""}));
+        assert_eq!(ContextProject::from(&cleared).description, "");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let written = ProjectRow {
+            id: "p1".to_string(),
+            identifier: "WEB".to_string(),
+            name: "Website".to_string(),
+            description: "Human summary".to_string(),
+            project_context: Some("Agent instructions".to_string()),
+            settings: Some(serde_json::json!({"project_context": "Agent instructions"})),
+            repo_url: String::new(),
+            repos: vec![],
+            is_default: true,
+        };
+        let path = write_project_context_file(tmp.path(), "acme", &written).unwrap();
+        let body = fs::read_to_string(path).unwrap();
+        assert!(body.contains("Agent instructions"), "{body}");
+        assert!(!body.contains("Human summary"), "{body}");
+    }
+
+    #[test]
     fn write_project_context_replaces_previous_project() {
         let tmp = tempfile::tempdir().unwrap();
         let row_a = ProjectRow {
@@ -953,6 +1024,8 @@ mod tests {
             identifier: "WEB".to_string(),
             name: "Website".to_string(),
             description: String::new(),
+            project_context: None,
+            settings: None,
             repo_url: "https://github.com/acme/web".to_string(),
             repos: vec![],
             is_default: true,
@@ -962,6 +1035,8 @@ mod tests {
             identifier: "API".to_string(),
             name: "API".to_string(),
             description: String::new(),
+            project_context: None,
+            settings: None,
             repo_url: "https://github.com/acme/api".to_string(),
             repos: vec![],
             is_default: false,
@@ -993,6 +1068,8 @@ mod tests {
             identifier: "WEB".to_string(),
             name: "Website".to_string(),
             description: String::new(),
+            project_context: None,
+            settings: None,
             repo_url: "https://github.com/acme/web".to_string(),
             repos: vec![],
             is_default: true,

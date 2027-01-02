@@ -123,6 +123,7 @@ export const ProjectSettings = z.looseObject({
   issue_run_policy: z.optional(IssueRunPolicy),
   agent_stages: z.optional(AgentStages),
   repos: z.optional(z.array(ProjectRepo)),
+  project_context: z.optional(z.string()),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
 
@@ -195,6 +196,8 @@ export const ProjectDetail = z.object({
   dedicated_runner_lost_action: z.optional(z.string()),
   /** Typed settings bag (NEWPIDASH-278); absent reads as `{}`. */
   settings: z.optional(ProjectSettings),
+  /** Agent-facing instructions (PDASHOSS01-294); optional on older servers. */
+  project_context: z.optional(z.string()),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetail>;
 
@@ -235,6 +238,8 @@ export const ProjectDetails = z.object({
   workspace: uuid(),
   name: z.string(),
   description: z.string(),
+  /** Agent-facing instructions (PDASHOSS01-294); absent on older servers. */
+  project_context: z.optional(z.string()),
   description_text: z.nullable(z.record(z.string(), z.unknown())),
   description_html: z.nullable(z.record(z.string(), z.unknown())),
   network: z.number(),

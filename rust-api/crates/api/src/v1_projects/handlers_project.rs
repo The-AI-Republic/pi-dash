@@ -840,6 +840,7 @@ const READ_FIELD_ORDER: &[&str] = &[
     "deleted_at",
     "name",
     "description",
+    "project_context",
     "description_text",
     "description_html",
     "network",
@@ -1098,12 +1099,28 @@ pub async fn render_project(
         Value::String(crate::serializer::render_datetime_in(&updated_at, tz)),
     );
     put(&mut map, "deleted_at", render_datetime_opt(&deleted_at, tz));
+    let settings_raw: Value = row
+        .try_get("", "settings")
+        .map_err(|_| Denial::ServerError)?;
     put(&mut map, "name", Value::String(row_string(row, "name")?));
+    let project_description = row_string_opt(row, "description")?.unwrap_or_default();
     put(
         &mut map,
         "description",
-        Value::String(row_string_opt(row, "description")?.unwrap_or_default()),
+        Value::String(project_description.clone()),
     );
+    // PDASHOSS01-294: the stored agent-facing context (empty while
+    // unset); detail/create/update only (list rows omit it).
+    if !with_sort_order {
+        put(
+            &mut map,
+            "project_context",
+            Value::String(
+                pidash_services::domain::project_settings::project_context_of(&settings_raw)
+                    .unwrap_or_default(),
+            ),
+        );
+    }
     put(
         &mut map,
         "description_text",
@@ -1195,9 +1212,6 @@ pub async fn render_project(
     // NEWPIDASH-409: merged `settings.repos` + legacy columns. Any
     // reader triggers the temporary copy when the legacy repo is
     // otherwise unlisted; every other case writes nothing.
-    let settings_raw: Value = row
-        .try_get("", "settings")
-        .map_err(|_| Denial::ServerError)?;
     let repo_url_value: String = row_string_opt(row, "repo_url")?.unwrap_or_default();
     let stored_repos = pidash_services::domain::project_repos::repos_from_stored(&settings_raw);
     let merged_repos = pidash_services::domain::project_repos::merged_project_repos(
@@ -1251,9 +1265,16 @@ pub async fn render_project(
         Value::String(row_string(row, "default_work_type")?),
     );
     // NEWPIDASH-278: validated settings with defaults filled in.
-    let settings = pidash_services::domain::project_settings::parse_row_settings(&settings_raw)
+    let mut settings = pidash_services::domain::project_settings::parse_row_settings(&settings_raw)
         .map(|parsed| pidash_services::domain::project_settings::render(&parsed.settings))
         .map_err(|_| Denial::ServerError)?;
+    if with_sort_order {
+        // PDASHOSS01-294: keep `project_context` out of list payloads,
+        // including the nested settings bag.
+        if let Some(object) = settings.as_object_mut() {
+            object.remove("project_context");
+        }
+    }
     put(&mut map, "settings", settings);
     put(
         &mut map,
@@ -1526,6 +1547,7 @@ pub fn parse_body(raw: &[u8]) -> Result<serde_json::Map<String, Value>, Denial> 
 const PROJECT_LIST_FIELDS: &[&str] = &[
     "name",
     "description",
+    "project_context",
     "project_lead",
     "default_assignee",
     "identifier",
@@ -1910,6 +1932,7 @@ pub struct WriteData {
 pub const CREATE_FIELD_ORDER: &[&str] = &[
     "name",
     "description",
+    "project_context",
     "project_lead",
     "default_assignee",
     "identifier",
@@ -1969,7 +1992,7 @@ async fn coerce_field(
     Ok(Some(match field {
         "name" => FieldValue::Str(coerce_char(value, false, Some(255))?),
         "identifier" => FieldValue::Str(coerce_char(value, false, Some(12))?),
-        "description" => FieldValue::Str(coerce_char(value, true, None)?),
+        "description" | "project_context" => FieldValue::Str(coerce_char(value, true, None)?),
         "project_lead" | "default_assignee" | "default_state" | "estimate" => {
             FieldValue::Fk(coerce_fk_user(pool, field, value).await?)
         }
@@ -3120,7 +3143,7 @@ pub async fn create_project_inner(
     // NEWPIDASH-409: create accepts a validated settings bag (Django
     // stores it; Rust type-checks it with the PATCH rules but no role
     // gate — the creator owns the initial settings).
-    let create_settings = match input.get("settings") {
+    let mut create_settings = match input.get("settings") {
         None => None,
         Some(fragment) => {
             match pidash_services::domain::project_settings::validate_update(fragment) {
@@ -3129,6 +3152,15 @@ pub async fn create_project_inner(
             }
         }
     };
+    // PDASHOSS01-294: top-level `project_context` rides the same settings
+    // merge into `projects.settings.project_context`.
+    if let Some(text) = field_str(&data, "project_context") {
+        create_settings
+            .get_or_insert_with(|| Value::Object(serde_json::Map::new()))
+            .as_object_mut()
+            .expect("validated settings fragment is an object")
+            .insert("project_context".to_owned(), Value::String(text));
+    }
     // `Project.save()` on create: a blank `default_work_type` resolves from
     // the repo binding (`db/models/project.py`, PDASHOSS01-234);
     // NEWPIDASH-409 counts a non-empty `settings.repos` like a `repo_url`.
@@ -3756,6 +3788,13 @@ pub async fn patch_project_inner(
             .as_object_mut()
             .expect("settings merge is an object")
             .insert("repos".to_owned(), fragment);
+    }
+    if let Some(text) = field_str(&data, "project_context") {
+        settings_merge
+            .get_or_insert_with(|| Value::Object(serde_json::Map::new()))
+            .as_object_mut()
+            .expect("settings merge is an object")
+            .insert("project_context".to_owned(), Value::String(text));
     }
     apply_project_update(
         &pre.pool,

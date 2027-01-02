@@ -79,6 +79,7 @@ function projectRow(overrides: Record<string, unknown> = {}) {
     workspace: "123e4567-e89b-12d3-a456-426614174000",
     name: "Website relaunch",
     description: "Public site work",
+    project_context: "Never push to main.",
     description_text: null,
     description_html: null,
     network: 2,
@@ -338,6 +339,8 @@ describe("PSET-005 read view", () => {
       "placeholder",
       DESCRIPTION_PLACEHOLDER
     );
+    expect(screen.getByRole("textbox", { name: "Project context" })).toHaveValue("Never push to main.");
+    expect(screen.getByText("Shown to AI agents on every run in this project.")).toBeInTheDocument();
     // Branches live per row now; a project with no repository renders the
     // empty list state.
     expect(screen.queryByRole("textbox", { name: "Base branch" })).not.toBeInTheDocument();
@@ -391,6 +394,27 @@ describe("PSET-006 save and validation", () => {
     await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
     expect("base_branch" in patchBodyAt(calls)).toBe(false);
     expect("repo_url" in patchBodyAt(calls)).toBe(false);
+  });
+
+  it("omits project_context on a save that leaves an unset context empty", async () => {
+    const { calls } = await renderLoaded({
+      row: () => projectRow({ project_context: "", settings: { repos: [] } }),
+    });
+    expect(screen.getByRole("textbox", { name: "Project context" })).toHaveValue("");
+    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
+    save();
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect("project_context" in patchBodyAt(calls)).toBe(false);
+  });
+
+  it("sends an empty project_context when clearing one that was set", async () => {
+    const { calls } = await renderLoaded({
+      row: () => projectRow({ project_context: "", settings: { project_context: "" } }),
+    });
+    fireEvent.change(field("Project name"), { target: { value: "Renamed" } });
+    save();
+    await waitFor(() => expect(patchCalls(calls)).toHaveLength(1));
+    expect(patchBodyAt(calls).project_context).toBe("");
   });
 
   it("maps a write-time identifier collision onto its field", async () => {
