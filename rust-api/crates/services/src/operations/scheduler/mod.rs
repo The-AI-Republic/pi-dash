@@ -4,4 +4,5 @@
 //! [`crate::read::scheduler`], write-path loaders there and domain writers in
 //! `crate::domain::schedulers`.
 
+pub mod binding_list;
 pub mod list;

@@ -47,8 +47,9 @@ use pidash_db::entity::{
     schedulers, workspaces,
 };
 use pidash_services::operations::actor::{Actor as OpActor, Surface};
-use pidash_services::operations::authz::WorkspaceRef;
+use pidash_services::operations::authz::{ProjectRef, WorkspaceRef};
 use pidash_services::operations::error::OpError;
+use pidash_services::operations::scheduler::binding_list;
 use pidash_services::operations::scheduler::list as scheduler_list;
 use pidash_services::read::scheduler::WorkspaceLiteRow;
 
@@ -229,22 +230,6 @@ pub(crate) fn binding_select() -> sea_orm::Select<scheduler_bindings::Entity> {
             JoinType::LeftJoin,
             scheduler_bindings::Relation::AgentRun.def(),
         )
-}
-
-/// `Scheduler.objects.filter(workspace__slug=..., bindings__project_id=...,
-/// bindings__deleted_at__isnull=True).distinct().order_by("name")`: the
-/// `EXISTS` leg is the `bindings__` span (one row per scheduler either way).
-fn project_schedulers_select(
-    slug: &str,
-    project_id: uuid::Uuid,
-) -> sea_orm::Select<schedulers::Entity> {
-    join_workspace_slug(schedulers::Entity::find())
-        .select_only()
-        .columns(SCHEDULER_COLUMNS)
-        .filter(schedulers::Column::DeletedAt.is_null())
-        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
-        .filter(binding_exists(project_id))
-        .order_by_asc(schedulers::Column::Name)
 }
 
 /// `_binding_queryset().filter(project_id=...)`: the project binding leg
@@ -683,19 +668,6 @@ pub fn render_run(row: &RunRow, issues: &[Value], tz: &Tz) -> Value {
 // Fetches
 // ---------------------------------------------------------------------------
 
-async fn fetch_project_schedulers(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &uuid::Uuid,
-) -> Result<Vec<SchedulerRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    project_schedulers_select(slug, *project_id)
-        .into_model::<SchedulerRow>()
-        .all(&db)
-        .await
-        .map_err(|error| db_error(error, "schedulers-list"))
-}
-
 async fn fetch_project_bindings(
     pool: &sqlx::PgPool,
     scheduler_ids: &[uuid::Uuid],
@@ -707,14 +679,6 @@ async fn fetch_project_bindings(
         .all(&db)
         .await
         .map_err(|error| db_error(error, "bindings-list"))
-}
-
-fn group_bindings(rows: Vec<BindingRow>) -> HashMap<uuid::Uuid, Vec<BindingRow>> {
-    let mut grouped: HashMap<uuid::Uuid, Vec<BindingRow>> = HashMap::new();
-    for row in rows {
-        grouped.entry(row.scheduler_id).or_default().push(row);
-    }
-    grouped
 }
 
 async fn fetch_runs(
@@ -990,53 +954,53 @@ async fn project_scheduler_list_inner(
 ) -> Result<Response, Denial> {
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_project_entity(
-        &pre.pool,
-        pre.workspace_id.as_ref(),
-        slug,
-        &pre.actor.id,
-        &project_id,
-        super::perms::V1Route::ProjectList,
-    )
-    .await?;
-    ensure_feature_enabled(state.settings())?;
-    let timezone = activate_timezone(pre.actor.timezone.as_deref())?;
-    // Unreachable when `None`: an unknown slug already denied above.
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    project_scheduler_list_core(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &project_id,
-        &timezone,
-        query,
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = operation_actor(&pre.actor, headers);
+    let grant = binding_list::authorize_project_binding_list(
+        &deps,
+        &op_actor,
+        ProjectRef::by_id(slug, project_id),
     )
     .await
+    .map_err(scheduler_list_error)?;
+    let timezone = activate_timezone(pre.actor.timezone.as_deref())?;
+    let list_query = parse_project_binding_list_query(query)?;
+    let page = binding_list::list_bindings(&deps, &grant, &list_query)
+        .await
+        .map_err(scheduler_list_error)?;
+    render_project_binding_list(page, &timezone, query)
 }
 
-/// The project-list body past auth, the rewrite, the gate, the flag and
-/// the zone. Shared by the v1 handler above and the [`super::service`]
-/// entry (same statements, so the two surfaces cannot drift).
-pub(crate) async fn project_scheduler_list_core(
-    pool: &sqlx::PgPool,
-    workspace_id: &uuid::Uuid,
-    slug: &str,
-    project_id: &uuid::Uuid,
+/// Parse the v1 project scheduler-list paging query into the operation's
+/// typed query (default/max `per_page` 1000).
+pub(crate) fn parse_project_binding_list_query(
+    query: &QueryMap,
+) -> Result<binding_list::BindingListQuery, Denial> {
+    let (per_page, cursor) = parse_pagination(query, 1000, 1000)?;
+    Ok(binding_list::BindingListQuery::Project {
+        window: scheduler_list::ListWindow::Offset { per_page, cursor },
+        include_workspace: true,
+    })
+}
+
+/// Render one loaded project scheduler-list page: select fields, expand
+/// the workspace and wrap the 12-key pagination envelope.
+pub(crate) fn render_project_binding_list(
+    page: binding_list::BindingListPage,
     timezone: &Tz,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
-    let (per_page, cursor) = parse_pagination(query, 1000, 1000)?;
-    let rows = fetch_project_schedulers(pool, slug, project_id).await?;
-    let total_count = rows.len() as i64;
-    let (page_rows, has_more) = window_page(&rows, per_page, &cursor)?;
-    let scheduler_ids: Vec<uuid::Uuid> = page_rows.iter().map(|r| r.id).collect();
-    let grouped = group_bindings(fetch_project_bindings(pool, &scheduler_ids, project_id).await?);
+    let binding_list::BindingListPage::Project(page) = page else {
+        return Err(Denial::ServerError);
+    };
+    let per_page = page.per_page.ok_or(Denial::ServerError)?;
     let fields = fields_param(query, "fields");
     let expand = fields_param(query, "expand");
-    let workspace_lite = expand_workspace_lite(pool, workspace_id).await?;
-    let mut rendered: Vec<Value> = Vec::with_capacity(page_rows.len());
-    for row in page_rows {
-        let bindings = grouped.get(&row.id).map(Vec::as_slice).unwrap_or(&[]);
+    let lite = page.workspace_lite.as_ref().ok_or(Denial::ServerError)?;
+    let workspace_lite = workspace_lite_value(page.workspace_id, lite);
+    let mut rendered: Vec<Value> = Vec::with_capacity(page.rows.len());
+    for row in &page.rows {
+        let bindings = page.bindings.get(&row.id).map(Vec::as_slice).unwrap_or(&[]);
         let shaped = render_scheduler(row, bindings, timezone);
         let selected = apply_fields_expand(
             shaped,
@@ -1046,9 +1010,15 @@ pub(crate) async fn project_scheduler_list_core(
         );
         rendered.push(Value::Object(selected));
     }
-    let next = crate::paginator::next_cursor(per_page, cursor.offset, has_more);
-    let prev = crate::paginator::prev_cursor(per_page, cursor.offset);
-    envelope(total_count, per_page, &next, &prev, Value::Array(rendered))
+    let next = crate::paginator::next_cursor(per_page, page.offset, page.has_more);
+    let prev = crate::paginator::prev_cursor(per_page, page.offset);
+    envelope(
+        page.total_count,
+        per_page,
+        &next,
+        &prev,
+        Value::Array(rendered),
+    )
 }
 
 // ---------------------------------------------------------------------------
