@@ -8,7 +8,7 @@
 //! pinned runners, clear pins held past `RUNNER_PIN_AUTO_RELEASE_SECS`,
 //! then drain every affected pod so the recovered runs are assigned in
 //! the same pass. The statements live in the services planners
-//! (`pidash_services::runner_sessions::unsatisfiable_pins`); this layer
+//! (`opendash_services::runner_sessions::unsatisfiable_pins`); this layer
 //! holds the settings reader, the pool-direct driver (the
 //! `offline_recovery` precedent — no store trait), the worker handler
 //! and the registration.
@@ -33,11 +33,11 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::runner_sessions::guards::HEARTBEAT_GRACE_SECS;
-use pidash_services::runner_sessions::live_drains::release_runner_if_idle;
-use pidash_services::runner_sessions::unsatisfiable_pins as kernel;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::runner_sessions::guards::HEARTBEAT_GRACE_SECS;
+use opendash_services::runner_sessions::live_drains::release_runner_if_idle;
+use opendash_services::runner_sessions::unsatisfiable_pins as kernel;
 
 use super::sweeps_chat::{RunnerRunsSeams, SweepError};
 use super::sweeps_runs::offline_cutoff;

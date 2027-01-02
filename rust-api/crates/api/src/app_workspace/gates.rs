@@ -26,7 +26,7 @@
 //! `TRACE.md`).
 //!
 //! Shape of the port: the module is pure, like the
-//! [`pidash_auth::permissions`] kernel it sits on. Membership facts are
+//! [`opendash_auth::permissions`] kernel it sits on. Membership facts are
 //! caller inputs; row fetching (the `WorkspaceMember ...exists()`
 //! queries with their `workspace__slug=` / `is_active=True` filters, and
 //! the creator `model.objects.filter(id=pk, created_by=user).exists()`
@@ -131,18 +131,18 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::workspace::{
+use opendash_auth::permissions::workspace::{
     decide_workspace_admin, decide_workspace_base, decide_workspace_entity, decide_workspace_owner,
     decide_workspace_viewer, WorkspaceFacts,
 };
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_types::WorkspaceId;
 
-use pidash_services::auth_session::guards as throttle_kernel;
+use opendash_services::auth_session::guards as throttle_kernel;
 
 use crate::assistant::throttles::ThrottleSpec;
 
@@ -1257,7 +1257,7 @@ pub const AUTHENTICATION_THROTTLE: ThrottleSpec = ThrottleSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThrottleIdent {
     /// `UserRateThrottle`: the user pk when authenticated, else the IP
-    /// (kernel `pidash_services::auth_session::guards::user_cache_key`).
+    /// (kernel `opendash_services::auth_session::guards::user_cache_key`).
     UserPkOrIp,
     /// `AnonRateThrottle`: authenticated callers bypass (no key — the
     /// kernel `anon_cache_key` returns `None`), anonymous callers key

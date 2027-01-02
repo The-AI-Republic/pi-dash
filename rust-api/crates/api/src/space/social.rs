@@ -8,8 +8,8 @@
 //! `IssueRetrievePublicEndpoint` routes belong to PIDASHCONV-175).
 //!
 //! Layering: SQL text for the list halves comes from
-//! `pidash_services::space::queries::social`, anchor/enabled mapping from
-//! `pidash_services::space::guards`, activity payloads from `pidash_jobs::space`.
+//! `opendash_services::space::queries::social`, anchor/enabled mapping from
+//! `opendash_services::space::guards`, activity payloads from `opendash_jobs::space`.
 //! This module owns the HTTP shell (routes, session auth, row fetching,
 //! serializer rendering, writes) plus the reads no query builder covers
 //! (single-row gets, inserts, soft-delete updates, member get-or-create,
@@ -104,17 +104,19 @@ use sqlx::Row;
 use crate::middleware::body_limit::read_request_bytes;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::datetime::render_rfc3339_in;
-use pidash_compat::py::{py_num_str, python_dumps};
-use pidash_compat::response::json_response;
-use pidash_compat::validate::push_error;
-use pidash_db::app_pages::strip::ml_strip_tags;
-use pidash_db::entity::{comment_reactions, issue_reactions, issue_votes};
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::scope as scope_domain;
-use pidash_services::domain::social as social_domain;
-use pidash_services::read::{self, ActorDetailView, CommentReactionView, CommentRow, CommentView};
-use pidash_services::space::{guards, queries};
+use opendash_compat::datetime::render_rfc3339_in;
+use opendash_compat::py::{py_num_str, python_dumps};
+use opendash_compat::response::json_response;
+use opendash_compat::validate::push_error;
+use opendash_db::app_pages::strip::ml_strip_tags;
+use opendash_db::entity::{comment_reactions, issue_reactions, issue_votes};
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::scope as scope_domain;
+use opendash_services::domain::social as social_domain;
+use opendash_services::read::{
+    self, ActorDetailView, CommentReactionView, CommentRow, CommentView,
+};
+use opendash_services::space::{guards, queries};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 
 // ---------------------------------------------------------------------------
@@ -363,7 +365,7 @@ async fn fetch_optional_object(
     params: &[SqlParam<'_>],
 ) -> Result<Option<Value>, HandlerError> {
     let sql = format!("SELECT row_to_json(__r)::text AS __row FROM ({inner}) AS __r");
-    // raw-sql: executes pidash_services::space::queries::social builder SQL (board/reactions/votes/related reads with joins, ordering, pagination) owned as text by the queries module; rebuilding the same social joins/filters via sea-query here would duplicate those builders and risk drift — direct CRUD on reactions/votes uses SeaORM Entities below
+    // raw-sql: executes opendash_services::space::queries::social builder SQL (board/reactions/votes/related reads with joins, ordering, pagination) owned as text by the queries module; rebuilding the same social joins/filters via sea-query here would duplicate those builders and risk drift — direct CRUD on reactions/votes uses SeaORM Entities below
     let mut query = sqlx::query(&sql);
     for param in params {
         query = match param {
@@ -570,13 +572,13 @@ fn description_stripped_for_create(comment_html: &str) -> Option<String> {
 /// Enqueue a worker message for the worker to forward to the broker
 /// (Python-owned task). Best-effort after commit: without it the response
 /// still stands (the intake-handler precedent).
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -585,11 +587,11 @@ async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage)
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it. Fires on every instance `.delete()` in these views.
-fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), serde_json::Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             serde_json::Value::String("db".to_owned()),
             serde_json::Value::String(model.to_owned()),
@@ -612,14 +614,14 @@ async fn ensure_public_member(
     workspace_id: &uuid::Uuid,
     member_id: &uuid::Uuid,
 ) -> Result<(), HandlerError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let member = pidash_db::entity::project_members::Entity::find()
-        .filter(pidash_db::entity::project_members::Column::ProjectId.eq(*project_id))
-        .filter(pidash_db::entity::project_members::Column::MemberId.eq(*member_id))
-        .filter(pidash_db::entity::project_members::Column::IsActive.eq(true))
-        .filter(pidash_db::entity::project_members::Column::DeletedAt.is_null())
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let member = opendash_db::entity::project_members::Entity::find()
+        .filter(opendash_db::entity::project_members::Column::ProjectId.eq(*project_id))
+        .filter(opendash_db::entity::project_members::Column::MemberId.eq(*member_id))
+        .filter(opendash_db::entity::project_members::Column::IsActive.eq(true))
+        .filter(opendash_db::entity::project_members::Column::DeletedAt.is_null())
         .select_only()
-        .column(pidash_db::entity::project_members::Column::Id)
+        .column(opendash_db::entity::project_members::Column::Id)
         .limit(1)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -628,12 +630,12 @@ async fn ensure_public_member(
     if member.is_some() {
         return Ok(());
     }
-    let existing = pidash_db::entity::project_public_members::Entity::find()
-        .filter(pidash_db::entity::project_public_members::Column::ProjectId.eq(*project_id))
-        .filter(pidash_db::entity::project_public_members::Column::MemberId.eq(*member_id))
-        .filter(pidash_db::entity::project_public_members::Column::DeletedAt.is_null())
+    let existing = opendash_db::entity::project_public_members::Entity::find()
+        .filter(opendash_db::entity::project_public_members::Column::ProjectId.eq(*project_id))
+        .filter(opendash_db::entity::project_public_members::Column::MemberId.eq(*member_id))
+        .filter(opendash_db::entity::project_public_members::Column::DeletedAt.is_null())
         .select_only()
-        .column(pidash_db::entity::project_public_members::Column::Id)
+        .column(opendash_db::entity::project_public_members::Column::Id)
         .limit(1)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -645,7 +647,7 @@ async fn ensure_public_member(
         // `db/models/base.py:23-43`).
         let now = chrono::Utc::now();
         let now_fixed = now.fixed_offset();
-        let new_member = pidash_db::entity::project_public_members::ActiveModel {
+        let new_member = opendash_db::entity::project_public_members::ActiveModel {
             id: Set(uuid::Uuid::new_v4()),
             created_at: Set(now_fixed),
             updated_at: Set(now_fixed),
@@ -717,7 +719,7 @@ async fn comment_is_synced(
 // Query strings (Django QueryDict.get: last value wins)
 // ---------------------------------------------------------------------------
 
-use pidash_compat::http::{query_last, QueryMap};
+use opendash_compat::http::{query_last, QueryMap};
 
 // ---------------------------------------------------------------------------
 // Request bodies (DRF JSON parsing)
@@ -1089,35 +1091,35 @@ async fn nullable_fk_exists(
     table: &str,
     id: uuid::Uuid,
 ) -> Result<bool, HandlerError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let exists: Option<uuid::Uuid> = match table {
-        "users" => pidash_db::entity::users::Entity::find_by_id(id)
+        "users" => opendash_db::entity::users::Entity::find_by_id(id)
             .select_only()
-            .column(pidash_db::entity::users::Column::Id)
+            .column(opendash_db::entity::users::Column::Id)
             .into_tuple::<uuid::Uuid>()
             .one(&db)
             .await
             .map_err(|_| HandlerError::ServerError)?,
-        "issues" => pidash_db::entity::issues::Entity::find_by_id(id)
-            .filter(pidash_db::entity::issues::Column::DeletedAt.is_null())
+        "issues" => opendash_db::entity::issues::Entity::find_by_id(id)
+            .filter(opendash_db::entity::issues::Column::DeletedAt.is_null())
             .select_only()
-            .column(pidash_db::entity::issues::Column::Id)
+            .column(opendash_db::entity::issues::Column::Id)
             .into_tuple::<uuid::Uuid>()
             .one(&db)
             .await
             .map_err(|_| HandlerError::ServerError)?,
-        "issue_comments" => pidash_db::entity::issue_comments::Entity::find_by_id(id)
-            .filter(pidash_db::entity::issue_comments::Column::DeletedAt.is_null())
+        "issue_comments" => opendash_db::entity::issue_comments::Entity::find_by_id(id)
+            .filter(opendash_db::entity::issue_comments::Column::DeletedAt.is_null())
             .select_only()
-            .column(pidash_db::entity::issue_comments::Column::Id)
+            .column(opendash_db::entity::issue_comments::Column::Id)
             .into_tuple::<uuid::Uuid>()
             .one(&db)
             .await
             .map_err(|_| HandlerError::ServerError)?,
-        "descriptions" => pidash_db::entity::descriptions::Entity::find_by_id(id)
-            .filter(pidash_db::entity::descriptions::Column::DeletedAt.is_null())
+        "descriptions" => opendash_db::entity::descriptions::Entity::find_by_id(id)
+            .filter(opendash_db::entity::descriptions::Column::DeletedAt.is_null())
             .select_only()
-            .column(pidash_db::entity::descriptions::Column::Id)
+            .column(opendash_db::entity::descriptions::Column::Id)
             .into_tuple::<uuid::Uuid>()
             .one(&db)
             .await
@@ -1517,7 +1519,7 @@ async fn comment_create_inner(
     // The workspace comes from the scoped row, like the project lookup
     // resolved it before.
     let scope = scope_domain::ScopedIssue::resolve(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         issue,
         project_id,
     )
@@ -1569,14 +1571,14 @@ async fn comment_create_inner(
         edited_at,
     };
     let mut tx = pool.begin().await.map_err(|_| HandlerError::ServerError)?;
-    comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
+    comment_domain::insert_comment_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows)
         .await
         .map_err(integrity_error)?;
-    comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
+    comment_domain::insert_description_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows)
         .await
         .map_err(integrity_error)?;
     comment_domain::link_comment_description(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         rows.id,
         rows.description_id,
     )
@@ -1600,7 +1602,7 @@ async fn comment_create_inner(
     let value = serde_json::to_value(&rendered).map_err(|_| HandlerError::ServerError)?;
     // Python order: delay first (`:274-282`), member tracking after
     // (`:283-291`).
-    let publish = pidash_jobs::space::comment_created(
+    let publish = opendash_jobs::space::comment_created(
         python_dumps(&value),
         actor.id.to_string(),
         issue_id.to_owned(),
@@ -1771,7 +1773,7 @@ async fn comment_partial_update_inner(
     // `requested_data` is the raw input dump; `current_instance` is the
     // after image: `save()` at `:307` mutates the in-memory instance, so
     // Django serializes that SAME instance (already rendered as `value`).
-    let publish = pidash_jobs::space::comment_updated(
+    let publish = opendash_jobs::space::comment_updated(
         python_dumps(body),
         actor.id.to_string(),
         issue_id.to_owned(),
@@ -1849,7 +1851,7 @@ async fn apply_comment_update(
     let new_html = html.clone().unwrap_or(old_html.clone());
     let html_value = html.clone().or(old.comment_html.clone());
     comment_domain::save_space_comment_update(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &comment_domain::SpaceCommentUpdate {
             id: *comment_id,
             updated_at: *now,
@@ -1915,7 +1917,7 @@ async fn apply_comment_update(
             stripped: desc_stripped.as_deref(),
         };
         comment_domain::insert_description_values(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &desc,
         )
         .await
@@ -1923,7 +1925,7 @@ async fn apply_comment_update(
         let description_id = desc.id;
         let relinked_at = chrono::Utc::now();
         comment_domain::relink_space_comment_description(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             *comment_id,
             description_id,
             *actor_id,
@@ -1940,7 +1942,7 @@ async fn apply_comment_update(
             .map_err(|_| HandlerError::ServerError)?;
         if html_changed {
             comment_domain::sync_description_html(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 description_id,
                 &new_html,
             )
@@ -1949,7 +1951,7 @@ async fn apply_comment_update(
         }
         if stripped_changed {
             comment_domain::sync_description_stripped(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 description_id,
                 &stripped_value,
             )
@@ -1958,7 +1960,7 @@ async fn apply_comment_update(
         }
         if json_changed {
             comment_domain::sync_description_json(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 description_id,
                 &comment_json,
             )
@@ -1966,7 +1968,7 @@ async fn apply_comment_update(
             .map_err(|_| HandlerError::ServerError)?;
         }
         comment_domain::touch_synced_description(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             description_id,
             Some(*actor_id),
             *now,
@@ -2027,7 +2029,7 @@ async fn comment_destroy_inner(
     let now = chrono::Utc::now();
     let mut requested = serde_json::Map::new();
     requested.insert("comment_id".to_owned(), Value::String(pk.to_owned()));
-    let publish = pidash_jobs::space::comment_deleted(
+    let publish = opendash_jobs::space::comment_deleted(
         python_dumps(&Value::Object(requested)),
         actor.id.to_string(),
         issue_id.to_owned(),
@@ -2039,7 +2041,7 @@ async fn comment_destroy_inner(
     // `comment.delete()` (`db/mixins.py:72-77`): `deleted_at` plus a full
     // `save()` (`updated_at`, CRUM `updated_by`).
     comment_domain::soft_delete_space_comment(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         comment_id,
         actor.id,
         now,
@@ -2213,7 +2215,7 @@ async fn issue_reaction_create_inner(
     // board's project. A bogus id or a row from another project (or
     // workspace) is the route's 404, replacing the old FK-violation 400.
     let scope = scope_domain::ScopedIssue::resolve(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         issue,
         project_id,
     )
@@ -2225,7 +2227,7 @@ async fn issue_reaction_create_inner(
     let workspace_id = scope.workspace_id();
     let now = chrono::Utc::now();
     let reaction_id = uuid::Uuid::new_v4();
-    let db_ins = pidash_db::pool::sea_orm_connection(pool);
+    let db_ins = opendash_db::pool::sea_orm_connection(pool);
     social_domain::insert_issue_reaction(
         &db_ins,
         &scope,
@@ -2253,7 +2255,7 @@ async fn issue_reaction_create_inner(
     let tz = request_tz(Some(&actor));
     let rendered = render_issue_reaction(pool, &row, &tz).await?;
     let value = serde_json::to_value(&rendered).map_err(|_| HandlerError::ServerError)?;
-    let publish = pidash_jobs::space::issue_reaction_created(
+    let publish = opendash_jobs::space::issue_reaction_created(
         python_dumps(body),
         actor.id.to_string(),
         issue_id.to_owned(),
@@ -2325,7 +2327,7 @@ async fn issue_reaction_destroy_inner(
         Value::String(reaction_code.to_owned()),
     );
     current.insert("identifier".to_owned(), Value::String(reaction_id.clone()));
-    let publish = pidash_jobs::space::issue_reaction_deleted(
+    let publish = opendash_jobs::space::issue_reaction_deleted(
         actor.id.to_string(),
         issue_id.to_owned(),
         board_project_str(&board),
@@ -2336,7 +2338,7 @@ async fn issue_reaction_destroy_inner(
     let id = uuid::Uuid::parse_str(&reaction_id).map_err(|_| HandlerError::ServerError)?;
     // `issue_reaction.delete()` (`db/mixins.py:72-77`): `deleted_at` plus a
     // full `save()` (`updated_at`, CRUM `updated_by`).
-    let db_up = pidash_db::pool::sea_orm_connection(pool);
+    let db_up = opendash_db::pool::sea_orm_connection(pool);
     let now_fixed = now.fixed_offset();
     issue_reactions::Entity::update_many()
         .col_expr(
@@ -2482,7 +2484,7 @@ async fn comment_reaction_create_inner(
     // board's project. A bogus id or a row from another project (or
     // workspace) is the route's 404, replacing the old FK-violation 400.
     let scope = scope_domain::ScopedComment::resolve(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         comment,
         project_id,
     )
@@ -2493,7 +2495,7 @@ async fn comment_reaction_create_inner(
     })?;
     let now = chrono::Utc::now();
     let reaction_id = uuid::Uuid::new_v4();
-    let db_ins2 = pidash_db::pool::sea_orm_connection(pool);
+    let db_ins2 = opendash_db::pool::sea_orm_connection(pool);
     social_domain::insert_comment_reaction(
         &db_ins2,
         &scope,
@@ -2521,7 +2523,7 @@ async fn comment_reaction_create_inner(
     let rendered = render_comment_reaction_row(pool, &row, &tz).await?;
     let value = serde_json::to_value(&rendered).map_err(|_| HandlerError::ServerError)?;
     // BUG-comment-reaction-project: `project_id` is the literal `"None"`.
-    let publish = pidash_jobs::space::comment_reaction_created(
+    let publish = opendash_jobs::space::comment_reaction_created(
         python_dumps(body),
         actor.id.to_string(),
         "None".to_owned(),
@@ -2614,7 +2616,7 @@ async fn comment_reaction_destroy_inner(
         "comment_id".to_owned(),
         Value::String(comment_id.to_owned()),
     );
-    let publish = pidash_jobs::space::comment_reaction_deleted(
+    let publish = opendash_jobs::space::comment_reaction_deleted(
         actor.id.to_string(),
         board_project_str(&board),
         python_dumps(&Value::Object(current)),
@@ -2624,7 +2626,7 @@ async fn comment_reaction_destroy_inner(
     let id = uuid::Uuid::parse_str(&reaction_id).map_err(|_| HandlerError::ServerError)?;
     // `comment_reaction.delete()` (`db/mixins.py:72-77`): `deleted_at` plus
     // a full `save()` (`updated_at`, CRUM `updated_by`).
-    let db_up2 = pidash_db::pool::sea_orm_connection(pool);
+    let db_up2 = opendash_db::pool::sea_orm_connection(pool);
     let now_fixed2 = now.fixed_offset();
     comment_reactions::Entity::update_many()
         .col_expr(
@@ -2833,7 +2835,7 @@ async fn vote_create_inner(
     // board's project. A bogus id or a row from another project (or
     // workspace) is the route's 404, replacing the old FK-violation 400.
     let scope = scope_domain::ScopedIssue::resolve(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         issue,
         project_id,
     )
@@ -2844,7 +2846,7 @@ async fn vote_create_inner(
     })?;
     let workspace_id = scope.workspace_id();
     let now = chrono::Utc::now();
-    let db_vote = pidash_db::pool::sea_orm_connection(pool);
+    let db_vote = opendash_db::pool::sea_orm_connection(pool);
     // Python order on the write itself: the actor's live vote on this
     // issue in this project is updated in place, otherwise a row is
     // inserted (`:551-560`).
@@ -2865,7 +2867,7 @@ async fn vote_create_inner(
     )
     .await?;
     let value = serde_json::to_value(&rendered).map_err(|_| HandlerError::ServerError)?;
-    let publish = pidash_jobs::space::issue_vote_created(
+    let publish = opendash_jobs::space::issue_vote_created(
         python_dumps(body),
         actor.id.to_string(),
         issue_id.to_owned(),
@@ -2949,7 +2951,7 @@ async fn vote_destroy_inner(
     let mut current = serde_json::Map::new();
     current.insert("vote".to_owned(), Value::String(vote_value.to_string()));
     current.insert("identifier".to_owned(), Value::String(vote_id.clone()));
-    let publish = pidash_jobs::space::issue_vote_deleted(
+    let publish = opendash_jobs::space::issue_vote_deleted(
         actor.id.to_string(),
         issue_id.to_owned(),
         board_project_str(&board),
@@ -2960,7 +2962,7 @@ async fn vote_destroy_inner(
     let id = uuid::Uuid::parse_str(&vote_id).map_err(|_| HandlerError::ServerError)?;
     // `issue_vote.delete()` (`db/mixins.py:72-77`): `deleted_at` plus a full
     // `save()` (`updated_at`, CRUM `updated_by`).
-    let db_vdel = pidash_db::pool::sea_orm_connection(pool);
+    let db_vdel = opendash_db::pool::sea_orm_connection(pool);
     let now_fixed = now.fixed_offset();
     issue_votes::Entity::update_many()
         .col_expr(
@@ -2987,8 +2989,8 @@ async fn vote_destroy_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_compat::http::OneOrMany;
-    use pidash_services::read::{IssueFlatView, ProjectLiteView, WorkspaceLiteView};
+    use opendash_compat::http::OneOrMany;
+    use opendash_services::read::{IssueFlatView, ProjectLiteView, WorkspaceLiteView};
     use tower::ServiceExt;
 
     #[test]
@@ -2997,7 +2999,7 @@ mod tests {
         let message = soft_delete_message("issuecomment", &id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,
@@ -3434,11 +3436,11 @@ mod tests {
         // The converted member probe (`ensure_project_member`): live
         // active membership only — project, member, is_active, no
         // soft-deleted rows.
-        let sql = pidash_db::entity::project_members::Entity::find()
-            .filter(pidash_db::entity::project_members::Column::ProjectId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::project_members::Column::MemberId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::project_members::Column::IsActive.eq(true))
-            .filter(pidash_db::entity::project_members::Column::DeletedAt.is_null())
+        let sql = opendash_db::entity::project_members::Entity::find()
+            .filter(opendash_db::entity::project_members::Column::ProjectId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::project_members::Column::MemberId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::project_members::Column::IsActive.eq(true))
+            .filter(opendash_db::entity::project_members::Column::DeletedAt.is_null())
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(sql.contains("project_members"));

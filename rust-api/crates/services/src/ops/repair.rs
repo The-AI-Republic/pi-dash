@@ -7,7 +7,7 @@
 //! drift baseline `01a93e17216faea7bfc156b0f864cbbe420d1c52`). Every
 //! function here is pure over injected rows and strings, so the F37-05 /
 //! F37-06 vectors replay without a database. SQL text and execution live
-//! in [`pidash_db::ops::repair`]; prompts, printing, exit codes and the
+//! in [`opendash_db::ops::repair`]; prompts, printing, exit codes and the
 //! Celery publish live in the binary's `ops::repair`.
 //!
 //! This crate carries no `sqlx` dependency (see the `RunCreationStore`
@@ -24,13 +24,13 @@
 //! * The slug success line prints the already-mutated slug twice
 //!   ([`SlugDecision::Write`]).
 //! * The countdown keeps CPython `int()` conversion
-//!   ([`pidash_db::ops::repair::parse_py_int`]).
+//!   ([`opendash_db::ops::repair::parse_py_int`]).
 
 use chrono::{DateTime, Utc};
 use serde_json::Map;
 use uuid::Uuid;
 
-use pidash_db::ops::repair::{
+use opendash_db::ops::repair::{
     parse_issue_identifier, parse_py_int, slug_already_stamped, stamped_slug,
     version_sync_kwarg_pairs, CommentRow, NewDescription, ProjectRow, WorkspaceRow,
     TASK_SCHEDULE_ISSUE_DESCRIPTION_VERSION, TASK_SCHEDULE_ISSUE_VERSION,

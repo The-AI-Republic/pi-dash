@@ -37,7 +37,7 @@
 //! `:name` placeholders per the services `queries.rs` precedent
 //! (D-27/D-30/D-36); handlers translate each `:name` to a positional
 //! `$n` in `*_PARAMS` order. The closed-group set reuses
-//! [`pidash_db::app_project::models::state::StateGroup`] — never
+//! [`opendash_db::app_project::models::state::StateGroup`] — never
 //! re-ported — and the stored/inverse mapping reuses the merged
 //! assistant `actual_relation` / `inverse_relation` helpers, plus
 //! `py_strip` for `strip()` parity; [`clock`] additionally reuses the L1

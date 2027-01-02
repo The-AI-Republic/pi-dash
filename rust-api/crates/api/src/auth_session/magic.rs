@@ -18,10 +18,10 @@
 //!   twins (plain Django `View`, form `email`/`code`/`next_path` → 302).
 //!
 //! The provider decisions live in the services kernel
-//! (`pidash_services::auth_session::magic`, PIDASHCONV-431) over the redis
-//! builders in `pidash_services::auth_session::tasks` (PIDASHCONV-405);
+//! (`opendash_services::auth_session::magic`, PIDASHCONV-431) over the redis
+//! builders in `opendash_services::auth_session::tasks` (PIDASHCONV-405);
 //! error codes, redirect bytes, `base_host`, and the redirection-path
-//! selector in `pidash_services::auth_session::shapes` (PIDASHCONV-340);
+//! selector in `opendash_services::auth_session::shapes` (PIDASHCONV-340);
 //! the throttle math in `...::guards` (PIDASHCONV-393); SQL shapes in
 //! `...::queries` (PIDASHCONV-382). This module is the wiring: HTTP parsing,
 //! Redis/DB I/O, session issuance, and publishing.
@@ -60,18 +60,18 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
 
-use pidash_services::auth_session::guards::{
+use opendash_services::auth_session::guards::{
     allow_request, parse_rate, retry_after_secs, throttle_cache_key, throttle_denied_json,
     throttle_wait, AUTHENTICATION_THROTTLE_RATE, AUTHENTICATION_THROTTLE_SCOPE, DEFAULT_ANON_RATE,
     DEFAULT_ANON_SCOPE,
 };
-use pidash_services::auth_session::magic::{
+use opendash_services::auth_session::magic::{
     exhausted_error, gate_error, init_gate, initiate_decision, parse_stored, payload_email,
     strip_magic_prefix, token_from_u32, verify_decision, verify_error, InitGate, InitiateOutcome,
     VerifyOutcome, TOKEN_REJECTION_LIMIT,
 };
-use pidash_services::domain::identity;
-use pidash_services::domain::workspaces::members;
+use opendash_services::domain::identity;
+use opendash_services::domain::workspaces::members;
 
 /// Unwrap a `Result`, answering the uncaught-exception 500 on any error
 /// (every fallible I/O on these paths propagates in Python).
@@ -83,13 +83,13 @@ macro_rules! or_500 {
         }
     };
 }
-use pidash_db::config::encryption::Keyring;
-use pidash_services::auth_session::shapes::{
+use opendash_db::config::encryption::Keyring;
+use opendash_services::auth_session::shapes::{
     allowed_hosts_for, base_host, error_code, error_dict_json, error_pairs, get_safe_redirect_url,
     redirection_path_str, select_redirection_path, url_has_allowed_host_and_scheme,
     validate_next_path, HostSettings, ParamValue,
 };
-use pidash_services::auth_session::tasks::{
+use opendash_services::auth_session::tasks::{
     empty_kwargs, magic_redis_key, magic_redis_value_first, magic_redis_value_retry,
     MAGIC_REDIS_EXPIRY_SECS,
 };
@@ -99,9 +99,9 @@ use crate::auth_session::throttle_ident;
 use crate::license::handlers_auth_forms::{email_is_valid, LOGIN_BACKEND};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_auth::csrf as csrf_kernel;
-use pidash_auth::session as session_kernel;
-use pidash_compat::response::empty_response_no_content_type;
+use opendash_auth::csrf as csrf_kernel;
+use opendash_auth::session as session_kernel;
+use opendash_compat::response::empty_response_no_content_type;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 /// `POST /auth/magic-generate/`.
@@ -180,8 +180,8 @@ fn json_400(code: i32, message: &str, payload: &[(&str, ParamValue)]) -> Respons
 /// `Location` answers 400 (`DisallowedRedirect`).
 fn redirect_302(location: String) -> Response {
     let too_long =
-        location.chars().count() > pidash_services::auth_session::MAX_URL_REDIRECT_LENGTH;
-    let encoded = pidash_compat::http::iri_to_uri(&location);
+        location.chars().count() > opendash_services::auth_session::MAX_URL_REDIRECT_LENGTH;
+    let encoded = opendash_compat::http::iri_to_uri(&location);
     let Some(location) = crate::response_headers::header_value(&encoded) else {
         return server_error();
     };
@@ -346,7 +346,7 @@ enum CsrfDenial {
     BadToken,
 }
 
-use pidash_compat::http::{
+use opendash_compat::http::{
     csrf_failure_json, csrf_failure_response, csrf_token_source, hex_encode, session_auth_hash,
     TokenSource,
 };
@@ -453,14 +453,19 @@ impl Cache {
     fn from_state(state: &AppState) -> Option<Self> {
         let redis = &state.settings().redis;
         let url = redis.url.as_deref().filter(|u| !u.is_empty())?;
-        pidash_db::redis::open_client(url).ok().map(|client| Self {
-            client,
-            connect_timeout: timeout_duration(
-                redis.socket_connect_timeout_secs,
-                DEFAULT_CONNECT_TIMEOUT,
-            ),
-            response_timeout: timeout_duration(redis.socket_timeout_secs, DEFAULT_RESPONSE_TIMEOUT),
-        })
+        opendash_db::redis::open_client(url)
+            .ok()
+            .map(|client| Self {
+                client,
+                connect_timeout: timeout_duration(
+                    redis.socket_connect_timeout_secs,
+                    DEFAULT_CONNECT_TIMEOUT,
+                ),
+                response_timeout: timeout_duration(
+                    redis.socket_timeout_secs,
+                    DEFAULT_RESPONSE_TIMEOUT,
+                ),
+            })
     }
 
     fn connection_config(&self) -> redis::AsyncConnectionConfig {
@@ -594,8 +599,8 @@ async fn generate_session_user_active(
         return false;
     };
     {
-        use pidash_db::entity::users;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::users;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         matches!(
             users::Entity::find_by_id(id)
                 .select_only()
@@ -615,10 +620,10 @@ async fn generate_session_user_active(
 /// `Instance.objects.first()` + `is_setup_done` gate
 /// (`views/app/magic.py:40-46`): `None` or not-setup-done answers
 /// `INSTANCE_NOT_CONFIGURED`. The projection carries the gate column of
-/// [`pidash_services::auth_session::queries::instance_first_sql`].
+/// [`opendash_services::auth_session::queries::instance_first_sql`].
 async fn instance_setup_done(pool: &sqlx::PgPool) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::instances;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::instances;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = instances::Entity::find()
         .filter(instances::Column::DeletedAt.is_null())
         .order_by_desc(instances::Column::CreatedAt)
@@ -642,8 +647,8 @@ async fn config_value(
     key: &str,
     env_default: Option<String>,
 ) -> Result<Option<String>, sea_orm::DbErr> {
-    use pidash_db::entity::instance_configurations as cfg;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::instance_configurations as cfg;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = cfg::Entity::find()
         .filter(cfg::Column::Key.eq(key))
         .filter(cfg::Column::DeletedAt.is_null())
@@ -699,7 +704,7 @@ async fn provider_config(
 
 /// `HostSettings` over the resolved F-03 URLs (`WEB_URL`, `APP_*`,
 /// `ADMIN_*`, `SPACE_*`).
-fn host_settings(settings: &pidash_db::config::Settings) -> HostSettings<'_> {
+fn host_settings(settings: &opendash_db::config::Settings) -> HostSettings<'_> {
     let urls = &settings.urls;
     HostSettings {
         web_url: urls.web_url.as_deref(),
@@ -759,25 +764,25 @@ fn space_success(base: &str, next_path: Option<&str>, allowed_hosts: &[&str]) ->
 /// failure 500s, mirroring the uncaught `.delay()` at the call site.
 async fn enqueue_message(
     pool: &sqlx::PgPool,
-    message: pidash_jobs::TaskMessage,
+    message: opendash_jobs::TaskMessage,
 ) -> Result<(), sqlx::Error> {
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    pidash_jobs::queue::enqueue(pool, &job).await.map(|_| ())
+    opendash_jobs::queue::enqueue(pool, &job).await.map(|_| ())
 }
 
 /// `magic_link.delay(email, key, token)` (`views/app/magic.py:54`,
 /// `views/space/magic.py:50`; FX-AUTH-09).
 async fn enqueue_magic_link(pool: &sqlx::PgPool, email: &str, key: &str, token: &str) -> Response {
-    let emit = pidash_services::auth_session::tasks::MagicLinkEmit {
+    let emit = opendash_services::auth_session::tasks::MagicLinkEmit {
         email: email.to_owned(),
         key: key.to_owned(),
         token: token.to_owned(),
     };
-    let message = pidash_jobs::TaskMessage::new(emit.task_name(), emit.args(), empty_kwargs());
+    let message = opendash_jobs::TaskMessage::new(emit.task_name(), emit.args(), empty_kwargs());
     match enqueue_message(pool, message).await {
         Ok(()) => ok_key(key),
         Err(_) => server_error(),
@@ -801,8 +806,8 @@ struct DbUser {
 /// views): exact match, `Meta.ordering = ("-created_at",)` — the five
 /// columns the magic closure reads.
 async fn fetch_user(pool: &sqlx::PgPool, email: &str) -> Result<Option<DbUser>, sea_orm::DbErr> {
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .order_by_desc(users::Column::CreatedAt)
@@ -831,8 +836,8 @@ async fn fetch_user(pool: &sqlx::PgPool, email: &str) -> Result<Option<DbUser>, 
 /// `User.objects.filter(email=).exists()` (the magic-code paths
 /// `magic_code.py:70,122,136`): same WHERE arm under `SELECT (1)`.
 async fn user_exists(pool: &sqlx::PgPool, email: &str) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .order_by_desc(users::Column::CreatedAt)
@@ -889,10 +894,10 @@ fn generate_token() -> String {
 fn autoset_password() -> (String, String) {
     let raw = uuid::Uuid::new_v4().simple().to_string();
     let salt = django_random_string(22);
-    let hash = pidash_auth::password::hash_password(
+    let hash = opendash_auth::password::hash_password(
         &raw,
         &salt,
-        pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+        opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
     );
     (hash, raw)
 }
@@ -922,11 +927,12 @@ async fn save_user_data(
     base_plain: &str,
 ) -> Result<(), Response> {
     if !user.is_active {
-        let emit = pidash_services::auth_session::tasks::UserActivationEmailEmit {
+        let emit = opendash_services::auth_session::tasks::UserActivationEmailEmit {
             current_site: base_plain.to_owned(),
             user_id: user.id.to_string(),
         };
-        let message = pidash_jobs::TaskMessage::new(emit.task_name(), emit.args(), empty_kwargs());
+        let message =
+            opendash_jobs::TaskMessage::new(emit.task_name(), emit.args(), empty_kwargs());
         if enqueue_message(pool, message).await.is_err() {
             return Err(server_error());
         }
@@ -937,7 +943,7 @@ async fn save_user_data(
         uuid::Uuid::new_v4().simple()
     );
     let updated = identity::save_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         &identity::LoginStamps {
             medium: Some("magic-code"),
@@ -978,7 +984,7 @@ async fn get_or_create_profile(
     user_id: &uuid::Uuid,
 ) -> Result<(bool, Option<uuid::Uuid>), sea_orm::DbErr> {
     let path = identity::get_or_create_profile(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *user_id,
         now,
         &profile_background_color(),
@@ -1003,8 +1009,8 @@ async fn redirection_path(
             redirection_path_str(&select_redirection_path(false, None, None, false)).to_owned(),
         );
     }
-    use pidash_db::entity::{workspace_member_invites as winv, workspace_members, workspaces};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{workspace_member_invites as winv, workspace_members, workspaces};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut last_slug: Option<String> = None;
     if let Some(workspace_id) = last_workspace_id {
         // `EXISTS` membership arm (inner join — two reads, same rows).
@@ -1107,8 +1113,8 @@ async fn process_workspace_project_invitations(
     let map_err = |_: sqlx::Error| server_error();
     let map_db_err = |_: sea_orm::DbErr| server_error();
     let invites: Vec<(uuid::Uuid, i16, String)> = {
-        use pidash_db::entity::{workspace_member_invites as winv, workspaces};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::{workspace_member_invites as winv, workspaces};
+        let db = opendash_db::pool::sea_orm_connection(pool);
         // No ORDER BY in the old SQL: invite order is unspecified, and
         // the bulk/invalidate/track side effects do not depend on it.
         let rows = winv::Entity::find()
@@ -1171,7 +1177,7 @@ async fn process_workspace_project_invitations(
             })
             .collect();
         members::bulk_add(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &rows,
             &view_props,
             &issue_props,
@@ -1195,7 +1201,7 @@ async fn process_workspace_project_invitations(
             } else {
                 now.format("%Y-%m-%dT%H:%M:%S%.6f%:z").to_string()
             };
-            let call = pidash_services::auth_session::queries::workspace_join_track_event_call(
+            let call = opendash_services::auth_session::queries::workspace_join_track_event_call(
                 &user.id.to_string(),
                 &invite.workspace_id.to_string(),
                 &invite.slug,
@@ -1203,7 +1209,7 @@ async fn process_workspace_project_invitations(
                 &joined_at,
             );
             let kwargs = call.as_object().cloned().unwrap_or_default();
-            let message = pidash_jobs::TaskMessage::new(
+            let message = opendash_jobs::TaskMessage::new(
                 "open_dash.bgtasks.event_tracking_task.track_event",
                 Vec::new(),
                 kwargs,
@@ -1215,8 +1221,8 @@ async fn process_workspace_project_invitations(
     }
 
     let project_invites: Vec<(uuid::Uuid, uuid::Uuid, i16, Option<uuid::Uuid>)> = {
-        use pidash_db::entity::project_member_invites as pinv;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::project_member_invites as pinv;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         pinv::Entity::find()
             .filter(pinv::Column::Email.eq(&user.email))
             .filter(pinv::Column::Accepted.eq(true))
@@ -1260,7 +1266,7 @@ async fn process_workspace_project_invitations(
             })
             .collect();
         members::bulk_add(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &rows,
             &view_props,
             &issue_props,
@@ -1276,14 +1282,14 @@ async fn process_workspace_project_invitations(
             serde_json::from_str(project_default_props()).map_err(|_| server_error())?;
         let prefs: serde_json::Value =
             serde_json::from_str(project_default_preferences()).map_err(|_| server_error())?;
-        let bulk: Vec<pidash_services::domain::projects::members::BulkRow> = project_invites
+        let bulk: Vec<opendash_services::domain::projects::members::BulkRow> = project_invites
             .iter()
             .map(
-                |invite| pidash_services::domain::projects::members::BulkRow {
+                |invite| opendash_services::domain::projects::members::BulkRow {
                     workspace_id: invite.workspace_id,
                     project_id: Some(invite.project_id),
                     user_id: user.id,
-                    role: pidash_services::domain::projects::members::RoleBind::Int(i64::from(
+                    role: opendash_services::domain::projects::members::RoleBind::Int(i64::from(
                         map_invite_role(invite.role),
                     )),
                     created_by: invite.created_by_id,
@@ -1294,8 +1300,8 @@ async fn process_workspace_project_invitations(
             .collect();
         // The project bulk runs after every workspace row committed above
         // (no transaction).
-        pidash_services::domain::projects::members::bulk_add(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::projects::members::bulk_add(
+            &opendash_db::pool::sea_orm_connection(pool),
             &bulk,
             &props,
             &prefs,
@@ -1308,8 +1314,8 @@ async fn process_workspace_project_invitations(
     // Both querysets are (soft-)deleted after the joins (`:90-91`): the
     // default manager's `delete()` stamps `deleted_at`.
     {
-        use pidash_db::entity::workspace_member_invites as winv;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::workspace_member_invites as winv;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         winv::Entity::update_many()
             .col_expr(
                 winv::Column::DeletedAt,
@@ -1323,8 +1329,8 @@ async fn process_workspace_project_invitations(
             .map_err(map_db_err)?;
     }
     {
-        use pidash_db::entity::project_member_invites as pinv;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::project_member_invites as pinv;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         pinv::Entity::update_many()
             .col_expr(
                 pinv::Column::DeletedAt,
@@ -1399,7 +1405,7 @@ const CSRF_COOKIE_MAX_AGE: i64 = 31_449_600;
 struct LoginRequest<'a> {
     pool: &'a sqlx::PgPool,
     extension: &'a Option<axum::Extension<SessionHandle>>,
-    settings: &'a pidash_db::config::Settings,
+    settings: &'a opendash_db::config::Settings,
     user: &'a DbUser,
     user_agent: &'a str,
     login_ip: Option<String>,
@@ -1447,8 +1453,8 @@ async fn login_user(request: LoginRequest<'_>) -> Result<String, Response> {
         let old: Option<String> = handle.lock().key.clone();
         handle.lock().clear();
         if let Some(old) = old {
-            use pidash_db::entity::sessions;
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            use opendash_db::entity::sessions;
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let deleted = sessions::Entity::delete_by_id(old).exec(&db).await;
             if deleted.is_err() {
                 return Err(server_error());
@@ -1480,7 +1486,7 @@ async fn login_user(request: LoginRequest<'_>) -> Result<String, Response> {
     }
     // `user_logged_in` → `update_last_login` (`auth/models.py`): the
     // signal save, inside `login()` before the session persists.
-    if identity::stamp_last_login(&pidash_db::pool::sea_orm_connection(pool), user.id, now)
+    if identity::stamp_last_login(&opendash_db::pool::sea_orm_connection(pool), user.id, now)
         .await
         .is_err()
     {
@@ -1490,20 +1496,21 @@ async fn login_user(request: LoginRequest<'_>) -> Result<String, Response> {
     // (secure/domain from settings, httponly per the project override,
     // `/` + `Lax` defaults). The cookie carries the raw 32-char secret
     // (`_add_new_csrf_cookie`); only bodies and headers carry masked tokens.
-    let secret = pidash_auth::csrf::new_secret();
-    let set_cookie = pidash_auth::session::render_set_cookie(&pidash_auth::session::SetCookie {
-        name: CSRF_COOKIE_NAME.to_owned(),
-        value: secret,
-        expires: Some(pidash_auth::session::http_date(
-            now.timestamp() + CSRF_COOKIE_MAX_AGE,
-        )),
-        max_age: Some(CSRF_COOKIE_MAX_AGE),
-        domain: settings.session.cookie_domain.clone(),
-        path: "/".to_owned(),
-        secure: settings.session.cookie_secure,
-        httponly: true,
-        samesite: "Lax".to_owned(),
-    });
+    let secret = opendash_auth::csrf::new_secret();
+    let set_cookie =
+        opendash_auth::session::render_set_cookie(&opendash_auth::session::SetCookie {
+            name: CSRF_COOKIE_NAME.to_owned(),
+            value: secret,
+            expires: Some(opendash_auth::session::http_date(
+                now.timestamp() + CSRF_COOKIE_MAX_AGE,
+            )),
+            max_age: Some(CSRF_COOKIE_MAX_AGE),
+            domain: settings.session.cookie_domain.clone(),
+            path: "/".to_owned(),
+            secure: settings.session.cookie_secure,
+            httponly: true,
+            samesite: "Lax".to_owned(),
+        });
     Ok(set_cookie)
 }
 
@@ -2028,8 +2035,8 @@ async fn signup_disabled(
     if enabled != "0" {
         return Ok(false);
     }
-    use pidash_db::entity::workspace_member_invites as winv;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::workspace_member_invites as winv;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let invite = winv::Entity::find()
         .filter(winv::Column::Email.eq(email))
         .filter(winv::Column::DeletedAt.is_null())
@@ -2126,7 +2133,7 @@ mod tests {
         // Pin the SeaORM statement shapes for the migrated reads (no DB):
         // columns, filters and ordering must stay byte-identical to the
         // Django lookups they replaced.
-        use pidash_db::entity::{instance_configurations as cfg, instances, users};
+        use opendash_db::entity::{instance_configurations as cfg, instances, users};
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
         };
@@ -2185,7 +2192,9 @@ mod tests {
 
     #[test]
     fn migrated_invite_shapes() {
-        use pidash_db::entity::{project_member_invites as pinv, workspace_member_invites as winv};
+        use opendash_db::entity::{
+            project_member_invites as pinv, workspace_member_invites as winv,
+        };
         use sea_orm::{ColumnTrait, DbBackend, EntityTrait, QueryFilter, QuerySelect, QueryTrait};
         let winv_q = winv::Entity::find()
             .filter(winv::Column::Email.eq("a@b.c"))
@@ -2529,7 +2538,9 @@ mod tests {
             let token = generate_token();
             assert_eq!(token.len(), 6);
             assert!(token.bytes().all(|b| b.is_ascii_digit()));
-            assert!(pidash_services::auth_session::magic::token_shape_ok(&token));
+            assert!(opendash_services::auth_session::magic::token_shape_ok(
+                &token
+            ));
         }
         let salt = django_random_string(22);
         assert_eq!(salt.len(), 22);

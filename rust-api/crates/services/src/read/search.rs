@@ -20,7 +20,7 @@ use sea_query::{Alias, Condition, Expr, Func, SimpleExpr};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{issue_comments, issues, project_members, projects, states, workspaces};
+use opendash_db::entity::{issue_comments, issues, project_members, projects, states, workspaces};
 
 use super::{DbError, Error};
 use crate::app_views_search::fts;
@@ -398,7 +398,7 @@ pub async fn search_issues(
         .into_iter()
         .filter_map(|token| i32::try_from(token).ok())
         .collect();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = search_issues_statement(query, &like, &sequence, params)
         .into_model::<IssueSearchRow>()
         .all(&db)

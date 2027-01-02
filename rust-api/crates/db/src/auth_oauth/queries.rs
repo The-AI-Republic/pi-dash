@@ -8,12 +8,12 @@
 //! * `deactivate_api_token`
 //!   (`apps/api/pi_dash/authentication/services/cli_tokens.py:1-19`, full
 //!   file; call site `views/cli/device.py:476-477`) — AUTHOAUTH-F7
-//!   (moved to `pidash_services::domain::tokens::cli_token`,
+//!   (moved to `opendash_services::domain::tokens::cli_token`,
 //!   PIDASHCONV-1520).
 //! * `_touch_dev_machine` (`views/cli/device.py:73-85`),
 //!   `_get_or_create_dev_machine` (`:88-109`) and the
 //!   `_rotate_machine_token` label derivations (`:112-129`; the
-//!   statements moved to `pidash_services::domain::tokens`,
+//!   statements moved to `opendash_services::domain::tokens`,
 //!   PIDASHCONV-1520) — AUTHOAUTH-F8.
 //!
 //! `Account`, `APIToken`, `DevMachine`, `MachineToken` and `WorkspaceMember`
@@ -77,7 +77,7 @@ use sqlx::postgres::PgConnection;
 // ---------------------------------------------------------------------------
 // NOTE: the `account` helper (`create_update_account` /
 // `rotate_account_tokens`) used to live here; it moved to
-// `pidash_services::domain::identity::account` (PIDASHCONV-1525),
+// `opendash_services::domain::identity::account` (PIDASHCONV-1525),
 // whose tests carry the F6 pins.
 
 // dev_machine — _touch / _get_or_create / _rotate (AUTHOAUTH-F8)
@@ -298,7 +298,7 @@ pub mod dev_machine {
 
     // NOTE: the rotate statements (`ROTATE_REVOKE_SQL`,
     // `ROTATE_CREATE_SQL`) and the `rotate_machine_token` driver used to
-    // live here; they moved to `pidash_services::domain::tokens`
+    // live here; they moved to `opendash_services::domain::tokens`
     // (`revoke_tokens_for_device_pair`, `insert_machine_token`;
     // PIDASHCONV-1520), whose tests carry the pins. The label
     // derivations below stay: pure helpers with live callers.
@@ -343,8 +343,8 @@ pub mod dev_machine {
     }
 
     /// Canonical unique-violation classifier, re-exported from
-    /// `pidash_compat::db` (OVL-04) so this public path keeps working.
-    pub use pidash_compat::db::is_unique_violation;
+    /// `opendash_compat::db` (OVL-04) so this public path keeps working.
+    pub use opendash_compat::db::is_unique_violation;
 
     /// The locked-row working set the touch path needs. Decoded by name
     /// from [`lock_machine_query`] via `FromQueryResult` (no positional
@@ -559,7 +559,7 @@ pub mod dev_machine {
 
     // NOTE: `NewMachineToken` / `rotate_machine_token` /
     // `RotateOutcome` used to live here; the statements moved to
-    // `pidash_services::domain::tokens` (PIDASHCONV-1520). The driver
+    // `opendash_services::domain::tokens` (PIDASHCONV-1520). The driver
     // had no production callers (the device handler inlines the pair
     // on its own transaction).
 }
@@ -577,7 +577,7 @@ mod tests {
 
     // -- AUTHOAUTH-F6: account upsert -----------------------------------------
     // (The SQL/code pins moved with the helper to
-    // `pidash_services::domain::identity::account`; only the
+    // `opendash_services::domain::identity::account`; only the
     // fixture-shape assertions stay here.)
 
     #[test]
@@ -665,7 +665,7 @@ mod tests {
 
     // -- AUTHOAUTH-F7: deactivate_api_token -----------------------------------
     // (The SQL/noop pins moved with the helper to
-    // `pidash_services::domain::tokens::cli_token`; only the
+    // `opendash_services::domain::tokens::cli_token`; only the
     // fixture-shape assertions stay here.)
 
     #[test]
@@ -843,7 +843,7 @@ mod tests {
     #[test]
     fn f8_rotate_revoke_and_label() {
         // (The rotate/revoke SQL pins moved with the statements to
-        // `pidash_services::domain::tokens`; the label derivations
+        // `opendash_services::domain::tokens`; the label derivations
         // and fixture columns stay here.)
         let f8 = fixture("F8_device_helpers.golden.json");
         // Label derivations.

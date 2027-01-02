@@ -12,7 +12,7 @@
 use sea_orm::{ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
-use pidash_db::entity::dev_machine;
+use opendash_db::entity::dev_machine;
 
 use super::dispatch_rules;
 

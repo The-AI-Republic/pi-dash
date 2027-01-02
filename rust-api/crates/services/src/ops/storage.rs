@@ -766,7 +766,7 @@ pub fn sign_s3_request_with_token(
     let scope = format!("{date_stamp}/{region}/s3/aws4_request");
     let string_to_sign = format!(
         "AWS4-HMAC-SHA256\n{amz_datetime}\n{scope}\n{}",
-        pidash_storage::sha256_hex(canonical_request.as_bytes())
+        opendash_storage::sha256_hex(canonical_request.as_bytes())
     );
     let signature = hex_hmac(
         &signing_key(secret_key, date_stamp, region),
@@ -1024,14 +1024,14 @@ impl ReqwestS3 {
     /// present and not placeholder-outside-MinIO, else the credential chain
     /// (instance role). Placeholders outside MinIO are ignored like missing
     /// keys (NEWPIDASH-204).
-    async fn resolve_credentials(&self) -> Result<pidash_storage::AwsCredentials, S3CallError> {
-        use pidash_storage::{is_placeholder_credentials, CredentialSource};
+    async fn resolve_credentials(&self) -> Result<opendash_storage::AwsCredentials, S3CallError> {
+        use opendash_storage::{is_placeholder_credentials, CredentialSource};
         let ak = self.access_key.as_deref().unwrap_or("");
         let sk = self.secret_key.as_deref().unwrap_or("");
         let is_ph = is_placeholder_credentials(ak, sk);
         let has_static = !ak.is_empty() && !sk.is_empty() && !(is_ph && !self.use_minio);
         if has_static {
-            return Ok(pidash_storage::AwsCredentials {
+            return Ok(opendash_storage::AwsCredentials {
                 access_key: ak.to_owned(),
                 secret_key: sk.to_owned(),
                 session_token: self.session_token.clone().unwrap_or_default(),
@@ -1061,7 +1061,7 @@ impl ReqwestS3 {
         send_md5: bool,
     ) -> Result<(reqwest::Response, String), S3CallError> {
         let creds = self.resolve_credentials().await?;
-        let payload_hash = pidash_storage::sha256_hex(&body);
+        let payload_hash = opendash_storage::sha256_hex(&body);
         let (amz_datetime, date_stamp) = now_stamps();
         let authorization = sign_s3_request_with_token(
             &creds.access_key,
@@ -1935,7 +1935,7 @@ mod tests {
     /// 2026-10-10T03:00:00Z, AKIDEXAMPLE/SECRETEXAMPLE, us-east-1).
     #[test]
     fn signer_matches_botocore_vectors() {
-        let empty = pidash_storage::sha256_hex(&[]);
+        let empty = opendash_storage::sha256_hex(&[]);
         // GET /my-bucket?list-type=2&encoding-type=url
         assert_eq!(
             sign_s3_request(
@@ -1953,7 +1953,7 @@ mod tests {
             "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261010/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=da1275281aeaec035a90d8ab08cdb2cc8dda5fad94324d02d7d09dcc55a296fc"
         );
         // PUT /my-bucket/test_permission_check.txt, body "Test".
-        let test_hash = pidash_storage::sha256_hex(b"Test");
+        let test_hash = opendash_storage::sha256_hex(b"Test");
         assert_eq!(
             sign_s3_request(
                 "AKIDEXAMPLE",
@@ -1971,7 +1971,7 @@ mod tests {
         );
         // PUT /my-bucket?policy — the valueless query signs as `policy=`.
         assert_eq!(canonical_query_string("policy"), "policy=");
-        let policy_hash = pidash_storage::sha256_hex(b"{\"a\":1}");
+        let policy_hash = opendash_storage::sha256_hex(b"{\"a\":1}");
         assert_eq!(
             sign_s3_request(
                 "AKIDEXAMPLE",

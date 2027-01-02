@@ -104,7 +104,7 @@ fn gate_for_destroy() -> &'static gates::Gate {
 /// pool). Reads run on it; the insert below stays handler-side (a direct
 /// table write, not a §4 domain table).
 fn sea_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// One `MAX(sequence)` row, decoded by name.
@@ -148,7 +148,7 @@ async fn favorite_create(
     };
     // The view passes no workspace; `WorkspaceBaseModel.save` derives it
     // from the project (`db/models/workspace.py:192-195`).
-    use pidash_db::entity::projects as proj_entity;
+    use opendash_db::entity::projects as proj_entity;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let workspace_id: Option<uuid::Uuid> = proj_entity::Entity::find_by_id(project_id)
         .filter(proj_entity::Column::DeletedAt.is_null())
@@ -161,7 +161,7 @@ async fn favorite_create(
     let workspace_id = workspace_id.ok_or(Denial::ServerError)?;
     // `UserFavorite.save`: `Max(sequence) + 10000` over the workspace's
     // live favorites, default 65535 when empty (`favorite.py:52-63`).
-    use pidash_db::entity::user_favorites as fav_entity;
+    use opendash_db::entity::user_favorites as fav_entity;
     use sea_orm::sea_query::{Expr, Func};
     let largest = fav_entity::Entity::find()
         .filter(fav_entity::Column::WorkspaceId.eq(workspace_id))
@@ -200,7 +200,7 @@ async fn favorite_create(
     .insert(&sea_conn(&pool))
     .await
     .map_err(|error| {
-        let sqlx_error = pidash_db::orm_tx::into_sqlx(error);
+        let sqlx_error = opendash_db::orm_tx::into_sqlx(error);
         match sqlx_error {
             // Partial-unique violation (`favorite.py:39-44`) → IntegrityError.
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
@@ -234,8 +234,8 @@ async fn favorite_destroy(
     let facts = fetch_allow_facts(&pool, &slug, &project_id, &user_id).await?;
     check_gate(gate_for_destroy(), &slug, &facts)?;
     let cycle_id = parse_uuid_or_invalid(&cycle_raw)?;
-    use pidash_db::entity::user_favorites as fav_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::user_favorites as fav_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     let rows: Vec<uuid::Uuid> = fav_entity::Entity::find()
         .join(JoinType::InnerJoin, fav_entity::Relation::Workspaces.def())

@@ -89,9 +89,9 @@ fn fail(message: impl Display) -> ! {
 
 /// Connect the primary pool, failing fast like `serve` (a missing or
 /// unreachable database is a boot error, never per-command output).
-async fn connect_primary() -> pidash_db::Pools {
-    let db = pidash_db::DbConfig::from_env().unwrap_or_else(|e| fail(e));
-    pidash_db::Pools::connect(&db, None)
+async fn connect_primary() -> opendash_db::Pools {
+    let db = opendash_db::DbConfig::from_env().unwrap_or_else(|e| fail(e));
+    opendash_db::Pools::connect(&db, None)
         .await
         .unwrap_or_else(|e| fail(e))
 }
@@ -99,9 +99,9 @@ async fn connect_primary() -> pidash_db::Pools {
 /// `copy_issue_comment_to_description`: batch loop until empty, then the
 /// success line (`:17-53`).
 pub async fn run_copy() {
-    use pidash_db::ops::repair as db;
-    use pidash_services::domain::comments as domain_comments;
-    use pidash_services::ops::repair as decisions;
+    use opendash_db::ops::repair as db;
+    use opendash_services::domain::comments as domain_comments;
+    use opendash_services::ops::repair as decisions;
 
     let pools = connect_primary().await;
     let pool = pools.primary();
@@ -124,9 +124,9 @@ pub async fn run_copy() {
 
 /// `fix_duplicate_sequences` (`:27-95`).
 pub async fn run_fix(args: FixArgs) {
-    use pidash_db::ops::repair as db;
-    use pidash_services::domain::issues as domain_issues;
-    use pidash_services::ops::repair as decisions;
+    use opendash_db::ops::repair as db;
+    use opendash_services::domain::issues as domain_issues;
+    use opendash_services::ops::repair as decisions;
 
     let slug = read_input(WORKSPACE_SLUG_PROMPT);
     let parsed = decisions::parse_fix_request(&slug, &args.issue_identifier)
@@ -158,7 +158,7 @@ pub async fn run_fix(args: FixArgs) {
     let map = db::build_sequence_map(tx.sequences());
     let sequence_updates = db::plan_sequence_updates(&map, &issue_updates);
     domain_issues::apply_fix_plan(
-        &pidash_db::orm_tx::TxConn::new(tx.executor()),
+        &opendash_db::orm_tx::TxConn::new(tx.executor()),
         &issue_updates,
         &sequence_updates,
     )
@@ -168,9 +168,9 @@ pub async fn run_fix(args: FixArgs) {
     println!("{}", decisions::FIX_DONE_LINE);
 }
 
-async fn run_sync(kind: pidash_services::ops::repair::SyncKind) {
-    use pidash_jobs::TaskMessage;
-    use pidash_services::ops::repair as decisions;
+async fn run_sync(kind: opendash_services::ops::repair::SyncKind) {
+    use opendash_jobs::TaskMessage;
+    use opendash_services::ops::repair as decisions;
 
     let batch_size = read_input(BATCH_SIZE_PROMPT);
     let countdown_raw = read_input(BATCH_COUNTDOWN_PROMPT);
@@ -178,12 +178,12 @@ async fn run_sync(kind: pidash_services::ops::repair::SyncKind) {
         .unwrap_or_else(|message| fail(message));
     let pools = connect_primary().await;
     let wire = TaskMessage::new(message.task, vec![], message.kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         wire.task.clone(),
         serde_json::Value::Array(wire.args.clone()),
         serde_json::Value::Object(wire.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pools.primary(), &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pools.primary(), &job).await {
         fail(error.to_string());
     }
     println!("{}", kind.done_line());
@@ -191,19 +191,19 @@ async fn run_sync(kind: pidash_services::ops::repair::SyncKind) {
 
 /// `sync_issue_version` (`:15-21`).
 pub async fn run_sync_version() {
-    run_sync(pidash_services::ops::repair::SyncKind::IssueVersion).await;
+    run_sync(opendash_services::ops::repair::SyncKind::IssueVersion).await;
 }
 
 /// `sync_issue_description_version` (`:17-23`).
 pub async fn run_sync_description_version() {
-    run_sync(pidash_services::ops::repair::SyncKind::IssueDescriptionVersion).await;
+    run_sync(opendash_services::ops::repair::SyncKind::IssueDescriptionVersion).await;
 }
 
 /// `update_deleted_workspace_slug` (`:25-71`). Every branch exits 0,
 /// including the save-failure line (stdout, like Django).
 pub async fn run_slug(args: SlugArgs) {
-    use pidash_db::ops::repair as db;
-    use pidash_services::ops::repair as decisions;
+    use opendash_db::ops::repair as db;
+    use opendash_services::ops::repair as decisions;
 
     let pools = connect_primary().await;
     let pool = pools.primary();
@@ -217,8 +217,8 @@ pub async fn run_slug(args: SlugArgs) {
             name,
             new_slug,
             success_line,
-        } => match pidash_services::domain::workspaces::rename(
-            &pidash_db::pool::sea_orm_connection(pool),
+        } => match opendash_services::domain::workspaces::rename(
+            &opendash_db::pool::sea_orm_connection(pool),
             workspace_id,
             &new_slug,
         )

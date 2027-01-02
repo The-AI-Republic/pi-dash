@@ -6,7 +6,7 @@
 //!
 //! * `GET /auth/get-csrf-token/` (`CSRFTokenEndpoint`,
 //!   `authentication/views/common.py:28-35`): `AllowAny`, 200
-//!   `{"csrf_token"}` with F-05 CSRF semantics (`pidash_auth::csrf`).
+//!   `{"csrf_token"}` with F-05 CSRF semantics (`opendash_auth::csrf`).
 //! * `POST /auth/change-password/` (`ChangePasswordEndpoint`,
 //!   `common.py:47-96`) and `POST /auth/set-password/`
 //!   (`SetUserPasswordEndpoint`, `common.py:99-138`): session-authenticated
@@ -31,9 +31,9 @@
 //!
 //! Layering: branch decisions, the Django 4.2 reset-token recipe, redirect
 //! builders and the `UserSerializer` renderer live in
-//! `pidash_services::auth_session::password`; error bodies/redirect
-//! composition in `pidash_services::auth_session::{shapes, guards,
-//! tasks}`; session-CSRF-password primitives in `pidash_auth`. This module
+//! `opendash_services::auth_session::password`; error bodies/redirect
+//! composition in `opendash_services::auth_session::{shapes, guards,
+//! tasks}`; session-CSRF-password primitives in `opendash_auth`. This module
 //! owns the HTTP shell (routes, session auth, CSRF/throttle gates), the
 //! SQL text, and the AMQP publish.
 //!
@@ -64,14 +64,14 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::Value;
 
-use pidash_services::auth_session::{password as pw, tasks as t, MAX_URL_REDIRECT_LENGTH};
-use pidash_services::domain::identity;
+use opendash_services::auth_session::{password as pw, tasks as t, MAX_URL_REDIRECT_LENGTH};
+use opendash_services::domain::identity;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::auth_session::render::disallowed_redirect;
 use crate::auth_session::throttle_ident;
 use crate::state::AppState;
-use pidash_compat::response::{empty_response_no_content_type, json_response};
+use opendash_compat::response::{empty_response_no_content_type, json_response};
 
 /// Register the seven password/CSRF routes. Nothing else: sibling paths
 /// stay unmatched and proxy to Django.
@@ -141,7 +141,7 @@ fn owned_post(
 fn json_400(pairs: &[(String, Value)]) -> Response {
     json_response(
         StatusCode::BAD_REQUEST,
-        pidash_services::auth_session::error_dict_json(pairs),
+        opendash_services::auth_session::error_dict_json(pairs),
     )
 }
 
@@ -151,7 +151,7 @@ fn json_400(pairs: &[(String, Value)]) -> Response {
 /// 400 (`DisallowedRedirect`).
 fn redirect_302(location: String) -> Response {
     let too_long = location.chars().count() > MAX_URL_REDIRECT_LENGTH;
-    let encoded = pidash_compat::http::iri_to_uri(&location);
+    let encoded = opendash_compat::http::iri_to_uri(&location);
     let Some(location) = crate::response_headers::header_value(&encoded) else {
         return server_error();
     };
@@ -170,7 +170,7 @@ fn redirect_302(location: String) -> Response {
 fn unauthorized() -> Response {
     json_response(
         StatusCode::UNAUTHORIZED,
-        serde_json::to_string(&pidash_services::auth_session::unauthenticated_body())
+        serde_json::to_string(&opendash_services::auth_session::unauthenticated_body())
             .expect("401 body serializes"),
     )
 }
@@ -195,9 +195,9 @@ fn csrf_denied(reason: &str) -> Response {
 fn throttled(wait: Option<f64>) -> Response {
     let mut response = json_response(
         StatusCode::TOO_MANY_REQUESTS,
-        pidash_services::auth_session::throttle_denied_json(),
+        opendash_services::auth_session::throttle_denied_json(),
     );
-    if let Some(secs) = pidash_services::auth_session::retry_after_secs(wait) {
+    if let Some(secs) = opendash_services::auth_session::retry_after_secs(wait) {
         if let Ok(value) = header::HeaderValue::from_str(&secs.to_string()) {
             response.headers_mut().insert(header::RETRY_AFTER, value);
         }
@@ -621,8 +621,8 @@ async fn throttle_gate(
         return Ok(());
     }
     let (num_requests, duration) =
-        pidash_services::auth_session::parse_rate(Some(rate)).ok_or(None)?;
-    let key = pidash_services::auth_session::throttle_cache_key(scope, ident);
+        opendash_services::auth_session::parse_rate(Some(rate)).ok_or(None)?;
+    let key = opendash_services::auth_session::throttle_cache_key(scope, ident);
     let redis = match state.redis() {
         Some(redis) => redis,
         None => return Ok(()),
@@ -633,9 +633,9 @@ async fn throttle_gate(
     };
     let now = now_float();
     let decision =
-        pidash_services::auth_session::allow_request(&history, num_requests, duration, now);
+        opendash_services::auth_session::allow_request(&history, num_requests, duration, now);
     if !decision.allowed {
-        return Err(pidash_services::auth_session::throttle_wait(
+        return Err(opendash_services::auth_session::throttle_wait(
             &decision.history,
             num_requests,
             duration,
@@ -652,11 +652,13 @@ async fn throttle_gate(
 /// CSRF secret from the `csrftoken` cookie (`_get_secret` with
 /// `CSRF_USE_SESSIONS` off): missing is `None`, a 64-char masked value
 /// is unmasked, anything else passes through for the format gate.
-fn csrf_cookie_secret(headers: &HeaderMap) -> Option<Result<String, pidash_auth::csrf::CsrfError>> {
+fn csrf_cookie_secret(
+    headers: &HeaderMap,
+) -> Option<Result<String, opendash_auth::csrf::CsrfError>> {
     let header = headers.get(header::COOKIE).and_then(|v| v.to_str().ok())?;
-    let raw = pidash_auth::session::cookie_value(header, "csrftoken")?;
-    if raw.len() == pidash_auth::csrf::CSRF_TOKEN_LENGTH {
-        Some(pidash_auth::csrf::unmask_token(&raw))
+    let raw = opendash_auth::session::cookie_value(header, "csrftoken")?;
+    if raw.len() == opendash_auth::csrf::CSRF_TOKEN_LENGTH {
+        Some(opendash_auth::csrf::unmask_token(&raw))
     } else {
         Some(Ok(raw))
     }
@@ -716,7 +718,7 @@ fn header_source_name(source: &str) -> String {
 /// the token comparison: cookie-check → parse → token-check. Anonymous
 /// callers skip both phases (no `enforce_csrf` without a user).
 fn check_csrf_cookie(
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     headers: &HeaderMap,
 ) -> Result<String, String> {
     super::csrf_origin_gate(settings, headers)?;
@@ -725,7 +727,7 @@ fn check_csrf_cookie(
         Some(Err(error)) => return Err(format!("CSRF cookie {}.", error.reason())),
         Some(Ok(secret)) => secret,
     };
-    if let Err(error) = pidash_auth::csrf::check_token_format(&secret) {
+    if let Err(error) = opendash_auth::csrf::check_token_format(&secret) {
         return Err(format!("CSRF cookie {}.", error.reason()));
     }
     Ok(secret)
@@ -743,7 +745,7 @@ fn check_csrf_request_token(
         Some(Err(error)) => return Err(format!("CSRF cookie {}.", error.reason())),
         Some(Ok(secret)) => secret,
     };
-    if let Err(error) = pidash_auth::csrf::check_token_format(&secret) {
+    if let Err(error) = opendash_auth::csrf::check_token_format(&secret) {
         return Err(format!("CSRF cookie {}.", error.reason()));
     }
     let (token, source) = csrf_request_token(data, headers, is_post);
@@ -753,14 +755,14 @@ fn check_csrf_request_token(
     // A present-but-empty header value is not "missing": it falls into
     // the format gate below (`_check_token` compares lengths first),
     // reporting "incorrect length" like Django.
-    if let Err(error) = pidash_auth::csrf::check_token_format(&token) {
+    if let Err(error) = opendash_auth::csrf::check_token_format(&token) {
         return Err(format!(
             "CSRF token from {} {}.",
             header_source_name(source),
             error.reason()
         ));
     }
-    if !pidash_auth::csrf::tokens_match(&token, &secret) {
+    if !opendash_auth::csrf::tokens_match(&token, &secret) {
         return Err(format!(
             "CSRF token from {} incorrect.",
             header_source_name(source)
@@ -800,8 +802,8 @@ async fn get_csrf_token(
     let peer_addr = peer.0;
     if let Err(wait) = throttle_gate(
         &state,
-        pidash_services::auth_session::DEFAULT_ANON_SCOPE,
-        pidash_services::auth_session::DEFAULT_ANON_RATE,
+        opendash_services::auth_session::DEFAULT_ANON_SCOPE,
+        opendash_services::auth_session::DEFAULT_ANON_RATE,
         actor.is_some(),
         &throttle_ident(&headers, peer_addr.map(|p| p.ip().to_string())),
     )
@@ -811,23 +813,23 @@ async fn get_csrf_token(
     }
     let secret = match csrf_cookie_secret(&headers) {
         // No cookie: mint a fresh secret (`get_token`).
-        None => pidash_auth::csrf::new_secret(),
+        None => opendash_auth::csrf::new_secret(),
         // A masked (64-char) cookie value unmasks first (`_get_secret`);
         // anything else reuses verbatim and the mask step fails closed.
         Some(Ok(secret)) => secret,
         // Django `process_request` catches `InvalidTokenFormat` from
         // `_get_secret` and mints a fresh cookie (`_add_new_csrf_cookie`)
         // — a malformed cookie answers 200, never 500.
-        Some(Err(_)) => pidash_auth::csrf::new_secret(),
+        Some(Err(_)) => opendash_auth::csrf::new_secret(),
     };
-    let (secret, masked) = match pidash_auth::csrf::mask_secret(&secret) {
+    let (secret, masked) = match opendash_auth::csrf::mask_secret(&secret) {
         Ok(masked) => (secret, masked),
         // A present-but-malformed cookie that survived unmask (a
         // non-32-char passthrough value) fails the mask the same way;
         // fall back to a fresh secret like Django.
         Err(_) => {
-            let fresh = pidash_auth::csrf::new_secret();
-            match pidash_auth::csrf::mask_secret(&fresh) {
+            let fresh = opendash_auth::csrf::new_secret();
+            match opendash_auth::csrf::mask_secret(&fresh) {
                 Ok(masked) => (fresh, masked),
                 Err(_) => return server_error(),
             }
@@ -837,13 +839,13 @@ async fn get_csrf_token(
     let secure = state.settings().session.cookie_secure;
     let cookie = pw::csrf_set_cookie_value(
         &secret,
-        &pidash_auth::session::http_date(now + pw::CSRF_COOKIE_AGE_SECS),
+        &opendash_auth::session::http_date(now + pw::CSRF_COOKIE_AGE_SECS),
         secure,
         state.settings().session.cookie_domain.as_deref(),
     );
     let mut response = json_response(
         StatusCode::OK,
-        serde_json::to_string(&pidash_auth::csrf::csrf_token_body(&masked))
+        serde_json::to_string(&opendash_auth::csrf::csrf_token_body(&masked))
             .expect("csrf body serializes"),
     );
     if let Ok(value) = header::HeaderValue::from_str(&cookie) {
@@ -852,7 +854,7 @@ async fn get_csrf_token(
     response
 }
 
-use pidash_compat::http::session_auth_hash;
+use opendash_compat::http::session_auth_hash;
 
 /// `user_login(user, request, is_app=True)` (`utils/login.py:14-28`) over
 /// the request session: Django `login()` re-keys the session, writes
@@ -898,13 +900,13 @@ async fn relogin(
         session.key.take()
     };
     if let Some(old) = old {
-        use pidash_db::entity::sessions;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::sessions;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         if sessions::Entity::delete_by_id(old).exec(&db).await.is_err() {
             return None;
         }
     }
-    Some(pidash_auth::csrf::new_secret())
+    Some(opendash_auth::csrf::new_secret())
 }
 
 /// Append the rotated `csrftoken` cookie (`login()` calls
@@ -918,7 +920,7 @@ fn push_csrf_cookie(
 ) {
     let cookie = pw::csrf_set_cookie_value(
         secret,
-        &pidash_auth::session::http_date(now + pw::CSRF_COOKIE_AGE_SECS),
+        &opendash_auth::session::http_date(now + pw::CSRF_COOKIE_AGE_SECS),
         secure,
         domain,
     );
@@ -944,8 +946,8 @@ async fn password_row(
     pool: &sqlx::PgPool,
     user_id: uuid::Uuid,
 ) -> Result<Option<(String, bool, bool)>, sea_orm::DbErr> {
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find_by_id(user_id)
         .select_only()
         .columns([
@@ -972,7 +974,7 @@ async fn write_password(
 ) -> Result<(), sqlx::Error> {
     let token = crate::auth_session::email::fresh_user_token();
     identity::write_password_with_save_effects(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user_id,
         &identity::PasswordSave {
             encoded,
@@ -1017,8 +1019,8 @@ async fn change_password(
     let peer_addr = peer.0;
     if let Err(wait) = throttle_gate(
         &state,
-        pidash_services::auth_session::DEFAULT_ANON_SCOPE,
-        pidash_services::auth_session::DEFAULT_ANON_RATE,
+        opendash_services::auth_session::DEFAULT_ANON_SCOPE,
+        opendash_services::auth_session::DEFAULT_ANON_RATE,
         true,
         &throttle_ident(&headers, peer_addr.map(|p| p.ip().to_string())),
     )
@@ -1052,7 +1054,7 @@ async fn change_password(
     let (stored, is_autoset, _) = row;
     let old_matches = match &old {
         Field::Text(candidate) => {
-            match pidash_auth::password::verify_password(candidate, &stored) {
+            match opendash_auth::password::verify_password(candidate, &stored) {
                 Ok(matches) => matches,
                 Err(_) => return server_error(),
             }
@@ -1070,9 +1072,10 @@ async fn change_password(
     // save below overwrites this either way.
     if !is_autoset && old_present && new_present && old_matches {
         if let Field::Text(candidate) = &old {
-            if let Some(new_hash) = pidash_auth::password::rehash_if_outdated(candidate, &stored) {
+            if let Some(new_hash) = opendash_auth::password::rehash_if_outdated(candidate, &stored)
+            {
                 if identity::rehash_password(
-                    &pidash_db::pool::sea_orm_connection(&pool),
+                    &opendash_db::pool::sea_orm_connection(&pool),
                     actor.id,
                     &new_hash,
                 )
@@ -1086,7 +1089,7 @@ async fn change_password(
     }
     let new_weak = new_text
         .as_deref()
-        .map(pidash_services::auth_session::password::password_is_weak)
+        .map(opendash_services::auth_session::password::password_is_weak)
         .unwrap_or(false);
     let outcome =
         pw::decide_change_password(is_autoset, old_present, new_present, old_matches, new_weak);
@@ -1101,10 +1104,10 @@ async fn change_password(
     }
     let new_password = new_text.expect("decided Ok");
     let salt = pw::generate_password_salt();
-    let encoded = pidash_auth::password::hash_password(
+    let encoded = opendash_auth::password::hash_password(
         &new_password,
         &salt,
-        pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+        opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
     );
     // `set_password` + `is_password_autoset = False` + `save()`; the
     // `user_logged_in` signal bumps `last_login` (`update_last_login`).
@@ -1178,8 +1181,8 @@ async fn set_password(
     let peer_addr = peer.0;
     if let Err(wait) = throttle_gate(
         &state,
-        pidash_services::auth_session::DEFAULT_ANON_SCOPE,
-        pidash_services::auth_session::DEFAULT_ANON_RATE,
+        opendash_services::auth_session::DEFAULT_ANON_SCOPE,
+        opendash_services::auth_session::DEFAULT_ANON_RATE,
         true,
         &throttle_ident(&headers, peer_addr.map(|p| p.ip().to_string())),
     )
@@ -1202,7 +1205,7 @@ async fn set_password(
     let (_, is_autoset, token_set) = row;
     let password_weak = password_text
         .as_deref()
-        .map(pidash_services::auth_session::password::password_is_weak)
+        .map(opendash_services::auth_session::password::password_is_weak)
         .unwrap_or(false);
     // Presence is Python truthiness, like `change_password` above:
     // `common.py:105-112` returns `PASSWORD_ALREADY_SET` before ever
@@ -1223,10 +1226,10 @@ async fn set_password(
     }
     let password_value = password_text.expect("decided Ok");
     let salt = pw::generate_password_salt();
-    let encoded = pidash_auth::password::hash_password(
+    let encoded = opendash_auth::password::hash_password(
         &password_value,
         &salt,
-        pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+        opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
     );
     // `set_password` + `is_password_autoset = False` + `save()`; the
     // `user_logged_in` signal bumps `last_login` (`update_last_login`).
@@ -1307,8 +1310,8 @@ async fn forgot_user_by_email(
 ) -> Result<Option<ForgotUser>, sea_orm::DbErr> {
     // `User.objects.filter(email=email).first()` (exact match, default
     // `-created_at` ordering).
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .order_by_desc(users::Column::CreatedAt)
@@ -1344,17 +1347,17 @@ async fn forgot_user_by_email(
 /// (`get_configuration_value([{"key": "EMAIL_HOST", "default":
 /// os.environ.get("EMAIL_HOST")}])`, source `db` per the registry).
 async fn smtp_configured(pool: &sqlx::PgPool, secret_key: &str) -> Result<bool, ()> {
-    use pidash_db::config::accessor::PgConfigStore;
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::value::ConfigValue;
+    use opendash_db::config::accessor::PgConfigStore;
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::value::ConfigValue;
     let default = match std::env::var("EMAIL_HOST") {
         Ok(value) => ConfigValue::Str(value),
         Err(_) => ConfigValue::Null,
     };
     let store = PgConfigStore::new(pool.clone());
-    let keyring = pidash_services::license::encryption::Keyring::from_secret(secret_key);
+    let keyring = opendash_services::license::encryption::Keyring::from_secret(secret_key);
     let values = get_configuration_values(
-        pidash_db::config::registry::global(),
+        opendash_db::config::registry::global(),
         &store,
         &keyring,
         &[LegacyItem::new("EMAIL_HOST", default)],
@@ -1380,7 +1383,7 @@ async fn publish_forgot_password(
     token: &str,
     current_site: &str,
 ) -> Result<(), ()> {
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         t::FORGOT_PASSWORD_TASK,
         Value::Array(vec![
             Value::String(first_name.to_owned()),
@@ -1391,7 +1394,7 @@ async fn publish_forgot_password(
         ]),
         Value::Object(serde_json::Map::new()),
     );
-    pidash_jobs::queue::enqueue(pool, &job)
+    opendash_jobs::queue::enqueue(pool, &job)
         .await
         .map(|_| ())
         .map_err(|_| ())
@@ -1431,8 +1434,8 @@ async fn forgot_password(
         }
     } else if let Err(wait) = throttle_gate(
         &state,
-        pidash_services::auth_session::AUTHENTICATION_THROTTLE_SCOPE,
-        pidash_services::auth_session::AUTHENTICATION_THROTTLE_RATE,
+        opendash_services::auth_session::AUTHENTICATION_THROTTLE_SCOPE,
+        opendash_services::auth_session::AUTHENTICATION_THROTTLE_RATE,
         false,
         &throttle_ident(&headers, peer.map(|p| p.ip().to_string())),
     )
@@ -1457,7 +1460,7 @@ async fn forgot_password(
     // before the user lookup. The lookup runs last: a NUL byte in the
     // email makes Postgres reject the bind param, which answered 500
     // instead of Django's 400 INVALID_EMAIL (PIDASHCONV-1353).
-    let instance_row = match pidash_db::license::queries::fetch_instance_first(&pool).await {
+    let instance_row = match opendash_db::license::queries::fetch_instance_first(&pool).await {
         Ok(row) => row,
         Err(_) => return server_error(),
     };
@@ -1565,8 +1568,8 @@ async fn reset_user_by_id(
     user_id: uuid::Uuid,
 ) -> Result<Option<ResetUser>, sea_orm::DbErr> {
     // `User.objects.get(id=id)`.
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find_by_id(user_id)
         .select_only()
         .columns([
@@ -1714,10 +1717,10 @@ async fn reset_password(
     // `login()` call, so no session or CSRF rotation and no `last_login`
     // bump.
     let salt = pw::generate_password_salt();
-    let encoded = pidash_auth::password::hash_password(
+    let encoded = opendash_auth::password::hash_password(
         &new_password,
         &salt,
-        pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+        opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
     );
     if write_password(&pool, user_id, &encoded, false)
         .await
@@ -1808,8 +1811,8 @@ async fn user_snapshot(
     pool: &sqlx::PgPool,
     user_id: uuid::Uuid,
 ) -> Result<Option<pw::UserSnapshot>, sea_orm::DbErr> {
-    use pidash_db::entity::users;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::users;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find_by_id(user_id).one(&db).await?;
     Ok(user.map(|model| {
         fn dt(value: &chrono::DateTime<chrono::FixedOffset>) -> (i64, u32) {
@@ -1866,7 +1869,7 @@ async fn user_snapshot(
 /// `base_host(request, ...)` over the process settings.
 fn base_host_for(state: &AppState, is_app: bool, is_space: bool) -> String {
     let urls = &state.settings().urls;
-    let host = pidash_services::auth_session::HostSettings {
+    let host = opendash_services::auth_session::HostSettings {
         web_url: urls.web_url.as_deref(),
         app_base_url: urls.app_base_url.as_deref(),
         admin_base_url: urls.admin_base_url.as_deref(),
@@ -1874,7 +1877,7 @@ fn base_host_for(state: &AppState, is_app: bool, is_space: bool) -> String {
         admin_base_path: Some(urls.admin_base_path.as_str()),
         space_base_path: Some(urls.space_base_path.as_str()),
     };
-    pidash_services::auth_session::base_host(&host, false, is_space, is_app)
+    opendash_services::auth_session::base_host(&host, false, is_space, is_app)
 }
 
 #[cfg(test)]
@@ -1912,7 +1915,7 @@ mod tests {
         // Pin the SeaORM statement shapes for the migrated reads (no DB,
         // per orm-migration.md §3.2): columns, filters and ordering must
         // stay byte-identical to the Django lookups they replaced.
-        use pidash_db::entity::users;
+        use opendash_db::entity::users;
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
         };
@@ -1972,7 +1975,7 @@ mod tests {
     fn migrated_session_delete_shape() {
         // `relogin` deletes the abandoned row by primary key
         // (`DELETE FROM sessions WHERE session_key = $1`).
-        use pidash_db::entity::sessions;
+        use opendash_db::entity::sessions;
         use sea_orm::sea_query::{DeleteStatement, Expr, PostgresQueryBuilder};
         let stmt = DeleteStatement::new()
             .from_table(sessions::Entity)
@@ -2184,8 +2187,8 @@ mod tests {
             Err("CSRF cookie has incorrect length.".to_owned())
         );
         // Valid secret round-trips through the masked token form.
-        let secret = pidash_auth::csrf::new_secret();
-        let masked = pidash_auth::csrf::mask_secret(&secret).expect("masks");
+        let secret = opendash_auth::csrf::new_secret();
+        let masked = opendash_auth::csrf::mask_secret(&secret).expect("masks");
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,

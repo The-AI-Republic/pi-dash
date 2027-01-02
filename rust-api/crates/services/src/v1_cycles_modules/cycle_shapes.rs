@@ -13,7 +13,7 @@
 //! [`CycleProjectFacts`] and the date inputs, then calls
 //! [`run_create_validate`]. Field shapes, messages and the pure boundary
 //! math live in the types sibling
-//! (`pidash_types::v1_cycles_modules::cycle_shapes`); nothing is
+//! (`opendash_types::v1_cycles_modules::cycle_shapes`); nothing is
 //! re-derived here.
 //!
 //! `CycleUpdateSerializer` inherits `validate` unchanged (`cycle.py:109-121`,
@@ -25,7 +25,7 @@
 //! Fixture oracle: FX-CYCMOD-02 (same golden as the types sibling); the
 //! tests below replay the `validate` branch table, not the golden file.
 
-use pidash_types::v1_cycles_modules::cycle_shapes as shapes;
+use opendash_types::v1_cycles_modules::cycle_shapes as shapes;
 
 /// Outcome of the caller's `Project` lookup for `validate()`
 /// (`cycle.py:80`): `None` = no row (→ `PROJECT_NOT_FOUND_MESSAGE`).

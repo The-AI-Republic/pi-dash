@@ -132,7 +132,7 @@
 //! gates (PIDASHCONV-309), activity enqueues (PIDASHCONV-310), the
 //! `progress_snapshot` save and the `bulk_update` writes (handlers),
 //! `burndown_plot` computation (the D-27 `burndown_*_sql` precedent in
-//! `pidash_api::app_cycles::handlers_archive`; the transfer flow takes
+//! `opendash_api::app_cycles::handlers_archive`; the transfer flow takes
 //! its outputs as caller-supplied facts), prefetch round trips
 //! (`assignees`, `labels` arrive via separate queries — no SQL fanout —
 //! and stay handler-owned).

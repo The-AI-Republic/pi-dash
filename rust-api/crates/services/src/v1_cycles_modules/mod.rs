@@ -7,7 +7,7 @@
 //!   facts: project-id resolution, project gates, date ordering, the
 //!   `convert_to_utc` rewrite and the `owned_by` default. Pure shapes and
 //!   rules live in the types sibling
-//!   (`pidash_types::v1_cycles_modules::cycle_shapes`); this module owns
+//!   (`opendash_types::v1_cycles_modules::cycle_shapes`); this module owns
 //!   the orchestration the queries layer calls with DB-loaded facts.
 //! * `module_shapes` — owned by the sibling issue PIDASHCONV-285; declared
 //!   there.
@@ -15,14 +15,14 @@
 //!   querysets M1-M5 (PIDASHCONV-308: archived filter per endpoint,
 //!   kwargs vs GET order defaults, acting-user requirement, wire shape
 //!   per method). The SQL lives in the db sibling
-//!   (`pidash_db::v1_cycles_modules::module_queries`).
+//!   (`opendash_db::v1_cycles_modules::module_queries`).
 //! * [`cycle_queries`] — the read-choice logic around the five cycle
 //!   querysets Q1-Q5 plus the transfer flow Q6 (PIDASHCONV-307:
 //!   archived filter per endpoint, kwargs vs GET order defaults,
 //!   `cycle_view` parse, acting-user requirement, wire shape per
 //!   method, transfer guards, estimate branch, snapshot assembly). The
 //!   SQL lives in the db sibling
-//!   (`pidash_db::v1_cycles_modules::cycle_queries`).
+//!   (`opendash_db::v1_cycles_modules::cycle_queries`).
 //!
 //! Wiring note: the crate root declares `pub mod v1_cycles_modules;` (seam
 //! for this issue's new files); every file under this module is new.

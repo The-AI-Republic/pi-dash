@@ -16,7 +16,7 @@
 //! Every decorator line reads
 //! `@allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST],
 //! level="WORKSPACE")`, so the whole domain shares one gate shape. The
-//! module is pure, like the [`pidash_auth::permissions::allow`] kernel it
+//! module is pure, like the [`opendash_auth::permissions::allow`] kernel it
 //! sits on and like the D-33 [`crate::app_integrations::gates`] table it
 //! mirrors. Membership facts are caller inputs ([`AllowFacts`]); row
 //! fetching (the `WorkspaceMember ...exists()` query with its
@@ -69,12 +69,12 @@
 //! (session-only access, 401 anonymous). The `#[cfg(test)]` matrix below
 //! replays the same decisions against [`decide_gate`].
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_types::WorkspaceId;
 
 /// Exact bytes of the DRF `IsAuthenticated` denial (401): what anonymous
 /// callers on every D-34 route receive before any gate runs. Pinned by

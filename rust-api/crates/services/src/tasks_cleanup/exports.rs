@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use pidash_types::tasks_cleanup::exports_dto::{
+use opendash_types::tasks_cleanup::exports_dto::{
     self, CsvCell, ExportEmail, EXPORT_FORMATS, FALLBACK_X_HEADER, FALLBACK_Y_HEADER,
 };
 
@@ -175,7 +175,7 @@ pub fn generate_segmented_rows(
     cycle_details: &[HashMap<String, String>],
     module_details: &[HashMap<String, String>],
 ) -> Vec<Vec<CsvCell>> {
-    use pidash_types::tasks_cleanup::exports_dto::{
+    use opendash_types::tasks_cleanup::exports_dto::{
         ASSIGNEE_ID, CYCLE_ID, LABEL_ID, MODULE_ID, STATE_ID,
     };
 
@@ -277,7 +277,7 @@ fn resolve_x_name(
     cycle_details: &[HashMap<String, String>],
     module_details: &[HashMap<String, String>],
 ) -> String {
-    use pidash_types::tasks_cleanup::exports_dto::{
+    use opendash_types::tasks_cleanup::exports_dto::{
         ASSIGNEE_ID, CYCLE_ID, LABEL_ID, MODULE_ID, STATE_ID,
     };
     if x_axis == ASSIGNEE_ID {
@@ -369,7 +369,7 @@ pub struct DetailNeeds {
 /// `x_axis` / `segment` arrive as `data.get(..., False)`; `None` and `""`
 /// mirror falsy.
 pub fn detail_needs(x_axis: Option<&str>, segment: Option<&str>) -> DetailNeeds {
-    use pidash_types::tasks_cleanup::exports_dto::{
+    use opendash_types::tasks_cleanup::exports_dto::{
         ASSIGNEE_ID, CYCLE_ID, LABEL_ID, MODULE_ID, STATE_ID,
     };
     let uses = |axis: &str| x_axis == Some(axis) || segment == Some(axis);
@@ -790,7 +790,7 @@ pub fn smtp_connection(
     ssl_raw: &str,
     from_email: &str,
 ) -> Result<SmtpConnection, String> {
-    use pidash_types::tasks_cleanup::exports_dto::email_flag_is_one;
+    use opendash_types::tasks_cleanup::exports_dto::email_flag_is_one;
     let port: u16 = port_raw
         .parse()
         .map_err(|_| format!("invalid EMAIL_PORT: {port_raw}"))?;
@@ -842,7 +842,7 @@ pub struct DetailSpec {
 }
 
 pub fn detail_spec(axis: &str) -> Option<DetailSpec> {
-    use pidash_types::tasks_cleanup::exports_dto::{
+    use opendash_types::tasks_cleanup::exports_dto::{
         ASSIGNEE_ID, CYCLE_ID, LABEL_ID, MODULE_ID, STATE_ID,
     };
     match axis {
@@ -899,7 +899,7 @@ pub fn detail_spec(axis: &str) -> Option<DetailSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::tasks_cleanup::exports_dto::{
+    use opendash_types::tasks_cleanup::exports_dto::{
         ASSIGNEE_ID, CYCLE_ID, EXPORT_EMAIL_SUBJECT, EXPORT_EMAIL_TEMPLATE, LABEL_ID, MODULE_ID,
         STATE_ID,
     };

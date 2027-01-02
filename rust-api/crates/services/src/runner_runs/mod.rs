@@ -12,7 +12,7 @@
 //!   accept/decline decision validation (L3, PIDASHCONV-529).
 //!
 //! The L3 guards/shapes are pure kernels over caller-owned L2 rows
-//! ([`pidash_db::runner_runs`] in, `Serialize` views and SQL fragments
+//! ([`opendash_db::runner_runs`] in, `Serialize` views and SQL fragments
 //! out); fixture contract FX-RUN-04 plus the shape goldens inside
 //! FX-RUN-08/09.
 //!
@@ -44,7 +44,7 @@
 //! order), the exact SQL text the executing layer runs (Django's
 //! `%s` placeholders rendered as Postgres `$N`), and the ordered
 //! [`LifecycleEffect`]s the executing layer fires after commit via
-//! the foundation post-commit wrapper (`pidash_db::tx`). The
+//! the foundation post-commit wrapper (`opendash_db::tx`). The
 //! executing layers are L6 (`pidash-jobs`, which runs the stall
 //! reap, the approval-expiry cancel and the terminal-effects task)
 //! and L7/L8 (`pidash-api` run endpoints), all `blocked_by` this
@@ -54,11 +54,11 @@
 //! never executed here — so each lands exactly once, on the same
 //! transaction boundary as in Django, when its provider exists.
 //!
-//! Reused, not forked: L1 (`pidash_types::runner_runs` enums, usage
-//! merge, diagnostics enrich), L2 (`pidash_db::runner_runs` row
+//! Reused, not forked: L1 (`opendash_types::runner_runs` enums, usage
+//! merge, diagnostics enrich), L2 (`opendash_db::runner_runs` row
 //! structs and `_meta`-order column lists), the scheduler-binding
-//! columns + `LAST_ERROR_MAX_LEN` (`pidash_db::tasks_ticker::models`),
-//! and the `MLStripper` port (`pidash_db::app_pages::strip`) that
+//! columns + `LAST_ERROR_MAX_LEN` (`opendash_db::tasks_ticker::models`),
+//! and the `MLStripper` port (`opendash_db::app_pages::strip`) that
 //! `IssueComment.save` funnels through. Django's own `strip_tags`
 //! (which `Description.save` uses, and which keeps entities verbatim
 //! where `MLStripper` decodes them) is mirrored in [`lifecycle`]
@@ -138,13 +138,13 @@ pub use scheduler_hook::{
     plan_scheduler_hook, scheduler_binding_update_sql, BindingFacts, SchedulerHookPlan,
 };
 
-use pidash_compat::py::{py_str, py_strip, py_truthy};
+use opendash_compat::py::{py_str, py_strip, py_truthy};
 use serde_json::Value;
 use uuid::Uuid;
 
 /// One deferred or post-commit side effect. Each variant names the
 /// exact Python call it replaces and the boundary it fires on; the
-/// executing layer runs them through `pidash_db::tx` post-commit
+/// executing layer runs them through `opendash_db::tx` post-commit
 /// actions (or inline, where noted) with the same per-effect
 /// isolation (`try/except` + `logger.exception`) as the source.
 #[derive(Debug, Clone, PartialEq, Eq)]

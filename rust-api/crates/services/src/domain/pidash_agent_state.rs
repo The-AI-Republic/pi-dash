@@ -22,8 +22,8 @@
 //! version for single-row state transitions.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::dev_machine;
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::dev_machine;
+use opendash_db::orm_tx::into_sqlx;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::{Map, Value};

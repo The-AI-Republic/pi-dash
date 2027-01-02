@@ -20,7 +20,7 @@
 //!   mode 3 through [`crate::license::resolve_actor`]. Denials propagate
 //!   exactly as the extractors render them.
 //! * SQL text comes from the merged queries builders
-//!   ([`catalog_reads`](pidash_services::runner_enroll::queries::catalog_reads)
+//!   ([`catalog_reads`](opendash_services::runner_enroll::queries::catalog_reads)
 //!   J-series: pod values, projects, the `?workspace=` probe, the
 //!   membership id list); this module binds the documented `$N` params
 //!   positionally and owns the grouping (`default_pod_id` is first-
@@ -72,7 +72,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_services::runner_enroll::queries::catalog_reads;
+use opendash_services::runner_enroll::queries::catalog_reads;
 
 use super::auth;
 use crate::middleware::SessionHandle;
@@ -201,7 +201,7 @@ async fn serialize_projects(
     pool: &PgPool,
     workspace_id: Uuid,
 ) -> Result<Vec<ProjectRow>, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let pod_rows = catalog_reads::workspace_pods(&db, workspace_id)
         .await
         .map_err(|_| server_error())?;
@@ -269,7 +269,7 @@ async fn get_projects_inner(
     // Stock settings carry no `RUNNER_ACCESS_TOKEN_KEYS` (`[]`), so the
     // ring is the derived `"default"` key (`tokens.py:108-110`).
     let secret_str = String::from_utf8_lossy(secret.as_bytes()).into_owned();
-    let ring = pidash_services::runner_enroll::tokens::build_key_ring(&[], &secret_str);
+    let ring = opendash_services::runner_enroll::tokens::build_key_ring(&[], &secret_str);
     match auth::authenticate_access_token(
         &pool,
         secret.as_bytes(),
@@ -326,7 +326,7 @@ async fn get_projects_inner(
             Ok(id) => id,
             Err(failure) => return failure,
         };
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let member = match catalog_reads::is_workspace_member(&db, user_id, workspace_id).await {
             Ok(member) => member,
             Err(_) => return server_error(),
@@ -346,7 +346,7 @@ async fn get_projects_inner(
 
     // No filter: serialize EVERY membership workspace and concatenate
     // (`QUIRK-workspace-concat`; no `is_active` filter, id-list order).
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let workspace_ids = match catalog_reads::member_workspace_ids(&db, user_id).await {
         Ok(ids) => ids,
         Err(_) => return server_error(),

@@ -9,7 +9,7 @@
 //!   (`EngineCredentialRevokeEndpoint`)
 //!
 //! Rust owns all three; dispatch lands through the DB pool and SeaORM
-//! writers in [`pidash_services::domain`], the model-profile and
+//! writers in [`opendash_services::domain`], the model-profile and
 //! model-credential reads through the assistant seam, and the engine
 //! profile's `MANAGED_RUNNER_ENABLED` read through `AppState` settings.
 //!

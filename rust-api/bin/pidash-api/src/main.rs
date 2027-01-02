@@ -9,8 +9,8 @@
 //! - `pidash-api migrate` owns the database schema (NEWPIDASH-380).
 //!
 //! This `main` is deliberately thin: `serve` and `worker` are thin
-//! callers of [`ServeBuilder`](pidash_api::startup::ServeBuilder) and
-//! [`WorkerBuilder`](pidash_api::startup::WorkerBuilder), which own the
+//! callers of [`ServeBuilder`](opendash_api::startup::ServeBuilder) and
+//! [`WorkerBuilder`](opendash_api::startup::WorkerBuilder), which own the
 //! full startup sequence. A private overlay crate's own `main.rs`
 //! composes the same builders with its own settings, seams, routes and
 //! jobs (see the runbook), so OSS and overlay boot through one code path.
@@ -55,7 +55,7 @@ enum Mode {
     /// Run a Django management-command port (D-37 ops).
     Ops {
         #[command(subcommand)]
-        command: pidash_ops::OpsCommand,
+        command: opendash_ops::OpsCommand,
     },
     /// Manage the database schema (native migrator; owns the schema).
     Migrate {
@@ -78,7 +78,7 @@ enum Mode {
 
 async fn serve(bind: &str) -> MainResult {
     let addr: SocketAddr = bind.parse()?;
-    pidash_api::startup::ServeBuilder::from_env()?
+    opendash_api::startup::ServeBuilder::from_env()?
         .with_version(env!("CARGO_PKG_VERSION"))
         .with_bind(addr)
         .run()
@@ -86,7 +86,7 @@ async fn serve(bind: &str) -> MainResult {
 }
 
 async fn worker(concurrency: u32, queue: String, no_scheduler: bool) -> MainResult {
-    pidash_api::startup::WorkerBuilder::from_env()
+    opendash_api::startup::WorkerBuilder::from_env()
         .await?
         .with_concurrency(concurrency)
         .with_queue(queue)
@@ -192,7 +192,7 @@ fn main() -> MainResult {
             queue,
             no_scheduler,
         } => runtime.block_on(worker(concurrency, queue, no_scheduler)),
-        Mode::Ops { command } => runtime.block_on(pidash_ops::run(command)),
+        Mode::Ops { command } => runtime.block_on(opendash_ops::run(command)),
         Mode::Migrate { command } => runtime.block_on(migrate(command)),
         Mode::Routes { json } => {
             if json {
@@ -216,7 +216,7 @@ fn main() -> MainResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_api::AppState;
+    use opendash_api::AppState;
     use tower::ServiceExt;
 
     /// Assistant-model seam double for registration-only tests: the
@@ -225,13 +225,13 @@ mod tests {
     #[derive(Debug)]
     struct DefaultSeam;
 
-    impl pidash_services::extensions::AssistantModelSeam for DefaultSeam {
+    impl opendash_services::extensions::AssistantModelSeam for DefaultSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
@@ -264,7 +264,7 @@ mod tests {
             std::env::remove_var("DATABASE_URL");
             saved
         };
-        let err = pidash_api::startup::ServeBuilder::for_tests()
+        let err = opendash_api::startup::ServeBuilder::for_tests()
             .run()
             .await
             .expect_err("serve boot without DATABASE_URL must fail");
@@ -282,7 +282,7 @@ mod tests {
 
     #[tokio::test]
     async fn built_app_serves_healthz() {
-        let app = pidash_api::startup::ServeBuilder::for_tests()
+        let app = opendash_api::startup::ServeBuilder::for_tests()
             .build()
             .router;
         let response = app
@@ -300,7 +300,7 @@ mod tests {
     async fn built_app_accepts_extra_routes() {
         let extra: axum::Router<AppState> =
             axum::Router::new().route("/api/ping", axum::routing::get(|| async { "pong" }));
-        let app = pidash_api::startup::ServeBuilder::for_tests()
+        let app = opendash_api::startup::ServeBuilder::for_tests()
             .merge_routes(extra)
             .build()
             .router;
@@ -348,8 +348,8 @@ mod tests {
         assert!(matches!(
             ops.mode,
             Mode::Ops {
-                command: pidash_ops::OpsCommand::Instance(
-                    pidash_ops::instance::InstanceCommand::RotateSetupProof
+                command: opendash_ops::OpsCommand::Instance(
+                    opendash_ops::instance::InstanceCommand::RotateSetupProof
                 ),
             }
         ));
@@ -373,8 +373,8 @@ mod tests {
         match ops.mode {
             Mode::Ops {
                 command:
-                    pidash_ops::OpsCommand::Instance(
-                        pidash_ops::instance::InstanceCommand::DryRunSchedulerMigration {
+                    opendash_ops::OpsCommand::Instance(
+                        opendash_ops::instance::InstanceCommand::DryRunSchedulerMigration {
                             workspace,
                             json,
                         },
@@ -390,7 +390,7 @@ mod tests {
     /// The `ops` argv shapes moved to `pidash-ops` with the modules
     /// (PIDASHCONV-919); they stay pinned here, against the real binary
     /// `Cli`, with the same assertions.
-    fn parse_ops(argv: &[&str]) -> pidash_ops::OpsCommand {
+    fn parse_ops(argv: &[&str]) -> opendash_ops::OpsCommand {
         let mut full = vec!["pidash-api", "ops"];
         full.extend(argv.iter());
         match Cli::try_parse_from(full)
@@ -431,7 +431,7 @@ mod tests {
     fn check_migrations_name_is_snake_case() {
         assert!(matches!(
             parse_ops(&["check_migrations"]),
-            pidash_ops::OpsCommand::CheckMigrations
+            opendash_ops::OpsCommand::CheckMigrations
         ));
         assert!(
             Cli::try_parse_from(["pidash-api", "ops", "check-migrations"]).is_err(),
@@ -445,14 +445,16 @@ mod tests {
     fn clear_cache_key_arg_shapes() {
         assert!(matches!(
             parse_ops(&["clear_cache"]),
-            pidash_ops::OpsCommand::ClearCache(pidash_ops::boot::ClearCacheArgs { key: None })
+            opendash_ops::OpsCommand::ClearCache(opendash_ops::boot::ClearCacheArgs { key: None })
         ));
         assert!(matches!(
             parse_ops(&["clear_cache", "--key"]),
-            pidash_ops::OpsCommand::ClearCache(pidash_ops::boot::ClearCacheArgs { key: Some(_) })
+            opendash_ops::OpsCommand::ClearCache(opendash_ops::boot::ClearCacheArgs {
+                key: Some(_)
+            })
         ));
         match parse_ops(&["clear_cache", "--key", "k"]) {
-            pidash_ops::OpsCommand::ClearCache(args) => {
+            opendash_ops::OpsCommand::ClearCache(args) => {
                 assert_eq!(args.key.as_deref(), Some("k"))
             }
             _ => panic!("wrong variant"),
@@ -474,7 +476,7 @@ mod tests {
         assert!(matches!(
             ops.mode,
             Mode::Ops {
-                command: pidash_ops::OpsCommand::ActivateUser(_)
+                command: opendash_ops::OpsCommand::ActivateUser(_)
             }
         ));
     }
@@ -489,8 +491,8 @@ mod tests {
     /// without a database (same precedent as `all_five_tasks_registered`).
     #[tokio::test]
     async fn worker_registry_owns_all_d09_local_tasks() {
-        use pidash_jobs::tasks_cleanup;
-        use pidash_jobs::worker::{Handler, Registry, Verdict};
+        use opendash_jobs::tasks_cleanup;
+        use opendash_jobs::worker::{Handler, Registry, Verdict};
 
         // `connect_lazy` never touches the network (it needs a Tokio
         // context to build the pool, hence `tokio::test`): registration
@@ -504,11 +506,11 @@ mod tests {
             &mut registry,
             pool.clone(),
             std::sync::Arc::new(tasks_cleanup::assets::LiveS3ObjectStore::from_settings(
-                &pidash_db::config::Settings::test_defaults(),
+                &opendash_db::config::Settings::test_defaults(),
             )),
             std::sync::Arc::new(tasks_cleanup::assets::NoopLiveConvert),
         );
-        let seed_settings = pidash_db::config::Settings::test_defaults();
+        let seed_settings = opendash_db::config::Settings::test_defaults();
         tasks_cleanup::register_workspace_seed(
             &mut registry,
             pool.clone(),
@@ -521,12 +523,12 @@ mod tests {
             &mut registry,
             pool.clone(),
             std::sync::Arc::new(tasks_cleanup::expiry::LiveS3Deleter::from_settings(
-                &pidash_db::config::Settings::test_defaults(),
+                &opendash_db::config::Settings::test_defaults(),
             )),
         );
         // Export tasks (PIDASHCONV-1106): the same calls the worker builder makes.
-        pidash_jobs::tasks_export::register_issue_export_task(&mut registry, pool.clone());
-        pidash_jobs::tasks_export::register_analytic_task(&mut registry, pool.clone());
+        opendash_jobs::tasks_export::register_issue_export_task(&mut registry, pool.clone());
+        opendash_jobs::tasks_export::register_analytic_task(&mut registry, pool.clone());
         // Stub-backed: the exact names the `Pools`-taking registers own.
         for spec in tasks_cleanup::cleanup::TASKS {
             let handler: Handler = std::sync::Arc::new(|_| Box::pin(async { Ok(Verdict::Ack) }));
@@ -574,8 +576,8 @@ mod tests {
         for name in tasks_cleanup::EXPORT_TASK_NAMES {
             assert!(tasks_cleanup::is_export_task(name));
             if name == tasks_cleanup::TASK_DELETE_OLD_S3_LINK
-                || name == pidash_jobs::tasks_export::ISSUE_EXPORT_TASK
-                || name == pidash_jobs::tasks_export::ANALYTIC_EXPORT_TASK
+                || name == opendash_jobs::tasks_export::ISSUE_EXPORT_TASK
+                || name == opendash_jobs::tasks_export::ANALYTIC_EXPORT_TASK
             {
                 assert!(registry.owns(name), "{name} must be worker-owned");
             } else {
@@ -592,8 +594,8 @@ mod tests {
     /// targets the git `post_completion_comment` task.
     #[tokio::test]
     async fn worker_registry_owns_all_d05_local_tasks() {
-        use pidash_jobs::integrations::git_sync;
-        use pidash_jobs::worker::Registry;
+        use opendash_jobs::integrations::git_sync;
+        use opendash_jobs::worker::Registry;
 
         // `connect_lazy` never touches the network (it needs a Tokio
         // context to build the pool, hence `tokio::test`): registration
@@ -631,8 +633,8 @@ mod tests {
     /// `test_rust_track_event_executes_locally`).
     #[test]
     fn worker_registry_owns_sink_tasks() {
-        use pidash_jobs::tasks_webhooks::{PROCESS_LOGS_TASK, TRACK_EVENT_TASK};
-        use pidash_jobs::worker::{Handler, Registry, Verdict};
+        use opendash_jobs::tasks_webhooks::{PROCESS_LOGS_TASK, TRACK_EVENT_TASK};
+        use opendash_jobs::worker::{Handler, Registry, Verdict};
 
         let mut registry = Registry::new();
         // Same names + same handler constructors the worker builder uses (the

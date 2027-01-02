@@ -139,7 +139,9 @@ pub async fn activate_or_restart(paths: &Paths, name: &str) -> ReloadOutcome {
                 Some(warning) => format!(
                     "{why}\n{warning}\nThe runner block was written; `opendash restart` loads it."
                 ),
-                None => format!("{why}\nThe runner block was written; `opendash restart` loads it."),
+                None => {
+                    format!("{why}\nThe runner block was written; `opendash restart` loads it.")
+                }
             }),
             service_state: "active".into(),
             warnings: None,
@@ -630,7 +632,7 @@ fn summarize_runners(snap: &crate::ipc::protocol::StatusSnapshot) -> String {
 mod tests {
     use super::*;
     use crate::ipc::protocol::{DaemonInfo, RunnerStatusSnapshot, StatusSnapshot};
-    use pidash_ipc::RunnerStatus;
+    use opendash_ipc::RunnerStatus;
 
     fn runner(
         name: &str,

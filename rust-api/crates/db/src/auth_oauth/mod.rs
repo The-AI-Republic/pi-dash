@@ -17,7 +17,7 @@
 //!   AUTHOAUTH-F1) and `F2_cli_device_code.columns.json` (AUTHOAUTH-F2).
 //! * [`queries`] — account upsert, device-machine touch / get-or-create
 //!   (PIDASHCONV-327, AUTHOAUTH-F6/F7/F8; the F7/F8 token statements
-//!   moved to `pidash_services::domain::tokens`, PIDASHCONV-1520).
+//!   moved to `opendash_services::domain::tokens`, PIDASHCONV-1520).
 //!
 //! # Wiring note
 //!

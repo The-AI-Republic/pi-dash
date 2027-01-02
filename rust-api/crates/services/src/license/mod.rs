@@ -8,7 +8,7 @@
 //!   `get_email_configuration`).
 //!
 //! The cryptography and the registry live in the F-03 kernel
-//! (`pidash_db::config`); this module is the domain's calling convention over
+//! (`opendash_db::config`); this module is the domain's calling convention over
 //! that kernel, so downstream D-01 layers (`serializers`, `handlers`) import
 //! from one domain path. No behavior is forked here: every semantic,
 //! including the ported bugs, is inherited from the kernel and documented at

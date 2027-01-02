@@ -188,7 +188,7 @@ fn pool_options(cfg: &DbConfig) -> PgPoolOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::{UserId, WorkspaceId};
+    use opendash_types::{UserId, WorkspaceId};
 
     fn ctx(replica: bool) -> RequestContext {
         RequestContext::new(WorkspaceId::from("ws-1"), Some(UserId::from("u-1")))

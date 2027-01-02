@@ -24,10 +24,10 @@ use sea_orm::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     assistant_event, assistant_message, assistant_turn, assistant_user_llm_config,
 };
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::orm_tx::into_sqlx;
 
 /// Run one bare-column `UPDATE`/`DELETE`-shaped statement for its row
 /// count.
@@ -558,7 +558,7 @@ pub async fn finalize_message(
 }
 
 /// The cut-off payload save's statement text, kept only for the SDK
-/// surface (`pidash_sdk::assistant::MARK_CUT_OFF_SQL`, re-exported by
+/// surface (`opendash_sdk::assistant::MARK_CUT_OFF_SQL`, re-exported by
 /// `turn::live`); nothing in rust-api executes it —
 /// [`save_message_payload`] is the write.
 pub const MESSAGE_PAYLOAD_SAVE_SQL: &str =
@@ -941,7 +941,7 @@ mod tests {
         let user_id = Uuid::new_v4();
         let key = Some(b"live-key-blob".to_vec());
         save_llm_config(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &LlmConfigSave {
                 user_id,
                 provider_kind: "openai_compatible",
@@ -954,7 +954,7 @@ mod tests {
         .await
         .expect("insert config");
         save_llm_config(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &LlmConfigSave {
                 user_id,
                 provider_kind: "openai_compatible",
@@ -967,7 +967,7 @@ mod tests {
         .await
         .expect("update config");
         stamp_llm_config_verified(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             user_id,
             Utc::now(),
         )
@@ -982,7 +982,7 @@ mod tests {
         .expect("read config");
         assert_eq!(row.0, "https://live.example.com/v2");
         assert!(row.1.is_some(), "verified stamp set");
-        delete_llm_config(&pidash_db::orm_tx::TxConn::new(&mut tx), user_id)
+        delete_llm_config(&opendash_db::orm_tx::TxConn::new(&mut tx), user_id)
             .await
             .expect("delete");
         // The overlay projection shapes (`connections.py:319-325`):
@@ -993,7 +993,7 @@ mod tests {
         let no_key: Option<Vec<u8>> = None;
         let proj_created = Utc::now();
         let proj_id = insert_llm_config(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &LlmConfigInsert {
                 user_id: proj_user,
                 provider_kind: "openai_compatible",
@@ -1010,7 +1010,7 @@ mod tests {
         assert!(proj_id > 0, "new id returned");
         let verified = DateTime::from_timestamp(1_779_000_000, 0).expect("fixed stamp");
         save_llm_config_full(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &LlmConfigFullSave {
                 id: proj_id,
                 user_id: proj_user,
@@ -1055,13 +1055,13 @@ mod tests {
             proj.updated_at >= proj.created_at,
             "save instant stamps updated_at"
         );
-        delete_llm_config(&pidash_db::orm_tx::TxConn::new(&mut tx), proj_user)
+        delete_llm_config(&opendash_db::orm_tx::TxConn::new(&mut tx), proj_user)
             .await
             .expect("delete projection");
         let thread_id = Uuid::new_v4();
         let turn_id = Uuid::new_v4();
         let created = create_user_message(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             thread_id,
             turn_id,
             1,
@@ -1078,7 +1078,7 @@ mod tests {
         assert_eq!(created.completed_at, None);
         assert_ne!(created.id, Uuid::nil());
         let prompt_id = create_prompt_message(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             Uuid::new_v4(),
             thread_id,
             turn_id,
@@ -1090,7 +1090,7 @@ mod tests {
         .expect("create prompt");
         assert_ne!(prompt_id, created.id);
         finalize_message(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             created.id,
             "live final",
             "completed",
@@ -1107,7 +1107,7 @@ mod tests {
         assert_eq!(done.0, "live final");
         assert_eq!(done.1, "completed");
         save_message_payload(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             created.id,
             &serde_json::json!({"truncated": true}),
         )
@@ -1120,11 +1120,15 @@ mod tests {
                 .await
                 .expect("read payload");
         assert_eq!(flagged.0, serde_json::json!({"truncated": true}));
-        finalize_open_messages(&pidash_db::orm_tx::TxConn::new(&mut tx), turn_id, "failed")
-            .await
-            .expect("finalize");
+        finalize_open_messages(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
+            turn_id,
+            "failed",
+        )
+        .await
+        .expect("finalize");
         let (tool_id, tool_seq, _) = record_tool_message(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             Uuid::new_v4(),
             thread_id,
             turn_id,
@@ -1136,7 +1140,7 @@ mod tests {
         .expect("record tool message");
         assert_eq!(tool_seq, 3);
         record_error_message(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             Uuid::new_v4(),
             thread_id,
             turn_id,
@@ -1146,7 +1150,7 @@ mod tests {
         .await
         .expect("record error message");
         append_event(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &NewEvent {
                 thread_id,
                 turn_id: Some(turn_id),
@@ -1160,7 +1164,7 @@ mod tests {
         .await
         .expect("append event");
         create_message_row(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &NewMessage {
                 id: Uuid::new_v4(),
                 thread_id,
@@ -1177,7 +1181,7 @@ mod tests {
         .await
         .expect("create message row");
         let failed_id = append_turn_failed_event(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             thread_id,
             turn_id,
             tool_id,
@@ -1188,7 +1192,7 @@ mod tests {
         .expect("append turn_failed");
         assert!(failed_id > 0);
         let (_, event_seq, _) = record_tool_event(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             thread_id,
             turn_id,
             tool_id,
@@ -1209,7 +1213,7 @@ mod tests {
         .await
         .expect("seed turn");
         let won = complete_turn(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             turn_id,
             &serde_json::json!([]),
             &serde_json::json!({}),
@@ -1219,7 +1223,7 @@ mod tests {
         .expect("complete turn");
         assert_eq!(won, 1);
         let lost = fail_turn(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             turn_id,
             "code",
             "detail",
@@ -1227,7 +1231,7 @@ mod tests {
         .await
         .expect("guarded fail loses");
         assert_eq!(lost, 0);
-        prune_turn_deltas(&pidash_db::orm_tx::TxConn::new(&mut tx), turn_id)
+        prune_turn_deltas(&opendash_db::orm_tx::TxConn::new(&mut tx), turn_id)
             .await
             .expect("prune");
         let deltas: (i64,) = sqlx::query_as(
@@ -1238,7 +1242,7 @@ mod tests {
         .await
         .expect("count deltas");
         assert_eq!(deltas.0, 0);
-        delete_thread_messages(&pidash_db::orm_tx::TxConn::new(&mut tx), thread_id)
+        delete_thread_messages(&opendash_db::orm_tx::TxConn::new(&mut tx), thread_id)
             .await
             .expect("delete messages");
         let left: (i64,) =

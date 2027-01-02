@@ -22,8 +22,8 @@
 //!
 //! Layering: validation and error bodies come from [`guards`], the 24h
 //! stats statement and the targets filter/page helpers from
-//! `pidash_db::loop::queries`, and the 14-key admin shape from
-//! `pidash_services::loop::shape`. This module owns the HTTP shell (auth,
+//! `opendash_db::loop::queries`, and the 14-key admin shape from
+//! `opendash_services::loop::shape`. This module owns the HTTP shell (auth,
 //! the `InstanceAdminPermission` gate, write SQL, row fetching, response
 //! rendering).
 //!
@@ -75,12 +75,12 @@ use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     instance_admins, instances, loop_jobs, loop_targets, loop_user_preferences,
 };
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::r#loop::queries;
-use pidash_services::r#loop::shape::{job_payload, AdminJobRow};
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::r#loop::queries;
+use opendash_services::r#loop::shape::{job_payload, AdminJobRow};
 
 use crate::app_issues::{INVALID_DETAIL_BODY, SERVER_ERROR_BODY, UNAUTHENTICATED_BODY};
 use crate::edge;
@@ -90,7 +90,7 @@ use crate::state::AppState;
 use crate::v1_cycles_modules::body::{negotiate_body, BodyError, NegotiatedBody};
 
 use super::guards::{self, ValidateFail};
-use pidash_compat::response::json_value as json_response;
+use opendash_compat::response::json_value as json_response;
 
 /// Register the three owned admin paths. Cutover granularity is the
 /// route + method (pilot `owned()` pattern): sibling methods keep
@@ -237,7 +237,7 @@ async fn authed_user(
 /// `Instance.objects.first()`: `Meta.ordering = ("-created_at",)` over the
 /// soft-deletion manager.
 async fn instance_first(pool: &PgPool) -> Result<Option<Uuid>, Denial> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let row: Option<instances::Model> = instances::Entity::find()
         .filter(instances::Column::DeletedAt.is_null())
         .order_by_desc(instances::Column::CreatedAt)
@@ -257,7 +257,7 @@ async fn require_instance_admin(pool: &PgPool, user_id: &Uuid) -> Result<Uuid, D
     let Some(instance_id) = instance_first(pool).await? else {
         return Err(Denial::DefaultForbidden);
     };
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let found = instance_admins::Entity::find()
         .filter(instance_admins::Column::InstanceId.eq(instance_id))
         .filter(instance_admins::Column::UserId.eq(*user_id))
@@ -794,7 +794,7 @@ fn map_target_row(row: &QueryResult) -> Result<TargetRow, sqlx::Error> {
 }
 
 async fn fetch_job(pool: &PgPool, job_id: &Uuid) -> Result<Option<JobRow>, Denial> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     loop_jobs::Entity::find_by_id(*job_id)
         .filter(loop_jobs::Column::DeletedAt.is_null())
         .one(&db)
@@ -1047,7 +1047,7 @@ async fn list_jobs(
     let actor = authed_user(&state, pool, extension).await?;
     require_instance_admin(pool, &actor).await?;
 
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let rows: Vec<JobRow> = loop_jobs::Entity::find()
         .filter(loop_jobs::Column::DeletedAt.is_null())
         .order_by_desc(loop_jobs::Column::CreatedAt)
@@ -1083,7 +1083,7 @@ async fn create_job(
         .get("slug")
         .and_then(guards::python_str)
         .ok_or(Denial::ServerError)?;
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let slug_exists = loop_jobs::Entity::find()
         .filter(loop_jobs::Column::Slug.eq(slug.clone()))
         .filter(loop_jobs::Column::DeletedAt.is_null())
@@ -1161,7 +1161,7 @@ async fn detail_job(
     let Some(row) = fetch_job(pool, &job_id).await? else {
         return Err(Denial::NotFound);
     };
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let stats = queries::fetch_job_stats(&db, job_id, Utc::now() - chrono::Duration::hours(24))
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -1203,7 +1203,7 @@ async fn patch_job(
     let data = parse_json_body(&headers, &body)?;
     let cleaned = guards::validate_writes(&data, true).map_err(Denial::from)?;
 
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     if let Some(raw_slug) = cleaned.get("slug").and_then(guards::python_str) {
         let clash = loop_jobs::Entity::find()
             .filter(loop_jobs::Column::Slug.eq(raw_slug.clone()))
@@ -1283,7 +1283,7 @@ async fn delete_job(
     let now = Utc::now();
     let mut tx = pool.begin().await.map_err(|_| Denial::ServerError)?;
     {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let marked = loop_jobs::Entity::update_many()
             .col_expr(loop_jobs::Column::DeletedAt, Expr::value(now))
             .col_expr(loop_jobs::Column::UpdatedAt, Expr::value(now))
@@ -1364,7 +1364,7 @@ async fn job_targets(
     // `queries::targets_list_sql` (which the queries layer pins against
     // the fixture SQL); columns are aliased here because four joined
     // tables share names (`id`, …) and row mapping is by name.
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let rows: Vec<TargetRow> = db
         .query_all(DbBackend::Postgres.build(&targets_list_select(job_id, &filter, page)))
         .await

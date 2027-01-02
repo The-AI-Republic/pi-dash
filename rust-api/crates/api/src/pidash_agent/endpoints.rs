@@ -30,17 +30,17 @@ use chrono::{DateTime, Utc};
 use serde_json::Map;
 use uuid::Uuid;
 
-use pidash_db::entity::dev_machine;
-use pidash_db::redis::client_from_settings;
-use pidash_services::domain::pidash_agent_credential::{
+use opendash_db::entity::dev_machine;
+use opendash_db::redis::client_from_settings;
+use opendash_services::domain::pidash_agent_credential::{
     authenticate_pidash_agent_credential, is_legacy_desktop, pidash_agent_profile_for_user,
     AuthError,
 };
-use pidash_services::domain::pidash_agent_state::{
+use opendash_services::domain::pidash_agent_state::{
     apply_model_token_outcome, apply_profile_outcome,
 };
-use pidash_services::extensions::CredentialError;
-use pidash_services::runner_enroll::dispatch_rules::PauseEffects;
+use opendash_services::extensions::CredentialError;
+use opendash_services::runner_enroll::dispatch_rules::PauseEffects;
 
 /// Fire post-commit drains for a pause flip, mirroring Django's
 /// `transaction.on_commit` (`dispatch_rules.py:208-217`).
@@ -50,7 +50,7 @@ async fn drain_pause_effects(pool: &sqlx::PgPool, state: &AppState, effects: &Pa
     }
     let redis = client_from_settings(state.settings());
     for pod_id in &effects.drain_pod_ids {
-        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -59,7 +59,7 @@ async fn drain_pause_effects(pool: &sqlx::PgPool, state: &AppState, effects: &Pa
         .await;
     }
     for runner_id in &effects.drain_runner_ids {
-        let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -152,10 +152,10 @@ async fn has_live_credential_for(
 ) -> bool {
     use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _, QuerySelect as _};
 
-    pidash_db::entity::engine_credential::Entity::find()
-        .filter(pidash_db::entity::engine_credential::Column::DevMachineId.eq(machine_id))
-        .filter(pidash_db::entity::engine_credential::Column::RevokedAt.is_null())
-        .filter(pidash_db::entity::engine_credential::Column::ExpiresAt.gt(now.fixed_offset()))
+    opendash_db::entity::engine_credential::Entity::find()
+        .filter(opendash_db::entity::engine_credential::Column::DevMachineId.eq(machine_id))
+        .filter(opendash_db::entity::engine_credential::Column::RevokedAt.is_null())
+        .filter(opendash_db::entity::engine_credential::Column::ExpiresAt.gt(now.fixed_offset()))
         .limit(1)
         .one(sea)
         .await
@@ -169,7 +169,7 @@ fn payload_map(
     expires_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Map<String, serde_json::Value> {
-    let payload = pidash_services::domain::pidash_agent_credential::engine_credential_payload(
+    let payload = opendash_services::domain::pidash_agent_credential::engine_credential_payload(
         stored, expires_at, now,
     );
     payload.as_object().cloned().unwrap_or_default()
@@ -201,17 +201,17 @@ async fn llm_has_key(sea: &impl sea_orm::ConnectionTrait, user_id: Uuid) -> Resu
     struct LoadRow {
         api_key_encrypted: Option<Vec<u8>>,
     }
-    let row = pidash_db::entity::assistant_user_llm_config::Entity::find()
-        .filter(pidash_db::entity::assistant_user_llm_config::Column::UserId.eq(user_id))
+    let row = opendash_db::entity::assistant_user_llm_config::Entity::find()
+        .filter(opendash_db::entity::assistant_user_llm_config::Column::UserId.eq(user_id))
         .select_only()
-        .column(pidash_db::entity::assistant_user_llm_config::Column::ApiKeyEncrypted)
+        .column(opendash_db::entity::assistant_user_llm_config::Column::ApiKeyEncrypted)
         .into_model::<LoadRow>()
         .one(sea)
         .await
         .map_err(|_| server_error())?;
     Ok(row
         .as_ref()
-        .is_some_and(|row| pidash_db::assistant::models::has_secret(&row.api_key_encrypted)))
+        .is_some_and(|row| opendash_db::assistant::models::has_secret(&row.api_key_encrypted)))
 }
 
 /// Resolve the account profile through the installed edition for native-agent
@@ -220,9 +220,9 @@ async fn llm_has_key(sea: &impl sea_orm::ConnectionTrait, user_id: Uuid) -> Resu
 pub(crate) async fn account_agent_profile(
     state: &AppState,
     user_id: Uuid,
-) -> Result<pidash_services::extensions::PidashAgentProfile, Response> {
+) -> Result<opendash_services::extensions::PidashAgentProfile, Response> {
     let pool = pool_of(state)?;
-    let sea = pidash_db::pool::sea_orm_connection(pool);
+    let sea = opendash_db::pool::sea_orm_connection(pool);
     let has_key = llm_has_key(&sea, user_id).await?;
     Ok(state
         .assistant_seam()
@@ -242,11 +242,11 @@ pub(crate) async fn device_grant_availability(
     if !enabled {
         return Ok((
             false,
-            pidash_services::domain::pidash_agent_credential::PAUSE_ENGINE_DISABLED,
+            opendash_services::domain::pidash_agent_credential::PAUSE_ENGINE_DISABLED,
         ));
     }
     let pool = pool_of(state)?;
-    let sea = pidash_db::pool::sea_orm_connection(pool);
+    let sea = opendash_db::pool::sea_orm_connection(pool);
     let has_key = llm_has_key(&sea, user_id).await?;
     Ok(device_grant_availability_from_seam(
         state.assistant_seam().as_ref(),
@@ -258,7 +258,7 @@ pub(crate) async fn device_grant_availability(
 }
 
 async fn device_grant_availability_from_seam(
-    seam: &dyn pidash_services::extensions::AssistantModelSeam,
+    seam: &dyn opendash_services::extensions::AssistantModelSeam,
     enabled: bool,
     user_id: Uuid,
     has_key: bool,
@@ -266,7 +266,7 @@ async fn device_grant_availability_from_seam(
     if !enabled {
         return (
             false,
-            pidash_services::domain::pidash_agent_credential::PAUSE_ENGINE_DISABLED,
+            opendash_services::domain::pidash_agent_credential::PAUSE_ENGINE_DISABLED,
         );
     }
     let profile = seam.pidash_agent_profile(user_id, has_key).await;
@@ -382,7 +382,7 @@ pub async fn engine_model_token(
         Err(response) => return response,
     };
     let secret = state.settings().secret_key.clone();
-    let sea = pidash_db::pool::sea_orm_connection(pool);
+    let sea = opendash_db::pool::sea_orm_connection(pool);
     let raw = bearer.unwrap_or_default();
     let credential =
         match authenticate_pidash_agent_credential(&sea, secret.as_bytes(), raw, now).await {
@@ -542,7 +542,7 @@ pub async fn engine_profile(State(state): State<AppState>, headers: HeaderMap) -
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let sea = pidash_db::pool::sea_orm_connection(pool);
+    let sea = opendash_db::pool::sea_orm_connection(pool);
 
     let Some(machine_id) = (match authed_machine_id(&state, &headers, ALLOW_GET).await {
         Ok(machine_id) => machine_id,
@@ -668,7 +668,7 @@ pub async fn engine_credential_revoke(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let sea = pidash_db::pool::sea_orm_connection(pool);
+    let sea = opendash_db::pool::sea_orm_connection(pool);
 
     let Some(machine_id) = (match authed_machine_id(&state, &headers, ALLOW_POST).await {
         Ok(machine_id) => machine_id,
@@ -679,7 +679,7 @@ pub async fn engine_credential_revoke(
     // Idempotent: revoking a signed-out machine is a no-op that still
     // answers the payload.
     let (revoked, revoke_effects) =
-        match pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+        match opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
             &sea,
             machine_id,
             "signed_out",
@@ -750,30 +750,30 @@ mod tests {
         calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
-    impl pidash_services::extensions::AssistantModelSeam for GrantProfileSeam {
+    impl opendash_services::extensions::AssistantModelSeam for GrantProfileSeam {
         fn generate_title(
             &self,
-            _: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            _: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
-            Box::pin(async { Err(pidash_services::extensions::TitleError::ServerError) })
+            Box::pin(async { Err(opendash_services::extensions::TitleError::ServerError) })
         }
 
         fn pidash_agent_profile(
             &self,
             user: Uuid,
             has_key: bool,
-        ) -> pidash_services::extensions::SeamFuture<
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            pidash_services::extensions::PidashAgentProfile,
+            opendash_services::extensions::PidashAgentProfile,
         > {
             assert_eq!(user, self.user);
             assert!(!has_key, "cloud device grants do not require a BYOK key");
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Box::pin(async move {
-                pidash_services::extensions::PidashAgentProfile {
+                opendash_services::extensions::PidashAgentProfile {
                     available: self.available,
                     lane: "openhub".into(),
                     base_url: "https://gateway.example.test/v1".into(),
@@ -808,7 +808,7 @@ mod tests {
             assert_eq!(
                 device_grant_availability_from_seam(
                     &crate::assistant::model_seam::CeAssistantSeam::new(std::sync::Arc::new(
-                        pidash_db::config::Settings::test_defaults()
+                        opendash_db::config::Settings::test_defaults()
                     )),
                     true,
                     Uuid::new_v4(),
@@ -903,7 +903,7 @@ mod tests {
 
     #[test]
     fn failure_classification_covers_every_arm() {
-        use pidash_services::extensions::{CredentialError, CredentialUnavailable};
+        use opendash_services::extensions::{CredentialError, CredentialUnavailable};
 
         let unavailable = CredentialError::Unavailable(CredentialUnavailable {
             reason: "byok_not_supported_on_desktop".to_owned(),

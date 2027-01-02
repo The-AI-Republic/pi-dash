@@ -27,7 +27,7 @@
 
 use std::collections::HashSet;
 
-use pidash_db::r#loop::SkipReason;
+use opendash_db::r#loop::SkipReason;
 
 /// Fire-time re-check of one claimed target
 /// (`eligibility.py:119-154`, `check`).

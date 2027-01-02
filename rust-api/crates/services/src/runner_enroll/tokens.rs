@@ -9,8 +9,8 @@
 //! Fixture: D13-F3 (`fixtures/runner_enroll/tokens/tokens.golden.json`).
 //!
 //! Kernel reuse (never re-ported here): [`hash_token`] / [`fingerprint`]
-//! live in [`pidash_auth::token`];
-//! [`pidash_auth::jwt::decode_access_token`] is the decode side; ring
+//! live in [`opendash_auth::token`];
+//! [`opendash_auth::jwt::decode_access_token`] is the decode side; ring
 //! construction goes through [`KeyRing::new`] / [`KeyRing::dev_from_secret`].
 //! The mint needs the active secret *bytes*, which the kernel does not
 //! expose, so [`active_signing_key`] resolves `(kid, secret)` from the same
@@ -20,7 +20,7 @@
 use base64::Engine as _;
 use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, KeyInit, Mac};
-use pidash_auth::{
+use opendash_auth::{
     jwt::{KeyEntry, KeyRing, ACCESS_TOKEN_ALG, ACCESS_TOKEN_ISS},
     token::{fingerprint, hash_token},
 };
@@ -352,7 +352,7 @@ pub fn mint_access_token_with_keys(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_auth::jwt::{decode_access_token, JwtError};
+    use opendash_auth::jwt::{decode_access_token, JwtError};
     use serde_json::Value;
 
     /// D13-F3, the Done-when fixture for this module.
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn mint_is_byte_identical_to_pyjwt_vector() {
-        // PyJWT-minted kernel vector (`pidash_auth::jwt` tests): same inputs
+        // PyJWT-minted kernel vector (`opendash_auth::jwt` tests): same inputs
         // must produce the identical three segments.
         const JWT_VALID: &str = "eyJhbGciOiJIUzI1NiIsImtpZCI6ImRlZmF1bHQiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJwaS1kYXNoLWNsb3VkIiwic3ViIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1IiwidWlkIjoiN2M5ZTY2NzktNzQyNS00MGRlLTk0NGItZTI5YjVlNzM3OTAzIiwid2lkIjoiYWFhYWFhYWEtYmJiYi1jY2NjLWRkZGQtZWVlZWVlZWVlZWVlIiwiaWF0IjoyMDAwMDAwMDAwLCJleHAiOjIwMDAwMDM2MDAsInJ0ZyI6N30.d13__-h-ksMCqnA09HLhIrEbbHJluA4SGv-WaJhI5NU";
         let params = MintParams {

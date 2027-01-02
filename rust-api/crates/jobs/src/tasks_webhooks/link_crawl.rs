@@ -28,17 +28,17 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Select, Update
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::issue_links;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::Pools;
-use pidash_services::tasks_webhooks::link_crawl::{
+use opendash_db::entity::issue_links;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::Pools;
+use opendash_services::tasks_webhooks::link_crawl::{
     self, CrawlReport, DnsFailure, HttpRequest, HttpResponse, ValidateError, CRAWL_TASK_NAME,
     FAVICON_HEAD_TIMEOUT_SECS, GET_TIMEOUT_SECS,
 };
 
 use crate::worker::{Handler, Registry, Verdict};
 
-pub use pidash_services::tasks_webhooks::link_crawl::CRAWL_TASK_NAME as LINK_CRAWL_TASK_NAME;
+pub use opendash_services::tasks_webhooks::link_crawl::CRAWL_TASK_NAME as LINK_CRAWL_TASK_NAME;
 
 /// Every Celery task name this module owns.
 pub const TASK_NAMES: [&str; 1] = [CRAWL_TASK_NAME];
@@ -266,7 +266,7 @@ pub fn register_link_crawl_handler(registry: &mut Registry, pools: Pools) {
 
             let id = Uuid::parse_str(&link_id)
                 .map_err(|_| format!("{CRAWL_TASK_NAME}: invalid IssueLink id {link_id:?}"))?;
-            let db = pidash_db::pool::sea_orm_connection(pools.primary());
+            let db = opendash_db::pool::sea_orm_connection(pools.primary());
             let exists: Option<Uuid> = find_link_query(id)
                 .into_tuple::<Uuid>()
                 .one(&db)

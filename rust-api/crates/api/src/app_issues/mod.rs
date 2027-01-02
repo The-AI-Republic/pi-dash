@@ -16,8 +16,8 @@
 //! granularity, no flag needed.
 //!
 //! Layering: query-param parsing, ordering and shapes live in
-//! `pidash_services::app_issues`; the filter compilers in
-//! `pidash_db::{filter, filterset, issue_filters}`; cursor math in
+//! `opendash_services::app_issues`; the filter compilers in
+//! `opendash_db::{filter, filterset, issue_filters}`; cursor math in
 //! [`crate::paginator`]; datetime rendering in [`crate::serializer`].
 //! This module owns the HTTP shell (routes, session auth, the
 //! `@allow_permission` gate), the SQL text, and the row fetching.
@@ -34,7 +34,7 @@
 //!   produces); faithful deferral belongs to the tasks layer.
 //! - `order_by=priority` / `-priority` both sort ascending (the queryset
 //!   `.order_by("priority_order", "-created_at")` is unconditional; only
-//!   the echoed param differs) — see `pidash_services::app_issues`.
+//!   the echoed param differs) — see `opendash_services::app_issues`.
 //! - ascending `state__group` uses the forward state order (the
 //!   `[::-1]` branch is dead) — same module.
 //! - grouped totals count a zero-count group as one
@@ -78,13 +78,13 @@ use sqlx::{Postgres, Row};
 
 use crate::state::AppState;
 
-use pidash_services::app_issues::{
+use opendash_services::app_issues::{
     deleted_ids_body, envelope, on_results_fields, order_sql, raw_group_mismatch, v2_fields,
     ListParams, ParseOptions, DETAIL_FIELDS, LIST_VALUES_FIELDS, PRIORITY_VALUES,
     STATE_GROUP_VALUES,
 };
 
-use pidash_compat::response::json_ok as json_response;
+use opendash_compat::response::json_ok as json_response;
 use render::v2_page;
 
 /// Register the app-issues routes: the five list-family GETs, the
@@ -360,7 +360,7 @@ pub const INVALID_DETAIL_BODY: &str = r#"{"error":"Please provide valid detail"}
 /// the colon (PIDASHCONV-1713).
 pub const PAGE_NOT_FOUND_BODY: &str = r#"{"error": "Page not found."}"#;
 
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
 /// All values for `key`, in order; `None` when absent.
 pub fn query_values(query: &QueryMap, key: &str) -> Option<Vec<String>> {
@@ -449,7 +449,7 @@ impl Denial {
             ),
             Denial::NotIssueRunner => (
                 StatusCode::FORBIDDEN,
-                pidash_services::domain::project_settings::not_issue_runner_body(),
+                opendash_services::domain::project_settings::not_issue_runner_body(),
             ),
             Denial::ProjectArchived(body) => (StatusCode::CONFLICT, body.clone()),
             Denial::ServerError => (
@@ -569,7 +569,7 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    access::project_id_by_identifier(&pidash_db::pool::sea_orm_connection(pool), slug, &upper)
+    access::project_id_by_identifier(&opendash_db::pool::sea_orm_connection(pool), slug, &upper)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ProjectNotFound)
@@ -586,7 +586,7 @@ async fn allow_project(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<(), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = access::project_role(&db, slug, *project_id, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -613,7 +613,7 @@ async fn tenant_context(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<TenantContext, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let (workspace_id, guest_view_all) = access::project_tenant(&db, *project_id)
         .await
         .map_err(|_| Denial::ServerError)?
@@ -721,13 +721,13 @@ pub fn render_condition(cond: &Condition) -> (String, Vec<sea_query::Value>) {
 }
 
 /// Bind a `sea_query::Value` vec to raw SQL: the canonical binder now
-/// lives in `pidash_compat::db` (OVL-04); this wrapper only maps its
+/// lives in `opendash_compat::db` (OVL-04); this wrapper only maps its
 /// error to the local 500, exactly as the previous inline copy did.
 fn bind_all<'a>(
     sql: &'a str,
     values: Vec<sea_query::Value>,
 ) -> Result<sqlx::query::Query<'a, Postgres, PgArguments>, Denial> {
-    pidash_compat::db::bind_all(sql, values).map_err(|_| Denial::ServerError)
+    opendash_compat::db::bind_all(sql, values).map_err(|_| Denial::ServerError)
 }
 
 /// Fetch every row of `inner_sql` as a JSON map each, via `row_to_json`.
@@ -774,12 +774,12 @@ pub async fn fetch_count(
 
 // ---- filter stack -----------------------------------------------------------
 
-/// Map a kernel [`pidash_db::filter::FilterError`] to the exact
+/// Map a kernel [`opendash_db::filter::FilterError`] to the exact
 /// `{"message", "code"}` 400 the Python backend renders. Messages that
 /// embed runtime values the kernel does not carry (operator names, field
 /// names) fall back to the kernel's own text with the Python code.
-pub fn filter_denial(error: pidash_db::filter::FilterError) -> Denial {
-    use pidash_db::filter::FilterError as E;
+pub fn filter_denial(error: opendash_db::filter::FilterError) -> Denial {
+    use opendash_db::filter::FilterError as E;
     let (message, code) = match &error {
         E::InvalidJson => (
             "Invalid JSON for 'filter'. Expected a valid JSON object.".to_owned(),
@@ -840,14 +840,14 @@ pub fn filter_denial(error: pidash_db::filter::FilterError) -> Denial {
 /// `split_exclude`), relation leaves under `or` stay join predicates over
 /// LEFT joins, and plain occurrences are join predicates over INNER
 /// joins. Only the condition is returned here; kernels that promote
-/// joins call [`pidash_db::filterset::compile_tree`] directly for the
+/// joins call [`opendash_db::filterset::compile_tree`] directly for the
 /// per-alias INNER/LEFT classification. `tz` is the request user's zone,
 /// for naive datetime inputs.
 pub fn compile_filter_tree(
-    tree: &pidash_db::filter::FilterTree,
+    tree: &opendash_db::filter::FilterTree,
     tz: &chrono_tz::Tz,
-) -> Result<Condition, pidash_db::filter::FilterError> {
-    Ok(pidash_db::filterset::compile_tree(tree, tz)?.condition)
+) -> Result<Condition, opendash_db::filter::FilterError> {
+    Ok(opendash_db::filterset::compile_tree(tree, tz)?.condition)
 }
 
 /// The `filters` query param compiled to a [`Condition`], or `None` when
@@ -860,7 +860,7 @@ pub fn complex_filter(query: &QueryMap, tz: &chrono_tz::Tz) -> Result<Option<Con
     if raw.is_empty() {
         return Ok(None);
     }
-    match pidash_db::filter::FilterTree::parse_param_opt(&raw).map_err(filter_denial)? {
+    match opendash_db::filter::FilterTree::parse_param_opt(&raw).map_err(filter_denial)? {
         Some(tree) => compile_filter_tree(&tree, tz)
             .map(Some)
             .map_err(filter_denial),
@@ -884,8 +884,8 @@ pub fn rich_inner_aliases(
     if raw.is_empty() {
         return std::collections::BTreeSet::new();
     }
-    match pidash_db::filter::FilterTree::parse_param_opt(&raw) {
-        Ok(Some(tree)) => pidash_db::filterset::compile_tree(&tree, tz)
+    match opendash_db::filter::FilterTree::parse_param_opt(&raw) {
+        Ok(Some(tree)) => opendash_db::filterset::compile_tree(&tree, tz)
             .map(|compiled| compiled.inner)
             .unwrap_or_default(),
         _ => std::collections::BTreeSet::new(),
@@ -918,7 +918,7 @@ pub async fn filters_timezone(
     if !need_rich && !need_legacy {
         return Ok(chrono_tz::UTC);
     }
-    let name = access::user_timezone(&pidash_db::pool::sea_orm_connection(pool), *user_id)
+    let name = access::user_timezone(&opendash_db::pool::sea_orm_connection(pool), *user_id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)?;
@@ -931,8 +931,8 @@ pub async fn filters_timezone(
 // kernel conditions (`issue` for the base table, `state` for states,
 // the relation aliases for the m2m joins).
 
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::issue_filters::FilterValue;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_db::issue_filters::FilterValue;
 
 /// A legacy predicate compiled to SQL text (placeholders bound inline).
 /// Shared `pub(crate)` with the views handlers (D-29), whose view-issues
@@ -1344,9 +1344,9 @@ pub fn order_key(
         "COUNT(*)"
     };
     let expr = match key {
-        "priority_order" => pidash_services::app_issues::ordering::priority_case_sql(),
+        "priority_order" => opendash_services::app_issues::ordering::priority_case_sql(),
         "state_order" => {
-            pidash_services::app_issues::ordering::state_case_sql("state.\"group\"")
+            opendash_services::app_issues::ordering::state_case_sql("state.\"group\"")
         }
         "min_values" => min_order_subquery(orig_param.trim_start_matches('-'))?,
         "cycle_id" => "(SELECT ci.cycle_id FROM cycle_issues ci WHERE ci.issue_id = issue.id AND ci.deleted_at IS NULL LIMIT 1)".to_owned(),
@@ -1617,7 +1617,7 @@ pub async fn known_group_values(
     match field {
         "state_id" => {
             let rows = access::non_triage_state_ids(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 slug,
                 *project_id,
             )
@@ -1627,7 +1627,7 @@ pub async fn known_group_values(
         }
         "labels__id" => {
             let rows = access::label_ids(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 slug,
                 *project_id,
             )
@@ -1639,7 +1639,7 @@ pub async fn known_group_values(
         }
         "assignees__id" => {
             let rows = access::member_ids(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 slug,
                 *project_id,
             )
@@ -1653,7 +1653,7 @@ pub async fn known_group_values(
         }
         "issue_module__module_id" => {
             let rows = access::module_ids(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 slug,
                 *project_id,
             )
@@ -1665,7 +1665,7 @@ pub async fn known_group_values(
         }
         "cycle_id" => {
             let rows = access::cycle_ids(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 slug,
                 *project_id,
             )
@@ -1677,7 +1677,7 @@ pub async fn known_group_values(
         }
         "project_id" => {
             let rows =
-                access::workspace_project_ids(&pidash_db::pool::sea_orm_connection(pool), slug)
+                access::workspace_project_ids(&opendash_db::pool::sea_orm_connection(pool), slug)
                     .await
                     .map_err(|_| Denial::ServerError)?;
             let out: Vec<String> = rows.into_iter().map(|id| id.to_string()).collect();
@@ -1724,7 +1724,7 @@ pub enum ListMode {
     Lenient,
 }
 
-fn denial_from_param(error: pidash_services::app_issues::ParamError) -> Denial {
+fn denial_from_param(error: opendash_services::app_issues::ParamError) -> Denial {
     if error.key == "detail" {
         Denial::BadDetail(error.message)
     } else {
@@ -2312,7 +2312,7 @@ async fn serializer_is_epic(pool: &sqlx::PgPool, raw: Option<&Value>) -> Result<
     let id = text
         .parse::<uuid::Uuid>()
         .map_err(|_| Denial::ServerError)?;
-    access::issue_type_is_epic(&pidash_db::pool::sea_orm_connection(pool), id)
+    access::issue_type_is_epic(&opendash_db::pool::sea_orm_connection(pool), id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)
@@ -3092,7 +3092,7 @@ mod tests {
 
     #[test]
     fn filter_error_maps_to_python_bodies() {
-        use pidash_db::filter::FilterError as E;
+        use opendash_db::filter::FilterError as E;
         let denial = filter_denial(E::InvalidField("zzz".to_owned()));
         match denial {
             Denial::BadFilter(message, code) => {

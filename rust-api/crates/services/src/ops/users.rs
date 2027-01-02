@@ -57,8 +57,8 @@
 //!   different binary; the `ops` CLI is clap and renders clap errors.
 
 use chrono::{DateTime, Utc};
-pub use pidash_compat::py::py_strip;
-use pidash_db::ops::users::UserSaveWrite;
+pub use opendash_compat::py::py_strip;
+use opendash_db::ops::users::UserSaveWrite;
 
 // ---------------------------------------------------------------------------
 // Message builders
@@ -249,7 +249,7 @@ pub fn encode_password(password: &str) -> String {
             salt.push(ALPHABET[*byte as usize % ALPHABET.len()] as char);
         }
     }
-    pidash_auth::password::hash_password(password, &salt, PBKDF2_ITERATIONS)
+    opendash_auth::password::hash_password(password, &salt, PBKDF2_ITERATIONS)
 }
 
 /// `zxcvbn(password)["score"]` on the 0-4 scale.
@@ -678,11 +678,11 @@ mod tests {
         assert!(parts.next().is_some());
         assert_eq!(parts.next(), None);
         assert_eq!(
-            pidash_auth::password::verify_password("Tr0ub4dor&3", &encoded),
+            opendash_auth::password::verify_password("Tr0ub4dor&3", &encoded),
             Ok(true)
         );
         assert_eq!(
-            pidash_auth::password::verify_password("wrong", &encoded),
+            opendash_auth::password::verify_password("wrong", &encoded),
             Ok(false)
         );
     }

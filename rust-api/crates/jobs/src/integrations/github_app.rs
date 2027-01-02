@@ -1,7 +1,7 @@
 //! The GitHub leg of the cloud-agent tools (`utils/github_client.py:38-220`
 //! + `utils/github_app_auth.py:63-193`), shared by both binaries.
 //!
-//! The ported [`GithubClient`][pidash_services::integrations::adapters_github::GithubClient]
+//! The ported [`GithubClient`][opendash_services::integrations::adapters_github::GithubClient]
 //! trait covers only the endpoints the sync adapter touches; the twin tools
 //! need `get_file`, the pull-request aspects, and `for_installation`, so the
 //! REST subset lives here, mirroring `handlers_pr_links.rs`' transport
@@ -23,12 +23,12 @@ use std::collections::HashMap;
 
 use base64::Engine as _;
 
-use pidash_db::app_integrations::queries_github::{
+use opendash_db::app_integrations::queries_github::{
     app_headers, build_app_jwt_claims, installation_token_cache_key, installation_token_ttl_secs,
     next_url, normalize_private_key, parse_github_datetime, DEFAULT_TIMEOUT_SECONDS,
     GITHUB_ACCEPT_HEADER, GITHUB_API_BASE, GITHUB_API_VERSION_HEADER,
 };
-use pidash_db::redis::RedisHandle;
+use opendash_db::redis::RedisHandle;
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -209,11 +209,11 @@ impl GithubAppContext {
 pub async fn require_github_app_config(
     ctx: &GithubAppContext,
 ) -> Result<(String, String), GithubFailure> {
-    let store = pidash_db::config::PgConfigStore::new(ctx.pool.clone());
-    let registry = pidash_db::config::registry::global();
-    let keyring = pidash_services::license::encryption::Keyring::from_secret(&ctx.secret);
-    let values: HashMap<String, pidash_db::config::ConfigValue> =
-        pidash_db::config::accessor::get_many_in(
+    let store = opendash_db::config::PgConfigStore::new(ctx.pool.clone());
+    let registry = opendash_db::config::registry::global();
+    let keyring = opendash_services::license::encryption::Keyring::from_secret(&ctx.secret);
+    let values: HashMap<String, opendash_db::config::ConfigValue> =
+        opendash_db::config::accessor::get_many_in(
             registry,
             &store,
             &keyring,
@@ -222,11 +222,11 @@ pub async fn require_github_app_config(
         .await
         .unwrap_or_default();
     let string = |key: &str| match values.get(key) {
-        Some(pidash_db::config::ConfigValue::Str(value)) => value.clone(),
-        Some(pidash_db::config::ConfigValue::Int(value)) => value.to_string(),
-        Some(pidash_db::config::ConfigValue::Float(value)) => value.to_string(),
-        Some(pidash_db::config::ConfigValue::Bool(true)) => "True".to_owned(),
-        Some(pidash_db::config::ConfigValue::Bool(false)) => "False".to_owned(),
+        Some(opendash_db::config::ConfigValue::Str(value)) => value.clone(),
+        Some(opendash_db::config::ConfigValue::Int(value)) => value.to_string(),
+        Some(opendash_db::config::ConfigValue::Float(value)) => value.to_string(),
+        Some(opendash_db::config::ConfigValue::Bool(true)) => "True".to_owned(),
+        Some(opendash_db::config::ConfigValue::Bool(false)) => "False".to_owned(),
         _ => String::new(),
     };
     let app_id = string("GITHUB_APP_ID");
@@ -574,7 +574,7 @@ impl GithubRestClient {
     }
 
     /// `GithubClient._next_url` (`:76-85`), via the
-    /// [`next_url`][pidash_db::app_integrations::queries_github::next_url]
+    /// [`next_url`][opendash_db::app_integrations::queries_github::next_url]
     /// canonical (PIDASHCONV-1625).
     fn next_url(link: &str) -> Option<String> {
         next_url(link)

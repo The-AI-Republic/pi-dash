@@ -32,11 +32,11 @@ use sea_orm::{
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, desktop_handoff_code, dev_machine, issues, machine_session, pod as pod_entity,
     projects as project_entity, runner as runner_entity, workspaces as workspace_entity,
 };
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_runs::AgentRunStatus;
 
 use crate::domain::issue_assignment;
 use crate::domain::tokens;
@@ -267,7 +267,7 @@ async fn finalize_merge_cancel(
     }
     // Folded keys (`FOLDED_KEYS`: `error` → `message`,
     // `error_code` → `code`): the bag carries code/message.
-    use pidash_db::runner_runs::agent_run::{ERROR_DETAILS_CODE, ERROR_DETAILS_MESSAGE};
+    use opendash_db::runner_runs::agent_run::{ERROR_DETAILS_CODE, ERROR_DETAILS_MESSAGE};
     let mut bag = match run.error_details.clone() {
         Value::Object(map) => map,
         _ => Map::new(),

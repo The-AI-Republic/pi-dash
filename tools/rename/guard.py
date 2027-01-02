@@ -306,6 +306,203 @@ def show_blob(repo, rev, path):
     return proc.stdout
 
 
+RUST_CODE_TOKEN_RE = re.compile(
+    r"r#[A-Za-z_]\w*|[A-Za-z_]\w*|\d[\dA-Za-z_.]*"
+    r"|::|->|=>|\.\.=|\.\.|==|!=|<=|>=|&&|\|\||<<=|>>=|<<|>>|\+=|-=|\*=|/=|%=|&=|\|=|\^="
+    r"|[^\s]"
+)
+
+
+def _tokenize_rust(src):
+    """Tokenize Rust source into `(kind, value)` tokens ignoring whitespace."""
+    tokens = []
+    for kind, start, end in rename.lex_rust(src):
+        seg = src[start:end]
+        if kind == "comment":
+            norm = "\n".join(line.strip() for line in seg.splitlines())
+            tokens.append(("comment", norm))
+        elif kind == "string":
+            tokens.append(("string", seg))
+        else:
+            for m in RUST_CODE_TOKEN_RE.finditer(seg):
+                tokens.append(("code", m.group(0)))
+    return tokens
+
+
+def _expand_use_tree(toks, i, prefix):
+    """Expand a Rust `use` tree starting at `toks[i]` into canonical path
+    strings; returns `(paths, next_index)` or `(None, i)` if malformed."""
+    segs = list(prefix)
+    n = len(toks)
+    while i < n:
+        kind, val = toks[i]
+        if kind != "code":
+            return None, i
+        if val == "{":
+            i += 1
+            paths = []
+            while i < n and not (toks[i] == ("code", "}")):
+                sub, i = _expand_use_tree(toks, i, segs)
+                if sub is None:
+                    return None, i
+                paths.extend(sub)
+                if i < n and toks[i] == ("code", ","):
+                    i += 1
+            if i >= n or toks[i] != ("code", "}"):
+                return None, i
+            return paths, i + 1
+        if val == "::":
+            if not segs:
+                segs.append("")
+            i += 1
+            continue
+        if val in (",", "}", ";"):
+            break
+        if val == "as":
+            if i + 1 >= n or toks[i + 1][0] != "code":
+                return None, i
+            alias = toks[i + 1][1]
+            i += 2
+            path = "::".join(segs)
+            return [f"{path} as {alias}"], i
+        segs.append(val)
+        i += 1
+    if not segs:
+        return [], i
+    # Canonicalize `foo::self` -> `foo` (same meaning as bare `foo`).
+    if len(segs) >= 2 and segs[-1] == "self":
+        segs = segs[:-1]
+    return ["::".join(segs)], i
+
+
+def _single_expr_block_end(tokens, open_idx):
+    """If `tokens[open_idx]` is `("code", "{")` enclosing a single expression
+    (no top-level `;` and no top-level statement keyword like `let`), return
+    the index of the matching `}`, else None."""
+    depth = 0
+    for k in range(open_idx, len(tokens)):
+        tok = tokens[k]
+        if tok == ("code", "{"):
+            depth += 1
+        elif tok == ("code", "}"):
+            depth -= 1
+            if depth == 0:
+                return k
+        elif depth == 1 and tok in (("code", ";"), ("code", "let")):
+            return None
+    return None
+
+
+def _canonical_rust_stream(src):
+    """Canonical token stream invariant under `cargo fmt`.
+
+    Preserves every comment, string literal, and non-`use` code token in
+    exact order (ignoring only optional trailing commas before `)`/`]`/`}`/`>`
+    and rustfmt's single-expression `{ expr }` wrapping after `=>` or a
+    closure `|`), and normalizes contiguous plain `use ...;` blocks (and
+    brace groups inside `use` statements) into sorted canonical path lists.
+    """
+    raw = _tokenize_rust(src)
+    # Unwrap rustfmt's single-expression `{ expr }` blocks after `=>` / `|`,
+    # drop match-arm-ending commas (rustfmt omits the comma when wrapping an
+    # arm body in `{ ... }`), and drop optional trailing commas before closing
+    # delimiters `)` / `]` / `}` / `>`.
+    tokens = []
+    skip_indices = set()
+    # Stack of active `=>` arms; each entry records the nesting depth at `=>`.
+    depth = 0
+    arm_depths = []
+    for idx, tok in enumerate(raw):
+        if idx in skip_indices:
+            continue
+        if (tok == ("code", "{")
+                and tokens
+                and tokens[-1] in (("code", "=>"), ("code", "|"))):
+            close_idx = _single_expr_block_end(raw, idx)
+            if close_idx is not None:
+                skip_indices.add(close_idx)
+                if tokens[-1] == ("code", "=>"):
+                    if (close_idx + 1 < len(raw)
+                            and raw[close_idx + 1] == ("code", ",")):
+                        skip_indices.add(close_idx + 1)
+                    if arm_depths and arm_depths[-1] == depth:
+                        arm_depths.pop()
+                continue
+        if tok == ("code", ","):
+            if arm_depths and arm_depths[-1] == depth:
+                arm_depths.pop()
+                continue
+            j = idx + 1
+            while j < len(raw) and (j in skip_indices or raw[j][0] == "comment"):
+                j += 1
+            if j < len(raw) and raw[j] in (
+                ("code", ")"), ("code", "]"), ("code", "}"), ("code", ">")
+            ):
+                continue
+        if tok in (("code", "("), ("code", "["), ("code", "{")):
+            depth += 1
+        elif tok in (("code", ")"), ("code", "]"), ("code", "}")):
+            while arm_depths and arm_depths[-1] >= depth:
+                arm_depths.pop()
+            depth = max(0, depth - 1)
+            # An arm whose body was a non-single-expr block `{ ... }` ends at `}`
+            # (with an optional comma after `}`).
+            if tok == ("code", "}") and arm_depths and arm_depths[-1] == depth:
+                arm_depths.pop()
+                if idx + 1 < len(raw) and raw[idx + 1] == ("code", ","):
+                    skip_indices.add(idx + 1)
+        elif tok == ("code", "=>"):
+            arm_depths.append(depth)
+        tokens.append(tok)
+
+    out = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        # Match a contiguous run of simple `use ...;` statements (not
+        # preceded by `pub`/`crate` visibility or an attribute `#[...]` —
+        # handled separately as single `use` trees so visibility and
+        # attributes are never dropped or reordered across sibling items).
+        if (tokens[i] == ("code", "use")
+                and (not out or out[-1] not in (
+                    ("code", "pub"), ("code", ")"), ("code", "]")))):
+            block_paths = []
+            j = i
+            while j < n and tokens[j] == ("code", "use"):
+                paths, nxt = _expand_use_tree(tokens, j + 1, [])
+                if paths is None or nxt >= n or tokens[nxt] != ("code", ";"):
+                    break
+                block_paths.extend(paths)
+                j = nxt + 1
+            if j > i:
+                out.append(("use_block", tuple(sorted(block_paths))))
+                i = j
+                continue
+        # Single `pub use ...;` (or `pub(...) use ...;`): canonicalize its
+        # brace tree without reordering across sibling items.
+        if tokens[i] == ("code", "use"):
+            paths, nxt = _expand_use_tree(tokens, i + 1, [])
+            if paths is not None and nxt < n and tokens[nxt] == ("code", ";"):
+                out.append(("use_stmt", tuple(sorted(paths))))
+                i = nxt + 1
+                continue
+        out.append(tokens[i])
+        i += 1
+    return out
+
+
+def rustfmt_equivalent(want_bytes, actual_bytes):
+    """True iff two Rust source files differ only by `cargo fmt` formatting."""
+    if want_bytes == actual_bytes:
+        return True
+    try:
+        want_src = want_bytes.decode("utf-8")
+        actual_src = actual_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return _canonical_rust_stream(want_src) == _canonical_rust_stream(actual_src)
+
+
 def check_code_output(repo, base, head, tool_dir, extra_argv):
     """Re-run --phase code on the base tree; the PR must match it (plus locks)."""
     tmp = Path(tempfile.mkdtemp(prefix="rename-guard-"))
@@ -345,6 +542,9 @@ def check_code_output(repo, base, head, tool_dir, extra_argv):
             if want is None:
                 failures.append(f"PR adds {path} (not tool output)")
             elif actual != want:
+                if (path.endswith(".rs") and actual is not None
+                        and rustfmt_equivalent(want, actual)):
+                    continue
                 failures.append(f"PR changes {path} beyond tool output")
         for path in sorted(expected):
             if path.rsplit("/", 1)[-1] in LOCK_NAMES:

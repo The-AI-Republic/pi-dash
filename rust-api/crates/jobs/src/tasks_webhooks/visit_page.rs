@@ -71,10 +71,10 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{page_logs, pages, user_recent_visits, workspaces};
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::Pools;
-use pidash_services::tasks_webhooks::page_extract::{
+use opendash_db::entity::{page_logs, pages, user_recent_visits, workspaces};
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::Pools;
+use opendash_services::tasks_webhooks::page_extract::{
     self, EntityDetails, ImageAttrs, MentionAttrs,
 };
 
@@ -85,8 +85,8 @@ use crate::worker::{Handler, Registry, Verdict};
 pub const RECENT_VISITED_TASK_NAME: &str =
     "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 
-/// Re-export of the canonical [`pidash_services::domain::activity::PAGE_TRANSACTION_TASK`].
-pub use pidash_services::domain::activity::PAGE_TRANSACTION_TASK as PAGE_TRANSACTION_TASK_NAME;
+/// Re-export of the canonical [`opendash_services::domain::activity::PAGE_TRANSACTION_TASK`].
+pub use opendash_services::domain::activity::PAGE_TRANSACTION_TASK as PAGE_TRANSACTION_TASK_NAME;
 
 /// `recent_visited_task.delay(slug, entity_name, entity_identifier,
 /// user_id, project_id)`: the Django call sites pass everything as
@@ -346,7 +346,7 @@ fn workspace_id_query(slug: &str) -> Select<workspaces::Entity> {
 }
 
 async fn workspace_id_by_slug(pool: &PgPool, slug: &str) -> DriverResult<Uuid> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<Uuid> = workspace_id_query(slug)
         .into_tuple::<Uuid>()
         .all(&db)
@@ -435,7 +435,7 @@ async fn find_recent_visit(
             })
         })
         .transpose()?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> =
         recent_visit_query(entity_name, entity_id, user_id, project, workspace_id)
             .into_tuple::<Uuid>()
@@ -454,7 +454,7 @@ async fn find_recent_visit(
 /// silently (`except DatabaseError: pass`); any other failure logs.
 async fn touch_visited_at(pool: &PgPool, id: Uuid) -> DriverResult<()> {
     let now = Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let touched = user_recent_visits::Entity::update_many()
         .col_expr(user_recent_visits::Column::VisitedAt, Expr::value(now))
         .filter(user_recent_visits::Column::Id.eq(id))
@@ -479,7 +479,7 @@ async fn live_visit_count(pool: &PgPool, user_id: &str, workspace_id: Uuid) -> D
     let user_id = Uuid::parse_str(user_id).map_err(|_| {
         DriverFailure::Log(format!("recent-visit count: invalid user_id {user_id}"))
     })?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let count = live_visit_query(user_id, workspace_id)
         .count(&db)
         .await
@@ -506,7 +506,7 @@ async fn evict_oldest(pool: &PgPool, user_id: &str, workspace_id: Uuid) -> Drive
     let user_id = Uuid::parse_str(user_id).map_err(|_| {
         DriverFailure::Log(format!("recent-visit victim: invalid user_id {user_id}"))
     })?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let victim: Option<Uuid> = live_visit_query(user_id, workspace_id)
         .select_only()
         .column(user_recent_visits::Column::Id)
@@ -580,7 +580,7 @@ async fn create_recent_visit(
             })
         })
         .transpose()?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     user_recent_visits::ActiveModel {
         id: Set(id),
         created_at: Set(now.into()),
@@ -681,7 +681,7 @@ async fn run_page_transaction(pool: &PgPool, args: PageTransactionArgs) -> Drive
         .page_id
         .parse()
         .map_err(|_| DriverFailure::Log("page_transaction: invalid page_id".to_owned()))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let page_workspace: Option<Uuid> = page_workspace_query(page_id)
         .into_tuple::<Uuid>()
         .one(&db)
@@ -812,7 +812,7 @@ async fn delete_page_logs(pool: &PgPool, transaction_ids: &[String]) -> DriverRe
         .filter_map(|value| Uuid::parse_str(value).ok())
         .collect();
     let now = Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     page_logs::Entity::update_many()
         .col_expr(page_logs::Column::DeletedAt, Expr::value(now))
         .filter(page_logs::Column::Transaction.is_in(parsed))

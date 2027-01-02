@@ -16,8 +16,8 @@
 //! Shared base behavior (`TimezoneMixin`, the exception matrix,
 //! `Cache-Control`, denials) lives in [`super::handlers_base`]; the
 //! instance row, permission gate and config resolver come from the merged
-//! D-01 foundation (`pidash_db::license`, `pidash_auth::license`,
-//! `pidash_services::license`, `pidash_types::license`).
+//! D-01 foundation (`opendash_db::license`, `opendash_auth::license`,
+//! `opendash_services::license`, `opendash_types::license`).
 //!
 //! Ported bugs (translate, don't redesign; also listed in the PR):
 //!
@@ -54,20 +54,20 @@ use chrono_tz::Tz;
 use serde::Serialize;
 use uuid::Uuid;
 
-// NOTE: `pidash_auth::license` (PIDASHCONV-118) exists on disk but is not
+// NOTE: `opendash_auth::license` (PIDASHCONV-118) exists on disk but is not
 // wired into the auth crate root yet, so handlers use the F-06 kernel
 // directly — the same decision function the domain wrapper delegates to.
-use pidash_auth::permissions::instance::decide_instance_admin;
-use pidash_db::config::accessor::PgConfigStore;
-use pidash_db::config::encryption::Keyring;
-use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-use pidash_db::config::registry;
-use pidash_db::config::value::ConfigValue;
-use pidash_db::entity::{instance_admins, instances, users, workspaces};
-use pidash_db::license::queries::{fetch_instance_first, ADMIN_PERMISSION_ROLE_GTE};
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::pool::sea_orm_connection;
-use pidash_types::license::serializers_core::{instance_to_representation, InstanceRow};
+use opendash_auth::permissions::instance::decide_instance_admin;
+use opendash_db::config::accessor::PgConfigStore;
+use opendash_db::config::encryption::Keyring;
+use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+use opendash_db::config::registry;
+use opendash_db::config::value::ConfigValue;
+use opendash_db::entity::{instance_admins, instances, users, workspaces};
+use opendash_db::license::queries::{fetch_instance_first, ADMIN_PERMISSION_ROLE_GTE};
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::pool::sea_orm_connection;
+use opendash_types::license::serializers_core::{instance_to_representation, InstanceRow};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, Set,
@@ -383,7 +383,7 @@ async fn build_config(
 /// `primary_owner_details` key) with datetimes in the request zone, plus
 /// `workspaces_exist` appended last when given (GET only, `:169-170`).
 fn render_instance(
-    row: &pidash_db::license::models::instance::Instance,
+    row: &opendash_db::license::models::instance::Instance,
     timezone: Tz,
     workspaces_exist: Option<bool>,
 ) -> serde_json::Value {
@@ -1059,13 +1059,13 @@ async fn patch_instance(
 async fn fetch_instance_by_id(
     pool: &sqlx::PgPool,
     id: &Uuid,
-) -> Result<Option<pidash_db::license::models::instance::Instance>, sqlx::Error> {
+) -> Result<Option<opendash_db::license::models::instance::Instance>, sqlx::Error> {
     let db = sea_orm_connection(pool);
     let m = instances::Entity::find_by_id(*id)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
-    Ok(m.map(|m| pidash_db::license::models::instance::Instance {
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
+    Ok(m.map(|m| opendash_db::license::models::instance::Instance {
         id: m.id,
         created_at: m.created_at.with_timezone(&chrono::Utc),
         updated_at: m.updated_at.with_timezone(&chrono::Utc),
@@ -1392,7 +1392,7 @@ async fn insert_instance(
     let last_checked_at_val = now_tz;
     // defaults for flags
     let mut is_telemetry_enabled =
-        pidash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT;
+        opendash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT;
     let mut is_support_required = true;
     let mut is_setup_done = false;
     let mut is_signup_screen_visited = false;
@@ -1598,7 +1598,7 @@ fn with_cache_control(response: axum::response::Response) -> axum::response::Res
 mod tests {
     use super::super::form_body::FormValue;
     use super::*;
-    use pidash_db::license::queries::INSTANCE_FIRST_SQL;
+    use opendash_db::license::queries::INSTANCE_FIRST_SQL;
 
     fn obj(json: serde_json::Value) -> ParsedBody {
         ParsedBody::json(json)

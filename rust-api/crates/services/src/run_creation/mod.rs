@@ -8,7 +8,7 @@
 //!   checks (`managed_runner/policy.py`, `managed_runner/checks.py`,
 //!   `managed_runner/permissions.py`).
 //! * [`execution`] — executor resolve (`creation.py`, `policy.py`);
-//!   relocated from `pidash_jobs::run_dispatch` so the SeaORM-backed
+//!   relocated from `opendash_jobs::run_dispatch` so the SeaORM-backed
 //!   creation seam can call it (PIDASHCONV-1521). Collapsed by P3
 //!   step B: resolve plus an empty tool plan.
 //!
@@ -18,7 +18,7 @@
 //! [`crate::domain::issue_create_sql`].
 //!
 //! Sibling L6+ issues add their own files under this module; L1 types live in
-//! `pidash_types::agent_runs` and L2 read shapes in `pidash_db::agent_runs`.
+//! `opendash_types::agent_runs` and L2 read shapes in `opendash_db::agent_runs`.
 //!
 //! Fixture ids replayed by the unit tests alongside each module:
 //! the producer half of `fx-disp-03-policy.golden.json` (FX-DISP-03)

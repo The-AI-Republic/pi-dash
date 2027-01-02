@@ -18,8 +18,8 @@
 //! view-issues list executes through the `app_issues` helpers).
 //! Dynamic clauses otherwise arrive as caller-supplied fragments and ordering
 //! reuses [`crate::app_issues::ordering::order_sql`] verbatim; the F-04 filter
-//! kernels (`pidash_db::{filter, filterset, issue_filters}`) and the F-07
-//! paginator kernel (`pidash_api::paginator`) likewise apply verbatim and
+//! kernels (`opendash_db::{filter, filterset, issue_filters}`) and the F-07
+//! paginator kernel (`opendash_api::paginator`) likewise apply verbatim and
 //! are referenced, never re-ported.
 //!
 //! SQL semantics are Django's, quirks included (translate, don't redesign):
@@ -30,7 +30,7 @@
 //!   annotation / prefetch subquery.
 //! * `Issue.issue_objects` adds four exclusions (`db/models/issue.py:95-104`,
 //!   pinned as `issue_ref::*` consts in
-//!   `pidash_db::app_views_search::models`): triage state group, archived,
+//!   `opendash_db::app_views_search::models`): triage state group, archived,
 //!   project-archived, drafts. The sub-issue count re-applies them because
 //!   it queries through `issue_objects` (`base.py:187`).
 //! * `ROLE`: admin 20, member 15, guest 5
@@ -70,14 +70,14 @@
 //!   serializer-owned and already ported in [`super::serializers`].
 
 use crate::app_issues::ordering::{order_sql, OrderSpec};
-use pidash_db::app_views_search::models::{issue_ref, issue_view, user_favorite};
+use opendash_db::app_views_search::models::{issue_ref, issue_view, user_favorite};
 use sea_query::{Alias, Condition, Expr, JoinType, Order, Query, SelectStatement};
 
 // ---------------------------------------------------------------------------
 // Shared vocabulary
 // ---------------------------------------------------------------------------
 
-/// `issue_views` table (`pidash_db::app_views_search::models::issue_view`).
+/// `issue_views` table (`opendash_db::app_views_search::models::issue_view`).
 pub const ISSUE_VIEW_TABLE: &str = issue_view::TABLE;
 /// `user_favorites` table (`...::models::user_favorite`).
 pub const FAVORITE_TABLE: &str = user_favorite::TABLE;

@@ -18,7 +18,7 @@
 //! reads by name, so a new column cannot stale this gate.
 
 use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
-use pidash_db::entity::{projects, workspaces};
+use opendash_db::entity::{projects, workspaces};
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QuerySelect, RelationTrait,
 };
@@ -73,7 +73,7 @@ pub async fn archived_by_id(
     pool: &PgPool,
     project_id: Uuid,
 ) -> Result<Option<ArchivedProject>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = projects::Entity::find()
         .select_only()
         .columns([projects::Column::Identifier, projects::Column::ArchivedAt])
@@ -83,7 +83,7 @@ pub async fn archived_by_id(
         .into_model::<ArchivedRow>()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(row.and_then(from_row))
 }
 
@@ -100,7 +100,7 @@ pub async fn archived_by_identifier(
     project_identifier: &str,
 ) -> Result<Option<ArchivedProject>, sqlx::Error> {
     let upper = project_identifier.trim().to_uppercase();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = projects::Entity::find()
         .select_only()
         .columns([projects::Column::Identifier, projects::Column::ArchivedAt])
@@ -112,7 +112,7 @@ pub async fn archived_by_identifier(
         .into_model::<ArchivedRow>()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(row.and_then(from_row))
 }
 

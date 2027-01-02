@@ -87,13 +87,13 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Utc};
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::ROLE_ADMIN;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::ROLE_ADMIN;
+use opendash_types::WorkspaceId;
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::app_integrations::queries_github::{
+use opendash_db::app_integrations::queries_github::{
     fetch_integration_id_by_provider, fetch_workspace_integration,
 };
 
@@ -208,7 +208,7 @@ async fn workspace_role(
     user_id: &Uuid,
     slug: &str,
 ) -> Result<Option<i32>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = crate::app_issues::access::workspace_role(&db, slug, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -223,7 +223,7 @@ async fn project_role(
     project_id: &Uuid,
     slug: &str,
 ) -> Result<Option<i32>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = crate::app_issues::access::project_role(&db, slug, *project_id, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -292,7 +292,7 @@ async fn resolve_project_id(pool: &sqlx::PgPool, slug: &str, raw: &str) -> Resul
         return Ok(id);
     }
     let normalized = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = crate::app_issues::access::project_id_by_identifier(&db, slug, &normalized)
         .await
         .map_err(|_| Denial::ServerError.into_response())?;
@@ -601,11 +601,11 @@ async fn fetch_fallback_status(
     project_id: &Uuid,
     slug: &str,
 ) -> Result<Option<FallbackStatus>, Denial> {
-    use pidash_db::entity::{git_repositories, git_repository_bindings, workspaces};
+    use opendash_db::entity::{git_repositories, git_repository_bindings, workspaces};
     use sea_orm::{
         ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<FallbackRow> = git_repository_bindings::Entity::find()
         .select_only()
         .columns([
@@ -796,14 +796,14 @@ async fn patch_status(
         Ok(enabled) => enabled,
         Err(response) => return response,
     };
-    use pidash_db::entity::{git_repositories, git_repository_bindings};
+    use opendash_db::entity::{git_repositories, git_repository_bindings};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     // The binding update (`UPDATE ... FROM workspaces, git_repositories`):
     // no join in update_many, so the workspace and the github-hosted
     // repositories resolve first and the update runs by id sets.
     let mirror_workspace: Option<Uuid> =
-        match pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, &slug).await {
+        match opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, &slug).await {
             Ok(workspace) => workspace,
             Err(_) => return Denial::ServerError.into_response(),
         };
@@ -859,11 +859,11 @@ async fn patch_status(
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(model: &'static str, id: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(model: &'static str, id: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -878,12 +878,12 @@ fn soft_delete_message(model: &'static str, id: &Uuid) -> pidash_jobs::TaskMessa
 /// space intake precedent — without it the response still stands.
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &'static str, id: &Uuid) {
     let message = soft_delete_message(model, id);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -901,7 +901,7 @@ async fn unbind_git_bindings(
     project_id: &Uuid,
     slug: &str,
 ) -> Result<Vec<Uuid>, Denial> {
-    use pidash_db::entity::{
+    use opendash_db::entity::{
         git_comment_syncs, git_issue_syncs, git_repositories, git_repository_bindings, workspaces,
     };
     use sea_orm::{
@@ -1027,7 +1027,7 @@ async fn delete_status(
         Ok(connection) => connection,
         Err(_) => return Denial::ServerError.into_response(),
     };
-    let connection = pidash_db::orm_tx::TxConn::new(&mut connection);
+    let connection = opendash_db::orm_tx::TxConn::new(&mut connection);
     match unbind_git_bindings(&connection, &actor.id, &project_id, &slug).await {
         Ok(ids) => {
             for id in &ids {
@@ -1143,7 +1143,7 @@ impl TxnError {
 }
 
 fn txn_error(error: sea_orm::DbErr) -> TxnError {
-    let error = pidash_db::orm_tx::into_sqlx(error);
+    let error = opendash_db::orm_tx::into_sqlx(error);
     if let Some(db_error) = error.as_database_error() {
         if db_error.code().as_deref() == Some("23505") {
             return TxnError::Conflict;
@@ -1164,7 +1164,7 @@ async fn get_or_create_label(
     project_id: &Uuid,
     workspace_id: &Uuid,
 ) -> Result<Uuid, TxnError> {
-    use pidash_db::entity::labels;
+    use opendash_db::entity::labels;
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
     let hits: Vec<Uuid> = labels::Entity::find()
         .select_only()
@@ -1240,7 +1240,7 @@ async fn upsert_git_binding(
     owner: &str,
     name: &str,
 ) -> Result<Uuid, TxnError> {
-    use pidash_db::entity::{git_provider_accounts, git_repositories};
+    use opendash_db::entity::{git_provider_accounts, git_repositories};
     use sea_orm::{
         ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     };
@@ -1331,7 +1331,7 @@ async fn upsert_git_binding(
             .unwrap_or(""),
     );
     let is_private = verified.get("private").is_some_and(json_truthy);
-    use pidash_db::entity::git_repository_bindings;
+    use opendash_db::entity::git_repository_bindings;
     let repo_hits: Vec<Uuid> = git_repositories::Entity::find()
         .select_only()
         .column(git_repositories::Column::Id)
@@ -1512,14 +1512,14 @@ async fn post_bind(
         Some(parsed) => parsed,
         None => return raw_body(StatusCode::BAD_REQUEST, BAD_URL_BODY),
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let workspace_id: Uuid =
-        match pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, &slug).await {
+        match opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, &slug).await {
             Ok(Some(id)) => id,
             Ok(None) => return raw_body(StatusCode::NOT_FOUND, NO_WORKSPACE_BODY),
             Err(_) => return Denial::ServerError.into_response(),
         };
-    use pidash_db::entity::projects;
+    use opendash_db::entity::projects;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let project: Option<(Uuid, String)> = match projects::Entity::find()
         .select_only()
@@ -1561,7 +1561,8 @@ async fn post_bind(
     };
     let workspace_integration_id = wi.id;
     let raw_token = wi.config.get("token").and_then(Value::as_str).unwrap_or("");
-    let keyring = pidash_db::config::encryption::Keyring::from_secret(&state.settings().secret_key);
+    let keyring =
+        opendash_db::config::encryption::Keyring::from_secret(&state.settings().secret_key);
     let token = keyring.decrypt(raw_token);
     let verified = match verify_repo(&token, &owner, &name).await {
         Ok(verified) => verified,
@@ -1638,7 +1639,7 @@ async fn bind_transaction(
     name: &str,
     verified: &serde_json::Map<String, Value>,
 ) -> Result<Uuid, TxnError> {
-    let conn = pidash_db::orm_tx::TxConn::new(tx);
+    let conn = opendash_db::orm_tx::TxConn::new(tx);
     let _label_id = get_or_create_label(&conn, actor_id, project_id, workspace_id).await?;
     let binding_id = upsert_git_binding(
         &conn,
@@ -1653,9 +1654,9 @@ async fn bind_transaction(
     )
     .await?;
     if current_repo_url != canonical_url {
-        pidash_services::domain::projects::stamp_text_field(
-            &pidash_db::orm_tx::TxConn::new(tx),
-            pidash_services::domain::projects::ProjectTextField::RepoUrl,
+        opendash_services::domain::projects::stamp_text_field(
+            &opendash_db::orm_tx::TxConn::new(tx),
+            opendash_services::domain::projects::ProjectTextField::RepoUrl,
             canonical_url,
             *project_id,
         )
@@ -1675,7 +1676,7 @@ async fn bind_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
 
     #[test]
     fn soft_delete_message_shape() {
@@ -1683,7 +1684,7 @@ mod tests {
         let message = soft_delete_message("gitrepositorybinding", &id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,

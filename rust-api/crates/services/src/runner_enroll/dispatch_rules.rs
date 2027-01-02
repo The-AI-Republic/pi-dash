@@ -12,7 +12,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use pidash_db::entity::{agent_run, runner};
+use opendash_db::entity::{agent_run, runner};
 
 /// `release_locality_pins` (`dispatch_rules.py:125-145`): send QUEUED
 /// `local_runner` runs pinned to `runner_ids` back to their pod (clear

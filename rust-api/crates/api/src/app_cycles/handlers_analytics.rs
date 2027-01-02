@@ -76,8 +76,8 @@ use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
 use super::gates::{decide_gate, gate_for, tenant_context, GateOutcome, ANON_BODY, FORBIDDEN_BODY};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -200,7 +200,7 @@ fn pool_of(state: &AppState) -> Result<&sqlx::PgPool, Denial> {
 /// The shared SeaORM connection over an sqlx pool (no I/O — it wraps the
 /// pool).
 fn sea_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Python `str.strip()` membership (`db/models/project.py:210`): Rust
@@ -230,8 +230,8 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    use pidash_db::entity::projects as proj_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::projects as proj_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     let row: Option<uuid::Uuid> = proj_entity::Entity::find()
         .join(JoinType::InnerJoin, proj_entity::Relation::Workspaces.def())
@@ -253,9 +253,9 @@ async fn membership(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<(Option<i32>, Option<i32>), Denial> {
-    use pidash_db::entity::project_members as pm_entity;
-    use pidash_db::entity::workspace_members as wm_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::project_members as pm_entity;
+    use opendash_db::entity::workspace_members as wm_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
     // `w.deleted_at IS NULL` in the raw join `ON` clause is the same
     // predicate on an inner join as a `WHERE` filter on the joined
@@ -359,7 +359,7 @@ fn dist_scope_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{cycle_issues, issues, projects, states, workspaces};
+    use opendash_db::entity::{cycle_issues, issues, projects, states, workspaces};
     use sea_orm::sea_query::{Alias, Condition, Expr, JoinType, Query};
     let a = Alias::new;
     let mut stmt = Query::select();
@@ -415,7 +415,7 @@ fn dist_scope_stmt(
 /// `avatar_url` Case/Concat (`base.py:951-969`): asset URL when the
 /// user has an `avatar_asset_id`, else the stored avatar text.
 fn avatar_expr() -> sea_orm::sea_query::SimpleExpr {
-    use pidash_db::entity::users;
+    use opendash_db::entity::users;
     use sea_orm::sea_query::{Alias, CaseStatement, Expr, SimpleExpr};
     use sea_query::extension::postgres::PgExpr;
     let a = Alias::new;
@@ -437,7 +437,7 @@ fn avatar_expr() -> sea_orm::sea_query::SimpleExpr {
 
 /// `CAST(ep.value AS DOUBLE PRECISION)` over the `ep` alias.
 fn estimate_value() -> sea_orm::sea_query::SimpleExpr {
-    use pidash_db::entity::estimate_points;
+    use opendash_db::entity::estimate_points;
     use sea_orm::sea_query::{Alias, Expr};
     Expr::col((Alias::new("ep"), estimate_points::Column::Value))
         .cast_as(Alias::new("double precision"))
@@ -473,7 +473,7 @@ fn filtered_count(
 /// Completed/pending conditions over the `i` alias (the `FILTER`
 /// clauses of the four distributions).
 fn completed_cond() -> sea_orm::sea_query::Condition {
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
     use sea_orm::sea_query::{Alias, Condition, Expr};
     let a = Alias::new;
     Condition::all()
@@ -483,7 +483,7 @@ fn completed_cond() -> sea_orm::sea_query::Condition {
 }
 
 fn pending_cond() -> sea_orm::sea_query::Condition {
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
     use sea_orm::sea_query::{Alias, Condition, Expr};
     let a = Alias::new;
     Condition::all()
@@ -495,7 +495,7 @@ fn pending_cond() -> sea_orm::sea_query::Condition {
 /// `total_issues` uses only the archived/draft filter (no
 /// completed split) in the issues flavor.
 fn issues_total_cond() -> sea_orm::sea_query::Condition {
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
     use sea_orm::sea_query::{Alias, Condition, Expr};
     let a = Alias::new;
     Condition::all()
@@ -514,7 +514,7 @@ fn points_assignee_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{estimate_points, issue_assignees, issues, users};
+    use opendash_db::entity::{estimate_points, issue_assignees, issues, users};
     use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, Order};
     let a = Alias::new;
     let mut stmt = dist_scope_stmt(slug, project_id, cycle_id);
@@ -572,7 +572,7 @@ fn points_label_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{estimate_points, issue_labels, issues, labels};
+    use opendash_db::entity::{estimate_points, issue_labels, issues, labels};
     use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, Order};
     let a = Alias::new;
     let mut stmt = dist_scope_stmt(slug, project_id, cycle_id);
@@ -626,7 +626,7 @@ fn issues_assignee_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{issue_assignees, issues, users};
+    use opendash_db::entity::{issue_assignees, issues, users};
     use sea_orm::sea_query::{Alias, Condition, Expr, JoinType, Order};
     let a = Alias::new;
     let mut stmt = dist_scope_stmt(slug, project_id, cycle_id);
@@ -688,7 +688,7 @@ fn issues_label_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{issue_labels, issues, labels};
+    use opendash_db::entity::{issue_labels, issues, labels};
     use sea_orm::sea_query::{Alias, Condition, Expr, JoinType, Order};
     let a = Alias::new;
     let mut stmt = dist_scope_stmt(slug, project_id, cycle_id);
@@ -747,7 +747,7 @@ fn total_points_stmt(
     project_id: uuid::Uuid,
     cycle_id: uuid::Uuid,
 ) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::{estimate_points, issues};
+    use opendash_db::entity::{estimate_points, issues};
     use sea_orm::sea_query::{Alias, Expr, Func, JoinType};
     let a = Alias::new;
     let mut stmt = dist_scope_stmt(slug, project_id, cycle_id);
@@ -1086,9 +1086,9 @@ async fn analytics_get(
     // `Project` has a `"points"` estimate (`base.py:832-837`).
     // `Project.objects` is the soft-deletion manager, so a soft-deleted
     // project is excluded.
-    use pidash_db::entity::estimates as est_entity;
-    use pidash_db::entity::projects as proj_entity;
-    use pidash_db::entity::workspaces as ws_entity;
+    use opendash_db::entity::estimates as est_entity;
+    use opendash_db::entity::projects as proj_entity;
+    use opendash_db::entity::workspaces as ws_entity;
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, RelationTrait};
     let estimate_type = proj_entity::Entity::find()
         .join(JoinType::InnerJoin, proj_entity::Relation::Workspaces.def())
@@ -1122,9 +1122,9 @@ async fn analytics_get(
         progress_snapshot: Option<Value>,
         total_issues: Option<i64>,
     }
-    use pidash_db::entity::cycle_issues as ci_entity;
-    use pidash_db::entity::cycles as c_entity;
-    use pidash_db::entity::issues as i_entity;
+    use opendash_db::entity::cycle_issues as ci_entity;
+    use opendash_db::entity::cycles as c_entity;
+    use opendash_db::entity::issues as i_entity;
     use sea_orm::sea_query::{Alias, Condition, Expr, Func, Query, SimpleExpr, SubQueryStatement};
     let a = Alias::new;
     let mut count_sub = Query::select();
@@ -1399,11 +1399,11 @@ fn gate_facts(
     slug: &str,
     workspace_role: Option<i32>,
     project_role: Option<i32>,
-) -> pidash_auth::permissions::allow::AllowFacts {
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-    use pidash_types::WorkspaceId;
+) -> opendash_auth::permissions::allow::AllowFacts {
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+    use opendash_types::WorkspaceId;
     let allowed = [ROLE_ADMIN, ROLE_MEMBER, ROLE_GUEST];
-    pidash_auth::permissions::allow::AllowFacts {
+    opendash_auth::permissions::allow::AllowFacts {
         workspace: WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: workspace_role.is_some(),
@@ -1537,7 +1537,7 @@ mod tests {
 
     #[test]
     fn analytics_gate_is_guest_with_no_dates_400() {
-        use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+        use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
         let row = gate_for("GET", ANALYTICS_PATH).expect("analytics route must have a gate");
         let scope = tenant_context("acme");
         let allow = |role: Option<i32>| {
@@ -1547,8 +1547,8 @@ mod tests {
                 return decide_gate(
                     &row.gate,
                     &scope,
-                    &pidash_auth::permissions::allow::AllowFacts {
-                        workspace: pidash_types::WorkspaceId::from("acme"),
+                    &opendash_auth::permissions::allow::AllowFacts {
+                        workspace: opendash_types::WorkspaceId::from("acme"),
                         authenticated: false,
                         is_workspace_member: false,
                         has_allowed_workspace_role: false,
@@ -1657,7 +1657,7 @@ mod tests {
         // archived/draft/deleted (+ live bridge). The join is not
         // queried through `issue_objects`, so no triage and no
         // project-archive predicate — unlike the distribution scope.
-        use pidash_db::entity::{cycle_issues, cycles, issues};
+        use opendash_db::entity::{cycle_issues, cycles, issues};
         use sea_orm::sea_query::{Alias, Condition, Expr, Func, JoinType, Query};
         let a = Alias::new;
         let mut count_sub = Query::select();

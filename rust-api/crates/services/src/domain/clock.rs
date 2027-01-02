@@ -36,9 +36,9 @@
 //! [`SAVE_CLOCK_SQL`]: crate::orchestration::clock::SAVE_CLOCK_SQL
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::issue_agent_ticker;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_db::entity::issue_agent_ticker;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
@@ -114,8 +114,8 @@ fn update_stmt(
 /// [`ClockWrite::Update`], no statement on [`ClockWrite::None`].
 ///
 /// `db` is the caller's connection — the pool
-/// (`pidash_db::pool::sea_orm_connection`) or a transaction the caller
-/// owns (`pidash_db::orm_tx::TxConn`). `now` stamps `updated_at` on the
+/// (`opendash_db::pool::sea_orm_connection`) or a transaction the caller
+/// owns (`opendash_db::orm_tx::TxConn`). `now` stamps `updated_at` on the
 /// Update path only (see the module docs); the Insert path stamps the
 /// row's own `created_at`.
 pub async fn apply_clock_write(
@@ -245,7 +245,7 @@ mod tests {
         let mut row = sample_row();
         row.id = uuid::Uuid::new_v4();
         row.created_by_id = Some(uuid::Uuid::new_v4());
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         apply_clock_write(&conn, &ClockWrite::Insert, &row, Utc::now())
             .await
             .expect("insert");

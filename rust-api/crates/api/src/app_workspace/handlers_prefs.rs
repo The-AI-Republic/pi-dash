@@ -35,7 +35,7 @@
 //!
 //! Fixture ids: F-W24-15
 //! (`rust-api/fixtures/app_workspace/handlers/routes.golden.json`); shapes
-//! via `pidash_services::app_workspace::{ser_extras, ser_invite}`
+//! via `opendash_services::app_workspace::{ser_extras, ser_invite}`
 //! (F-W24-02/03, PIDASHCONV-601/602), plans via `queries_extras`
 //! (F-W24-12, PIDASHCONV-611), gates via `super::gates` (F-W24-13,
 //! PIDASHCONV-613), defaults via `models_prefs`.
@@ -83,23 +83,23 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::workspace::WorkspaceFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::workspace::WorkspaceFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_db::entity::{
     issue_assignees, issues, pages, project_members, project_pages, projects, stickies,
     user_recent_visits, users, workspace_home_preferences, workspace_user_links,
     workspace_user_preferences, workspace_user_properties, workspaces,
 };
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::v1_assets::model::sticky as sticky_model;
-use pidash_services::app_workspace::models_prefs::workspace_user_properties as user_props_model;
-use pidash_services::app_workspace::models_prefs::{
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::v1_assets::model::sticky as sticky_model;
+use opendash_services::app_workspace::models_prefs::workspace_user_properties as user_props_model;
+use opendash_services::app_workspace::models_prefs::{
     backfill_workspace_id, NavigationControlPreference,
 };
-use pidash_services::app_workspace::{queries_extras, ser_extras, ser_invite};
-use pidash_types::v1_assets::sticky as sticky_kernel;
-use pidash_types::WorkspaceId;
+use opendash_services::app_workspace::{queries_extras, ser_extras, ser_invite};
+use opendash_types::v1_assets::sticky as sticky_kernel;
+use opendash_types::WorkspaceId;
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::extension::postgres::PgExpr;
 use sea_orm::sea_query::{Expr, Func, OnConflict};
@@ -111,9 +111,9 @@ use sea_orm::{
 use super::gates;
 use crate::app_issues::{query_last, Denial, QueryMap};
 use crate::state::AppState;
-use pidash_compat::py::py_repr_string;
-use pidash_compat::response::{empty_response, json_response};
-use pidash_compat::validate::{
+use opendash_compat::py::py_repr_string;
+use opendash_compat::response::{empty_response, json_response};
+use opendash_compat::validate::{
     BLANK_MSG, INVALID_BOOL_MSG as BOOL_MSG, INVALID_STR_MSG, NULL_MSG, REQUIRED_MSG,
 };
 
@@ -303,7 +303,7 @@ fn parse_uuid_path(raw: &str) -> Result<Uuid, Denial> {
 /// A SeaORM connection over the request pool (no I/O, `list_engine`
 /// precedent).
 fn orm(pool: &PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Membership facts for one `(user, slug)` over the same rows the
@@ -556,11 +556,11 @@ fn envelope(
 /// `soft_delete_related_objects.delay("db", <model>, <pk>, using=None)` —
 /// three positional args, `using` as a null kwarg, exactly as Python's
 /// `.delay(label, name, pk, using=using)` call sends it.
-fn soft_delete_message(model: &str, pk: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(model: &str, pk: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -573,12 +573,12 @@ fn soft_delete_message(model: &str, pk: &Uuid) -> pidash_jobs::TaskMessage {
 /// Best-effort post-commit enqueue — without it the response still stands.
 async fn enqueue_soft_delete(pool: &PgPool, model: &str, pk: &Uuid) {
     let message = soft_delete_message(model, pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, "soft-delete sweep enqueue failed; response stands");
     }
 }
@@ -4601,7 +4601,7 @@ mod tests {
         let message = soft_delete_message("workspaceuserlink", &id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,

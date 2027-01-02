@@ -44,8 +44,8 @@ pub mod oauth_github;
 pub mod oauth_gitlab;
 pub mod oauth_google;
 
-use pidash_db::entity::file_assets;
-use pidash_services::domain::identity;
+use opendash_db::entity::file_assets;
+use opendash_services::domain::identity;
 
 pub use guards::{
     device_endpoint_guard, device_start_cache_key, device_start_throttle_rate,
@@ -104,7 +104,7 @@ pub(crate) async fn soft_delete_avatar_asset(
     now: chrono::DateTime<chrono::Utc>,
 ) {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     if file_assets::Entity::update_many()
         .col_expr(
             file_assets::Column::DeletedAt,
@@ -131,8 +131,8 @@ pub(crate) async fn soft_delete_avatar_asset(
     }
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), serde_json::Value::Null);
-    let message = pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    let message = opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             serde_json::Value::String("db".to_owned()),
             serde_json::Value::String("fileasset".to_owned()),
@@ -140,15 +140,15 @@ pub(crate) async fn soft_delete_avatar_asset(
         ],
         kwargs,
     );
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "avatar soft-delete enqueue failed; response stands");
     }
-    let _ = identity::clear_avatar(&pidash_db::pool::sea_orm_connection(pool), user_id).await;
+    let _ = identity::clear_avatar(&opendash_db::pool::sea_orm_connection(pool), user_id).await;
 }
 
 /// Shared `download_and_upload_avatar` (`adapter/base.py:139-218`,
@@ -167,7 +167,7 @@ pub(crate) async fn soft_delete_avatar_asset(
 pub(crate) async fn download_and_upload_avatar(
     client: &reqwest::Client,
     pool: &sqlx::PgPool,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     provider: &str,
@@ -178,7 +178,7 @@ pub(crate) async fn download_and_upload_avatar(
 ) -> Option<uuid::Uuid> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let server = opendash_storage::server_side_storage(storage, scheme, host);
     let (storage, scheme, host) = (
         &server.storage,
         server.scheme.as_str(),
@@ -225,7 +225,7 @@ pub(crate) async fn download_and_upload_avatar(
         None | Some("") => {}
         Some(raw) => match raw.parse::<i64>() {
             Ok(length)
-                if pidash_storage::content_length_allowed(Some(length), max_bytes as i64) => {}
+                if opendash_storage::content_length_allowed(Some(length), max_bytes as i64) => {}
             _ => {
                 tracing::warn!(
                     "avatar over size limit or bad length; falling back to provider URL"
@@ -249,7 +249,7 @@ pub(crate) async fn download_and_upload_avatar(
         }
         None => "image/jpeg".to_owned(),
     };
-    let extension = match pidash_storage::avatar_extension(Some(&content_type)) {
+    let extension = match opendash_storage::avatar_extension(Some(&content_type)) {
         Some(extension) => extension,
         None => {
             tracing::warn!("avatar content type not allowed; falling back to provider URL");
@@ -266,7 +266,7 @@ pub(crate) async fn download_and_upload_avatar(
                 return None;
             }
         };
-        if !pidash_storage::chunk_fits(content.len() as u64, chunk.len() as u64, max_bytes) {
+        if !opendash_storage::chunk_fits(content.len() as u64, chunk.len() as u64, max_bytes) {
             tracing::warn!("avatar over size limit; falling back to provider URL");
             return None;
         }
@@ -277,11 +277,11 @@ pub(crate) async fn download_and_upload_avatar(
     // and, verbatim, the `asset` column (`objects.create` stores the raw
     // string — `upload_to` never applies).
     let filename =
-        pidash_storage::avatar_object_key(&uuid::Uuid::new_v4().simple().to_string(), extension);
+        opendash_storage::avatar_object_key(&uuid::Uuid::new_v4().simple().to_string(), extension);
     // Per-request credential resolution (NEWPIDASH-204): role creds rotate
     // hourly, so resolve here and sign with the resolved token. Static
     // keys (including MinIO placeholders) resolve without I/O.
-    let resolved_storage = match pidash_storage::resolve_storage_credentials(storage).await {
+    let resolved_storage = match opendash_storage::resolve_storage_credentials(storage).await {
         Ok(creds) => {
             let mut s = storage.clone();
             s.access_key_id = creds.access_key.clone();
@@ -296,7 +296,7 @@ pub(crate) async fn download_and_upload_avatar(
     };
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
-    let Ok(signed) = pidash_storage::sign_put(
+    let Ok(signed) = opendash_storage::sign_put(
         &resolved_storage,
         scheme,
         host,
@@ -363,7 +363,7 @@ pub(crate) async fn download_and_upload_avatar(
 /// exactly Python's logged-and-`None` contract.
 pub(crate) async fn head_storage_metadata(
     client: &reqwest::Client,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_key: &str,
@@ -371,13 +371,13 @@ pub(crate) async fn head_storage_metadata(
 ) -> Option<serde_json::Value> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let server = opendash_storage::server_side_storage(storage, scheme, host);
     let (storage, scheme, host) = (
         &server.storage,
         server.scheme.as_str(),
         server.host.as_str(),
     );
-    let resolved = pidash_storage::resolve_storage_credentials(storage)
+    let resolved = opendash_storage::resolve_storage_credentials(storage)
         .await
         .ok()?;
     let mut resolved_storage = storage.clone();
@@ -386,7 +386,7 @@ pub(crate) async fn head_storage_metadata(
     resolved_storage.session_token = resolved.session_token.clone();
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
-    let Ok(signed) = pidash_storage::sign_head(
+    let Ok(signed) = opendash_storage::sign_head(
         &resolved_storage,
         scheme,
         host,
@@ -423,7 +423,7 @@ pub(crate) async fn head_storage_metadata(
     let last_modified = header_str("last-modified")
         .and_then(|value| chrono::DateTime::parse_from_rfc2822(&value).ok())
         .map(|dt| dt.to_rfc3339());
-    Some(pidash_storage::head_to_storage_metadata(
+    Some(opendash_storage::head_to_storage_metadata(
         header_str("content-type").as_deref(),
         content_length,
         last_modified.as_deref(),
@@ -455,9 +455,9 @@ pub(crate) async fn insert_avatar_file_asset(
 ) -> Result<(), sqlx::Error> {
     use sea_orm::{ActiveModelTrait, Set};
     let attributes =
-        pidash_storage::avatar_attributes(provider, extension, content_type, file_size);
+        opendash_storage::avatar_attributes(provider, extension, content_type, file_size);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     file_assets::ActiveModel {
         id: Set(id),
         created_at: Set(now_tz),
@@ -489,7 +489,7 @@ pub(crate) async fn insert_avatar_file_asset(
     }
     .insert(&db)
     .await
-    .map_err(pidash_db::orm_tx::into_sqlx)?;
+    .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(())
 }
 
@@ -514,7 +514,7 @@ pub(crate) async fn insert_avatar_file_asset(
 pub(crate) async fn delete_old_avatar(
     client: &reqwest::Client,
     pool: &sqlx::PgPool,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     user_id: uuid::Uuid,
@@ -523,7 +523,7 @@ pub(crate) async fn delete_old_avatar(
 ) {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let server = opendash_storage::server_side_storage(storage, scheme, host);
     let (storage, scheme, host) = (
         &server.storage,
         server.scheme.as_str(),
@@ -533,7 +533,7 @@ pub(crate) async fn delete_old_avatar(
     let Some(asset_id) = avatar_asset_id else {
         return;
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<String> = match file_assets::Entity::find_by_id(asset_id)
         .filter(file_assets::Column::DeletedAt.is_null())
         .select_only()
@@ -541,7 +541,7 @@ pub(crate) async fn delete_old_avatar(
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
     {
         Ok(row) => row,
         Err(error) => {
@@ -552,7 +552,7 @@ pub(crate) async fn delete_old_avatar(
     let Some(key) = row else {
         return;
     };
-    let resolved_storage = match pidash_storage::resolve_storage_credentials(storage).await {
+    let resolved_storage = match opendash_storage::resolve_storage_credentials(storage).await {
         Ok(creds) => {
             let mut s = storage.clone();
             s.access_key_id = creds.access_key.clone();
@@ -567,7 +567,7 @@ pub(crate) async fn delete_old_avatar(
     };
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
-    let Ok(signed) = pidash_storage::sign_delete(
+    let Ok(signed) = opendash_storage::sign_delete(
         &resolved_storage,
         scheme,
         host,
@@ -653,11 +653,11 @@ mod tests {
     async fn server_side_head_uses_internal_minio_endpoint_and_placeholder_keys() {
         // The endpoint's path (`/s3`, a gateway prefix) is kept.
         let (endpoint, stub) = head_stub();
-        let storage = pidash_db::config::StorageSettings {
+        let storage = opendash_db::config::StorageSettings {
             use_minio: true,
             minio_endpoint_ssl: false,
-            access_key_id: pidash_storage::PLACEHOLDER_ACCESS_KEY.to_owned(),
-            secret_access_key: pidash_storage::PLACEHOLDER_SECRET_KEY.to_owned(),
+            access_key_id: opendash_storage::PLACEHOLDER_ACCESS_KEY.to_owned(),
+            secret_access_key: opendash_storage::PLACEHOLDER_SECRET_KEY.to_owned(),
             session_token: String::new(),
             bucket_name: "uploads".to_owned(),
             region: "us-east-1".to_owned(),

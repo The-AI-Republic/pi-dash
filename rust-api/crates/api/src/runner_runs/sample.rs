@@ -11,7 +11,7 @@
 //! false` and 200; a new run answers 201 and puts the issue back in its
 //! start state. A run in flight on another runner answers 409
 //! `sample_running_elsewhere`. The runner checks the output itself; the
-//! terminal hook ([`pidash_services::runner_runs::sample`]) posts a
+//! terminal hook ([`opendash_services::runner_runs::sample`]) posts a
 //! verified result on the issue and moves the issue to Done.
 //!
 //! Refusals answer `{"error", "code"}`: 404 `runner_not_found`, 403
@@ -28,18 +28,18 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::membership;
-use pidash_auth::permissions::runner as runner_perm;
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::tx::Transaction as DbTransaction;
-use pidash_services::domain::issues as issue_domain;
-use pidash_services::runner_runs::sample as sample_kernel;
-use pidash_services::runner_sessions::guards::{alive_threshold, NON_TERMINAL_STATUSES};
-use pidash_types::runner_runs::AgentRunStatus;
-use pidash_types::{UserId, WorkspaceId};
+use opendash_auth::permissions::membership;
+use opendash_auth::permissions::runner as runner_perm;
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::tx::Transaction as DbTransaction;
+use opendash_services::domain::issues as issue_domain;
+use opendash_services::runner_runs::sample as sample_kernel;
+use opendash_services::runner_sessions::guards::{alive_threshold, NON_TERMINAL_STATUSES};
+use opendash_types::runner_runs::AgentRunStatus;
+use opendash_types::{UserId, WorkspaceId};
 
 use super::dispatch::{
     drain_direct_dispatch, now_micros, prompt_update_statement, render_run_value, DirectRunInsert,
@@ -359,7 +359,7 @@ async fn start_locked(
     }
 
     // Only a new run needs the runner to be taking work now.
-    if pidash_services::domain::issue_assignment::runner_paused_reason(
+    if opendash_services::domain::issue_assignment::runner_paused_reason(
         runner,
         scope.machine.as_ref(),
     )
@@ -395,7 +395,7 @@ async fn start_locked(
                 // A later start from another runner of the project: the
                 // sample runs where the person asked, not where it ran
                 // before.
-                pidash_services::domain::sample_issue::pin_runner(
+                opendash_services::domain::sample_issue::pin_runner(
                     &TxConn::new(tx.inner()),
                     issue.id,
                     runner.id,
@@ -414,7 +414,7 @@ async fn start_locked(
             if let Some(start) = start_state(tx, project_id).await? {
                 if issue.state_id != Some(start.0) {
                     let agent_user_id =
-                        pidash_services::domain::identity::agent_system_user_id(pool)
+                        opendash_services::domain::identity::agent_system_user_id(pool)
                             .await
                             .map_err(|_| server_error())?;
                     state_move = sample_kernel::reset_issue_state(
@@ -559,7 +559,7 @@ async fn create_sample_issue(
     // `Issue.save`'s sequence allocation takes (the agent-tool create's
     // precedent); it is not an entity query.
     {
-        let key = pidash_db::ops::repair::convert_uuid_to_integer(&project_id);
+        let key = opendash_db::ops::repair::convert_uuid_to_integer(&project_id);
         let stmt = sea_orm::sea_query::Query::select()
             .expr(
                 sea_orm::sea_query::Func::cust(sea_orm::sea_query::Alias::new(
@@ -613,7 +613,7 @@ async fn create_sample_issue(
         .map(|value| value + 10000.0)
         .unwrap_or(65535.0);
     let stripped =
-        pidash_db::app_pages::strip::ml_strip_tags(sample_kernel::SAMPLE_ISSUE_DESCRIPTION_HTML);
+        opendash_db::app_pages::strip::ml_strip_tags(sample_kernel::SAMPLE_ISSUE_DESCRIPTION_HTML);
     let issue_id = Uuid::new_v4();
     issue_domain::insert_sample_issue(
         &TxConn::new(tx.inner()),

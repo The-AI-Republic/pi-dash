@@ -3,7 +3,7 @@
 //! Port of `apps/api/pi_dash/runner/services/outbox.py:139-737` (the
 //! Redis operations; key builders, `_serialize`, `_decode_read_result`
 //! and the stream-id arithmetic live in
-//! `pidash_types::runner_sessions`, the session-row SQL in
+//! `opendash_types::runner_sessions`, the session-row SQL in
 //! [`super::models`]).
 //!
 //! # Calling conventions
@@ -127,8 +127,8 @@ use redis::aio::MultiplexedConnection;
 use serde_json::{Map, Value};
 use thiserror::Error as ThisError;
 
-use pidash_types::runner_sessions::keys::runner as keys;
-use pidash_types::runner_sessions::{
+use opendash_types::runner_sessions::keys::runner as keys;
+use opendash_types::runner_sessions::{
     decode_read_result, decrement_stream_id, eviction_body, is_offline_reject_runner_type,
     is_valid_runner_type, min_stream_id, serialize, DecodeError, DecodedMessage, StreamEntry,
     StreamRead,

@@ -29,8 +29,8 @@ use uuid::Uuid;
 use super::run_turn::{context_eligible, SeamError, TurnContext, CODE_TURN_TIMEOUT, MSG_FAILED};
 use crate::queue::JobRow;
 use crate::worker::{HandlerError, Registry, Verdict};
-use pidash_db::assistant::event_queries::{publish_frame, serialize_event_json, EventParts};
-use pidash_services::runner_runs::chat::dumps_value;
+use opendash_db::assistant::event_queries::{publish_frame, serialize_event_json, EventParts};
+use opendash_services::runner_runs::chat::dumps_value;
 
 /// Celery task name (`tasks.py:511`, `@shared_task(name=...)`).
 pub const SWEEP_TASK: &str = "assistant.sweep_stale_turns";
@@ -64,12 +64,14 @@ pub fn stale_turns_select() -> String {
     use chrono::DateTime;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait};
     let cutoff = DateTime::<Utc>::UNIX_EPOCH;
-    pidash_db::entity::assistant_turn::Entity::find()
+    opendash_db::entity::assistant_turn::Entity::find()
         .select_only()
-        .column(pidash_db::entity::assistant_turn::Column::Id)
-        .filter(pidash_db::entity::assistant_turn::Column::Status.eq(super::run_turn::TURN_RUNNING))
-        .filter(pidash_db::entity::assistant_turn::Column::StartedAt.lt(cutoff))
-        .order_by_asc(pidash_db::entity::assistant_turn::Column::CreatedAt)
+        .column(opendash_db::entity::assistant_turn::Column::Id)
+        .filter(
+            opendash_db::entity::assistant_turn::Column::Status.eq(super::run_turn::TURN_RUNNING),
+        )
+        .filter(opendash_db::entity::assistant_turn::Column::StartedAt.lt(cutoff))
+        .order_by_asc(opendash_db::entity::assistant_turn::Column::CreatedAt)
         .build(sea_orm::DbBackend::Postgres)
         .to_string()
 }
@@ -86,28 +88,31 @@ pub fn stale_turns_select() -> String {
 pub fn sweep_context_select() -> String {
     use sea_orm::{EntityTrait, QueryFilter, QuerySelect, QueryTrait, RelationTrait};
     use sea_query::JoinType;
-    pidash_db::entity::assistant_turn::Entity::find()
+    opendash_db::entity::assistant_turn::Entity::find()
         .select_only()
-        .column_as(pidash_db::entity::assistant_turn::Column::Id, "t_id")
+        .column_as(opendash_db::entity::assistant_turn::Column::Id, "t_id")
         .column_as(
-            pidash_db::entity::assistant_turn::Column::Status,
+            opendash_db::entity::assistant_turn::Column::Status,
             "t_status",
         )
-        .column_as(pidash_db::entity::assistant_thread::Column::Id, "th_id")
-        .column_as(pidash_db::entity::assistant_thread::Column::Kind, "th_kind")
+        .column_as(opendash_db::entity::assistant_thread::Column::Id, "th_id")
         .column_as(
-            pidash_db::entity::assistant_thread::Column::WorkspaceId,
+            opendash_db::entity::assistant_thread::Column::Kind,
+            "th_kind",
+        )
+        .column_as(
+            opendash_db::entity::assistant_thread::Column::WorkspaceId,
             "th_workspace_id",
         )
         .column_as(
-            pidash_db::entity::assistant_thread::Column::UserId,
+            opendash_db::entity::assistant_thread::Column::UserId,
             "th_user_id",
         )
         .join(
             JoinType::InnerJoin,
-            pidash_db::entity::assistant_turn::Relation::AssistantThread.def(),
+            opendash_db::entity::assistant_turn::Relation::AssistantThread.def(),
         )
-        .filter(pidash_db::entity::assistant_turn::Column::Id.eq(Uuid::nil()))
+        .filter(opendash_db::entity::assistant_turn::Column::Id.eq(Uuid::nil()))
         .build(sea_orm::DbBackend::Postgres)
         .to_string()
 }
@@ -115,14 +120,16 @@ pub fn sweep_context_select() -> String {
 /// The stale-turn `ids` query as a SeaORM `Select` (execution form).
 pub fn stale_turns_query(
     cutoff: DateTime<Utc>,
-) -> sea_orm::Select<pidash_db::entity::assistant_turn::Entity> {
+) -> sea_orm::Select<opendash_db::entity::assistant_turn::Entity> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    pidash_db::entity::assistant_turn::Entity::find()
+    opendash_db::entity::assistant_turn::Entity::find()
         .select_only()
-        .column(pidash_db::entity::assistant_turn::Column::Id)
-        .filter(pidash_db::entity::assistant_turn::Column::Status.eq(super::run_turn::TURN_RUNNING))
-        .filter(pidash_db::entity::assistant_turn::Column::StartedAt.lt(cutoff))
-        .order_by_asc(pidash_db::entity::assistant_turn::Column::CreatedAt)
+        .column(opendash_db::entity::assistant_turn::Column::Id)
+        .filter(
+            opendash_db::entity::assistant_turn::Column::Status.eq(super::run_turn::TURN_RUNNING),
+        )
+        .filter(opendash_db::entity::assistant_turn::Column::StartedAt.lt(cutoff))
+        .order_by_asc(opendash_db::entity::assistant_turn::Column::CreatedAt)
 }
 
 /// One sweep-context row: turn identity + thread identity, each name unique
@@ -144,31 +151,34 @@ struct SweepContextRow {
 /// unique by construction.
 pub fn sweep_context_query(
     turn_id: Uuid,
-) -> sea_orm::Select<pidash_db::entity::assistant_turn::Entity> {
+) -> sea_orm::Select<opendash_db::entity::assistant_turn::Entity> {
     use sea_orm::{EntityTrait, QueryFilter, QuerySelect, RelationTrait};
     use sea_query::JoinType;
-    pidash_db::entity::assistant_turn::Entity::find()
+    opendash_db::entity::assistant_turn::Entity::find()
         .select_only()
-        .column_as(pidash_db::entity::assistant_turn::Column::Id, "t_id")
+        .column_as(opendash_db::entity::assistant_turn::Column::Id, "t_id")
         .column_as(
-            pidash_db::entity::assistant_turn::Column::Status,
+            opendash_db::entity::assistant_turn::Column::Status,
             "t_status",
         )
-        .column_as(pidash_db::entity::assistant_thread::Column::Id, "th_id")
-        .column_as(pidash_db::entity::assistant_thread::Column::Kind, "th_kind")
+        .column_as(opendash_db::entity::assistant_thread::Column::Id, "th_id")
         .column_as(
-            pidash_db::entity::assistant_thread::Column::WorkspaceId,
+            opendash_db::entity::assistant_thread::Column::Kind,
+            "th_kind",
+        )
+        .column_as(
+            opendash_db::entity::assistant_thread::Column::WorkspaceId,
             "th_workspace_id",
         )
         .column_as(
-            pidash_db::entity::assistant_thread::Column::UserId,
+            opendash_db::entity::assistant_thread::Column::UserId,
             "th_user_id",
         )
         .join(
             JoinType::InnerJoin,
-            pidash_db::entity::assistant_turn::Relation::AssistantThread.def(),
+            opendash_db::entity::assistant_turn::Relation::AssistantThread.def(),
         )
-        .filter(pidash_db::entity::assistant_turn::Column::Id.eq(turn_id))
+        .filter(opendash_db::entity::assistant_turn::Column::Id.eq(turn_id))
 }
 
 /// How one stale row settled.
@@ -304,8 +314,8 @@ async fn publish_turn_failed(
 ) -> Result<(), SeamError> {
     let row = {
         use sea_orm::EntityTrait;
-        let db = pidash_db::pool::sea_orm_connection(pool);
-        pidash_db::entity::assistant_event::Entity::find_by_id(event_id)
+        let db = opendash_db::pool::sea_orm_connection(pool);
+        opendash_db::entity::assistant_event::Entity::find_by_id(event_id)
             .one(&db)
             .await
             .map_err(|e| SeamError(e.to_string()))?
@@ -339,7 +349,7 @@ async fn publish_turn_failed(
 
 impl SweepStore for LiveSweepStore {
     async fn stale_turn_ids(&self, cutoff: DateTime<Utc>) -> Result<Vec<Uuid>, SeamError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         stale_turns_query(cutoff)
             .into_tuple::<Uuid>()
             .all(&db)
@@ -348,7 +358,7 @@ impl SweepStore for LiveSweepStore {
     }
 
     async fn load_context(&self, turn_id: Uuid) -> Result<Option<TurnContext>, SeamError> {
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row = sweep_context_query(turn_id)
             .into_model::<SweepContextRow>()
             .one(&db)
@@ -396,15 +406,15 @@ impl SweepStore for LiveSweepStore {
         // fail write, close streaming rows, clear the in-flight pointer.
         {
             use sea_orm::{EntityTrait, QuerySelect};
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-            pidash_db::entity::assistant_turn::Entity::find_by_id(ctx.turn_id)
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+            opendash_db::entity::assistant_turn::Entity::find_by_id(ctx.turn_id)
                 .lock_exclusive()
                 .one(&conn)
                 .await
                 .map_err(|e| SeamError(e.to_string()))?;
         }
-        let won = pidash_services::domain::assistant::fail_turn(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        let won = opendash_services::domain::assistant::fail_turn(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
             &code,
             &detail,
@@ -417,8 +427,8 @@ impl SweepStore for LiveSweepStore {
             // so the sweep never writes a second terminal event.
             return Ok(false);
         }
-        pidash_services::domain::assistant::finalize_open_messages(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::assistant::finalize_open_messages(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
             MSG_FAILED,
         )
@@ -426,14 +436,14 @@ impl SweepStore for LiveSweepStore {
         .map_err(|e| SeamError(e.to_string()))?;
         {
             use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-            pidash_db::entity::assistant_thread::Entity::update_many()
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+            opendash_db::entity::assistant_thread::Entity::update_many()
                 .col_expr(
-                    pidash_db::entity::assistant_thread::Column::ActiveTurnId,
+                    opendash_db::entity::assistant_thread::Column::ActiveTurnId,
                     sea_orm::sea_query::Expr::value(None::<Uuid>),
                 )
-                .filter(pidash_db::entity::assistant_thread::Column::Id.eq(ctx.thread_id))
-                .filter(pidash_db::entity::assistant_thread::Column::ActiveTurnId.eq(ctx.turn_id))
+                .filter(opendash_db::entity::assistant_thread::Column::Id.eq(ctx.thread_id))
+                .filter(opendash_db::entity::assistant_thread::Column::ActiveTurnId.eq(ctx.turn_id))
                 .exec(&conn)
                 .await
                 .map_err(|e| SeamError(e.to_string()))?;
@@ -443,8 +453,8 @@ impl SweepStore for LiveSweepStore {
         // prune (`tasks.py:201`).
         {
             use sea_orm::{EntityTrait, QuerySelect};
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-            pidash_db::entity::assistant_thread::Entity::find_by_id(ctx.thread_id)
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+            opendash_db::entity::assistant_thread::Entity::find_by_id(ctx.thread_id)
                 .lock_exclusive()
                 .one(&conn)
                 .await
@@ -456,8 +466,8 @@ impl SweepStore for LiveSweepStore {
         } else {
             detail.clone()
         };
-        pidash_services::domain::assistant::record_error_message(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::assistant::record_error_message(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             message_id,
             ctx.thread_id,
             ctx.turn_id,
@@ -471,8 +481,8 @@ impl SweepStore for LiveSweepStore {
             "error_code": code,
             "detail": detail,
         });
-        let event_id: i64 = pidash_services::domain::assistant::append_turn_failed_event(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        let event_id: i64 = opendash_services::domain::assistant::append_turn_failed_event(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.thread_id,
             ctx.turn_id,
             message_id,
@@ -481,8 +491,8 @@ impl SweepStore for LiveSweepStore {
         )
         .await
         .map_err(|e| SeamError(e.to_string()))?;
-        pidash_services::domain::assistant::prune_turn_deltas(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::assistant::prune_turn_deltas(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ctx.turn_id,
         )
         .await
@@ -606,7 +616,7 @@ mod tests {
         assert!(exec_sql.contains("assistant_turn"), "table: {exec_sql}");
         assert!(exec_sql.contains("started_at"), "cutoff: {exec_sql}");
         assert!(lock_turn_select().contains("FOR UPDATE"));
-        // (finalize pin moved to `pidash_services::domain::assistant`.)
+        // (finalize pin moved to `opendash_services::domain::assistant`.)
         // The fail path reuses the shared turn-task writes.
         assert_eq!(CODE_TURN_TIMEOUT, "turn_timeout");
         assert_eq!(
@@ -836,7 +846,7 @@ mod tests {
             .bind(turn).bind(thread).execute(&mut *tx).await.expect("seed turn");
         sqlx::query("INSERT INTO assistant_thread (id, workspace_id, user_id, kind) VALUES ($1, gen_random_uuid(), gen_random_uuid(), 'chat')")
             .bind(thread).execute(&mut *tx).await.expect("seed thread");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let cutoff = chrono::Utc::now() - chrono::Duration::seconds(390);
         // `stale_turns_query` needs `started_at`/`created_at` columns present
         // on this scratch table; the full entity has more columns, so only

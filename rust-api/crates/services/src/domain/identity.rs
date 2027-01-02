@@ -7,8 +7,8 @@
 //! (design D5).
 //!
 //! Every writer takes a SeaORM [`ConnectionTrait`]: the caller's pool
-//! (`pidash_db::pool::sea_orm_connection(&pool)`) or the caller's open
-//! sqlx transaction (`pidash_db::orm_tx::TxConn::new(&mut tx)`), so no
+//! (`opendash_db::pool::sea_orm_connection(&pool)`) or the caller's open
+//! sqlx transaction (`opendash_db::orm_tx::TxConn::new(&mut tx)`), so no
 //! flow restructures its transaction. Two shapes, by writer kind:
 //!
 //! * [`create_user`] inserts through the `users` entity's
@@ -36,7 +36,7 @@
 //!   transaction (sqlx's nested `begin`), which a [`ConnectionTrait`]
 //!   handle cannot open.
 //!
-//! Errors stay [`sqlx::Error`] (through [`pidash_db::orm_tx::into_sqlx`]),
+//! Errors stay [`sqlx::Error`] (through [`opendash_db::orm_tx::into_sqlx`]),
 //! so the callers' SQLSTATE classification (23505 races, 23502 stamps)
 //! is unchanged.
 //!
@@ -56,9 +56,9 @@
 //! inside `save()`). Final rows are identical.
 
 use chrono::{DateTime, Utc};
-use pidash_compat::db::is_unique_violation;
-use pidash_db::entity::{accounts, profiles, user_notification_preferences, users};
-use pidash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_compat::db::is_unique_violation;
+use opendash_db::entity::{accounts, profiles, user_notification_preferences, users};
+use opendash_db::orm_tx::{into_sqlx, TxConn};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait, Func, Query, SimpleExpr, UpdateStatement};
 use sea_orm::ActiveValue::Set;
 use sea_orm::{
@@ -1225,10 +1225,10 @@ pub async fn update_user_last_login_time(
 /// the asset link/unlink twins append after their own columns —
 /// normalized email, filled display name, staff sync, token rotation,
 /// `auto_now` `updated_at` — from the caller's
-/// [`pidash_db::ops::users::UserSaveWrite`] computation.
+/// [`opendash_db::ops::users::UserSaveWrite`] computation.
 fn with_user_save_effects(
     stmt: UpdateMany<users::Entity>,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     use users::Column as C;
@@ -1248,7 +1248,7 @@ fn with_user_save_effects(
 fn avatar_link_update(
     user_id: Uuid,
     asset_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     with_user_save_effects(
@@ -1267,7 +1267,7 @@ pub async fn link_avatar_asset(
     db: &impl ConnectionTrait,
     user_id: Uuid,
     asset_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     exec_update(db, avatar_link_update(user_id, asset_id, write, now)).await
@@ -1279,7 +1279,7 @@ pub async fn link_avatar_asset(
 fn cover_link_update(
     user_id: Uuid,
     asset_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     with_user_save_effects(
@@ -1297,7 +1297,7 @@ pub async fn link_cover_asset(
     db: &impl ConnectionTrait,
     user_id: Uuid,
     asset_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     exec_update(db, cover_link_update(user_id, asset_id, write, now)).await
@@ -1308,7 +1308,7 @@ pub async fn link_cover_asset(
 /// here), plus the full `user.save()` column effects.
 fn avatar_unlink_update(
     user_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     with_user_save_effects(
@@ -1324,7 +1324,7 @@ fn avatar_unlink_update(
 pub async fn unlink_avatar_asset(
     db: &impl ConnectionTrait,
     user_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     exec_update(db, avatar_unlink_update(user_id, write, now)).await
@@ -1335,7 +1335,7 @@ pub async fn unlink_avatar_asset(
 /// column effects.
 fn cover_unlink_update(
     user_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     with_user_save_effects(
@@ -1351,7 +1351,7 @@ fn cover_unlink_update(
 pub async fn unlink_cover_asset(
     db: &impl ConnectionTrait,
     user_id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     exec_update(db, cover_unlink_update(user_id, write, now)).await
@@ -1551,7 +1551,7 @@ pub async fn set_profile_last_workspace(
 /// `unique_together = ["provider", "provider_account_id"]`,
 /// `ordering = ("-created_at",)`).
 ///
-/// Moved from `pidash_db::auth_oauth::queries::account`
+/// Moved from `opendash_db::auth_oauth::queries::account`
 /// (PIDASHCONV-1525, ORM-07) as `accounts` entity statements; the
 /// update leg is named after the issue's `rotate_account_tokens`.
 pub mod account {
@@ -2180,7 +2180,7 @@ pub fn profile_full_save_sql() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// ops user saves (PIDASHCONV-1631; relocated from `pidash_db::ops::users`,
+// ops user saves (PIDASHCONV-1631; relocated from `opendash_db::ops::users`,
 // which cannot own covered-table writes). Management commands run each
 // statement in autocommit, so the twins run on the caller's connection
 // with `Utc::now()` sampled inside, as before.
@@ -2192,7 +2192,7 @@ pub fn profile_full_save_sql() -> String {
 /// `auto_now` `updated_at`.
 fn user_activation_update(
     id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     with_user_save_effects(
@@ -2207,7 +2207,7 @@ fn user_activation_update(
 pub async fn save_user_activation(
     db: &impl ConnectionTrait,
     id: Uuid,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
 ) -> Result<(), sqlx::Error> {
     exec_update(db, user_activation_update(id, write, Utc::now())).await
 }
@@ -2217,7 +2217,7 @@ pub async fn save_user_activation(
 fn user_password_update(
     id: Uuid,
     encoded_password: &str,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
     now: DateTime<Utc>,
 ) -> UpdateMany<users::Entity> {
     with_user_save_effects(
@@ -2235,7 +2235,7 @@ pub async fn save_user_password(
     db: &impl ConnectionTrait,
     id: Uuid,
     encoded_password: &str,
-    write: &pidash_db::ops::users::UserSaveWrite,
+    write: &opendash_db::ops::users::UserSaveWrite,
 ) -> Result<(), sqlx::Error> {
     exec_update(
         db,
@@ -2246,8 +2246,8 @@ pub async fn save_user_password(
 
 // ---------------------------------------------------------------------------
 // v1 asset full-row user save (PIDASHCONV-1631; relocated verbatim from
-// `pidash_db::v1_assets::asset_queries`). The template follows the
-// db-owned [`pidash_db::v1_assets::asset_queries::USER_COLUMNS`] list, so
+// `opendash_db::v1_assets::asset_queries`). The template follows the
+// db-owned [`opendash_db::v1_assets::asset_queries::USER_COLUMNS`] list, so
 // a Django user-model sync cannot silently desync the SET.
 // ---------------------------------------------------------------------------
 
@@ -2255,10 +2255,10 @@ pub async fn save_user_password(
 /// twins `:261-262,:267-268`): `user.save()` with no `update_fields`
 /// is a **full-row** save — every non-pk column in `_meta` order, pk
 /// in `WHERE`. The template renders exactly that: `SET` over
-/// [`pidash_db::v1_assets::asset_queries::USER_COLUMNS`] minus `id`
+/// [`opendash_db::v1_assets::asset_queries::USER_COLUMNS`] minus `id`
 /// (`$1`–`$39`), `WHERE "users"."id" = ($40)`. Handlers bind the fetched
 /// row with `AvatarAssetId` / `CoverImageAssetId` nulled (see
-/// [`pidash_db::v1_assets::asset_queries::EntityClearTarget`]); the
+/// [`opendash_db::v1_assets::asset_queries::EntityClearTarget`]); the
 /// `NoOp` arm binds the row unchanged (and the handler skips the
 /// statement entirely — the view returns without touching the profile).
 ///
@@ -2269,7 +2269,7 @@ pub async fn save_user_password(
 /// `:placeholder` ones above (the executing handler is an api caller):
 /// the text is the former sea-query render, byte for byte.
 pub fn entity_user_save_sql() -> String {
-    use pidash_db::v1_assets::asset_queries::USER_COLUMNS;
+    use opendash_db::v1_assets::asset_queries::USER_COLUMNS;
     let mut set_clause = String::new();
     let mut bind = 1u32;
     for col in USER_COLUMNS {
@@ -2571,11 +2571,11 @@ pub async fn set_last_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::orm_tx::TxConn;
+    use opendash_db::orm_tx::TxConn;
     use sqlx::Row;
 
     fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-        pidash_db::pool::sea_orm_connection(pool)
+        opendash_db::pool::sea_orm_connection(pool)
     }
 
     fn fixture(name: &str) -> serde_json::Value {
@@ -3144,7 +3144,7 @@ mod tests {
             "relogin stamps nothing: {relogin}"
         );
 
-        let write = pidash_db::ops::users::UserSaveWrite {
+        let write = opendash_db::ops::users::UserSaveWrite {
             email: "u@x".to_owned(),
             display_name: "U".to_owned(),
             is_staff: false,
@@ -3829,7 +3829,7 @@ mod tests {
                 .await
                 .expect("temp identity tables");
         }
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let now: DateTime<Utc> = "2026-10-27T12:00:00+00:00".parse().expect("T0");
         // `password_hash` is fixed, not PBKDF2: the value is irrelevant
         // to the pinned columns and 600k rounds would slow the test.
@@ -3941,7 +3941,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("user row");
-        let write = pidash_db::ops::users::UserSaveWrite {
+        let write = opendash_db::ops::users::UserSaveWrite {
             email: "u@example.test".to_owned(),
             display_name: "U".to_owned(),
             is_staff: false,
@@ -5066,7 +5066,7 @@ mod tests {
         .execute(&mut *tx)
         .await
         .expect("seed user");
-        let write = pidash_db::ops::users::UserSaveWrite {
+        let write = opendash_db::ops::users::UserSaveWrite {
             email: "new@x.io".to_owned(),
             display_name: "New".to_owned(),
             is_staff: true,

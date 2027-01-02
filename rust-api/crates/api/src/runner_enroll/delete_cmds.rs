@@ -27,13 +27,13 @@
 //!   checks — the `exc.detail` attribute beside the key is the easy
 //!   misread).
 //! * SQL text comes from the merged builders
-//!   ([`manage_reads`](pidash_services::runner_enroll::queries::manage_reads)
+//!   ([`manage_reads`](opendash_services::runner_enroll::queries::manage_reads)
 //!   M4/R2 plus the `_scoped_machine` read); the two create-endpoint
 //!   reads no provider owns (workspace-by-id, project-exists) are
 //!   spelled here from their verified twins (E6a/E6c + M4 shapes).
 //! * Deletes execute through the services-C drivers
-//!   ([`delete`](pidash_services::runner_enroll::delete)) over the jobs
-//!   revoke service ([`revoke`](pidash_jobs::runner_enroll::revoke)),
+//!   ([`delete`](opendash_services::runner_enroll::delete)) over the jobs
+//!   revoke service ([`revoke`](opendash_jobs::runner_enroll::revoke)),
 //!   which owns the pool store, the tx execution, and the post-commit
 //!   fire. Frames route through the D-14 pubsub drivers on the pool;
 //!   post-commit effects drain after commit with Python's per-site
@@ -108,26 +108,26 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::membership;
-use pidash_auth::permissions::runner as runner_perm;
-use pidash_auth::scope::TenantScope;
-use pidash_db::redis::client_from_settings;
-use pidash_db::runner_sessions::machine_outbox;
-use pidash_db::runner_sessions::machine_outbox::MachineOutboxError;
-use pidash_db::runner_sessions::outbox as runner_outbox;
-use pidash_db::runner_sessions::outbox::OutboxError;
-use pidash_db::runner_sessions::RunnerSession;
-use pidash_jobs::runner_enroll::{
+use opendash_auth::permissions::membership;
+use opendash_auth::permissions::runner as runner_perm;
+use opendash_auth::scope::TenantScope;
+use opendash_db::redis::client_from_settings;
+use opendash_db::runner_sessions::machine_outbox;
+use opendash_db::runner_sessions::machine_outbox::MachineOutboxError;
+use opendash_db::runner_sessions::outbox as runner_outbox;
+use opendash_db::runner_sessions::outbox::OutboxError;
+use opendash_db::runner_sessions::RunnerSession;
+use opendash_jobs::runner_enroll::{
     fire_revoke_bundle, revoke, RevokeBundle, RevokeCtx, RevokeScope,
 };
-use pidash_services::runner_enroll::queries::manage_reads;
-use pidash_services::runner_enroll::revoke::{self};
-use pidash_services::runner_enroll::serializers::shapes;
-use pidash_services::runner_runs::finalization as finalize_kernel;
-use pidash_services::runner_sessions::pubsub as pubsub_svc;
-use pidash_services::runner_sessions::pubsub::PubsubStore;
-use pidash_types::runner_sessions::responses::dev_machine_mismatch_drf;
-use pidash_types::{UserId, WorkspaceId};
+use opendash_services::runner_enroll::queries::manage_reads;
+use opendash_services::runner_enroll::revoke::{self};
+use opendash_services::runner_enroll::serializers::shapes;
+use opendash_services::runner_runs::finalization as finalize_kernel;
+use opendash_services::runner_sessions::pubsub as pubsub_svc;
+use opendash_services::runner_sessions::pubsub::PubsubStore;
+use opendash_types::runner_sessions::responses::dev_machine_mismatch_drf;
+use opendash_types::{UserId, WorkspaceId};
 
 use crate::middleware::SessionHandle;
 use crate::runner_enroll::auth::{authenticate_machine_token, MachineAuth, ALLOW_POST};
@@ -135,7 +135,7 @@ use crate::runner_runs::run_endpoints::execute_terminal_effects;
 use crate::runner_runs::{json_response, pool_of, server_error, LivePorts, RunnerPorts};
 use crate::state::AppState;
 use crate::v1_cycles_modules::json::{self, JObject, JVal, JsonFail};
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 
 // ---------------------------------------------------------------------------
 // Error bodies (D13-F7 `handlers/endpoints.golden.json`, key order verbatim
@@ -182,7 +182,7 @@ pub fn invalid_runner_name_body() -> String {
 pub fn purge_flag_body() -> String {
     format!(
         "{{\"error\":\"{}\"}}",
-        pidash_services::runner_enroll::purge::PURGE_LOCAL_ERROR
+        opendash_services::runner_enroll::purge::PURGE_LOCAL_ERROR
     )
 }
 
@@ -240,7 +240,7 @@ async fn workspace_role(
     user_id: Uuid,
 ) -> Result<Option<i32>, Response> {
     let role = manage_reads::workspace_role(
-        &pidash_db::pool::sea_orm_connection(executor),
+        &opendash_db::pool::sea_orm_connection(executor),
         workspace_id,
         user_id,
     )
@@ -437,7 +437,7 @@ async fn get_runner(
     user_id: Uuid,
     runner_id: Uuid,
 ) -> Result<(RunnerGate, Option<i32>), Response> {
-    let runner = manage_reads::runner_gate(&pidash_db::pool::sea_orm_connection(pool), runner_id)
+    let runner = manage_reads::runner_gate(&opendash_db::pool::sea_orm_connection(pool), runner_id)
         .await
         .map_err(|_| server_error())?;
     let Some(runner) = runner else {
@@ -487,7 +487,7 @@ async fn scope_machine(
     workspace_id: Uuid,
     machine_id: Uuid,
 ) -> Result<MachineGate, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let machine = manage_reads::machine_gate(&db, machine_id)
         .await
         .map_err(|_| server_error())?;
@@ -566,7 +566,7 @@ async fn web_workspace(
 /// `workspace_not_found`.
 async fn fetch_workspace_slug(pool: &PgPool, workspace_id: Uuid) -> Result<String, Response> {
     let slug =
-        manage_reads::workspace_slug(&pidash_db::pool::sea_orm_connection(pool), workspace_id)
+        manage_reads::workspace_slug(&opendash_db::pool::sea_orm_connection(pool), workspace_id)
             .await
             .map_err(|_| server_error())?;
     slug.ok_or_else(|| json_response(StatusCode::NOT_FOUND, WORKSPACE_NOT_FOUND_BODY.to_owned()))
@@ -580,7 +580,7 @@ async fn project_exists(
     identifier: &str,
 ) -> Result<bool, Response> {
     manage_reads::project_identifier_exists(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         workspace_id,
         identifier,
     )
@@ -767,7 +767,7 @@ pub fn status_body(request_id: &Uuid, result: Map<String, Value>) -> String {
 struct PoolPubsub<'a> {
     pool: &'a PgPool,
     redis: Option<&'a redis::Client>,
-    runner: &'a pidash_db::config::RunnerSettings,
+    runner: &'a opendash_db::config::RunnerSettings,
 }
 
 #[allow(async_fn_in_trait)]
@@ -801,11 +801,11 @@ impl PubsubStore for PoolPubsub<'_> {
         runner_id: Uuid,
     ) -> Result<Vec<RunnerSession>, OutboxError> {
         pubsub_svc::active_runner_sessions(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+            &opendash_db::pool::sea_orm_connection(self.pool),
             runner_id,
         )
         .await
-        .map_err(|error| OutboxError::from(pidash_db::orm_tx::into_sqlx(error)))
+        .map_err(|error| OutboxError::from(opendash_db::orm_tx::into_sqlx(error)))
     }
 
     async fn revoke_runner_session(
@@ -813,8 +813,8 @@ impl PubsubStore for PoolPubsub<'_> {
         session_id: Uuid,
         reason: &str,
     ) -> Result<(), OutboxError> {
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::pool::sea_orm_connection(self.pool),
             session_id,
             Utc::now(),
             reason,
@@ -852,13 +852,13 @@ impl PubsubStore for PoolPubsub<'_> {
 /// propagate to the caller, which logs them — every emit site is isolated in
 /// Python.
 async fn emit_celery(pool: &PgPool, task: &str, args: Vec<Value>) -> Result<(), String> {
-    let message = pidash_jobs::TaskMessage::new(task, args, Map::new());
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, Map::new());
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    pidash_jobs::queue::enqueue(pool, &job)
+    opendash_jobs::queue::enqueue(pool, &job)
         .await
         .map(|_| ())
         .map_err(|error| error.to_string())
@@ -943,18 +943,19 @@ async fn fire_delete_bundle(
             .await
             {
                 Ok((deps, _)) => {
-                    if let Err(error) = pidash_jobs::orchestration::bounce_issue_no_eligible_runner(
-                        pool,
-                        deps,
-                        now,
-                        0.0,
-                        issue_id,
-                        &triggered_by,
-                        &reason,
-                        &name,
-                        false,
-                    )
-                    .await
+                    if let Err(error) =
+                        opendash_jobs::orchestration::bounce_issue_no_eligible_runner(
+                            pool,
+                            deps,
+                            now,
+                            0.0,
+                            issue_id,
+                            &triggered_by,
+                            &reason,
+                            &name,
+                            false,
+                        )
+                        .await
                     {
                         tracing::error!(%error, %issue_id, "dedicated-runner bounce failed");
                     }
@@ -977,7 +978,7 @@ async fn fire_delete_bundle(
             .await
             {
                 Ok((deps, matcher)) => {
-                    if let Err(error) = pidash_jobs::orchestration::dispatch_continuation_run(
+                    if let Err(error) = opendash_jobs::orchestration::dispatch_continuation_run(
                         pool, deps, &matcher, now, 0.0, issue_id, &trigger, creator, false, false,
                     )
                     .await
@@ -1025,7 +1026,7 @@ pub async fn runner_delete(
     if !can_manage_gate(&runner, user_id, role) {
         return forbidden();
     }
-    let purge = match pidash_services::runner_enroll::purge::parse_purge_local(
+    let purge = match opendash_services::runner_enroll::purge::parse_purge_local(
         crate::license::query_last(&params, "purge_local").as_deref(),
         true,
     ) {
@@ -1100,7 +1101,7 @@ pub async fn machine_delete(
         Ok(workspace_id) => workspace_id,
         Err(response) => return response,
     };
-    let purge = match pidash_services::runner_enroll::purge::parse_purge_local(
+    let purge = match opendash_services::runner_enroll::purge::parse_purge_local(
         crate::license::query_last(&params, "purge_local").as_deref(),
         true,
     ) {
@@ -1211,7 +1212,7 @@ pub async fn machine_create_runner(
         Err(response) => return response,
     };
     let name =
-        pidash_services::runner_enroll::queries::catalog_reads::truncate_chars(&name_raw, 128);
+        opendash_services::runner_enroll::queries::catalog_reads::truncate_chars(&name_raw, 128);
     if !name.is_empty() && !shapes::runner_name_is_valid(&name) {
         return bad_request(&invalid_runner_name_body());
     }
@@ -1475,12 +1476,12 @@ pub async fn machine_command_result(
         Ok(error) => error,
         Err(response) => return response,
     };
-    let runner_name = pidash_services::runner_enroll::queries::catalog_reads::truncate_chars(
+    let runner_name = opendash_services::runner_enroll::queries::catalog_reads::truncate_chars(
         &runner_name_raw,
         128,
     );
     let error =
-        pidash_services::runner_enroll::queries::catalog_reads::truncate_chars(&error_raw, 512);
+        opendash_services::runner_enroll::queries::catalog_reads::truncate_chars(&error_raw, 512);
     let payload = result_payload(
         &status,
         &dev_machine_id.to_string(),
@@ -1593,7 +1594,7 @@ fn reconfigure_field(data: &JVal, key: &str) -> Result<Option<String>, Response>
 pub fn parse_reconfigure(data: &JVal) -> Result<RunnerReconfigure, Response> {
     let blank_is_none = |value: Option<String>| value.filter(|v| !v.is_empty());
     let working_dir = blank_is_none(reconfigure_field(data, "working_dir")?).map(|dir| {
-        pidash_services::runner_enroll::queries::catalog_reads::truncate_chars(&dir, 1024)
+        opendash_services::runner_enroll::queries::catalog_reads::truncate_chars(&dir, 1024)
     });
     let agent = blank_is_none(reconfigure_field(data, "agent")?);
     if agent
@@ -1603,7 +1604,7 @@ pub fn parse_reconfigure(data: &JVal) -> Result<RunnerReconfigure, Response> {
         return Err(bad_request(INVALID_AGENT_BODY));
     }
     let model = reconfigure_field(data, "model")?.map(|model| {
-        pidash_services::runner_enroll::queries::catalog_reads::truncate_chars(&model, 128)
+        opendash_services::runner_enroll::queries::catalog_reads::truncate_chars(&model, 128)
     });
     let reasoning_effort = reconfigure_field(data, "reasoning_effort")?;
     if reasoning_effort
@@ -1667,10 +1668,10 @@ fn effort_fits_agent(changes: &RunnerReconfigure, reported: Option<&str>) -> boo
 }
 
 async fn reconfigure_target(pool: &PgPool, runner_id: Uuid) -> Result<ReconfigureTarget, Response> {
-    use pidash_db::entity::runner;
+    use opendash_db::entity::runner;
     use sea_orm::EntityTrait;
     let row = runner::Entity::find_by_id(runner_id)
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| server_error())?
         .ok_or_else(not_found)?;
@@ -1734,7 +1735,8 @@ pub async fn runner_reconfigure(
     let Some(machine_id) = target.dev_machine_id else {
         return conflict(NO_DEV_MACHINE_BODY);
     };
-    match manage_reads::runner_is_busy(&pidash_db::pool::sea_orm_connection(&pool), runner_id).await
+    match manage_reads::runner_is_busy(&opendash_db::pool::sea_orm_connection(&pool), runner_id)
+        .await
     {
         Ok(false) => {}
         Ok(true) => return conflict(RECONFIGURE_BUSY_BODY),
@@ -2384,7 +2386,7 @@ mod tests {
 
     #[test]
     fn command_result_wire_matches_f8() {
-        use pidash_types::runner_sessions::keys::machine as keys;
+        use opendash_types::runner_sessions::keys::machine as keys;
         assert_eq!(
             wire()["machine_cmd_result"]["key"],
             "f'machine_cmd_result:{request_id}' (command_result_key)"
@@ -2396,7 +2398,7 @@ mod tests {
 
     #[test]
     fn offline_reject_set_matches_f8() {
-        use pidash_types::runner_sessions::is_offline_reject_machine_type;
+        use opendash_types::runner_sessions::is_offline_reject_machine_type;
         assert!(is_offline_reject_machine_type("create_runner"));
         assert!(is_offline_reject_machine_type("config_push"));
         assert!(!is_offline_reject_machine_type("welcome"));
@@ -2527,7 +2529,7 @@ mod tests {
 
     #[test]
     fn truncations_count_chars_not_bytes() {
-        use pidash_services::runner_enroll::queries::catalog_reads::truncate_chars;
+        use opendash_services::runner_enroll::queries::catalog_reads::truncate_chars;
         let wide = "é".repeat(200);
         assert_eq!(truncate_chars(&wide, 128).chars().count(), 128);
         assert_eq!(truncate_chars(&wide, 512).chars().count(), 200);

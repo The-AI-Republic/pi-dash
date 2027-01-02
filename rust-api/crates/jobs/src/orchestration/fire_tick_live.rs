@@ -23,13 +23,13 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_db::entity::agent_run;
-use pidash_db::orchestration::runs::ACTIVE_STATUSES;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::runner_sessions::live_drains::{drain_pod_by_id, DrainError};
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::entity::agent_run;
+use opendash_db::orchestration::runs::ACTIVE_STATUSES;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::runner_sessions::live_drains::{drain_pod_by_id, DrainError};
 
 use super::creation_jobs::StoreDeps;
 use super::fire_tick_seam::{
@@ -215,10 +215,10 @@ mod tests {
     impl AssistantModelSeam for DefaultSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
@@ -227,7 +227,7 @@ mod tests {
 
     fn seam() -> LiveFireTickSeam {
         let pool = PgPool::connect_lazy("postgres://localhost:1/unused").expect("lazy pool builds");
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         LiveFireTickSeam::new(
             pool,
             settings.pidash_agent,
@@ -339,7 +339,7 @@ mod tests {
         // The pool path reads committed state; with a one-connection
         // pool the temp table is visible to the SeaORM exists check
         // on the same connection. Use the transaction's SeaORM bridge.
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let statuses: Vec<String> = ACTIVE_STATUSES
             .iter()
             .map(|s| s.value().to_string())

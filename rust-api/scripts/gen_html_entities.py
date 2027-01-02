@@ -5,7 +5,7 @@ Reads CPython's live `html.entities.html5`, `html._invalid_charrefs` and
 `html._invalid_codepoints` and emits:
 
 * `crates/types/src/html_entities_generated.rs` — the sorted tables backing
-  `pidash_types::html_entities` (the only copy in the tree),
+  `opendash_types::html_entities` (the only copy in the tree),
 * `fixtures/html_entities/cpython_unescape.json` — the committed CPython
   record the shared unit test verifies against: every `&key` input with
   its `html.unescape` output, plus both invalid tables.

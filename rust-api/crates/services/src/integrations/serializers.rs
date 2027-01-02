@@ -18,11 +18,11 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
-use pidash_db::integrations::git_models::{
+use opendash_db::integrations::git_models::{
     git_provider_account, git_provider_account::GitProviderAccount, git_repository::GitRepository,
     git_repository_binding::GitRepositoryBinding,
 };
-use pidash_types::integrations::RemoteRepository;
+use opendash_types::integrations::RemoteRepository;
 
 /// Django `datetime.isoformat()` for a timezone-aware timestamp.
 ///

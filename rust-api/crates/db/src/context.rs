@@ -10,7 +10,7 @@
 //! [`RequestContext`] carries both. Write entry points ([`ScopedWrites`])
 //! require it, so a handler cannot obtain an unscoped database handle.
 
-use pidash_types::{UserId, WorkspaceId};
+use opendash_types::{UserId, WorkspaceId};
 
 /// Who is acting and in which workspace, for one request.
 ///

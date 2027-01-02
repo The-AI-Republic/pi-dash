@@ -13,13 +13,13 @@
 //! (`fx-h-asset-user`; trace: `rust-api/fixtures/v1_assets/TRACE.md`).
 //! The `#[cfg(test)]` suite replays every golden body below, so any drift
 //! fails the build. Consumed layers (all merged, read-only here):
-//! models (`pidash_db::v1_assets::model::file_asset`), queries
-//! (`pidash_db::v1_assets::asset_queries`, incl. `user_scoped_get_sql`,
+//! models (`opendash_db::v1_assets::model::file_asset`), queries
+//! (`opendash_db::v1_assets::asset_queries`, incl. `user_scoped_get_sql`,
 //! `soft_delete_*_sql`, `entity_user_select_sql` + `EntityClearTarget`;
 //! the `entity_user_save_sql` twin lives in
-//! `pidash_services::domain::identity`), gates
+//! `opendash_services::domain::identity`), gates
 //! (`super::permissions`), tasks
-//! (`pidash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing}`).
+//! (`opendash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing}`).
 //!
 //! This module also owns the shared core for [`super::asset_server`]:
 //! the server trio is a line-for-line duplicate of the user trio except
@@ -39,7 +39,7 @@
 //!   touch `overlay.rs` / `routes.rs`.
 //! * Authentication is `APIKeyAuthentication`
 //!   (`api/middleware/api_authentication.py`): the `X-Api-Key` header only,
-//!   via the [`pidash_auth::token`] kernel (exact match, `is_active`,
+//!   via the [`opendash_auth::token`] kernel (exact match, `is_active`,
 //!   `expired_at` null or strictly future, `last_used` bump; `mt_` prefix
 //!   takes the machine-token path with its revoke-then-deny). Missing/empty
 //!   header answers 401; any other failure answers 403 `Given API token is
@@ -58,7 +58,7 @@
 //!   raises on a list/scalar. PATCH parses after its lookup (DRF lazily
 //!   parses `request.data`); DELETE never touches the body at all, so it
 //!   parses nothing.
-//! * Reads reuse `pidash_db::v1_assets::asset_queries`
+//! * Reads reuse `opendash_db::v1_assets::asset_queries`
 //!   (`user_scoped_get_sql`, `soft_delete_*_sql`, `entity_user_select_sql`).
 //!   Writes are single statements with the same column semantics as
 //!   `FileAsset.objects.create` / `save(update_fields=[...])` / the
@@ -76,7 +76,7 @@
 //!   `json.dumps` separators.
 //! * The PATCH metadata publish (`get_asset_object_metadata.delay`, the
 //!   `asset_id=str(asset_id)` kwarg form at `asset.py:215`) enqueues
-//!   through [`pidash_jobs::v1_assets::tasks::metadata_job`]. Best-effort:
+//!   through [`opendash_jobs::v1_assets::tasks::metadata_job`]. Best-effort:
 //!   a failed enqueue warns and the 204 stands (the merged D-31
 //!   `handlers_v2_user_workspace::publish_metadata` precedent; the proxy
 //!   contract tests never run a worker).
@@ -124,14 +124,14 @@ use uuid::Uuid;
 use crate::license::form_body::{select_body_kind, BodyKind};
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_auth::token as auth_token;
-use pidash_compat::py::py_json_string;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_compat::response::{json_response as raw, json_value as json_body, no_content};
-use pidash_db::entity::{
+use opendash_auth::token as auth_token;
+use opendash_compat::py::py_json_string;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::{json_response as raw, json_value as json_body, no_content};
+use opendash_db::entity::{
     api_tokens, dev_machine, file_assets, machine_token, users, workspace_members,
 };
-use pidash_db::v1_assets::asset_queries;
+use opendash_db::v1_assets::asset_queries;
 
 // ---------------------------------------------------------------------------
 // Exact bodies (fx-h-asset-user `error_bodies`, byte-exact)
@@ -197,7 +197,7 @@ pub fn routes() -> Router<AppState> {
 /// `handle_exception` generic 500 (`base.py:166-170`).
 fn server_error(error: impl std::fmt::Display) -> Response {
     tracing::warn!(%error, "user asset handler failed");
-    pidash_compat::response::server_error()
+    opendash_compat::response::server_error()
 }
 
 fn pool(state: &AppState) -> Option<&sqlx::PgPool> {
@@ -208,7 +208,7 @@ fn pool(state: &AppState) -> Option<&sqlx::PgPool> {
 /// Django raises `IntegrityError` for SQLSTATE class 23 (NOT NULL, FK,
 /// check violations) → 400; every other column error → generic 500.
 fn write_error(error: sea_orm::DbErr) -> Response {
-    if pidash_db::orm_tx::is_integrity_violation(&error) {
+    if opendash_db::orm_tx::is_integrity_violation(&error) {
         return raw(StatusCode::BAD_REQUEST, PAYLOAD_NOT_VALID_BODY);
     }
     server_error(error)
@@ -296,7 +296,7 @@ pub async fn authenticate(
 /// name, loaded but NOT parsed — parsing happens after authentication in
 /// [`activate_timezone`].
 async fn load_timezone_name(pool: &sqlx::PgPool, user_id: &Uuid) -> Result<Option<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let zone: Option<String> = users::Entity::find()
         .select_only()
         .column(users::Column::UserTimezone)
@@ -342,7 +342,7 @@ async fn live_api_token(
     pool: &sqlx::PgPool,
     presented: &str,
 ) -> Result<Option<ApiTokenLookup>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     api_tokens::Entity::find()
         .select_only()
         .columns([
@@ -378,15 +378,15 @@ async fn authenticate_api_token(pool: &sqlx::PgPool, presented: &str) -> Result<
     // predicate — strictly greater, null never expires.
     auth_token::validate_api_token(Some(&kernel_row), presented, now.timestamp())
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
         return Err(Denial::InvalidToken);
     }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
-    pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+        &opendash_db::pool::sea_orm_connection(pool),
         presented,
     )
     .await
@@ -401,7 +401,7 @@ async fn machine_token_with_device(
     pool: &sqlx::PgPool,
     token_hash: &str,
 ) -> Result<Option<MachineTokenLookup>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     machine_token::Entity::find()
         .select_only()
         .columns([
@@ -437,7 +437,7 @@ async fn is_active_workspace_member(
     workspace_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit: Option<Uuid> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Id)
@@ -475,7 +475,7 @@ async fn authenticate_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, row.user_id)
+    if !opendash_services::read::is_user_active(pool, row.user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
@@ -485,16 +485,16 @@ async fn authenticate_machine_token(
     // first, then denied — exactly like Python.
     let member = is_active_workspace_member(pool, row.workspace_id, row.user_id).await?;
     if !member {
-        pidash_services::domain::tokens::revoke_machine_token_by_id_now(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_id_now(
+            &opendash_db::pool::sea_orm_connection(pool),
             row.id,
         )
         .await
         .map_err(|_| Denial::ServerError)?;
         return Err(Denial::InvalidToken);
     }
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id_now(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id_now(
+        &opendash_db::pool::sea_orm_connection(pool),
         row.id,
     )
     .await
@@ -743,7 +743,7 @@ async fn user_scoped_get(
     asset_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<AssetRow>, sea_orm::DbErr> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = asset_queries::fetch_user_scoped(&db, asset_id, user_id).await?;
     Ok(model.map(|model| asset_from_model(&model)))
 }
@@ -764,8 +764,8 @@ fn user_asset_url(asset_id: &Uuid) -> Value {
 /// Postgres-backed queue. Best-effort: a failed enqueue warns and the
 /// response stands (the merged D-31 precedent).
 async fn publish_metadata(pool: &sqlx::PgPool, asset_id: &Uuid) {
-    let job = pidash_jobs::v1_assets::tasks::metadata_job(&asset_id.to_string());
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    let job = opendash_jobs::v1_assets::tasks::metadata_job(&asset_id.to_string());
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata", "task enqueue failed; response stands");
     }
 }
@@ -782,7 +782,7 @@ async fn publish_metadata(pool: &sqlx::PgPool, asset_id: &Uuid) {
 /// ported because the issue names it, and stays uncalled exactly like
 /// Python.
 pub async fn asset_delete(pool: &sqlx::PgPool, asset_id: Uuid) -> Result<(), sea_orm::DbErr> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     if asset_queries::fetch_soft_delete(&db, asset_id)
         .await?
         .is_none()
@@ -805,7 +805,7 @@ enum EntityDeleteOutcome {
 /// `avatar_asset_id`, `USER_COVER` clears `cover_image_asset_id`, anything
 /// else returns without touching the profile. The clear is a full-row
 /// `user.save()` — every non-pk column in `_meta` order via
-/// [`pidash_services::domain::identity::entity_user_save_sql`] — after the
+/// [`opendash_services::domain::identity::entity_user_save_sql`] — after the
 /// `User.save()`
 /// value shaping (`db/models/user.py:169-189`): email lower+strip (a null
 /// email raises `AttributeError` → generic 500), token rotation iff
@@ -826,10 +826,10 @@ async fn entity_asset_delete(
         // `User.objects.get(id=None)` → `DoesNotExist` → 404, no writes.
         return Ok(EntityDeleteOutcome::UserMissing);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = asset_queries::fetch_entity_user(&db, user_id)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let Some(model) = model else {
         return Ok(EntityDeleteOutcome::UserMissing);
     };
@@ -1004,11 +1004,11 @@ struct ShapedUserRow {
 impl ShapedUserRow {
     /// The full-row `user.save()`: every non-pk column in `_meta` order
     /// (`$1`–`$39`), pk in `WHERE` (`$40`) — the
-    /// [`pidash_services::domain::identity::entity_user_save_sql`] bind contract.
+    /// [`opendash_services::domain::identity::entity_user_save_sql`] bind contract.
     async fn save(&self, pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         let row = &self.row;
-        // raw-sql: the statement is sea-query-built in pidash_services::domain::identity (Batch 3d owns the builder migration); this callsite executes its text verbatim.
-        sqlx::query(&pidash_services::domain::identity::entity_user_save_sql())
+        // raw-sql: the statement is sea-query-built in opendash_services::domain::identity (Batch 3d owns the builder migration); this callsite executes its text verbatim.
+        sqlx::query(&opendash_services::domain::identity::entity_user_save_sql())
             .bind(&row.password)
             .bind(row.last_login)
             .bind(&row.username)
@@ -1160,7 +1160,7 @@ pub(crate) async fn handle_post(
         ..Default::default()
     };
     let inserted = record
-        .insert(&pidash_db::pool::sea_orm_connection(pool))
+        .insert(&opendash_db::pool::sea_orm_connection(pool))
         .await;
     if let Err(error) = inserted {
         return write_error(error);
@@ -1169,7 +1169,7 @@ pub(crate) async fn handle_post(
         return server_error("missing Host");
     };
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error("s3 storage misconfigured"),
         };
@@ -1261,7 +1261,7 @@ pub(crate) async fn handle_patch(
     // the job twice.
     let storage_metadata = asset.storage_metadata.unwrap_or(Value::Null);
     let metadata_missing =
-        pidash_jobs::v1_assets::tasks::storage_metadata_missing(&storage_metadata);
+        opendash_jobs::v1_assets::tasks::storage_metadata_missing(&storage_metadata);
     // `request.data` parses here — after the lookup, like Python.
     let data = match parse_object(&headers, &body) {
         Ok(data) => data,
@@ -1306,7 +1306,7 @@ pub(crate) async fn handle_patch(
             Expr::value(attributes_bind),
         )
         .filter(file_assets::Column::Id.eq(asset_id))
-        .exec(&pidash_db::pool::sea_orm_connection(pool))
+        .exec(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         return write_error(error);
@@ -1386,7 +1386,7 @@ pub(crate) async fn handle_delete(
     // `asset.save(update_fields=["is_deleted", "deleted_at"])` — only
     // those two columns, no `updated_at` bump.
     if let Err(error) = asset_queries::soft_delete_save(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         Utc::now(),
         asset_id,
     )
@@ -1457,13 +1457,13 @@ impl std::error::Error for InvalidEndpoint {}
 /// (`use_global_endpoint`, `botocore/signers.py:859`); header auth
 /// keeps the regional host.
 fn endpoint_parts(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     is_server: bool,
     presign: bool,
 ) -> Result<(String, String), InvalidEndpoint> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(InvalidEndpoint);
     }
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
@@ -1509,7 +1509,7 @@ fn endpoint_parts(
 /// 200 always carries the object.
 #[allow(clippy::too_many_arguments)]
 fn presigned_post(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1621,8 +1621,8 @@ fn base64_encode(input: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::StorageSettings;
-    use pidash_db::v1_assets::model::file_asset;
+    use opendash_db::config::StorageSettings;
+    use opendash_db::v1_assets::model::file_asset;
 
     #[test]
     fn activate_timezone_empty_zone_500s() {
@@ -1885,7 +1885,7 @@ mod tests {
     // The metadata guard + wire shape come from the merged tasks layer.
     #[test]
     fn metadata_guard_and_wire_match_fixture() {
-        use pidash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing};
+        use opendash_jobs::v1_assets::tasks::{metadata_job, storage_metadata_missing};
         assert!(storage_metadata_missing(&Value::Null));
         assert!(storage_metadata_missing(&serde_json::json!({})));
         assert!(storage_metadata_missing(&serde_json::json!("")));
@@ -1955,7 +1955,7 @@ mod tests {
     #[test]
     fn helper_builders_carry_their_binds() {
         use sea_query::PostgresQueryBuilder;
-        let save = pidash_services::domain::identity::entity_user_save_sql();
+        let save = opendash_services::domain::identity::entity_user_save_sql();
         assert!(
             save.contains("$1") && save.contains("$39") && save.contains("$40"),
             "{save}"

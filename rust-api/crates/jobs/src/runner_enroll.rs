@@ -4,11 +4,11 @@
 //! bundle as one public service call.
 //!
 //! Reconciles the three pool stores behind the services drivers
-//! ([`revoke::revoke_runner`](pidash_services::runner_enroll::revoke::revoke_runner)
+//! ([`revoke::revoke_runner`](opendash_services::runner_enroll::revoke::revoke_runner)
 //! +
-//! [`delete_svc::delete_runner`](pidash_services::runner_enroll::delete::delete_runner)
+//! [`delete_svc::delete_runner`](opendash_services::runner_enroll::delete::delete_runner)
 //! /
-//! [`delete_dev_machine`](pidash_services::runner_enroll::delete::delete_dev_machine))
+//! [`delete_dev_machine`](opendash_services::runner_enroll::delete::delete_dev_machine))
 //! — the teardown `TxStores`, the enroll `DeleteStore`, and the v1
 //! `DeleteStore` — into one canonical [`PoolRevokeStore`] plus the
 //! [`revoke`] service and the [`fire_revoke_bundle`] post-commit drain.
@@ -56,7 +56,7 @@
 //! one ordered effect list, so a machine delete's nested revokes
 //! fire per-runner groups, not regrouped by kind. Single-nested-revoke
 //! flows still match the services
-//! [`fire_plan`](pidash_services::runner_enroll::fire::fire_plan) order
+//! [`fire_plan`](opendash_services::runner_enroll::fire::fire_plan) order
 //! (publish pairs, handoffs, drains, cleanup), since the driver emits
 //! them grouped. Drains and cleanup propagate; everything else is
 //! isolated.
@@ -66,26 +66,26 @@
 use std::future::Future;
 
 use chrono::{DateTime, Utc};
-use pidash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::orm_tx::{into_sqlx, TxConn};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_db::runner_sessions::machine_outbox;
-use pidash_db::runner_sessions::machine_outbox::MachineOutboxError;
-use pidash_db::runner_sessions::outbox as runner_outbox;
-use pidash_db::runner_sessions::outbox::OutboxError;
-use pidash_db::runner_sessions::RunnerSession;
-use pidash_services::runner_enroll::delete as delete_svc;
-use pidash_services::runner_enroll::revoke::{self, RevokeError, RevokeStore};
-use pidash_services::runner_runs::finalization as finalize_kernel;
-use pidash_services::runner_runs::LifecycleEffect;
-use pidash_services::runner_sessions::live_drains;
-use pidash_services::runner_sessions::pubsub as pubsub_svc;
-use pidash_services::runner_sessions::pubsub::PubsubStore;
-use pidash_types::runner_runs::AgentRunStatus;
-use pidash_types::runner_sessions::{remove_runner_frame, revoke_frame};
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::runner_sessions::machine_outbox;
+use opendash_db::runner_sessions::machine_outbox::MachineOutboxError;
+use opendash_db::runner_sessions::outbox as runner_outbox;
+use opendash_db::runner_sessions::outbox::OutboxError;
+use opendash_db::runner_sessions::RunnerSession;
+use opendash_services::runner_enroll::delete as delete_svc;
+use opendash_services::runner_enroll::revoke::{self, RevokeError, RevokeStore};
+use opendash_services::runner_runs::finalization as finalize_kernel;
+use opendash_services::runner_runs::LifecycleEffect;
+use opendash_services::runner_sessions::live_drains;
+use opendash_services::runner_sessions::pubsub as pubsub_svc;
+use opendash_services::runner_sessions::pubsub::PubsubStore;
+use opendash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_sessions::{remove_runner_frame, revoke_frame};
 
 // ---------------------------------------------------------------------------
 // Public service
@@ -348,13 +348,13 @@ pub fn overlay_store_deps(
     managed: &PidashAgentSettings,
 ) -> crate::orchestration::StoreDeps<
     fn(Uuid) -> bool,
-    fn(Option<Uuid>) -> pidash_services::run_creation::LlmProfile,
+    fn(Option<Uuid>) -> opendash_services::run_creation::LlmProfile,
 > {
     fn no_llm(_: Uuid) -> bool {
         false
     }
-    fn no_profile(_: Option<Uuid>) -> pidash_services::run_creation::LlmProfile {
-        pidash_services::run_creation::LlmProfile {
+    fn no_profile(_: Option<Uuid>) -> opendash_services::run_creation::LlmProfile {
+        opendash_services::run_creation::LlmProfile {
             available: false,
             reason_code: "revoke-no-profile".to_owned(),
         }
@@ -382,7 +382,9 @@ pub async fn bounce_issue_for_revoke(
     reason: &str,
     reason_name: &str,
 ) -> Result<
-    crate::orchestration::DispatchOutcome<pidash_services::orchestration::dispatch::BounceOutcome>,
+    crate::orchestration::DispatchOutcome<
+        opendash_services::orchestration::dispatch::BounceOutcome,
+    >,
     crate::orchestration::DispatchJobsError,
 > {
     let deps = overlay_store_deps(managed);
@@ -417,12 +419,12 @@ pub async fn recreate_issue_for_revoke(
     creator: Option<Uuid>,
 ) -> Result<
     crate::orchestration::creation_jobs::CreationOutcome<
-        pidash_types::orchestration::TransitionOutcome,
+        opendash_types::orchestration::TransitionOutcome,
     >,
     crate::orchestration::creation_jobs::CreationJobsError,
 > {
     let deps = overlay_store_deps(managed);
-    let req = pidash_services::orchestration::creation::CreateDispatchRequest {
+    let req = opendash_services::orchestration::creation::CreateDispatchRequest {
         issue_id,
         parent: None,
         creator_id: creator.unwrap_or(Uuid::nil()),
@@ -510,8 +512,8 @@ impl RevokeStore for PoolRevokeStore<'_, '_, '_> {
         now: DateTime<Utc>,
         stored_reason: &str,
     ) -> Result<(), RevokeError> {
-        pidash_services::domain::tokens::revoke_runner_sessions_for_runner(
-            &pidash_db::orm_tx::TxConn::new(self.tx),
+        opendash_services::domain::tokens::revoke_runner_sessions_for_runner(
+            &opendash_db::orm_tx::TxConn::new(self.tx),
             runner_id,
             now,
             stored_reason,
@@ -553,7 +555,7 @@ impl RevokeStore for PoolRevokeStore<'_, '_, '_> {
         runner_id: Uuid,
         stored_reason: &str,
     ) -> Result<(), RevokeError> {
-        use pidash_services::runner_runs::SetValue;
+        use opendash_services::runner_runs::SetValue;
         let values = finalize_kernel::plan_finalize_values(
             AgentRunStatus::Cancelled,
             &[
@@ -610,7 +612,7 @@ impl RevokeStore for PoolRevokeStore<'_, '_, '_> {
     }
 
     async fn dedicated_issue_ids(&mut self, runner_id: Uuid) -> Result<Vec<Uuid>, RevokeError> {
-        pidash_services::domain::issue_assignment::dedicated_issue_ids_for_runner(
+        opendash_services::domain::issue_assignment::dedicated_issue_ids_for_runner(
             &TxConn::new(self.tx),
             runner_id,
         )
@@ -622,13 +624,13 @@ impl RevokeStore for PoolRevokeStore<'_, '_, '_> {
         &mut self,
         issue_id: Uuid,
         reason: &str,
-    ) -> Result<pidash_services::domain::issue_assignment::LostRunnerOutcome, RevokeError> {
+    ) -> Result<opendash_services::domain::issue_assignment::LostRunnerOutcome, RevokeError> {
         // Django: `apply_lost_runner_policy(issue, reason=reason)` —
         // system-attributed (`actor=None` → `get_agent_system_user()`).
-        let actor = pidash_services::domain::identity::agent_system_user_id(self.pool)
+        let actor = opendash_services::domain::identity::agent_system_user_id(self.pool)
             .await
             .map_err(store_err)?;
-        pidash_services::domain::issue_assignment::apply_lost_runner_policy(
+        opendash_services::domain::issue_assignment::apply_lost_runner_policy(
             &TxConn::new(self.tx),
             issue_id,
             reason,
@@ -774,8 +776,8 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
                 .map_err(store_err)?;
             for session in sessions {
                 let sid = session.id.to_string();
-                pidash_services::domain::tokens::revoke_runner_session(
-                    &pidash_db::orm_tx::TxConn::new(self.tx),
+                opendash_services::domain::tokens::revoke_runner_session(
+                    &opendash_db::orm_tx::TxConn::new(self.tx),
                     session.id,
                     now_micros(),
                     pubsub_svc::FORCE_CLOSE_REASON,
@@ -829,8 +831,8 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
         machine_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<(), RevokeError> {
-        pidash_services::domain::tokens::revoke_tokens_for_dev_machine(
-            &pidash_db::orm_tx::TxConn::new(self.tx),
+        opendash_services::domain::tokens::revoke_tokens_for_dev_machine(
+            &opendash_db::orm_tx::TxConn::new(self.tx),
             machine_id,
             now,
         )
@@ -844,8 +846,8 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
         now: DateTime<Utc>,
     ) -> Result<(), RevokeError> {
         let (_revoked, _effects) =
-            pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
-                &pidash_db::orm_tx::TxConn::new(self.tx),
+            opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+                &opendash_db::orm_tx::TxConn::new(self.tx),
                 machine_id,
                 "machine_removed",
                 now,
@@ -914,8 +916,8 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
     }
 
     async fn delete_runner_sessions(&mut self, runner_ids: &[Uuid]) -> Result<(), RevokeError> {
-        pidash_services::domain::tokens::delete_runner_sessions_for_runners(
-            &pidash_db::orm_tx::TxConn::new(self.tx),
+        opendash_services::domain::tokens::delete_runner_sessions_for_runners(
+            &opendash_db::orm_tx::TxConn::new(self.tx),
             runner_ids,
         )
         .await
@@ -989,8 +991,8 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
     }
 
     async fn null_token_machines(&mut self, machine_id: Uuid) -> Result<(), RevokeError> {
-        pidash_services::domain::tokens::clear_token_dev_machines(
-            &pidash_db::orm_tx::TxConn::new(self.tx),
+        opendash_services::domain::tokens::clear_token_dev_machines(
+            &opendash_db::orm_tx::TxConn::new(self.tx),
             machine_id,
         )
         .await
@@ -1018,7 +1020,7 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
 struct PoolPubsub<'a> {
     pool: &'a PgPool,
     redis: Option<&'a redis::Client>,
-    runner: &'a pidash_db::config::RunnerSettings,
+    runner: &'a opendash_db::config::RunnerSettings,
 }
 
 #[allow(async_fn_in_trait)]
@@ -1052,7 +1054,7 @@ impl PubsubStore for PoolPubsub<'_> {
         runner_id: Uuid,
     ) -> Result<Vec<RunnerSession>, OutboxError> {
         pubsub_svc::active_runner_sessions(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+            &opendash_db::pool::sea_orm_connection(self.pool),
             runner_id,
         )
         .await
@@ -1064,8 +1066,8 @@ impl PubsubStore for PoolPubsub<'_> {
         session_id: Uuid,
         reason: &str,
     ) -> Result<(), OutboxError> {
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::pool::sea_orm_connection(self.pool),
             session_id,
             Utc::now(),
             reason,

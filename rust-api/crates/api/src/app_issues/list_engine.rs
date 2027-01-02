@@ -38,13 +38,13 @@
 use std::collections::{BTreeSet, HashMap};
 
 use chrono_tz::Tz;
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues, cycles, estimate_points, file_assets, git_issue_syncs, intake_issues,
     issue_assignees, issue_labels, issue_links, issue_mentions, issue_subscribers, issue_types,
     issues, labels, module_issues, modules, project_members, projects, states, users, workspaces,
 };
-use pidash_db::filterset::CompiledTree;
-use pidash_db::issue_filters::FilterValue;
+use opendash_db::filterset::CompiledTree;
+use opendash_db::issue_filters::FilterValue;
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult};
 use sea_query::extension::postgres::{PgExpr, PgFunc};
 use sea_query::{
@@ -223,13 +223,13 @@ impl IssueSet {
 /// aliases occur only under `or` (LEFT join, fan-out preserved).
 /// Aliases under an odd `not` compile to `NOT EXISTS` and need no join.
 fn rich_condition(query: &QueryMap, tz: &Tz) -> Result<Option<CompiledTree>, Denial> {
-    use pidash_db::filter::FilterTree;
+    use opendash_db::filter::FilterTree;
     let raw = query_last(query, "filters").unwrap_or_default();
     if raw.is_empty() {
         return Ok(None);
     }
     match FilterTree::parse_param_opt(&raw).map_err(super::filter_denial)? {
-        Some(tree) => pidash_db::filterset::compile_tree(&tree, tz)
+        Some(tree) => opendash_db::filterset::compile_tree(&tree, tz)
             .map(Some)
             .map_err(super::filter_denial),
         None => Ok(None),
@@ -275,7 +275,7 @@ fn legacy_referenced_aliases(query: &QueryMap) -> BTreeSet<&'static str> {
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let Ok(legacy) = pidash_db::issue_filters::issue_filters_get(&flat, "", today) else {
+    let Ok(legacy) = opendash_db::issue_filters::issue_filters_get(&flat, "", today) else {
         return BTreeSet::new();
     };
     let mut out = BTreeSet::new();
@@ -324,7 +324,7 @@ fn legacy_condition(
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut cond = Condition::all();
     let mut any = false;
@@ -1140,7 +1140,7 @@ pub fn serializer_columns(stmt: &mut SelectStatement) {
 /// The priority `CASE` (`priority_order`): no `ELSE`.
 pub(crate) fn priority_case() -> SimpleExpr {
     let mut case = CaseStatement::new();
-    for (index, priority) in pidash_services::app_issues::ordering::PRIORITY_ORDER
+    for (index, priority) in opendash_services::app_issues::ordering::PRIORITY_ORDER
         .iter()
         .enumerate()
     {
@@ -1154,7 +1154,7 @@ pub(crate) fn priority_case() -> SimpleExpr {
 
 /// The state-group `CASE` (`state_order`), `ELSE` after the last group.
 pub(crate) fn state_case() -> SimpleExpr {
-    let order = pidash_services::app_issues::ordering::STATE_ORDER;
+    let order = opendash_services::app_issues::ordering::STATE_ORDER;
     let mut case = CaseStatement::new();
     for (index, group) in order.iter().enumerate() {
         case = case.case(
@@ -1775,7 +1775,7 @@ pub async fn fetch_rows(
     struct JsonRow {
         __row: String,
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = query_built::<JsonRow>(&db, &wrapper).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
@@ -1808,7 +1808,7 @@ struct CountRow {
 
 /// A single `n` count.
 pub async fn fetch_n(pool: &sqlx::PgPool, stmt: &SelectStatement) -> Result<i64, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = query_built::<CountRow>(&db, stmt).await?;
     rows.into_iter()
         .next()
@@ -1844,7 +1844,7 @@ pub async fn fetch_group_totals(
     pool: &sqlx::PgPool,
     stmt: &SelectStatement,
 ) -> Result<Vec<(String, i64)>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(query_built::<TotalRow>(&db, stmt)
         .await?
         .into_iter()
@@ -1857,7 +1857,7 @@ pub async fn fetch_sub_totals(
     pool: &sqlx::PgPool,
     stmt: &SelectStatement,
 ) -> Result<Vec<(String, String, i64)>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(query_built::<SubTotalRow>(&db, stmt)
         .await?
         .into_iter()
@@ -1870,7 +1870,7 @@ pub async fn fetch_buckets(
     pool: &sqlx::PgPool,
     stmt: &SelectStatement,
 ) -> Result<Vec<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(query_built::<BucketRow>(&db, stmt)
         .await?
         .into_iter()
@@ -1880,7 +1880,7 @@ pub async fn fetch_buckets(
 
 /// Issue ids, rendered as canonical hyphenated text.
 pub async fn fetch_ids(pool: &sqlx::PgPool, stmt: &SelectStatement) -> Result<Vec<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(query_built::<IdRow>(&db, stmt)
         .await?
         .into_iter()
@@ -1918,7 +1918,7 @@ pub async fn group_values(
                         a("bucket"),
                     )
                     .and_where(issue(issues::Column::StateId).is_not_null());
-                let db = pidash_db::pool::sea_orm_connection(pool);
+                let db = opendash_db::pool::sea_orm_connection(pool);
                 for row in query_built::<BucketRow>(&db, &stmt).await? {
                     if let Some(bucket) = row.bucket {
                         if !known.contains(&bucket) {

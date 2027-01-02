@@ -61,15 +61,15 @@ pub fn parse_list_param(raw: Option<&str>) -> Option<Vec<String>> {
 
 /// Render an aware datetime exactly like DRF `DateTimeField` with the
 /// default `iso-8601` format: ISO-8601 with `+00:00` rewritten to `Z`.
-/// Canonical implementation in [`pidash_compat::datetime`].
+/// Canonical implementation in [`opendash_compat::datetime`].
 pub fn render_datetime<Tz: TimeZone>(dt: &DateTime<Tz>) -> String {
-    pidash_compat::datetime::render_datetime(dt)
+    opendash_compat::datetime::render_datetime(dt)
 }
 
 /// Render an aware datetime in a caller-chosen zone (the request's zone).
 /// Non-UTC offsets are kept verbatim; a `+00:00` offset is rewritten to `Z`,
 /// exactly like DRF does.
-/// Canonical implementation in [`pidash_compat::datetime`].
+/// Canonical implementation in [`opendash_compat::datetime`].
 pub fn render_datetime_in<TzFrom: TimeZone, TzTo: TimeZone>(
     dt: &DateTime<TzFrom>,
     tz: &TzTo,
@@ -77,19 +77,19 @@ pub fn render_datetime_in<TzFrom: TimeZone, TzTo: TimeZone>(
 where
     TzTo::Offset: std::fmt::Display,
 {
-    pidash_compat::datetime::render_datetime_in(dt, tz)
+    opendash_compat::datetime::render_datetime_in(dt, tz)
 }
 
 /// Render a naive datetime through the request's zone. Under the project's
 /// settings (`USE_TZ = True`) DRF makes naive values aware in the field's
 /// timezone before rendering, so a naive value renders exactly like the same
 /// wall time in `tz` (including the `Z` rewrite for `+00:00`).
-/// Canonical implementation in [`pidash_compat::datetime`].
+/// Canonical implementation in [`opendash_compat::datetime`].
 pub fn render_naive_datetime_in<TzTo: TimeZone>(dt: &NaiveDateTime, tz: &TzTo) -> String
 where
     TzTo::Offset: std::fmt::Display,
 {
-    pidash_compat::datetime::render_naive_datetime_in(dt, tz)
+    opendash_compat::datetime::render_naive_datetime_in(dt, tz)
 }
 
 /// Render a `Decimal` as DRF does with `COERCE_DECIMAL_TO_STRING`:

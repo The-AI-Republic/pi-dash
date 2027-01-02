@@ -7,7 +7,7 @@
 //! When a handler starts enqueuing a new model, add its name here (and
 //! the `_meta` row in `ENTRY_TABLES` if it is missing).
 
-use pidash_db::tasks_cleanup::entry_table_for;
+use opendash_db::tasks_cleanup::entry_table_for;
 
 /// `(app_label, model_name)` pairs published by the API's enqueue
 /// helpers (fixed-model helpers and variable call sites alike), audited

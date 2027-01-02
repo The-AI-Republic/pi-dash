@@ -15,7 +15,7 @@
 macro_rules! surface_snapshot {
     ($( $module:ident :: $name:ident ),* $(,)?) => {
         const SURFACE_PATHS: &[&str] = &[
-            $(concat!("pidash_sdk::", stringify!($module), "::", stringify!($name))),*
+            $(concat!("opendash_sdk::", stringify!($module), "::", stringify!($name))),*
         ];
 
         #[test]
@@ -23,7 +23,7 @@ macro_rules! surface_snapshot {
             // Existence proof: each import must resolve. Block-scoped so
             // the same leaf name may appear in several modules.
             $(
-                { use pidash_sdk::$module::$name; }
+                { use opendash_sdk::$module::$name; }
             )*
 
             let mut expected = SURFACE_PATHS.to_vec();
@@ -37,7 +37,7 @@ macro_rules! surface_snapshot {
             sorted.sort_unstable();
             assert_eq!(
                 actual, sorted,
-                "SURFACE.txt is not sorted; sort its pidash_sdk:: lines"
+                "SURFACE.txt is not sorted; sort its opendash_sdk:: lines"
             );
             if actual != expected {
                 let missing: Vec<&&str> =

@@ -6,7 +6,7 @@
 //! Fixture F37-09 (`rust-api/fixtures/ops/commands/prompting.golden.json`).
 //!
 //! Pure decisions only — this module holds no database handle, so no
-//! `sqlx` here. The DB edge (`pidash_db::ops::prompting`) preloads rows
+//! `sqlx` here. The DB edge (`opendash_db::ops::prompting`) preloads rows
 //! and applies the writes this module plans; the CLI edge prints the
 //! lines. Every kernel call goes to the already-ported prompting domain
 //! (`super::super::prompting::{seed, validation, composer, registry}`)

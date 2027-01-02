@@ -103,7 +103,7 @@ use serde_json::{Map, Value};
 
 use super::shape_issue::{field_errors_body, BASE_EXPANSION_NAMES};
 use super::{filter_fields, FieldSpec, FilterError};
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 
 /// `IssueLiteSerializer.Meta.fields` (`serializers/issue.py:507`).
 pub const ISSUE_LITE_FIELDS: &[&str] = &["id", "sequence_id", "project_id"];

@@ -3,12 +3,12 @@
 //! The api binary's domain-write hooks (ORM-03, PIDASHCONV-1521).
 //!
 //! Thin same-signature wrappers over the public
-//! [`hooks`][pidash_jobs::hooks] bindings: [`AppTaskEnqueueHook`] is the
-//! outbox [`EnqueueHook`][pidash_jobs::hooks::EnqueueHook],
-//! [`AppMovePostCommitHook`] the [`MoveHook`][pidash_jobs::hooks::MoveHook]
+//! [`hooks`][opendash_jobs::hooks] bindings: [`AppTaskEnqueueHook`] is the
+//! outbox [`EnqueueHook`][opendash_jobs::hooks::EnqueueHook],
+//! [`AppMovePostCommitHook`] the [`MoveHook`][opendash_jobs::hooks::MoveHook]
 //! over this binary's inline terminal drain and move pod drain, and
 //! Handlers that drive domain writes register them on the
-//! [`WriteTxn`][pidash_services::domain::WriteTxn] hook registry so domain
+//! [`WriteTxn`][opendash_services::domain::WriteTxn] hook registry so domain
 //! chains can reach the binary's pool, pubsub and runner settings without
 //! depending on the jobs crate or the api crate.
 
@@ -16,11 +16,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use pidash_db::redis::client_from_settings;
-use pidash_jobs::hooks::{EnqueueHook, MoveHook, OutboxTaskSink, TerminalEffectsDrain};
-use pidash_jobs::issue_transition::PodDrain;
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues_move::{
+use opendash_db::redis::client_from_settings;
+use opendash_jobs::hooks::{EnqueueHook, MoveHook, OutboxTaskSink, TerminalEffectsDrain};
+use opendash_jobs::issue_transition::PodDrain;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues_move::{
     MoveCreationOutboxes, MoveDrainError, MovePostCommitHook,
 };
 use serde_json::{Map, Value};

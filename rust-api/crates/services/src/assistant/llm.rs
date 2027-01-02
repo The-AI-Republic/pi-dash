@@ -10,12 +10,12 @@
 //!
 //! * The Django row fetch (`get_config`, `llm.py:67-68` — first
 //!   `UserLLMConfig` for the user) and the KMS decrypt
-//!   ([`pidash_db::assistant`](pidash_db::assistant)) stay with the handler
+//!   ([`opendash_db::assistant`](opendash_db::assistant)) stay with the handler
 //!   layer, which owns database and network handles. This module ports the
 //!   pure decision surface: gate order, branch selection, cache policy, and
 //!   the label format.
 //! * Failures surface as
-//!   [`AssistantError::LlmConfigMissing`](pidash_types::assistant::errors::AssistantError)
+//!   [`AssistantError::LlmConfigMissing`](opendash_types::assistant::errors::AssistantError)
 //!   (`llm_config_missing` / 422), reusing the ported error taxonomy rather
 //!   than redefining it.
 //! * The cache key is the raw ciphertext bytes. Python keys by the SHA-256
@@ -26,7 +26,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use pidash_types::assistant::errors::AssistantError;
+use opendash_types::assistant::errors::AssistantError;
 
 /// Anthropic provider kind (`models.py:179-181`, `ProviderKind.ANTHROPIC`).
 pub const PROVIDER_ANTHROPIC: &str = "anthropic";

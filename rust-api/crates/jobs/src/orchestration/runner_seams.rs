@@ -39,24 +39,24 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::agent_runs::status::AgentRunStatus;
-use pidash_db::assistant::models::has_secret;
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_db::entity::{
+use opendash_db::agent_runs::status::AgentRunStatus;
+use opendash_db::assistant::models::has_secret;
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::entity::{
     agent_run, assistant_user_llm_config, issue_agent_ticker, issues, projects, states,
 };
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::tasks_ticker::jitter_seconds;
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_db::tx::Transaction;
-use pidash_services::assistant::seams::{has_usable_llm_config, pidash_agent_profile_for_user};
-use pidash_services::domain::clock::apply_clock_write;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::orchestration::clock::{self as clock, ClockIssue, ClockWrite, RunEndedRef};
-use pidash_services::run_creation::LlmProfile;
-use pidash_services::runner_sessions::live_drains::{drain_pod_by_id, DrainError};
-use pidash_types::orchestration::{StateRef, TickerEventKind};
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::tasks_ticker::jitter_seconds;
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_db::tx::Transaction;
+use opendash_services::assistant::seams::{has_usable_llm_config, pidash_agent_profile_for_user};
+use opendash_services::domain::clock::apply_clock_write;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::orchestration::clock::{self as clock, ClockIssue, ClockWrite, RunEndedRef};
+use opendash_services::run_creation::LlmProfile;
+use opendash_services::runner_sessions::live_drains::{drain_pod_by_id, DrainError};
+use opendash_types::orchestration::{StateRef, TickerEventKind};
 
 use super::creation_jobs::StoreDeps;
 use super::creation_jobs::{
@@ -395,7 +395,7 @@ pub async fn post_run_orchestration_in_tx<'t>(
         },
     };
     let mut store = LiveCreationStore::new(tx, pool, deps);
-    match pidash_services::orchestration::dispatch::maybe_apply_deferred_pause(
+    match opendash_services::orchestration::dispatch::maybe_apply_deferred_pause(
         &mut store,
         run_id,
         Utc::now(),
@@ -633,7 +633,7 @@ pub async fn disarm_on_terminal_signal_deferred(
                 .map_err(into_sqlx)?;
             match row {
                 Some((enabled, max, impl_secs, review_secs, test_secs, settings)) => {
-                    pidash_services::orchestration::clock::ProjectClockPolicy {
+                    opendash_services::orchestration::clock::ProjectClockPolicy {
                         agent_ticking_enabled: enabled,
                         agent_default_max_ticks: max,
                         agent_default_interval_seconds: impl_secs.map(i64::from),
@@ -671,17 +671,21 @@ pub async fn disarm_on_terminal_signal_deferred(
     // `consecutive_failure_streak` (PDASHOSS01-183): read under the ticker
     // lock, over the reason the policy routes on; only a FAILED run
     // consults it. The stored `error` reads back from `error_details`.
-    let error = pidash_db::runner_runs::agent_run::error_details_text(
+    let error = opendash_db::runner_runs::agent_run::error_details_text(
         &error_details,
-        pidash_db::runner_runs::agent_run::ERROR_DETAILS_MESSAGE,
+        opendash_db::runner_runs::agent_run::ERROR_DETAILS_MESSAGE,
     )
     .to_owned();
     let failure_streak = if status == AgentRunStatus::Failed {
         let reason = clock::failure_reason_value(&failure_reason, &error);
         let conn = TxConn::new(tx.inner());
-        pidash_services::runner_runs::failure_effects::failure_streak(&conn, work_item_id, &reason)
-            .await
-            .map_err(into_sqlx)?
+        opendash_services::runner_runs::failure_effects::failure_streak(
+            &conn,
+            work_item_id,
+            &reason,
+        )
+        .await
+        .map_err(into_sqlx)?
     } else {
         0
     };
@@ -717,7 +721,7 @@ pub async fn disarm_on_terminal_signal_deferred(
         if outcome.write != ClockWrite::None {
             let ticker = ticker.as_ref().expect("clock write has a post-lock row");
             apply_clock_write(
-                &pidash_db::orm_tx::TxConn::new(tx.inner()),
+                &opendash_db::orm_tx::TxConn::new(tx.inner()),
                 &outcome.write,
                 ticker,
                 now,
@@ -769,17 +773,17 @@ mod tests {
             &self,
             user_id: Uuid,
             has_api_key: bool,
-        ) -> pidash_services::extensions::SeamFuture<'_, bool> {
+        ) -> opendash_services::extensions::SeamFuture<'_, bool> {
             let _ = (user_id, has_api_key);
             Box::pin(async move { true })
         }
 
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
@@ -795,10 +799,10 @@ mod tests {
     impl AssistantModelSeam for DefaultSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })
@@ -931,7 +935,7 @@ mod tests {
     async fn live_handoff_unknown_run_is_none() {
         let pool = pool().await;
         let managed = settings();
-        let runner = pidash_db::config::Settings::test_defaults().runner;
+        let runner = opendash_db::config::Settings::test_defaults().runner;
         let replacement = complete_project_move_handoff_live(
             &pool,
             &managed,

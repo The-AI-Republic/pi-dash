@@ -570,7 +570,7 @@ pub const MODULE_ISSUE_ORDER_SQL: &str = "issues.created_at DESC";
 /// `IssueFilterSet` run on top of [`module_issue_scope_where`], then the
 /// legacy `issue_filters(params, "GET")` dict filter (`issue.py:97-104`),
 /// then `order_issue_queryset` (default `created_at`). Leaf resolution is
-/// the shared F-04 `pidash_db::filter` / `filterset` kernels (pilot-2
+/// the shared F-04 `opendash_db::filter` / `filterset` kernels (pilot-2
 /// `app_issues` pattern) — these consts are the parity surface.
 pub const MODULE_ISSUE_FILTER_BACKENDS: &[&str] = &["ComplexFilterBackend"];
 pub const MODULE_ISSUE_FILTERSET_CLASS: &str = "IssueFilterSet";

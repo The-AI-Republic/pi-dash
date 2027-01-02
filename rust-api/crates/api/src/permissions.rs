@@ -26,8 +26,8 @@
 //! `serde_json::json!` would re-sort object keys alphabetically (`detail`
 //! before `error`) and break the byte parity. [`require_allow`] maps a
 //! kernel decision to the allow-style denial; domain handlers fetch their
-//! membership rows through the [`ScopedWrites`](pidash_db::context::ScopedWrites)
-//! handle and decide through `pidash_auth::permissions`.
+//! membership rows through the [`ScopedWrites`](opendash_db::context::ScopedWrites)
+//! handle and decide through `opendash_auth::permissions`.
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -83,7 +83,7 @@ impl IntoResponse for DesktopSessionRequired {
     }
 }
 
-/// Map an `pidash_auth::permissions` decision to the allow-style denial:
+/// Map an `opendash_auth::permissions` decision to the allow-style denial:
 /// `true` passes the request through, `false` answers the exact 403.
 pub fn require_allow(allowed: bool) -> Result<(), PermissionDenied> {
     if allowed {

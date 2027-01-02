@@ -42,7 +42,7 @@
 
 use std::sync::OnceLock;
 
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 use serde::{Deserialize, Serialize};
 
 /// Marker separating guidance from the raw error (`diagnostics.py:17`).

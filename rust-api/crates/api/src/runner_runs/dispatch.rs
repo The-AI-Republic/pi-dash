@@ -21,7 +21,7 @@
 //! Composition only: every tail drives the already-ported services/jobs
 //! units through their public API (`validation`, `dispatch`,
 //! `execution_fields`, `dispatch_agent_run`, the `DispatchSeam`/`CreationSeam`
-//! traits over [`LiveCreationStore`](pidash_jobs::orchestration::LiveCreationStore),
+//! traits over [`LiveCreationStore`](opendash_jobs::orchestration::LiveCreationStore),
 //! `clock::reconcile`, the prompting `build_*` assemblers). No foundation
 //! file is touched; the D-15-owned pieces here are the request parsing
 //! (Django `filter()` UUID coercion, probed), the direct INSERT, and the
@@ -43,30 +43,30 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::runner_runs::pod::Pod;
-use pidash_db::runner_runs::AgentRun;
-use pidash_db::tx::Transaction as DbTransaction;
-use pidash_jobs::orchestration::LiveCreationStore;
-use pidash_jobs::run_dispatch::{
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::runner_runs::pod::Pod;
+use opendash_db::runner_runs::AgentRun;
+use opendash_db::tx::Transaction as DbTransaction;
+use opendash_jobs::orchestration::LiveCreationStore;
+use opendash_jobs::run_dispatch::{
     dispatch_after_commit as collect_dispatch, dispatch_agent_run,
     execution_fields as resolve_execution_fields, ActorScope, DispatchDecision,
 };
-use pidash_services::orchestration::clock::{self, ClockIssue, ClockWrite};
-use pidash_services::orchestration::creation::CreationSeam;
-use pidash_services::orchestration::dispatch::DispatchSeam;
-use pidash_services::run_creation::executor_policy::UserFlags;
-use pidash_services::run_creation::{ExecutionFieldsError, ExecutionInputs, ProjectScope};
-use pidash_services::runner_enroll::validation::{
+use opendash_services::orchestration::clock::{self, ClockIssue, ClockWrite};
+use opendash_services::orchestration::creation::CreationSeam;
+use opendash_services::orchestration::dispatch::DispatchSeam;
+use opendash_services::run_creation::executor_policy::UserFlags;
+use opendash_services::run_creation::{ExecutionFieldsError, ExecutionInputs, ProjectScope};
+use opendash_services::runner_enroll::validation::{
     self, IssueProbe, RunCreationError, RunCreationStore, StoreError, ValidatedRunContext,
     ValidationError,
 };
-use pidash_types::orchestration::{
+use opendash_types::orchestration::{
     stage_runs_automatically, StateRef, TickerEvent, TRIGGER_COMMENT_AND_RUN, TRIGGER_RUN_AI,
 };
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_runs::AgentRunStatus;
 
 use super::runs::{
     binding_detail_for, fetch_guarded_run, is_workspace_member, issue_lookup, parse_py_uuid,
@@ -109,7 +109,7 @@ pub struct BlockingRun {
 
 /// Render the blocking run for the `active_run` refusal block.
 pub fn blocking_run_json(run: &BlockingRun) -> Value {
-    use pidash_services::integrations::serializers::isoformat;
+    use opendash_services::integrations::serializers::isoformat;
 
     serde_json::json!({
         "id": run.id.to_string(),
@@ -322,7 +322,7 @@ impl<'a> PoolRunCreationStore<'a> {
     }
 
     fn db(error: sea_orm::DbErr) -> StoreError {
-        StoreError::Db(pidash_db::orm_tx::into_sqlx(error).to_string())
+        StoreError::Db(opendash_db::orm_tx::into_sqlx(error).to_string())
     }
 }
 
@@ -702,7 +702,7 @@ fn execution_fields_denial(error: &ExecutionFieldsError) -> Response {
         ExecutionFieldsError::Resolve(resolve) => {
             // P1: only `UnknownExecutor` remains — cloud resolves to local.
             let (error, code) = match resolve {
-                pidash_services::run_creation::executor_policy::ResolveExecutorError::UnknownExecutor => (
+                opendash_services::run_creation::executor_policy::ResolveExecutorError::UnknownExecutor => (
                     "unknown agent executor".to_owned(),
                     "unknown agent executor".to_owned(),
                 ),
@@ -1100,10 +1100,10 @@ async fn resolve_direct_pin(
     pod_id: Uuid,
     pod_name: &str,
 ) -> Result<(Option<Uuid>, &'static str), Response> {
-    let orm_pool = pidash_db::pool::sea_orm_connection(pool);
+    let orm_pool = opendash_db::pool::sea_orm_connection(pool);
     match work_item_id {
         Some(work_item_id) => {
-            let Some(issue) = pidash_db::entity::issues::Entity::find_by_id(work_item_id)
+            let Some(issue) = opendash_db::entity::issues::Entity::find_by_id(work_item_id)
                 .one(&orm_pool)
                 .await
                 .map_err(|_| server_error())?
@@ -1115,7 +1115,7 @@ async fn resolve_direct_pin(
                 // view (this tail), before reconcile. Auth first, the
                 // pod gate second; `no_eligible_runner_in_pod` is a
                 // preflight outcome, not an auth code.
-                if let Some(code) = pidash_services::domain::issue_assignment::pod_once_auth_code(
+                if let Some(code) = opendash_services::domain::issue_assignment::pod_once_auth_code(
                     &orm_pool,
                     &issue,
                     Some(actor_id),
@@ -1140,7 +1140,7 @@ async fn resolve_direct_pin(
                             .expect("serializable refusal"),
                     ));
                 }
-                let pod_has = pidash_services::runner_sessions::pod_match::pod_has_runner_for_issue_principal(
+                let pod_has = opendash_services::runner_sessions::pod_match::pod_has_runner_for_issue_principal(
                     &orm_pool,
                     pod_id,
                     work_item_id,
@@ -1159,14 +1159,14 @@ async fn resolve_direct_pin(
                 }
                 Ok((
                     None,
-                    pidash_services::domain::issue_assignment::PIN_LOCALITY,
+                    opendash_services::domain::issue_assignment::PIN_LOCALITY,
                 ))
             } else {
                 // H-11 (§11.2): a person's run on an offline/paused
                 // dedicated runner is refused at creation, before
                 // reconcile, with the full §11.2 body.
                 if let Some(code) =
-                    pidash_services::domain::issue_assignment::dedicated_run_refusal(
+                    opendash_services::domain::issue_assignment::dedicated_run_refusal(
                         &orm_pool,
                         &issue,
                         true,
@@ -1177,7 +1177,7 @@ async fn resolve_direct_pin(
                     .map_err(|_| server_error())?
                 {
                     let refusal =
-                        pidash_services::domain::issue_assignment::dedicated_refusal_body(
+                        opendash_services::domain::issue_assignment::dedicated_refusal_body(
                             &orm_pool, &issue, code,
                         )
                         .await
@@ -1189,15 +1189,15 @@ async fn resolve_direct_pin(
                 // locality pin — with `fresh_session` or no parent
                 // the locality pin is `None`, matching Django
                 // (`runs.py:281-284` passes `parent=None` here).
-                let resolved = pidash_services::domain::issue_assignment::resolve_run_pin(
+                let resolved = opendash_services::domain::issue_assignment::resolve_run_pin(
                     &orm_pool,
-                    &pidash_services::domain::issue_assignment::ResolvePinArgs {
+                    &opendash_services::domain::issue_assignment::ResolvePinArgs {
                         issue: &issue,
                         parent: None,
                         pod_id,
                         fresh_session: false,
                         creator_id: Some(actor_id),
-                        trigger: pidash_types::runner_runs::AgentRunTrigger::Direct,
+                        trigger: opendash_types::runner_runs::AgentRunTrigger::Direct,
                         pod_once: false,
                         actor_id,
                     },
@@ -1211,7 +1211,7 @@ async fn resolve_direct_pin(
         }
         None => Ok((
             None,
-            pidash_services::domain::issue_assignment::PIN_LOCALITY,
+            opendash_services::domain::issue_assignment::PIN_LOCALITY,
         )),
     }
 }
@@ -1318,7 +1318,7 @@ pub async fn post_direct(
             Ok(None) => return server_error(),
             Err(_) => return server_error(),
         };
-        let allowed = match pidash_services::domain::project_settings::can_run_issue(
+        let allowed = match opendash_services::domain::project_settings::can_run_issue(
             &orm_pool,
             actor_id,
             &issue_entity,
@@ -1332,7 +1332,7 @@ pub async fn post_direct(
         if !allowed {
             return json_response(
                 StatusCode::FORBIDDEN,
-                pidash_services::domain::project_settings::not_issue_runner_body(),
+                opendash_services::domain::project_settings::not_issue_runner_body(),
             );
         }
     }
@@ -1403,7 +1403,7 @@ pub async fn post_direct(
     let executor_kind = fields.executor_kind.value().to_owned();
     // The managed waiting path stamps its code into the bag at creation
     // (`cloud_agent/creation.py`, `fields["error_details"]`).
-    let error_details = pidash_services::orchestration::initial_error_details(
+    let error_details = opendash_services::orchestration::initial_error_details(
         fields.error_code.as_deref().unwrap_or_default(),
     );
     let insert = orm::agent_run::Entity::insert(
@@ -1432,7 +1432,7 @@ pub async fn post_direct(
     .await;
     if let Err(error) = insert {
         // `except IntegrityError` → 409, whatever the constraint.
-        let denial = if pidash_db::orm_tx::is_integrity_violation(&error) {
+        let denial = if opendash_db::orm_tx::is_integrity_violation(&error) {
             // The aborted tx cannot query; answer from the pool
             // (a separate connection) so the 409 names the blocker.
             let body =
@@ -1456,7 +1456,7 @@ pub async fn post_direct(
         .exec(&TxConn::new(tx.inner()))
         .await
     {
-        let denial = if pidash_db::orm_tx::is_integrity_violation(&error) {
+        let denial = if opendash_db::orm_tx::is_integrity_violation(&error) {
             let body =
                 active_run_enriched_body(pool, ctx.work_item_id, ACTIVE_RUN_EXISTS_BODY).await;
             json_response(StatusCode::CONFLICT, body)
@@ -1477,8 +1477,8 @@ pub async fn post_direct(
     // (`runs.py:417-420` calls `_post_pod_once_started_comment`).
     if pod_once {
         if let Some(work_item_id) = ctx.work_item_id {
-            let orm = pidash_db::pool::sea_orm_connection(pool);
-            if pidash_services::domain::issue_assignment::post_pod_once_started_comment(
+            let orm = opendash_db::pool::sea_orm_connection(pool);
+            if opendash_services::domain::issue_assignment::post_pod_once_started_comment(
                 &orm,
                 work_item_id,
                 &ctx.pod.name,
@@ -1628,7 +1628,7 @@ async fn post_issue_dispatch(
             Ok(None) => return server_error(),
             Err(_) => return server_error(),
         };
-        let allowed = match pidash_services::domain::project_settings::can_run_issue(
+        let allowed = match opendash_services::domain::project_settings::can_run_issue(
             &orm_pool,
             actor_id,
             &issue_entity,
@@ -1642,7 +1642,7 @@ async fn post_issue_dispatch(
         if !allowed {
             return json_response(
                 StatusCode::FORBIDDEN,
-                pidash_services::domain::project_settings::not_issue_runner_body(),
+                opendash_services::domain::project_settings::not_issue_runner_body(),
             );
         }
     }
@@ -1766,7 +1766,7 @@ async fn post_issue_dispatch(
     // (`:375/447`).
     let (run_id, run_ai_reason) = match mode {
         IssueDispatchMode::RunAi => {
-            match pidash_services::orchestration::dispatch::dispatch_run_ai_run_with_reason(
+            match opendash_services::orchestration::dispatch::dispatch_run_ai_run_with_reason(
                 &mut store,
                 work_item_id,
                 Some(actor_id),
@@ -1782,7 +1782,7 @@ async fn post_issue_dispatch(
             }
         }
         IssueDispatchMode::CommentAndRun => {
-            match pidash_services::orchestration::dispatch::dispatch_continuation_run(
+            match opendash_services::orchestration::dispatch::dispatch_continuation_run(
                 &mut store,
                 work_item_id,
                 mode.trigger(),
@@ -1857,20 +1857,20 @@ async fn refusal_response_for_status(
     reason: Option<&str>,
     mode: IssueDispatchMode,
 ) -> Option<Response> {
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
 
     // The comment&run tail re-probes first (`:577-620`); the run_ai
     // tail maps the dispatch's reason (`:492-520`).
     let code = match mode {
         IssueDispatchMode::RunAi => reason,
         IssueDispatchMode::CommentAndRun if !pod_once => {
-            let orm_pool = pidash_db::pool::sea_orm_connection(pool);
+            let orm_pool = opendash_db::pool::sea_orm_connection(pool);
             let issue = issues::Entity::find_by_id(work_item_id)
                 .one(&orm_pool)
                 .await
                 .ok()
                 .flatten()?;
-            return match pidash_services::domain::issue_assignment::dedicated_run_refusal(
+            return match opendash_services::domain::issue_assignment::dedicated_run_refusal(
                 &orm_pool,
                 &issue,
                 true,
@@ -1888,13 +1888,13 @@ async fn refusal_response_for_status(
         IssueDispatchMode::CommentAndRun => {
             // pod_once: the else maps to `no_eligible_runner_in_pod`
             // (`:603-607`).
-            let orm_pool = pidash_db::pool::sea_orm_connection(pool);
+            let orm_pool = opendash_db::pool::sea_orm_connection(pool);
             let issue = issues::Entity::find_by_id(work_item_id)
                 .one(&orm_pool)
                 .await
                 .ok()
                 .flatten()?;
-            let code = pidash_services::domain::issue_assignment::pod_once_auth_code(
+            let code = opendash_services::domain::issue_assignment::pod_once_auth_code(
                 &orm_pool,
                 &issue,
                 Some(actor_id),
@@ -1915,7 +1915,7 @@ async fn refusal_response_for_status(
                 "assigned_runner_offline"
                 | "assigned_runner_paused"
                 | "assigned_runner_not_owner" => {
-                    let orm_pool = pidash_db::pool::sea_orm_connection(pool);
+                    let orm_pool = opendash_db::pool::sea_orm_connection(pool);
                     let issue = issues::Entity::find_by_id(work_item_id)
                         .one(&orm_pool)
                         .await
@@ -1926,7 +1926,7 @@ async fn refusal_response_for_status(
                         "assigned_runner_paused" => "assigned_runner_paused",
                         _ => "assigned_runner_not_owner",
                     };
-                    let body = pidash_services::domain::issue_assignment::dedicated_refusal_body(
+                    let body = opendash_services::domain::issue_assignment::dedicated_refusal_body(
                         &orm_pool, &issue, code_s,
                     )
                     .await
@@ -1951,9 +1951,9 @@ async fn dedicated_code_response(pool: &PgPool, work_item_id: Uuid, code: &str) 
         "assigned_runner_not_owner" => "assigned_runner_not_owner",
         _ => "assigned_runner_offline",
     };
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
 
-    let orm_pool = pidash_db::pool::sea_orm_connection(pool);
+    let orm_pool = opendash_db::pool::sea_orm_connection(pool);
     let Some(issue) = issues::Entity::find_by_id(work_item_id)
         .one(&orm_pool)
         .await
@@ -1962,8 +1962,10 @@ async fn dedicated_code_response(pool: &PgPool, work_item_id: Uuid, code: &str) 
     else {
         return server_error();
     };
-    match pidash_services::domain::issue_assignment::dedicated_refusal_body(&orm_pool, &issue, code)
-        .await
+    match opendash_services::domain::issue_assignment::dedicated_refusal_body(
+        &orm_pool, &issue, code,
+    )
+    .await
     {
         Ok(body) => json_response(StatusCode::CONFLICT, body.to_string()),
         Err(_) => server_error(),

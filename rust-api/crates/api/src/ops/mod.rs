@@ -7,6 +7,6 @@
 //! `ReadReplicaRoutingMiddleware.__call__` / `process_view`, the
 //! `use_read_replica` attribute lookup, and the
 //! `ReadReplicaControlMixin` default — over the foundation kernels in
-//! `pidash_db::pool` and `pidash_db::context` (read-only reuse).
+//! `opendash_db::pool` and `opendash_db::context` (read-only reuse).
 
 pub mod routing;

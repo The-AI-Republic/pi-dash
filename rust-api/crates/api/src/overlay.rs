@@ -344,7 +344,7 @@ pub(crate) fn oss_group_routes(group: RouteGroup) -> Router<AppState> {
 async fn healthz(
     axum::extract::State(state): axum::extract::State<AppState>,
 ) -> impl axum::response::IntoResponse {
-    Json(pidash_services::health_report(state.version()))
+    Json(opendash_services::health_report(state.version()))
 }
 
 /// Assemble the application router from the OSS groups plus the overlay.

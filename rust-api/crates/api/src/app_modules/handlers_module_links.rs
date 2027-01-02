@@ -30,7 +30,7 @@
 //! Fixture ids: FX-MOD-06
 //! (`rust-api/fixtures/app_modules/handlers/module_issues_links.golden.json`
 //! for links, `favorites_userprops_archive.golden.json` for the rest);
-//! link shapes via `pidash_services::app_modules::shape` (FX-MOD-02,
+//! link shapes via `opendash_services::app_modules::shape` (FX-MOD-02,
 //! PIDASHCONV-330); gates via `super::gates` (FX-MOD-04, PIDASHCONV-379).
 //!
 //! # Ported bugs (translate, don't redesign — also listed in the PR)
@@ -64,14 +64,14 @@ use sea_orm::{
 };
 use serde_json::{Map, Value};
 
-use pidash_auth::permissions::project::ProjectFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_db::entity::{
+use opendash_auth::permissions::project::ProjectFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_db::entity::{
     module_links, module_user_properties, project_members, projects, user_favorites,
     workspace_members, workspaces,
 };
-use pidash_services::app_modules::shape;
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_services::app_modules::shape;
+use opendash_types::{ProjectId, WorkspaceId};
 
 use super::gates;
 use super::handlers_modules::{
@@ -213,7 +213,7 @@ pub(crate) async fn fetch_class_facts(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<ProjectFacts, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let project_role: Option<i16> = class_project_role_select(slug, project_id, user_id)
         .into_tuple()
         .one(&db)
@@ -433,7 +433,7 @@ async fn fetch_link_rows(
     user_id: &uuid::Uuid,
     pk: Option<&uuid::Uuid>,
 ) -> Result<Vec<Map<String, Value>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<LinkRowData> = link_rows_select(slug, project_id, module_id, user_id, pk)
         .into_model::<LinkRowData>()
         .all(&db)
@@ -1612,7 +1612,7 @@ async fn link_project_workspace(
     pool: &sqlx::PgPool,
     project_id: &uuid::Uuid,
 ) -> Result<uuid::Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = projects::Entity::find()
         .select_only()
         .column(projects::Column::WorkspaceId)
@@ -1727,7 +1727,7 @@ async fn link_create(
     // fail here — then rejects per-module duplicates (`module.py:188-192`).
     let taken: Option<uuid::Uuid> = dup_link_select(&url, &module_id)
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(&pool))
+        .one(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     if taken.is_some() {
@@ -1756,7 +1756,7 @@ async fn link_create(
         workspace_id: sea_orm::Set(workspace_id),
         module_id: sea_orm::Set(module_id),
     })
-    .exec(&pidash_db::pool::sea_orm_connection(&pool))
+    .exec(&opendash_db::pool::sea_orm_connection(&pool))
     .await;
     if let Err(error) = insert {
         // Missing module row (FK): `IntegrityError` → 400 (`module.py:192`
@@ -1913,7 +1913,7 @@ async fn link_write(
     };
     let clash: Option<uuid::Uuid> = clash_link_select(&url, &module_id, &pk)
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(&pool))
+        .one(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     if clash.is_some() {
@@ -2031,7 +2031,7 @@ async fn apply_link_update(
         .col_expr(module_links::Column::UpdatedById, Expr::value(*user_id));
     update
         .filter(module_links::Column::Id.eq(*pk))
-        .exec(&pidash_db::pool::sea_orm_connection(pool))
+        .exec(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
@@ -2144,7 +2144,7 @@ async fn link_destroy(
         )
         .col_expr(module_links::Column::UpdatedById, Expr::value(user_id))
         .filter(module_links::Column::Id.eq(pk))
-        .exec(&pidash_db::pool::sea_orm_connection(&pool))
+        .exec(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     // The instance `delete()` also enqueues
@@ -2271,7 +2271,7 @@ async fn favorite_create(
     }
     let max_row: Option<MaxSequenceRow> = favorite_max_select(&workspace_id)
         .into_model()
-        .one(&pidash_db::pool::sea_orm_connection(&pool))
+        .one(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     let sequence = max_row
@@ -2295,7 +2295,7 @@ async fn favorite_create(
         sequence: sea_orm::Set(sequence),
         parent_id: sea_orm::Set(None),
     })
-    .exec(&pidash_db::pool::sea_orm_connection(&pool))
+    .exec(&opendash_db::pool::sea_orm_connection(&pool))
     .await;
     if let Err(error) = insert {
         return Err(orm_integrity_denial(error));
@@ -2373,14 +2373,14 @@ async fn favorite_destroy(
     // `.get(...)` (`base.py:814-820`) over live rows, workspace-scoped.
     let found: Option<uuid::Uuid> = favorite_find_select(&slug, &project_id, &user_id, &module_id)
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(&pool))
+        .one(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     let Some(id) = found else {
         return Err(Denial::NotFound);
     };
     user_favorites::Entity::delete_by_id(id)
-        .exec(&pidash_db::pool::sea_orm_connection(&pool))
+        .exec(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(empty_response(StatusCode::NO_CONTENT))
@@ -2562,7 +2562,7 @@ async fn fetch_user_props(
     module_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<Option<Map<String, Value>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<UserPropsRow> = user_props_select(slug, project_id, module_id, user_id)
         .into_model()
         .one(&db)
@@ -2719,7 +2719,7 @@ async fn user_props_get(
         display_properties: sea_orm::Set(display_properties.clone()),
         rich_filters: sea_orm::Set(Value::Object(Map::new())),
     })
-    .exec(&pidash_db::pool::sea_orm_connection(&pool))
+    .exec(&opendash_db::pool::sea_orm_connection(&pool))
     .await;
     if let Err(error) = insert {
         // A lost `get_or_create` race re-reads the winner (`get_or_create`
@@ -2871,7 +2871,7 @@ async fn user_props_patch(
             Expr::value(user_id),
         )
         .filter(module_user_properties::Column::Id.eq(id))
-        .exec(&pidash_db::pool::sea_orm_connection(&pool))
+        .exec(&opendash_db::pool::sea_orm_connection(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     updated.insert("updated_at".to_owned(), Value::String(utc_stamp_text(&now)));

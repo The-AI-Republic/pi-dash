@@ -4385,7 +4385,7 @@ working_dir = "{}"
         );
         let expected_msg = "this runner now belongs to a different project (expected CC); run opendash runner add again";
         let readiness = state.readiness_report(None).await;
-        assert_eq!(readiness.state, pidash_ipc::dto::ReadinessState::Unready);
+        assert_eq!(readiness.state, opendash_ipc::dto::ReadinessState::Unready);
         assert_eq!(readiness.reason.as_deref(), Some(expected_msg));
         let snap = state.runner_snapshot().await;
         assert!(!snap.connected);

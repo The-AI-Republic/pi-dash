@@ -17,7 +17,7 @@
 //! `rust-api/contract-tests/app_analytics/test_permissions.py`).
 //!
 //! Shape of the port: the module is pure, like the
-//! [`pidash_auth::permissions::allow`] kernel it sits on. Membership facts
+//! [`opendash_auth::permissions::allow`] kernel it sits on. Membership facts
 //! are caller inputs ([`AllowFacts`]); row fetching (the
 //! `WorkspaceMember`/`ProjectMember ...exists()` queries with their
 //! `workspace__slug=` / `project_id=` / `is_active=True` filters) stays
@@ -76,12 +76,12 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_types::WorkspaceId;
 
 /// Exact bytes of the `@allow_permission` 403
 /// (`app/permissions/base.py`). Alias of

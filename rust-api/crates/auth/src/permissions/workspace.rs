@@ -8,7 +8,7 @@
 //! filters on, carried here as [`WorkspaceFacts::workspace`] and checked
 //! against the request scope.
 
-use pidash_types::WorkspaceId;
+use opendash_types::WorkspaceId;
 
 use super::scope_allows;
 use crate::scope::TenantScope;

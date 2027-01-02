@@ -19,10 +19,10 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use pidash_db::entity::{desktop_handoff_code, dev_machine, machine_token, users};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{desktop_handoff_code, dev_machine, machine_token, users};
+use opendash_db::orm_tx::into_sqlx;
 
-pub use pidash_db::entity::desktop_handoff_code as code_entity;
+pub use opendash_db::entity::desktop_handoff_code as code_entity;
 
 /// Single-use codes live 60 seconds (design §5).
 pub const HANDOFF_TTL_SECS: i64 = 60;
@@ -75,11 +75,11 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn hash_code(raw: &str, secret_key: &[u8]) -> String {
-    pidash_auth::token::hash_token(raw, secret_key)
+    opendash_auth::token::hash_token(raw, secret_key)
 }
 
 fn fingerprint_of(raw: &str) -> String {
-    pidash_auth::token::fingerprint(raw)
+    opendash_auth::token::fingerprint(raw)
 }
 
 /// A handoff refusal; `code` is the wire code, `http_status` the reply.
@@ -601,7 +601,7 @@ mod tests {
     ) -> Result<Uuid, String> {
         let mut tx = pool.begin().await.expect("begin");
         let result = {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             redeem_handoff(&conn, SECRET, code, verifier, user_id, Utc::now()).await
         };
         tx.commit().await.expect("commit");
@@ -623,7 +623,7 @@ mod tests {
             return;
         };
         let (user_id, machine_id, token_id) = seed_machine(&pool).await;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let verifier = [7u8; 32];
         let challenge = challenge_for_verifier(&verifier);
 

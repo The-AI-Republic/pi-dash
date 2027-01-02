@@ -75,10 +75,10 @@ use serde_json::Value;
 use super::gates::{decide_gate, tenant_context, Gate, GateOutcome, GITHUB_DISABLED_BODY};
 use crate::license::{resolve_actor, Actor};
 use crate::state::AppState;
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_compat::response::json_ok_value as json_response;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_compat::response::json_ok_value as json_response;
+use opendash_types::WorkspaceId;
 
 /// `@allow_permission([ADMIN])` rows (connect, disconnect).
 const ADMIN_ONLY: &[i32] = &[ROLE_ADMIN];
@@ -283,7 +283,7 @@ async fn gate_workspace(
     let Gate::Workspace { roles: allowed } = gate else {
         return Err(Denial::ServerError);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = crate::app_issues::access::workspace_role(&db, slug, *actor_id)
         .await
         .map_err(|_| Denial::ServerError)?
@@ -296,7 +296,7 @@ async fn gate_workspace(
         is_creator: false,
         has_allowed_project_role: false,
         is_project_member: false,
-        is_workspace_admin: role == Some(pidash_auth::permissions::ROLE_ADMIN),
+        is_workspace_admin: role == Some(opendash_auth::permissions::ROLE_ADMIN),
     };
     match decide_gate(&gate, &tenant_context(slug), &facts) {
         GateOutcome::Allow => Ok(()),
@@ -308,8 +308,8 @@ async fn gate_workspace(
 /// `get_object_or_404(Workspace, slug=slug)`: the live row's id (default
 /// manager, so soft-deleted slugs 404 with the DRF detail body).
 async fn workspace_id(pool: &sqlx::PgPool, slug: &str) -> Result<uuid::Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::NotFoundDetail)
@@ -344,11 +344,11 @@ async fn workspace_integration(
     pool: &sqlx::PgPool,
     workspace_id: &uuid::Uuid,
 ) -> Result<Option<WorkspaceIntegrationRow>, Denial> {
-    use pidash_db::entity::{integrations, workspace_integrations};
+    use opendash_db::entity::{integrations, workspace_integrations};
     use sea_orm::{
         ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(uuid::Uuid, Value)> = workspace_integrations::Entity::find()
         .select_only()
         .column(workspace_integrations::Column::Id)
@@ -542,7 +542,7 @@ async fn disconnect_write(
 ) -> Result<(), Denial> {
     let mut tx = pool.begin().await.map_err(|_| Denial::ServerError)?;
     {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         apply_disconnect(&conn, workspace_id, wi).await?;
     }
     tx.commit().await.map_err(|_| Denial::ServerError)?;
@@ -563,7 +563,7 @@ async fn apply_disconnect(
     workspace_id: &uuid::Uuid,
     wi: &WorkspaceIntegrationRow,
 ) -> Result<(), Denial> {
-    use pidash_db::entity::workspace_integrations;
+    use opendash_db::entity::workspace_integrations;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
     // `config = wi.config or {}` (`github.py:513`): a truthy non-object
     // fails the item assignment below (`TypeError` → 500), like Python.
@@ -599,7 +599,7 @@ async fn disconnect_pat_accounts(
     workspace_id: &uuid::Uuid,
     wi_id: &uuid::Uuid,
 ) -> Result<(), Denial> {
-    use pidash_db::entity::{git_provider_accounts, git_repository_bindings};
+    use opendash_db::entity::{git_provider_accounts, git_repository_bindings};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let ids: Vec<uuid::Uuid> = git_provider_accounts::Entity::find()
         .select_only()
@@ -977,8 +977,8 @@ fn decrypt_token(state: &AppState, stored: &str) -> String {
         return String::new();
     }
     let keyring =
-        pidash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
-    pidash_services::license::encryption::decrypt_data(&keyring, Some(stored))
+        opendash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
+    opendash_services::license::encryption::decrypt_data(&keyring, Some(stored))
 }
 
 /// `encrypt_data` for the connect write (`encryption.py:22-33`).
@@ -987,8 +987,8 @@ fn encrypt_token(state: &AppState, token: &str) -> String {
         return String::new();
     }
     let keyring =
-        pidash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
-    pidash_services::license::encryption::encrypt_data(&keyring, Some(token))
+        opendash_services::license::encryption::Keyring::from_secret(&state.settings().secret_key);
+    opendash_services::license::encryption::encrypt_data(&keyring, Some(token))
 }
 
 /// `timezone.now().isoformat()`: UTC with `+00:00`; microseconds render
@@ -1155,11 +1155,11 @@ async fn ensure_github_integration(
     pool: &sqlx::PgPool,
     actor_id: &uuid::Uuid,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::entity::integrations;
+    use opendash_db::entity::integrations;
     use sea_orm::{ActiveModelTrait, Set};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let existing =
-        pidash_db::app_integrations::queries_github::fetch_integration_id_by_provider(&db)
+        opendash_db::app_integrations::queries_github::fetch_integration_id_by_provider(&db)
             .await
             .map_err(|_| Denial::ServerError)?;
     if let Some(id) = existing {
@@ -1196,9 +1196,11 @@ async fn ensure_github_integration(
         Err(_) => {
             // Concurrent first-connect: re-read the winner.
             let winner =
-                pidash_db::app_integrations::queries_github::fetch_integration_id_by_provider(&db)
-                    .await
-                    .map_err(|_| Denial::ServerError)?;
+                opendash_db::app_integrations::queries_github::fetch_integration_id_by_provider(
+                    &db,
+                )
+                .await
+                .map_err(|_| Denial::ServerError)?;
             winner.ok_or(Denial::ServerError)
         }
     }
@@ -1222,11 +1224,11 @@ async fn connect_write(
 ) -> Result<uuid::Uuid, Denial> {
     let mut tx = pool.begin().await.map_err(|_| Denial::ServerError)?;
     let wi = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         ensure_workspace_integration(&conn, workspace_id, actor_id, integration_id).await?
     };
     {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         save_wi_config(&conn, &wi, config).await?;
         upsert_pat_account(&conn, workspace_id, &wi, actor_id, config, user_info).await?;
     }
@@ -1244,7 +1246,7 @@ async fn ensure_workspace_integration(
     actor_id: &uuid::Uuid,
     integration_id: &uuid::Uuid,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::entity::workspace_integrations;
+    use opendash_db::entity::workspace_integrations;
     use sea_orm::{
         ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
     };
@@ -1266,9 +1268,9 @@ async fn ensure_workspace_integration(
     let token_id = uuid::Uuid::new_v4();
     let api_token = format!("pi_dash_api_{}", uuid::Uuid::new_v4().simple());
     let label = format!("github-integration-{workspace_id}");
-    pidash_services::domain::tokens::insert_github_shim_token(
+    opendash_services::domain::tokens::insert_github_shim_token(
         db,
-        &pidash_services::domain::tokens::NewGithubShimToken {
+        &opendash_services::domain::tokens::NewGithubShimToken {
             id: token_id,
             label,
             token: api_token,
@@ -1307,7 +1309,7 @@ async fn save_wi_config(
     wi_id: &uuid::Uuid,
     config: &Value,
 ) -> Result<(), Denial> {
-    use pidash_db::entity::workspace_integrations;
+    use opendash_db::entity::workspace_integrations;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
     workspace_integrations::Entity::update_many()
         .col_expr(
@@ -1366,7 +1368,7 @@ async fn upsert_pat_account(
     });
     let metadata = serde_json::json!({"identity": user_info});
     let now = chrono::Utc::now();
-    use pidash_db::entity::git_provider_accounts;
+    use opendash_db::entity::git_provider_accounts;
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
     let existing: Option<uuid::Uuid> = git_provider_accounts::Entity::find()
         .select_only()

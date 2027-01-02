@@ -3,7 +3,7 @@
 //! Ports `apps/api/pi_dash/runner/services/chat.py:1-497`:
 //!
 //! * `event_channel` (`:44-45`) and the `:40-41` constants are L1
-//!   ([`pidash_types::runner_runs::consts`]), reused, not redefined.
+//!   ([`opendash_types::runner_runs::consts`]), reused, not redefined.
 //! * `can_read_chat` / `can_send_chat` / `can_decide_chat_approval`
 //!   (`:48-68`) → [`can_read_chat`] / [`can_send_chat`] /
 //!   [`can_decide_chat_approval`]. The L3 permission predicates
@@ -100,13 +100,13 @@
 //!   the default `ORDER BY` although only ids are consumed. Kept.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity as orm;
-use pidash_db::runner_enroll::columns::enums::RUNNER_STATUS_OFFLINE;
-use pidash_db::runner_runs::{
+use opendash_db::entity as orm;
+use opendash_db::runner_enroll::columns::enums::RUNNER_STATUS_OFFLINE;
+use opendash_db::runner_runs::{
     chat_dedupe, chat_event, chat_message, chat_session, AgentChatMessage, AgentChatSession,
 };
-use pidash_types::runner_runs::consts::{event_channel, CHAT_ACTIVE_TIMEOUT_SECS};
-use pidash_types::runner_runs::{
+use opendash_types::runner_runs::consts::{event_channel, CHAT_ACTIVE_TIMEOUT_SECS};
+use opendash_types::runner_runs::{
     AgentChatMessageRole, AgentChatMessageStatus, AgentChatSessionStatus,
 };
 use serde::{Deserialize, Serialize};
@@ -336,7 +336,7 @@ pub async fn next_event_seq(
     let max: Option<i32> = next_event_seq_select(session_id)
         .one(db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?
+        .map_err(opendash_db::orm_tx::into_sqlx)?
         .flatten();
     Ok(next_seq_after_max(max))
 }
@@ -354,7 +354,7 @@ pub async fn next_message_seq(
     let max: Option<i32> = next_message_seq_select(session_id)
         .one(db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?
+        .map_err(opendash_db::orm_tx::into_sqlx)?
         .flatten();
     Ok(next_seq_after_max(max))
 }
@@ -1485,8 +1485,8 @@ pub fn sweep_empty_cutoff(now: DateTime<Utc>) -> DateTime<Utc> {
 // ---------------------------------------------------------------------------
 //
 // The chat statements as SeaORM / sea-query builders for the executing
-// drivers (`pidash_jobs::runner_runs::sweeps_chat` runs them on
-// `pidash_db::orm_tx::TxConn` over its per-row transaction). Same
+// drivers (`opendash_jobs::runner_runs::sweeps_chat` runs them on
+// `opendash_db::orm_tx::TxConn` over its per-row transaction). Same
 // predicates, joins, ordering, `LIMIT`s and locks as the Django text
 // they replace; the `%s`-less literal rendering the text twins used is
 // gone — values bind.
@@ -3210,7 +3210,7 @@ mod tests {
         sqlx::query("INSERT INTO agent_chat_message (id, role, content, content_parts, status, local_item_id, local_turn_id, seq, created_at, session_id) VALUES ($1, 'assistant', '', '[]', 'streaming', 'i1', 't1', 1, now(), $2)")
             .bind(message).bind(active)
             .execute(&mut *tx).await.expect("seed message");
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         // The runner is offline, so the fresh active session is swept too.
         let ids = sweep_active_ids_select(Utc::now() - chrono::Duration::hours(1))
             .all(&conn)

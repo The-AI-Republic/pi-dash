@@ -8,7 +8,7 @@
 //! preserving joins, NULLs and soft-delete scopes exactly.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{file_assets, profiles, users, workspaces};
+use opendash_db::entity::{file_assets, profiles, users, workspaces};
 use sea_orm::{ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ pub struct ProfileRow {
 /// shape; `profiles` carries no `deleted_at`). A miss is
 /// [`NotFound`](Error::NotFound).
 pub async fn fetch_profile(pool: &PgPool, user_id: Uuid) -> Result<ProfileRow, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     profiles::Entity::find()
         .filter(profiles::Column::UserId.eq(user_id))
         .select_only()
@@ -57,7 +57,7 @@ pub struct AssetRow {
 /// the `ObjectDoesNotExist` branch (404), like Django's
 /// `RelatedObjectDoesNotExist`.
 pub async fn fetch_asset(pool: &PgPool, asset_id: Uuid) -> Result<AssetRow, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     file_assets::Entity::find_by_id(asset_id)
         .select_only()
         .columns([
@@ -160,7 +160,7 @@ fn fetch_user_query(user_id: Uuid) -> sea_orm::Select<users::Entity> {
 /// deliberately unscoped: the forward-FK descriptor reads through
 /// `_base_manager`, so soft-deleted assets/workspaces resolve.
 pub async fn fetch_user(pool: &PgPool, user_id: &Uuid) -> Result<Option<UserShape>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<UserShape> = fetch_user_query(*user_id)
         .into_model::<UserShape>()
         .one(&db)
@@ -187,7 +187,7 @@ fn is_user_active_query(user_id: Uuid) -> sea_orm::Select<users::Entity> {
 /// (OPENDASH-512) so deactivated users' tokens are refused consistently
 /// instead of repeating the check at every resolver.
 pub async fn is_user_active(pool: &PgPool, user_id: Uuid) -> Result<bool, DbError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let active: Option<bool> = is_user_active_query(user_id)
         .into_tuple()
         .one(&db)

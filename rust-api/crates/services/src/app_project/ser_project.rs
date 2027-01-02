@@ -453,7 +453,7 @@ impl MaxTicksError {
 /// infinite on some paths and exhausted on others). Runs after DRF
 /// `IntegerField` parsing, so `max_ticks` is already an `i64`.
 pub fn check_agent_default_max_ticks(max_ticks: i64) -> Result<(), MaxTicksError> {
-    if max_ticks != i64::from(pidash_db::tasks_ticker::INFINITE_MAX_TICKS) && max_ticks < 1 {
+    if max_ticks != i64::from(opendash_db::tasks_ticker::INFINITE_MAX_TICKS) && max_ticks < 1 {
         return Err(MaxTicksError);
     }
     Ok(())
@@ -2217,7 +2217,7 @@ mod tests {
             );
         }
         // The sentinel is the ticker model's, not a local copy.
-        assert_eq!(i64::from(pidash_db::tasks_ticker::INFINITE_MAX_TICKS), -1);
+        assert_eq!(i64::from(opendash_db::tasks_ticker::INFINITE_MAX_TICKS), -1);
         assert_eq!(MaxTicksError.detail(), MAX_TICKS_DETAIL);
     }
 
@@ -2293,12 +2293,12 @@ mod tests {
             ExecutorGate::Ok
         );
         assert_eq!(
-            pidash_types::agent_runs::normalize_executor_write("cloud_agent"),
-            Some(pidash_types::agent_runs::AgentExecutorKind::LocalRunner)
+            opendash_types::agent_runs::normalize_executor_write("cloud_agent"),
+            Some(opendash_types::agent_runs::AgentExecutorKind::LocalRunner)
         );
         assert_eq!(
-            pidash_types::agent_runs::normalize_executor_write("managed_runner"),
-            Some(pidash_types::agent_runs::AgentExecutorKind::LocalRunner)
+            opendash_types::agent_runs::normalize_executor_write("managed_runner"),
+            Some(opendash_types::agent_runs::AgentExecutorKind::LocalRunner)
         );
     }
 

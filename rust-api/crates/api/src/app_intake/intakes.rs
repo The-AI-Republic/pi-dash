@@ -18,9 +18,9 @@
 //! and `HEAD`-adjacent handling per [`crate::edge::owned`].
 //!
 //! Layering: permission gates in
-//! `pidash_services::app_intake::permissions`, serializer key order in
+//! `opendash_services::app_intake::permissions`, serializer key order in
 //! `::shape` ([`INTAKE_KEY_ORDER`]), the annotation SQL shape in
-//! `pidash_db::app_intake::queries`. This module owns the HTTP shell
+//! `opendash_db::app_intake::queries`. This module owns the HTTP shell
 //! (routes, session auth, tenant + membership resolution), the SQL text
 //! for the handler-owned lookups/writes, the DRF field-validation
 //! mirrors, and the row rendering.
@@ -75,9 +75,9 @@ use sea_orm::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{file_assets, intakes as intake_entity, projects, users, workspaces};
+use opendash_db::entity::{file_assets, intakes as intake_entity, projects, users, workspaces};
 
-use pidash_services::app_intake::permissions as guards;
+use opendash_services::app_intake::permissions as guards;
 
 use super::{
     actor, enqueue_soft_delete, guard_denial, is_canonical_uuid, load_membership, parse_body,
@@ -85,8 +85,8 @@ use super::{
 };
 use crate::serializer::render_datetime_in;
 use crate::state::AppState;
-use pidash_compat::datetime::render_uuid_opt as opt_uuid;
-use pidash_compat::validate::{push_error, validate_char, validate_datetime};
+use opendash_compat::datetime::render_uuid_opt as opt_uuid;
+use opendash_compat::validate::{push_error, validate_char, validate_datetime};
 
 /// Python `str.strip()` membership (`db/models/project.py:210`): Rust
 /// `White_Space` plus U+001C-U+001F (verified by exhaustively diffing
@@ -117,7 +117,7 @@ pub async fn intake_tenant(pool: &PgPool, slug: &str, project_raw: &str) -> Resu
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(project_raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = projects::Entity::find()
         .select_only()
         .column(projects::Column::Id)
@@ -290,7 +290,7 @@ async fn check_user_row(
     rendered: &str,
     id: Uuid,
 ) -> Result<Option<Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = users::Entity::find_by_id(id)
         .select_only()
         .column(users::Column::Id)
@@ -512,7 +512,7 @@ pub async fn fetch_intake(
     pk: Option<Uuid>,
     include_deleted: bool,
 ) -> Result<Option<(IntakeRow, i64)>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // Django `Count("issue_intake", filter=status=-2)` over the soft-delete
     // scoped reverse manager: LEFT JOIN with `deleted_at IS NULL` in the ON
     // clause, `COUNT(ii.id) FILTER (WHERE ii.status = -2)`. One sea-query
@@ -558,7 +558,7 @@ struct ProjectProbe {
 }
 
 async fn fetch_project(pool: &PgPool, project_id: &Uuid) -> Result<Option<ProjectRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<ProjectProbe> = projects::Entity::find_by_id(*project_id)
         .select_only()
         .columns([
@@ -620,7 +620,7 @@ fn cover_decision(row: Option<Option<String>>) -> CoverDecision {
 /// URL, else the raw `cover_image` text, else null.
 async fn cover_image_url(pool: &PgPool, project: &ProjectRow) -> Result<Option<String>, Denial> {
     if let Some(asset_id) = project.cover_image_asset_id {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let row: Option<Option<String>> = file_assets::Entity::find_by_id(asset_id)
             .select_only()
             .column(file_assets::Column::EntityType)
@@ -689,7 +689,7 @@ fn render_project_detail(project: &ProjectRow, cover_url: Option<String>) -> ser
 }
 
 /// `IntakeSerializer` (`app/serializers/intake.py:17-24`): keys in
-/// [`pidash_services::app_intake::shape::INTAKE_KEY_ORDER`]. `id` is the
+/// [`opendash_services::app_intake::shape::INTAKE_KEY_ORDER`]. `id` is the
 /// `BaseSerializer` PK field (string form); `created_by` / `updated_by`
 /// / `project` / `workspace` render as id-or-null strings;
 /// `pending_issue_count` is the queryset annotation; datetimes render in
@@ -700,8 +700,9 @@ fn render_intake(
     pending_issue_count: i64,
     timezone: chrono_tz::Tz,
 ) -> serde_json::Value {
-    let mut map =
-        serde_json::Map::with_capacity(pidash_services::app_intake::shape::INTAKE_KEY_ORDER.len());
+    let mut map = serde_json::Map::with_capacity(
+        opendash_services::app_intake::shape::INTAKE_KEY_ORDER.len(),
+    );
     map.insert(
         "id".to_string(),
         serde_json::Value::String(intake.id.to_string()),
@@ -1079,7 +1080,7 @@ pub async fn partial_update(
     let logo_props = validated.logo_props.unwrap_or(stored.logo_props);
     let deleted_at = validated.deleted_at.unwrap_or(stored.deleted_at);
     let created_by_id = validated.created_by.unwrap_or(stored.created_by_id);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let write = intake_entity::Entity::update_many()
         .col_expr(
             intake_entity::Column::Name,
@@ -1130,7 +1131,7 @@ pub async fn partial_update(
         // constraint fires and `handle_exception` answers the
         // `IntegrityError` branch (`{"error": "The payload is not
         // valid"}`).
-        if pidash_db::orm_tx::is_integrity_violation(&error) {
+        if opendash_db::orm_tx::is_integrity_violation(&error) {
             return Denial::BadError("The payload is not valid".to_owned()).into_response();
         }
         return Denial::ServerError.into_response();
@@ -1224,7 +1225,7 @@ async fn soft_delete_intake(
     actor_id: &Uuid,
     now: DateTime<Utc>,
 ) -> Result<(), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let tz = chrono::FixedOffset::east_opt(0).unwrap();
     intake_entity::Entity::update_many()
         .col_expr(
@@ -1446,7 +1447,7 @@ mod tests {
     #[test]
     fn intake_key_order_matches_fixture() {
         assert_eq!(
-            pidash_services::app_intake::shape::INTAKE_KEY_ORDER,
+            opendash_services::app_intake::shape::INTAKE_KEY_ORDER,
             &[
                 "id",
                 "project_detail",

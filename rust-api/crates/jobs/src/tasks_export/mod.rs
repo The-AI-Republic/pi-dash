@@ -14,7 +14,7 @@
 //! serialisation engines live in `pidash-services`
 //! (`app_analytics::export_format`); ZIP bytes, CSV sanitising, the S3
 //! branch protocol, the upload row update and the provider check live in
-//! [`pidash_services::tasks_cleanup::exports`] and the shared wire
+//! [`opendash_services::tasks_cleanup::exports`] and the shared wire
 //! constants in `pidash-types` — all reused here, never re-implemented.
 //!
 //! Ownership: worker-owned since PIDASHCONV-1106 (stage 8). The two
@@ -38,8 +38,8 @@ pub mod issue;
 pub use analytic::{register_analytic_task, ANALYTIC_EXPORT_TASK};
 pub use issue::register_issue_export_task;
 
-use pidash_services::tasks_cleanup::exports as cleanup;
-use pidash_types::tasks_cleanup::exports_dto as dto;
+use opendash_services::tasks_cleanup::exports as cleanup;
+use opendash_types::tasks_cleanup::exports_dto as dto;
 
 use crate::task_message::TaskMessage;
 

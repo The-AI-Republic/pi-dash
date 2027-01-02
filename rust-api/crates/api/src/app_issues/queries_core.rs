@@ -82,7 +82,7 @@
 //! Queryset-adjacent constants handlers need (`.values()` key orders, the
 //! `IN`-list bucket table, default orders) ARE in scope and marked.
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     issue_assignees, issue_labels, issue_links, issue_relations, issue_subscribers, issue_types,
     issues, module_issues, modules, project_members, projects, states, users, workspaces,
 };

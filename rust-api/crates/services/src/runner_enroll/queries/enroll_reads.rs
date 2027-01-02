@@ -55,10 +55,10 @@
 //! Out of scope here (owned elsewhere, referenced so handlers can find them):
 //!
 //! * `Pod.default_for_project_id` — already ported as
-//!   [`pod::DEFAULT_FOR_PROJECT_ID_SQL`](pidash_db::runner_enroll::columns::pod::DEFAULT_FOR_PROJECT_ID_SQL);
+//!   [`pod::DEFAULT_FOR_PROJECT_ID_SQL`](opendash_db::runner_enroll::columns::pod::DEFAULT_FOR_PROJECT_ID_SQL);
 //!   it is the second leg of E6d.
 //! * `is_workspace_member` — kernel membership fact
-//!   (`pidash_auth`, consumed by handlers, never re-ported).
+//!   (`opendash_auth`, consumed by handlers, never re-ported).
 //! * `_next_auto_runner_name`, `_managed_cap_error`'s 409 body,
 //!   `_RUNNER_NAME_RE`, `_touch_dev_machine`'s golden helper semantics —
 //!   F6 flows / handlers-A (PIDASHCONV-590).
@@ -131,12 +131,12 @@
 //! `app_assets/queries_v2_user_workspace.rs`); char-boundary-safe
 //! `[:N]` slicing (Porting guide semantic traps).
 
-use pidash_compat::py::py_strip;
-use pidash_db::entity::{
+use opendash_compat::py::py_strip;
+use opendash_db::entity::{
     dev_machine, machine_token, pod, projects, runner, runner_force_refresh, users,
     workspace_members, workspaces,
 };
-use pidash_db::runner_enroll::columns::{
+use opendash_db::runner_enroll::columns::{
     dev_machine as dm_cols, runner as r_cols, runner_force_refresh as ffr_cols,
 };
 use sea_orm::sea_query::Expr;
@@ -976,7 +976,7 @@ pub async fn live_pidash_agent_runner_for(
     machine_id: Uuid,
     project_id: Uuid,
 ) -> Result<Option<LiveEngineHit>, DbErr> {
-    use pidash_db::entity::{pod, runner};
+    use opendash_db::entity::{pod, runner};
     // The machine's live engine runners, oldest first (locked). The
     // project filter is applied in memory via the pod row: a `JOIN`
     // alias renders the unaliased `pod.project_id` reference, which
@@ -1021,7 +1021,7 @@ pub async fn taken_names(
     pod_id: Uuid,
     exclude_runner_id: Option<Uuid>,
 ) -> Result<std::collections::HashSet<String>, DbErr> {
-    use pidash_db::entity::runner;
+    use opendash_db::entity::runner;
     let query = runner::Entity::find()
         .select_only()
         .column(runner::Column::Name)
@@ -1206,8 +1206,8 @@ pub async fn clear_force_refresh(db: &impl ConnectionTrait, runner_id: Uuid) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::app_project::models::project as project_cols;
-    use pidash_db::runner_enroll::columns::{machine_token as mt_cols, pod as pod_cols};
+    use opendash_db::app_project::models::project as project_cols;
+    use opendash_db::runner_enroll::columns::{machine_token as mt_cols, pod as pod_cols};
 
     const FIXTURE_ENROLL: &str =
         include_str!("../../../../../fixtures/runner_enroll/queries/enroll_refresh.sql");
@@ -1687,7 +1687,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&mut *tx).await.expect("seed");
         }
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let now = chrono::Utc::now();
         let runner_id = Uuid::new_v4();
         insert_runner(

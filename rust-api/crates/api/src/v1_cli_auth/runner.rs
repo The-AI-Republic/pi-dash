@@ -14,13 +14,13 @@
 //! flag answers 404, not 400.
 //!
 //! Layering (all read-only): the by-pk lookup is
-//! [`runner_lookup`](pidash_db::v1_cli_auth::queries::runner_lookup)
+//! [`runner_lookup`](opendash_db::v1_cli_auth::queries::runner_lookup)
 //! (PIDASHCONV-533); the guards run through the
-//! [`runner`](pidash_auth::permissions::runner) kernel; the flag parses
-//! via [`purge`](pidash_services::runner_enroll::purge) (PIDASHCONV-587);
-//! the delete runs the [`delete`](pidash_services::runner_enroll::delete)
+//! [`runner`](opendash_auth::permissions::runner) kernel; the flag parses
+//! via [`purge`](opendash_services::runner_enroll::purge) (PIDASHCONV-587);
+//! the delete runs the [`delete`](opendash_services::runner_enroll::delete)
 //! driver (PIDASHCONV-588) through the jobs revoke service
-//! ([`revoke`](pidash_jobs::runner_enroll::revoke)), which owns the
+//! ([`revoke`](opendash_jobs::runner_enroll::revoke)), which owns the
 //! pool store, the tx execution, and the post-commit fire.
 //! Auth mirrors `device_session.rs` (401/403 DRF rendering); the
 //! `api_tokens` / `workspace_members` lookups keep the managers'
@@ -66,29 +66,29 @@ use sea_orm::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::runner as runner_perm;
-use pidash_auth::scope::TenantScope;
-use pidash_auth::token as token_kernel;
-use pidash_db::entity::{
+use opendash_auth::permissions::runner as runner_perm;
+use opendash_auth::scope::TenantScope;
+use opendash_auth::token as token_kernel;
+use opendash_db::entity::{
     agent_run, api_tokens, dev_machine, issue_assignees, issues, machine_token, workspace_members,
     workspaces,
 };
-use pidash_db::redis::client_from_settings;
-use pidash_db::v1_cli_auth::queries::runner_lookup;
-use pidash_jobs::runner_enroll::{fire_revoke_bundle, revoke, RevokeCtx, RevokeScope};
-use pidash_services::domain::pidash_agent_credential;
-use pidash_services::runner_enroll::purge;
-use pidash_services::runner_enroll::queries::manage_reads;
-use pidash_services::runner_enroll::serializers::shapes;
-use pidash_services::runner_runs::LifecycleEffect;
-use pidash_types::{UserId, WorkspaceId};
+use opendash_db::redis::client_from_settings;
+use opendash_db::v1_cli_auth::queries::runner_lookup;
+use opendash_jobs::runner_enroll::{fire_revoke_bundle, revoke, RevokeCtx, RevokeScope};
+use opendash_services::domain::pidash_agent_credential;
+use opendash_services::runner_enroll::purge;
+use opendash_services::runner_enroll::queries::manage_reads;
+use opendash_services::runner_enroll::serializers::shapes;
+use opendash_services::runner_runs::LifecycleEffect;
+use opendash_types::{UserId, WorkspaceId};
 
 use crate::license::{query_last, QueryMap, UNAUTHENTICATED_BODY};
 use crate::runner_runs::run_endpoints::drain_lifecycle_effects;
 use crate::runner_runs::LivePorts;
 use crate::state::AppState;
 use crate::uuid_path::is_canonical_uuid;
-use pidash_compat::response::{json_response, no_content, server_error};
+use opendash_compat::response::{json_response, no_content, server_error};
 
 /// `{"error": "not found"}` — 404 (unknown id, or present-but-unviewable).
 const NOT_FOUND_BODY: &str = r#"{"error":"not found"}"#;
@@ -203,7 +203,7 @@ async fn live_api_token(
     pool: &PgPool,
     presented: &str,
 ) -> Result<Option<ApiTokenLookup>, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     api_tokens::Entity::find()
         .select_only()
         .columns([
@@ -244,15 +244,15 @@ async fn authenticate_api(pool: &PgPool, presented: &str) -> Result<Caller, Resp
             return Err(invalid_token());
         }
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| server_error())?
     {
         return Err(invalid_token());
     }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
-    pidash_services::domain::tokens::touch_api_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         now,
     )
@@ -286,7 +286,7 @@ async fn machine_token_with_device(
     pool: &PgPool,
     token_hash: &str,
 ) -> Result<Option<MachineTokenLookup>, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     machine_token::Entity::find()
         .select_only()
         .columns([
@@ -365,7 +365,7 @@ async fn authenticate_machine(
             return Err(invalid_token());
         }
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| server_error())?
     {
@@ -374,8 +374,8 @@ async fn authenticate_machine(
     if !is_member(pool, workspace_id, user_id).await? {
         // `machine_token.revoke()` on the way out (`revoked_at` is `None`
         // here, so the guard is a no-op and the write always lands).
-        pidash_services::domain::tokens::revoke_machine_token_by_id(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_id(
+            &opendash_db::pool::sea_orm_connection(pool),
             id,
             now,
         )
@@ -384,8 +384,8 @@ async fn authenticate_machine(
         return Err(invalid_token());
     }
     // `MachineToken.objects.filter(pk=...).update(last_used_at=now)`.
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         now,
     )
@@ -402,7 +402,7 @@ async fn authenticate_machine(
 /// for `(workspace, member)` (the manager's `deleted_at IS NULL`
 /// included, like the `v1_projects` copy).
 async fn is_member(pool: &PgPool, workspace_id: Uuid, user_id: Uuid) -> Result<bool, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit: Option<Uuid> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Id)
@@ -444,7 +444,7 @@ const E8_BLOCKING_STATUSES: &[&str] = &[
 /// `Workspace.objects.filter(slug=slug).first()` with the manager's
 /// `deleted_at IS NULL` scope.
 async fn workspace_by_slug(pool: &PgPool, slug: &str) -> Result<Option<Uuid>, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -460,7 +460,7 @@ async fn workspace_by_slug(pool: &PgPool, slug: &str) -> Result<Option<Uuid>, Re
 /// `is_busy` (`issue_assignment.py:65-70`): any run the runner is serving
 /// in BUSY_STATUSES.
 async fn runner_is_busy(pool: &PgPool, runner_id: Uuid) -> Result<bool, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit: Option<Uuid> = agent_run::Entity::find()
         .select_only()
         .column(agent_run::Column::Id)
@@ -476,7 +476,7 @@ async fn runner_is_busy(pool: &PgPool, runner_id: Uuid) -> Result<bool, Response
 
 /// `queue_depth` (`issue_assignment.py:58-63`): QUEUED runs pinned to the runner.
 async fn runner_queue_depth(pool: &PgPool, runner_id: Uuid) -> Result<i64, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let count = agent_run::Entity::find()
         .filter(agent_run::Column::PinnedRunnerId.eq(runner_id))
         .filter(agent_run::Column::Status.eq("queued"))
@@ -519,7 +519,7 @@ async fn assignable_code(
         if let Some(creator) = issue.created_by_id {
             people.push(creator);
         }
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let assignees: Vec<issue_assignees::Model> = issue_assignees::Entity::find()
             .filter(issue_assignees::Column::IssueId.eq(issue.id))
             .filter(issue_assignees::Column::DeletedAt.is_null())
@@ -537,7 +537,7 @@ async fn assignable_code(
     }
     // E8: no blocking run on the issue.
     if let Some(issue) = issue {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let hit: Option<Uuid> = agent_run::Entity::find()
             .select_only()
             .column(agent_run::Column::Id)
@@ -610,9 +610,9 @@ pub async fn list_runners(
     // Query runner rows: same visibility as Django's
     // `runner_visible_to_user_q` (owner_id + PRIVATE) and `-updated_at` order.
     // Reuse the manage_reads R1 query (workspace, owner, visibility, project).
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    let rows: Vec<pidash_services::runner_enroll::queries::manage_reads::RunnerJoinRow> =
-        match pidash_services::runner_enroll::queries::manage_reads::runner_list(
+    let db = opendash_db::pool::sea_orm_connection(&pool);
+    let rows: Vec<opendash_services::runner_enroll::queries::manage_reads::RunnerJoinRow> =
+        match opendash_services::runner_enroll::queries::manage_reads::runner_list(
             &db,
             workspace_id,
             caller.user_id,
@@ -770,7 +770,7 @@ pub async fn list_runners(
         // missing. Fetched per row like the web list; rendered through the
         // shapes kernel so the sub-shape matches byte for byte.
         let live_row = match manage_reads::runner_live_state(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             row.id,
         )
         .await
@@ -1079,18 +1079,19 @@ pub async fn delete_runner(
             .await
             {
                 Ok((deps, _)) => {
-                    if let Err(error) = pidash_jobs::orchestration::bounce_issue_no_eligible_runner(
-                        pool_ref,
-                        deps,
-                        now,
-                        0.0,
-                        issue_id,
-                        &triggered_by,
-                        &reason,
-                        &name,
-                        false,
-                    )
-                    .await
+                    if let Err(error) =
+                        opendash_jobs::orchestration::bounce_issue_no_eligible_runner(
+                            pool_ref,
+                            deps,
+                            now,
+                            0.0,
+                            issue_id,
+                            &triggered_by,
+                            &reason,
+                            &name,
+                            false,
+                        )
+                        .await
                     {
                         tracing::error!(%error, %issue_id, "dedicated-runner bounce failed");
                     }
@@ -1113,7 +1114,7 @@ pub async fn delete_runner(
             .await
             {
                 Ok((deps, matcher)) => {
-                    if let Err(error) = pidash_jobs::orchestration::dispatch_continuation_run(
+                    if let Err(error) = opendash_jobs::orchestration::dispatch_continuation_run(
                         pool_ref, deps, &matcher, now, 0.0, issue_id, &trigger, creator, false,
                         false,
                     )

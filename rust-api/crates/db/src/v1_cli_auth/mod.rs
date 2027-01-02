@@ -26,7 +26,7 @@
 //!   `V1CLIAUTH-F3.lookup.rows.json`.
 //!
 //! The guard kernel (`can_view_runner` / `can_manage_runner`) already
-//! lives read-only in `pidash_auth::permissions::runner` and is NOT
+//! lives read-only in `opendash_auth::permissions::runner` and is NOT
 //! reimplemented here; the handler layer (PIDASHCONV-538) feeds it the
 //! [`queries::runner_lookup::GuardFacts`] projected off the Q1 row.
 //! D-13's future `Runner` write model coexists in a different module over

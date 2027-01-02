@@ -4,10 +4,10 @@
 //!
 //! Port of `apps/api/pi_dash/space/views/asset.py:26-226` with routes
 //! from `apps/api/pi_dash/space/urls/asset.py:16-35`. Query text comes
-//! from [`pidash_services::space::queries::intake_assets`] (builders used
+//! from [`opendash_services::space::queries::intake_assets`] (builders used
 //! verbatim, `$N` params bound in documented order), exact error bodies
-//! from [`pidash_services::space::guards`], and the patch metadata task
-//! from [`pidash_jobs::space::asset_metadata_message`]. Session auth
+//! from [`opendash_services::space::guards`], and the patch metadata task
+//! from [`opendash_jobs::space::asset_metadata_message`]. Session auth
 //! reuses [`crate::license::resolve_actor`]; anything else is handler
 //! work documented below.
 //!
@@ -93,12 +93,12 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::state::AppState;
-use pidash_compat::py::py_json_string;
-use pidash_compat::response::{
+use opendash_compat::py::py_json_string;
+use opendash_compat::response::{
     json_response as raw, json_value as json_status, no_content, server_error,
 };
-use pidash_db::entity::{deploy_boards, file_assets, workspaces};
-use pidash_services::space::guards;
+use opendash_db::entity::{deploy_boards, file_assets, workspaces};
+use opendash_services::space::guards;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };
@@ -214,7 +214,7 @@ async fn board_first(
     scoped: bool,
     anchor: &str,
 ) -> Result<Option<Board>, sea_orm::DbErr> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut query = deploy_boards::Entity::find()
         .filter(deploy_boards::Column::Anchor.eq(anchor))
         .filter(deploy_boards::Column::DeletedAt.is_null())
@@ -505,7 +505,7 @@ async fn get_asset(
         Ok(pk) => pk,
         Err(_) => return page_not_found(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let asset_model = match file_assets::Entity::find()
         .filter(file_assets::Column::WorkspaceId.eq(board.workspace_id))
         .filter(file_assets::Column::Id.eq(pk))
@@ -525,7 +525,7 @@ async fn get_asset(
         return guard_err(guards::requested_asset_not_found());
     }
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -622,7 +622,7 @@ async fn post_asset(
         "size": size,
     });
     let now = Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let new_asset = file_assets::ActiveModel {
         id: Set(asset_id),
         created_at: Set(now.fixed_offset()),
@@ -665,7 +665,7 @@ async fn post_asset(
     let slug = slug_model.slug;
     let asset_url = asset_url_for(entity_type, &slug, &board.project_id, &asset_id);
     let storage_owned =
-        match pidash_storage::resolve_storage_settings(&state.settings().storage).await {
+        match opendash_storage::resolve_storage_settings(&state.settings().storage).await {
             Ok(s) => s,
             Err(_) => return server_error(),
         };
@@ -758,7 +758,7 @@ async fn patch_asset(
         Err(_) => return page_not_found(),
     };
     // Patch passes no project scoping (`:143`) — port.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = match file_assets::Entity::find()
         .filter(file_assets::Column::Id.eq(pk))
         .filter(file_assets::Column::WorkspaceId.eq(board.workspace_id))
@@ -776,15 +776,15 @@ async fn patch_asset(
     let asset_id = asset.id;
     // `is_uploaded = True` is set before the metadata check (`:145-148`).
     if !python_truthy(&asset.storage_metadata) {
-        let message = pidash_jobs::space::asset_metadata_message(&asset.id.to_string());
+        let message = opendash_jobs::space::asset_metadata_message(&asset.id.to_string());
         // Best-effort through the Postgres-backed queue (the space intake
         // precedent): a failed enqueue warns and the response stands.
-        let job = pidash_jobs::queue::NewJob::new(
+        let job = opendash_jobs::queue::NewJob::new(
             message.task.clone(),
             Value::Array(message.args.clone()),
             Value::Object(message.kwargs.clone()),
         );
-        if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+        if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
             tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
         }
     }
@@ -795,7 +795,7 @@ async fn patch_asset(
         .get("attributes")
         .cloned()
         .unwrap_or_else(|| asset.attributes.clone().unwrap_or(Value::Null));
-    let db_patch = pidash_db::pool::sea_orm_connection(pool);
+    let db_patch = opendash_db::pool::sea_orm_connection(pool);
     if file_assets::Entity::update_many()
         .col_expr(
             file_assets::Column::Attributes,
@@ -844,7 +844,7 @@ async fn delete_asset(
         Ok(pk) => pk,
         Err(_) => return page_not_found(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let exists = match filter_nullable_project(
         file_assets::Entity::find()
             .filter(file_assets::Column::Id.eq(pk))
@@ -909,7 +909,7 @@ async fn restore_asset(
         Err(_) => return page_not_found(),
     };
     // `all_objects`: no `deleted_at IS NULL` conjunct (`:183`) — port.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let exists = match file_assets::Entity::find()
         .filter(file_assets::Column::Id.eq(pk))
         .filter(file_assets::Column::WorkspaceId.eq(board.workspace_id))
@@ -996,7 +996,7 @@ async fn bulk_asset(
             }
         }
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = match filter_nullable_project(
         file_assets::Entity::find()
             .filter(file_assets::Column::Id.is_in(asset_ids.clone()))
@@ -1749,12 +1749,12 @@ fn signed_host_for(scheme: &str, authority: &str) -> Option<String> {
 /// regional host in every other partition; header auth keeps the
 /// regional host everywhere but `us-east-1`.
 fn endpoint_parts(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     presign: bool,
 ) -> Result<ResolvedEndpoint, InvalidEndpoint> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(InvalidEndpoint);
     }
     // Python `$` matches before one trailing newline, so `abc\n`
@@ -1836,7 +1836,7 @@ fn endpoint_parts(
 /// (`views/asset.py:64`, `storage.py`): presigned GET with
 /// `response-content-disposition=inline; filename*=UTF-8''<hex>`.
 fn presigned_get_url(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1856,7 +1856,7 @@ fn presigned_get_url(
 /// [`presigned_get_url`] with the disposition filename hex pinned, so
 /// tests can assert byte-exact URLs against live botocore output.
 fn presigned_get_url_with_disposition_hex(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1962,7 +1962,7 @@ fn strip_filename_token(key: &str) -> String {
 /// (`views/asset.py:124`, `storage.py`): `{"url","fields"}` with
 /// botocore's field order and the `storage.py` condition order.
 fn presigned_post(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -2101,7 +2101,7 @@ fn base64_encode(input: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::StorageSettings;
+    use opendash_db::config::StorageSettings;
     use sea_orm::QueryTrait;
 
     fn test_storage() -> StorageSettings {
@@ -2462,11 +2462,11 @@ mod tests {
     #[test]
     fn seaorm_board_first_shape_pins_anchor_filters() {
         use sea_orm::{EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-        let scoped_sql = pidash_db::entity::deploy_boards::Entity::find()
-            .filter(pidash_db::entity::deploy_boards::Column::Anchor.eq("anchor-1"))
-            .filter(pidash_db::entity::deploy_boards::Column::DeletedAt.is_null())
-            .filter(pidash_db::entity::deploy_boards::Column::EntityName.eq("project"))
-            .order_by_desc(pidash_db::entity::deploy_boards::Column::CreatedAt)
+        let scoped_sql = opendash_db::entity::deploy_boards::Entity::find()
+            .filter(opendash_db::entity::deploy_boards::Column::Anchor.eq("anchor-1"))
+            .filter(opendash_db::entity::deploy_boards::Column::DeletedAt.is_null())
+            .filter(opendash_db::entity::deploy_boards::Column::EntityName.eq("project"))
+            .order_by_desc(opendash_db::entity::deploy_boards::Column::CreatedAt)
             .limit(1)
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
@@ -2477,10 +2477,10 @@ mod tests {
             scoped_sql.to_lowercase().contains("entity_name")
                 && scoped_sql.to_lowercase().contains("project")
         );
-        let unscoped_sql = pidash_db::entity::deploy_boards::Entity::find()
-            .filter(pidash_db::entity::deploy_boards::Column::Anchor.eq("anchor-1"))
-            .filter(pidash_db::entity::deploy_boards::Column::DeletedAt.is_null())
-            .order_by_desc(pidash_db::entity::deploy_boards::Column::CreatedAt)
+        let unscoped_sql = opendash_db::entity::deploy_boards::Entity::find()
+            .filter(opendash_db::entity::deploy_boards::Column::Anchor.eq("anchor-1"))
+            .filter(opendash_db::entity::deploy_boards::Column::DeletedAt.is_null())
+            .order_by_desc(opendash_db::entity::deploy_boards::Column::CreatedAt)
             .limit(1)
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
@@ -2498,18 +2498,18 @@ mod tests {
     #[test]
     fn seaorm_asset_crud_shape_pins_scopes() {
         use sea_orm::{EntityTrait, QueryFilter};
-        let get_sql = pidash_db::entity::file_assets::Entity::find()
-            .filter(pidash_db::entity::file_assets::Column::WorkspaceId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::file_assets::Column::Id.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::file_assets::Column::DeletedAt.is_null())
+        let get_sql = opendash_db::entity::file_assets::Entity::find()
+            .filter(opendash_db::entity::file_assets::Column::WorkspaceId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::file_assets::Column::Id.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::file_assets::Column::DeletedAt.is_null())
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(get_sql.contains("file_assets"));
         assert!(get_sql.contains("workspace_id"));
         assert!(get_sql.to_lowercase().contains("deleted_at"));
-        let bulk_sql = pidash_db::entity::file_assets::Entity::find()
-            .filter(pidash_db::entity::file_assets::Column::Id.is_in(vec![uuid::Uuid::nil()]))
-            .filter(pidash_db::entity::file_assets::Column::DeletedAt.is_null())
+        let bulk_sql = opendash_db::entity::file_assets::Entity::find()
+            .filter(opendash_db::entity::file_assets::Column::Id.is_in(vec![uuid::Uuid::nil()]))
+            .filter(opendash_db::entity::file_assets::Column::DeletedAt.is_null())
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(bulk_sql.contains("IN"));
@@ -2611,7 +2611,7 @@ mod tests {
         assert_eq!(scoped.project_id, None);
         // Insert exactly like `post_asset`: SQL NULL lands, not nil UUID.
         let now = chrono::Utc::now();
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         file_assets::ActiveModel {
             id: sea_orm::Set(asset_id),
             created_at: sea_orm::Set(now.fixed_offset()),
@@ -2731,7 +2731,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed soft-deleted workspace");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         // The production call shape (`find_by_id` with no guard).
         let workspace = workspaces::Entity::find_by_id(workspace_id)
             .one(&db)

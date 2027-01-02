@@ -3,7 +3,7 @@
 //! Port of `get_model_data` (`apps/api/pi_dash/bgtasks/webhook_task.py:143-187`)
 //! plus the nine DRF serializers it dispatches through (`SERIALIZER_MAPPER`,
 //! `:58-68`). The dispatch plan (bindings, lookup mode, error messages)
-//! stays in [`pidash_services::tasks_webhooks::webhook_data`]; this module
+//! stays in [`opendash_services::tasks_webhooks::webhook_data`]; this module
 //! owns the row fetch and the byte-exact DRF rendering.
 //!
 //! Every shape below is pinned against a Django-shell golden
@@ -60,12 +60,12 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues, cycles, file_assets, intake_issues, issue_assignees, issue_comments,
     issue_labels, issues, labels, module_issues, module_members, modules, projects, states, users,
     workspaces,
 };
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::orm_tx::into_sqlx;
 
 /// Failures of `get_model_data`, mirroring the Python exception routing:
 /// [`ModelDataError::NotFound`] is the silent `ObjectDoesNotExist` path,
@@ -110,7 +110,7 @@ pub fn is_not_found(error: &ModelDataError) -> bool {
 /// True when `event` has no `MODEL_MAPPER` binding (the `ValueError`
 /// path — the fan-out checks before querying).
 pub fn binding_unknown(event: &str) -> bool {
-    pidash_services::tasks_webhooks::webhook_data::binding_for(event).is_none()
+    opendash_services::tasks_webhooks::webhook_data::binding_for(event).is_none()
 }
 
 /// `web_base_url` (`pi_dash/utils/host.py`): `WEB_URL or APP_BASE_URL`
@@ -239,7 +239,7 @@ pub struct FileAssetRow {
 }
 
 async fn fetch_file_asset(pool: &PgPool, id: Uuid) -> Result<Option<FileAssetRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = file_assets::Entity::find_by_id(id)
         .one(&db)
         .await
@@ -254,7 +254,7 @@ async fn fetch_file_asset(pool: &PgPool, id: Uuid) -> Result<Option<FileAssetRow
 }
 
 async fn workspace_slug(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspaces::Entity::find_by_id(id)
         .select_only()
         .column(workspaces::Column::Slug)
@@ -311,7 +311,7 @@ pub struct UserRow {
 }
 
 async fn fetch_user(pool: &PgPool, id: Uuid) -> Result<Option<UserRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find_by_id(id)
         .one(&db)
         .await
@@ -407,7 +407,7 @@ pub struct ProjectRow {
 }
 
 async fn fetch_project(pool: &PgPool, id: Uuid) -> Result<Option<ProjectRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = projects::Entity::find_by_id(id)
         .filter(projects::Column::DeletedAt.is_null())
         .one(&db)
@@ -641,7 +641,7 @@ async fn fetch_issue(
     // `true` mirrors a `Model.objects.get(pk=)` read (the `SoftDeletionManager`
     // adds `deleted_at IS NULL`); `false` mirrors a forward-FK dereference
     // (`instance.issue`), which goes through `_base_manager` and is unscoped.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut query = issues::Entity::find_by_id(id);
     if soft_scope {
         query = query.filter(issues::Column::DeletedAt.is_null());
@@ -694,7 +694,7 @@ pub struct StateLiteRow {
 }
 
 async fn fetch_state_lite(pool: &PgPool, id: Uuid) -> Result<Option<StateLiteRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = states::Entity::find_by_id(id)
         .one(&db)
         .await
@@ -759,7 +759,7 @@ async fn fetch_issue_labels(
     pool: &PgPool,
     issue_id: Uuid,
 ) -> Result<Vec<LabelLiteRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&issue_labels_statement(issue_id)))
         .await
@@ -806,7 +806,7 @@ fn issue_assignees_statement(issue_id: Uuid) -> SelectStatement {
 }
 
 async fn fetch_issue_assignees(pool: &PgPool, issue_id: Uuid) -> Result<Vec<UserRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&issue_assignees_statement(issue_id)))
         .await
@@ -943,7 +943,7 @@ pub struct CycleRow {
 }
 
 async fn fetch_cycle(pool: &PgPool, id: Uuid) -> Result<Option<CycleRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = cycles::Entity::find_by_id(id)
         .filter(cycles::Column::DeletedAt.is_null())
         .one(&db)
@@ -1047,7 +1047,7 @@ pub struct ModuleRow {
 }
 
 async fn fetch_module(pool: &PgPool, id: Uuid) -> Result<Option<ModuleRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = modules::Entity::find_by_id(id)
         .filter(modules::Column::DeletedAt.is_null())
         .one(&db)
@@ -1100,7 +1100,7 @@ fn module_members_statement(module_id: Uuid) -> SelectStatement {
 }
 
 async fn fetch_module_members(pool: &PgPool, module_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&module_members_statement(module_id)))
         .await
@@ -1185,7 +1185,7 @@ pub struct LinkRow {
 }
 
 async fn fetch_cycle_issue_link(pool: &PgPool, id: Uuid) -> Result<Option<LinkRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = cycle_issues::Entity::find_by_id(id)
         .filter(cycle_issues::Column::DeletedAt.is_null())
         .one(&db)
@@ -1206,7 +1206,7 @@ async fn fetch_cycle_issue_link(pool: &PgPool, id: Uuid) -> Result<Option<LinkRo
 }
 
 async fn fetch_module_issue_link(pool: &PgPool, id: Uuid) -> Result<Option<LinkRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = module_issues::Entity::find_by_id(id)
         .filter(module_issues::Column::DeletedAt.is_null())
         .one(&db)
@@ -1285,7 +1285,7 @@ async fn fetch_issue_comment(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<Option<IssueCommentRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = issue_comments::Entity::find_by_id(id)
         .filter(issue_comments::Column::DeletedAt.is_null())
         .one(&db)
@@ -1385,7 +1385,7 @@ pub fn render_issue_comment(row: &IssueCommentRow, url: Option<&str>) -> Map<Str
 }
 
 async fn project_identifier(pool: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     projects::Entity::find_by_id(id)
         .select_only()
         .column(projects::Column::Identifier)
@@ -1396,7 +1396,7 @@ async fn project_identifier(pool: &PgPool, id: Uuid) -> Result<Option<String>, s
 }
 
 async fn issue_sequence(pool: &PgPool, id: Uuid) -> Result<Option<i32>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issues::Entity::find_by_id(id)
         .select_only()
         .column(issues::Column::SequenceId)
@@ -1436,7 +1436,7 @@ async fn fetch_intake_issue(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<Option<IntakeIssueRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = intake_issues::Entity::find_by_id(id)
         .filter(intake_issues::Column::DeletedAt.is_null())
         .one(&db)
@@ -1590,7 +1590,7 @@ pub async fn get_model_data(
 ) -> Result<Value, ModelDataError> {
     // Mirror the Python check order (model first): an unknown key reports
     // the model even for a garbage id.
-    if pidash_services::tasks_webhooks::webhook_data::binding_for(event).is_none() {
+    if opendash_services::tasks_webhooks::webhook_data::binding_for(event).is_none() {
         return Err(ModelDataError::UnknownModel(event.to_owned()));
     }
     let id =

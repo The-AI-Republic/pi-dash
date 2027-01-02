@@ -21,7 +21,7 @@
 //! with `user_disabled`/`""` and returns `False` without spending a tick),
 //! then the cap gate runs (`effective_max_ticks` mirrored as
 //! `pool + granted + waited`, `-1` infinite —
-//! [`pidash_db::tasks_ticker::models::INFINITE_MAX_TICKS`]; a non-free claim
+//! [`opendash_db::tasks_ticker::models::INFINITE_MAX_TICKS`]; a non-free claim
 //! at cap disarms with `pool_spent` iff a pending entry is owed, else
 //! `cap_hit`, and returns `False`).
 //!
@@ -41,7 +41,7 @@
 //! resolve through [`FireTickSeam`]. The stage→interval-column mapping
 //! (`cadence_fields_for`) is orchestration too, so the seam also resolves
 //! the tick interval; the models layer's
-//! [`pidash_db::tasks_ticker::models::resolve_project_interval`] documents
+//! [`opendash_db::tasks_ticker::models::resolve_project_interval`] documents
 //! the getattr-default contract the seam implements. Dispatch runs
 //! *outside* the claim transaction (the Python `on_commit` drain
 //! visibility rule); a `None` dispatch re-acquires the row lock and
@@ -77,14 +77,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::orchestration::StateView;
-use pidash_db::tasks_ticker::models::{
+use opendash_db::tasks_ticker::models::{
     jitter_seconds, pool_size_or_default, TickerDisarmReason, INFINITE_MAX_TICKS,
 };
 
 use crate::queue::JobRow;
 use crate::worker::{HandlerError, Registry, Verdict};
 use crate::Error;
-use pidash_compat::py::py_bool;
+use opendash_compat::py::py_bool;
 
 pub use super::scan::FIRE_TICK_TASK;
 
@@ -115,7 +115,7 @@ pub struct ProjectTickCols {
     /// `agent_test_default_interval_seconds` (In Test rhythm).
     pub interval_test: Option<i32>,
     /// `settings.agent_stages` resolved (both on by default).
-    pub stages: pidash_types::orchestration::StageSwitches,
+    pub stages: opendash_types::orchestration::StageSwitches,
 }
 
 /// The ticker row as claimed under lock, plus the issue/project ids the
@@ -485,9 +485,9 @@ async fn read_claim(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ticker_id: Uuid,
 ) -> Result<Option<ClaimRead>, sqlx::Error> {
-    use pidash_db::entity::{issue_agent_ticker, projects};
+    use opendash_db::entity::{issue_agent_ticker, projects};
     let model = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
         issue_agent_ticker::Entity::find_by_id(ticker_id)
             .filter(issue_agent_ticker::Column::DeletedAt.is_null())
             .lock_exclusive()
@@ -520,7 +520,7 @@ async fn read_claim(
     // FK does not care), so a state created or renamed after the worker
     // booted is seen (PIDASHCONV-1218).
     let issue_row = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
         conn.query_one(DbBackend::Postgres.build(&issue_state_stmt(issue_id)))
             .await
             .map_err(orm_sqlx)?
@@ -554,7 +554,7 @@ async fn read_claim(
     };
     let project = match project_id {
         Some(pid) => {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
             projects::Entity::find_by_id(pid)
                 .select_only()
                 .columns([
@@ -605,9 +605,9 @@ impl sea_orm::FromQueryResult for ProjectTickCols {
                 .try_get::<Option<i32>>(pre, "agent_test_default_interval_seconds")?,
             stages: match row.try_get::<Option<serde_json::Value>>(pre, "settings") {
                 Ok(Some(settings)) => {
-                    pidash_services::domain::project_settings::stage_switches_of(&settings)
+                    opendash_services::domain::project_settings::stage_switches_of(&settings)
                 }
-                _ => pidash_types::orchestration::StageSwitches::ALL,
+                _ => opendash_types::orchestration::StageSwitches::ALL,
             },
         })
     }
@@ -658,8 +658,8 @@ async fn write_preclaim_disarm(
     disarm_reason: TickerDisarmReason,
     now: &DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    use pidash_db::entity::issue_agent_ticker;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+    use opendash_db::entity::issue_agent_ticker;
+    let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
     issue_agent_ticker::Entity::update_many()
         .col_expr(issue_agent_ticker::Column::Enabled, Expr::value(false))
         .col_expr(
@@ -696,8 +696,8 @@ async fn write_claim(
     ticket: &ClaimTicket,
     now: &DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    use pidash_db::entity::issue_agent_ticker;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+    use opendash_db::entity::issue_agent_ticker;
+    let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
     issue_agent_ticker::Entity::update_many()
         .col_expr(issue_agent_ticker::Column::Used, Expr::value(ticket.used))
         .col_expr(issue_agent_ticker::Column::LastTickAt, Expr::value(*now))
@@ -742,8 +742,8 @@ async fn write_rollback(
     ticket: &ClaimTicket,
     now: &DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    use pidash_db::entity::issue_agent_ticker;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+    use opendash_db::entity::issue_agent_ticker;
+    let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
     issue_agent_ticker::Entity::update_many()
         .col_expr(
             issue_agent_ticker::Column::Used,
@@ -820,8 +820,8 @@ async fn write_skip_reschedule(
     next_run_at: DateTime<Utc>,
     now: &DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    use pidash_db::entity::issue_agent_ticker;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut *tx);
+    use opendash_db::entity::issue_agent_ticker;
+    let conn = opendash_db::orm_tx::TxConn::new(&mut *tx);
     issue_agent_ticker::Entity::update_many()
         .col_expr(
             issue_agent_ticker::Column::NextRunAt,
@@ -842,8 +842,8 @@ pub fn stage_gate(runs_automatically: bool, state: Option<&StateView>) -> StageG
         return StageGate::Proceed;
     }
     let registered_stage = state.is_some_and(|state| {
-        pidash_types::orchestration::phase_config_for(Some(
-            &pidash_types::orchestration::StateRef {
+        opendash_types::orchestration::phase_config_for(Some(
+            &opendash_types::orchestration::StateRef {
                 group: &state.group,
                 name: &state.name,
             },
@@ -950,10 +950,10 @@ pub async fn fire_tick(
                 .await?;
             match run {
                 None => {
-                    use pidash_db::entity::issue_agent_ticker;
+                    use opendash_db::entity::issue_agent_ticker;
                     let mut rollback_tx = pool.begin().await?;
                     let exists = {
-                        let conn = pidash_db::orm_tx::TxConn::new(&mut rollback_tx);
+                        let conn = opendash_db::orm_tx::TxConn::new(&mut rollback_tx);
                         issue_agent_ticker::Entity::find_by_id(ticker_id)
                             .select_only()
                             .columns([issue_agent_ticker::Column::Id])
@@ -1053,7 +1053,7 @@ mod tests {
     /// The live check the shim makes, for a project with these switches.
     fn gate_for(state: Option<&StateView>, review: bool, test: bool) -> StageGate {
         let project = ProjectTickCols {
-            stages: pidash_types::orchestration::StageSwitches { review, test },
+            stages: opendash_types::orchestration::StageSwitches { review, test },
             ..Default::default()
         };
         let runs = crate::orchestration::shim_stage_runs_automatically(state, &project);

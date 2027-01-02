@@ -25,7 +25,7 @@
 //! as Postgres `$N`), branch predicates over caller-fetched facts,
 //! update plans and post-commit effect descriptors. The executing
 //! layer is the session handlers (PIDASHCONV-557/558/559) via
-//! `pidash_db::tx`.
+//! `opendash_db::tx`.
 //!
 //! The [`pubsub`] verbs are async drivers over the
 //! [`PubsubStore`](pubsub::PubsubStore) seam instead (the
@@ -40,11 +40,11 @@
 //! [`drain`], verbatim.
 //!
 //! Reused, never redefined: `AgentRunStatus`
-//! (`pidash_types::runner_runs`), `AgentExecutorKind`
-//! (`pidash_types::agent_runs`), `effective_executor_for_issue`
+//! (`opendash_types::runner_runs`), `AgentExecutorKind`
+//! (`opendash_types::agent_runs`), `effective_executor_for_issue`
 //! (`crate::run_creation`), and the `Runner` status/provisioning
 //! values + `MAX_PER_USER`
-//! (`pidash_db::runner_enroll::columns`).
+//! (`opendash_db::runner_enroll::columns`).
 //!
 //! Fixture: `rust-api/fixtures/runner_sessions/fx-rses-07-matcher.json`
 //! (FX-RSES-07 `consts`, `select_runner_for_run_legacy`,

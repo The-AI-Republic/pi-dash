@@ -18,7 +18,7 @@
 //!
 //! Layering: provider tables, config branches, task/prompt falsy logic,
 //! the Gemini model rewrite, `response_html`, and the Unsplash URL
-//! builders live in [`pidash_services::app_integrations::external`];
+//! builders live in [`opendash_services::app_integrations::external`];
 //! the `allow_permission` gates live in [`super::gates`]. This module
 //! owns the HTTP shell (routes, session auth), the membership-row and
 //! lite-detail SQL, the config-row reads, the DRF error rendering, and
@@ -59,13 +59,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_types::WorkspaceId;
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_services::app_integrations::external::{
+use opendash_services::app_integrations::external::{
     self, PromptArg, TaskArg, LLM_CONFIG_REQUIRED_BODY, LLM_INTERNAL_ERROR_BODY, TASK_REQUIRED_BODY,
 };
 
@@ -162,7 +162,7 @@ async fn workspace_role(
     user_id: &Uuid,
     slug: &str,
 ) -> Result<Option<i32>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = crate::app_issues::access::workspace_role(&db, slug, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -177,7 +177,7 @@ async fn project_role(
     project_id: &Uuid,
     slug: &str,
 ) -> Result<Option<i32>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let role = crate::app_issues::access::project_role(&db, slug, *project_id, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -236,9 +236,9 @@ async fn config_value(
     key: &str,
     env_default: Option<String>,
 ) -> Result<Option<String>, Denial> {
-    use pidash_db::entity::instance_configurations;
+    use opendash_db::entity::instance_configurations;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(Option<String>, bool)> = instance_configurations::Entity::find()
         .select_only()
         .column(instance_configurations::Column::Value)
@@ -251,7 +251,7 @@ async fn config_value(
         .map_err(|_| Denial::ServerError)?;
     match row {
         Some((Some(value), true)) => {
-            let keyring = pidash_db::config::encryption::Keyring::from_secret(secret_key);
+            let keyring = opendash_db::config::encryption::Keyring::from_secret(secret_key);
             Ok(Some(keyring.decrypt(&value)))
         }
         Some((Some(value), false)) => Ok(Some(value)),
@@ -499,9 +499,9 @@ type ProjectRow = (
 /// `Workspace.objects.get(slug=slug)` (`:170`) — 404 when missing
 /// (`handle_exception`: `{"error":"The required object does not exist."}`).
 async fn fetch_workspace(pool: &sqlx::PgPool, slug: &str) -> Result<WorkspaceLite, Denial> {
-    use pidash_db::entity::{file_assets, workspaces};
+    use opendash_db::entity::{file_assets, workspaces};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<WorkspaceRow> = workspaces::Entity::find()
         .select_only()
         .columns([
@@ -538,9 +538,9 @@ async fn fetch_workspace(pool: &sqlx::PgPool, slug: &str) -> Result<WorkspaceLit
 
 /// `Project.objects.get(pk=project_id)` (`:171`) — 404 when missing.
 async fn fetch_project(pool: &sqlx::PgPool, project_id: &Uuid) -> Result<ProjectLite, Denial> {
-    use pidash_db::entity::{file_assets, projects};
+    use opendash_db::entity::{file_assets, projects};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<ProjectRow> = projects::Entity::find()
         .select_only()
         .columns([
@@ -683,7 +683,7 @@ async fn resolve_project_id(pool: &sqlx::PgPool, slug: &str, raw: &str) -> Resul
         return Ok(id);
     }
     let normalized = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = crate::app_issues::access::project_id_by_identifier(&db, slug, &normalized)
         .await
         .map_err(|_| Denial::ServerError.into_response())?;
@@ -946,7 +946,7 @@ mod tests {
 
     #[test]
     fn project_gate_denies_guests_and_bare_workspace_admin() {
-        use pidash_auth::permissions::ROLE_GUEST;
+        use opendash_auth::permissions::ROLE_GUEST;
         let row = gate_for("POST", "workspaces/<slug>/projects/<id>/ai-assistant/").expect("gate");
         let scope = tenant_context("acme");
         // Guest project member: denied.
@@ -970,7 +970,7 @@ mod tests {
 
     #[test]
     fn workspace_gate_matches_admin_member_only() {
-        use pidash_auth::permissions::ROLE_GUEST;
+        use opendash_auth::permissions::ROLE_GUEST;
         let row = gate_for("POST", "workspaces/<slug>/ai-assistant/").expect("gate");
         let scope = tenant_context("acme");
         assert_eq!(

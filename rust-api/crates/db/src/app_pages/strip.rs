@@ -13,7 +13,7 @@
 //! `parse_pi`, `parse_comment` and `html.unescape` (`html/__init__.py`)
 //! with every handler a no-op except `handle_data`, which appends. The
 //! named-entity table and `unescape` live in the shared
-//! `pidash_types::html_entities` (generated from `html.entities.html5`).
+//! `opendash_types::html_entities` (generated from `html.entities.html5`).
 //!
 //! Three behaviors a simpler "drop `<...>` spans" port gets wrong, all
 //! verified against the live `strip_tags` (Python 3.12) before committing:
@@ -37,7 +37,7 @@
 //! `>` (`unknown_decl`/`handle_comment`, both no-ops in `MLStripper`), so
 //! stripping is infallible and `save()` always writes normally.
 
-use pidash_types::html_entities::html_unescape;
+use opendash_types::html_entities::html_unescape;
 
 /// CDATA/RCDATA element (`HTMLParser.CDATA_CONTENT_ELEMENTS` /
 /// `RCDATA_CONTENT_ELEMENTS`, `parser.py`). `set_cdata_mode` lowercases the

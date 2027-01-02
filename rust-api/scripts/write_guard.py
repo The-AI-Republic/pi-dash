@@ -2,7 +2,7 @@
 """Ratchet: fail when Rust code writes ORM-covered tables outside domain services.
 
 Design D7 (.ai_design/rust_orm/design.md): the tables in section 4 are written
-only from pidash_services::domain (plus test fixtures). This script lists every
+only from opendash_services::domain (plus test fixtures). This script lists every
 raw-SQL INSERT/UPDATE/DELETE, every sea-query write builder and every SeaORM
 entity write (`issues::Entity::update_many()`, `issues::ActiveModel { .. }`) against a
 covered table outside the allowed module, and compares the set with the
@@ -77,10 +77,10 @@ RE_DELETE = re.compile(
 RE_QUERY_CTOR = re.compile(r"Query::(insert|update|delete)\s*\(\s*\)")
 RE_QUERY_ANY_CTOR = re.compile(r"Query::\w+\s*\(\s*\)")
 # SeaORM entity writes: the entity module is named after its table
-# (`pidash_db::entity::issues`), so `issues::Entity::update_many()` and
+# (`opendash_db::entity::issues`), so `issues::Entity::update_many()` and
 # `issues::ActiveModel { .. }` (an ActiveModel exists only to be written)
 # attribute statically. Covers writes run anywhere, including on an sqlx
-# transaction through `pidash_db::orm_tx`.
+# transaction through `opendash_db::orm_tx`.
 RE_ENTITY_WRITE = re.compile(
     r"\b([a-z_][a-z0-9_]*)::(?:Entity::(insert|insert_many|update|update_many"
     r"|delete|delete_many|delete_by_id)\s*\(|(ActiveModel)\s*\{)")

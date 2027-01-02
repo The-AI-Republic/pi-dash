@@ -67,7 +67,7 @@
 //!
 //! Out of scope (sibling handler issues): every other cycle route
 //! (PIDASHCONV-321/323/357/410 own their bodies); the queries builders
-//! stay in `pidash_services::app_cycles::queries`, the gates in
+//! stay in `opendash_services::app_cycles::queries`, the gates in
 //! [`super::gates`].
 
 use axum::extract::{Path, State};
@@ -86,12 +86,12 @@ use sqlx::Row;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::ROLE_ADMIN;
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::entity::{cycles, project_members, projects, workspace_members, workspaces};
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::ROLE_ADMIN;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_db::entity::{cycles, project_members, projects, workspace_members, workspaces};
+use opendash_types::WorkspaceId;
 
 #[derive(Debug, FromQueryResult)]
 struct ProjectIdRow {
@@ -292,7 +292,7 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = projects::Entity::find()
         .join(JoinType::InnerJoin, projects::Relation::Workspaces.def())
         .filter(projects::Column::Identifier.eq(&upper))
@@ -322,7 +322,7 @@ async fn membership(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<Membership, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let workspace_role_row = workspace_members::Entity::find()
         .join(
             JoinType::InnerJoin,
@@ -979,8 +979,8 @@ async fn project_estimates_points(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    use pidash_db::entity::estimates;
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::estimates;
     #[derive(sea_orm::FromQueryResult)]
     struct ProjectEstimateId {
         estimate_id: Option<uuid::Uuid>,
@@ -1679,7 +1679,7 @@ async fn fetch_cycle_for_write(
     project_id: &uuid::Uuid,
     cycle_id: &uuid::Uuid,
 ) -> Result<Option<DateTime<Utc>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = cycles::Entity::find()
         .join(JoinType::InnerJoin, cycles::Relation::Workspaces.def())
         .filter(cycles::Column::Id.eq(*cycle_id))
@@ -1720,7 +1720,7 @@ async fn archive_post(
     if end_date >= now {
         return Err(Denial::ArchiveRefused);
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
     cycles::Entity::update_many()
         .col_expr(cycles::Column::ArchivedAt, Expr::value(Some(now_tz)))
@@ -1732,7 +1732,7 @@ async fn archive_post(
         .map_err(|_| Denial::ServerError)?;
     // The soft-deletion manager's queryset `delete()` (`db/mixins.py:48-53`):
     // `UPDATE deleted_at`, not a hard delete.
-    use pidash_db::entity::{user_favorites, workspaces as ws_table};
+    use opendash_db::entity::{user_favorites, workspaces as ws_table};
     let workspace_id_sub = ws_table::Entity::find()
         .filter(ws_table::Column::Slug.eq(slug.as_str()))
         .select_only()
@@ -1778,7 +1778,7 @@ async fn unarchive_delete(
     check_gate("DELETE", PATH_ARCHIVE, &slug, &member)?;
     // The `.get()` still runs (and 404s when missing) before the save.
     fetch_cycle_for_write(&pool, &slug, &project_id, &cycle_id).await?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let now = utc_now_micros();
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
     cycles::Entity::update_many()
@@ -1799,7 +1799,7 @@ async fn unarchive_delete(
 mod tests {
     use super::*;
     use chrono::{TimeZone, Timelike};
-    use pidash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
 
     fn utc(
         year: i32,

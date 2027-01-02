@@ -13,8 +13,8 @@
 
 use crate::OpsIo;
 use clap::Args;
-use pidash_services::domain::identity;
-use pidash_services::domain::projects::members as project_members;
+use opendash_services::domain::identity;
+use opendash_services::domain::projects::members as project_members;
 
 // ---------------------------------------------------------------------------
 // Arguments (flags named verbatim; argparse `nargs="?"` becomes
@@ -168,7 +168,7 @@ pub fn ask(io: &mut OpsIo<'_>, prompt: &str) -> Result<String, ReadEnd> {
 /// not ported.) EOF raises bare `EOFError` before the trailing `\n`
 /// is written.
 pub fn getpass(io: &mut OpsIo<'_>, prompt: &str) -> Result<String, ReadEnd> {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     if io.stdin_is_terminal {
         return getpass_tty(prompt);
     }
@@ -250,7 +250,7 @@ fn db_error_parts(error: &sqlx::Error) -> (String, String, Option<String>) {
 /// Render an uncaught DB error as the chained psycopg → Django
 /// traceback skeleton on stderr.
 fn emit_db_skeleton(io: &mut OpsIo<'_>, error: &sqlx::Error) {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     let (code, message, detail) = db_error_parts(error);
     // `08006` (connection failure) renders as the operational pair,
     // which the state taxonomy below does not name.
@@ -275,7 +275,7 @@ fn emit_db_skeleton(io: &mut OpsIo<'_>, error: &sqlx::Error) {
 /// `str(e)` for a DB error the dummy-data command catches: the
 /// server message plus `DETAIL`, with no exception-class prefix.
 fn caught_db_error_text(error: &sqlx::Error) -> String {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     match error {
         sqlx::Error::Database(db_error) => {
             kernel::printed_db_error(db_error.message(), db_error_detail(error).as_deref())
@@ -295,8 +295,8 @@ pub async fn run_activate_user(
     args: &ActivateUserArgs,
     io: &mut OpsIo<'_>,
 ) -> Result<i32, clap::Error> {
-    use pidash_db::ops::users as queries;
-    use pidash_services::ops::users as kernel;
+    use opendash_db::ops::users as queries;
+    use opendash_services::ops::users as kernel;
 
     if args.email.is_empty() {
         emit_stderr(io, &kernel::command_error_line("Error: Email is required"));
@@ -331,9 +331,12 @@ pub async fn run_activate_user(
         &kernel::new_user_token(),
         chrono::Utc::now(),
     );
-    if let Err(error) =
-        identity::save_user_activation(&pidash_db::pool::sea_orm_connection(pool), user.id, &write)
-            .await
+    if let Err(error) = identity::save_user_activation(
+        &opendash_db::pool::sea_orm_connection(pool),
+        user.id,
+        &write,
+    )
+    .await
     {
         emit_db_skeleton(io, &error);
         return Ok(1);
@@ -349,7 +352,7 @@ pub async fn run_activate_user(
 /// Read one getpass password, rendering the EOF / decode / IO
 /// failures as single-traceback skeletons on stderr.
 fn read_reset_password(io: &mut OpsIo<'_>, prompt: &str) -> Result<String, i32> {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     match getpass(io, prompt) {
         Ok(password) => Ok(password),
         Err(ReadEnd::Eof) => {
@@ -378,8 +381,8 @@ pub async fn run_reset_password(
     args: &ResetPasswordArgs,
     io: &mut OpsIo<'_>,
 ) -> Result<i32, clap::Error> {
-    use pidash_db::ops::users as queries;
-    use pidash_services::ops::users as kernel;
+    use opendash_db::ops::users as queries;
+    use opendash_services::ops::users as kernel;
 
     if args.email.is_empty() {
         emit_stderr(io, "Error: Email is required");
@@ -436,7 +439,7 @@ pub async fn run_reset_password(
         chrono::Utc::now(),
     );
     if let Err(error) = identity::save_user_password(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         &encoded,
         &write,
@@ -458,7 +461,7 @@ pub async fn run_reset_password(
 /// `CommandError("Failed to create the instance admin.")` on stderr,
 /// exit 1.
 fn emit_instance_admin_failure(io: &mut OpsIo<'_>, printed: &str) -> i32 {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     emit_stdout(io, printed);
     emit_stderr(
         io,
@@ -475,8 +478,8 @@ pub async fn run_create_instance_admin(
     args: &CreateInstanceAdminArgs,
     io: &mut OpsIo<'_>,
 ) -> Result<i32, clap::Error> {
-    use pidash_db::ops::users as queries;
-    use pidash_services::ops::users as kernel;
+    use opendash_db::ops::users as queries;
+    use opendash_services::ops::users as kernel;
 
     if args.admin_email.is_empty() {
         emit_stderr(
@@ -574,7 +577,7 @@ pub async fn run_create_instance_admin(
 /// The BUG-3 crash: every `CommandError` the handler catches
 /// re-raises as `AttributeError` (chained skeleton, exit 1).
 fn emit_member_crash(io: &mut OpsIo<'_>, inner_message: &str) -> i32 {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     emit_stderr(io, &kernel::member_command_crash_skeleton(inner_message));
     1
 }
@@ -587,8 +590,8 @@ pub async fn run_create_project_member(
     args: &CreateProjectMemberArgs,
     io: &mut OpsIo<'_>,
 ) -> Result<i32, clap::Error> {
-    use pidash_db::ops::users as queries;
-    use pidash_services::ops::users as kernel;
+    use opendash_db::ops::users as queries;
+    use opendash_services::ops::users as kernel;
 
     let project_id_raw = args.project_id.as_deref().unwrap_or("");
     let user_email = args.user_email.as_deref().unwrap_or("");
@@ -650,7 +653,7 @@ pub async fn run_create_project_member(
     match queries::project_member_exists(pool, project.id, user.id).await {
         Ok(true) => {
             if let Err(error) = project_members::ops_update_role(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 project.id,
                 user.id,
                 role,
@@ -691,7 +694,7 @@ pub async fn run_create_project_member(
             let display_properties = queries::property_display_properties_json();
             let rich = serde_json::json!({});
             if let Err(error) = project_members::add_property(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 &project_members::NewMemberProperty {
                     workspace_id: project.workspace_id,
                     project_id: project.id,
@@ -738,13 +741,13 @@ pub async fn run_create_project_member(
 async fn create_project_member_with_hook(
     pool: &sqlx::PgPool,
     io: &mut OpsIo<'_>,
-    project: &pidash_db::ops::users::ProjectRef,
-    user: &pidash_db::ops::users::UserRow,
+    project: &opendash_db::ops::users::ProjectRef,
+    user: &opendash_db::ops::users::UserRow,
     role: Option<i64>,
     props: &serde_json::Value,
     preferences: &serde_json::Value,
 ) -> Result<(), i32> {
-    use pidash_db::ops::users as queries;
+    use opendash_db::ops::users as queries;
     let min_sort = match queries::property_min_sort(pool, project.workspace_id, user.id).await {
         Ok(min) => min,
         Err(error) => {
@@ -755,7 +758,7 @@ async fn create_project_member_with_hook(
     let hook_sort = min_sort.map(|min| min - 10000.0).unwrap_or(65535.0);
     let rich = serde_json::json!({});
     if let Err(error) = project_members::add_property(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &project_members::NewMemberProperty {
             workspace_id: project.workspace_id,
             project_id: project.id,
@@ -776,7 +779,7 @@ async fn create_project_member_with_hook(
         return Err(1);
     }
     if let Err(error) = project_members::ops_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         project.workspace_id,
         project.id,
         user.id,
@@ -800,7 +803,7 @@ async fn create_project_member_with_hook(
 /// One `input()` answer: `ReadEnd::Eof` is `EOFError("EOF when
 /// reading a line")`, decode failures carry the codec message.
 fn ask_line(io: &mut OpsIo<'_>, prompt: &str) -> Result<String, String> {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     match ask(io, prompt) {
         Ok(line) => Ok(line),
         Err(ReadEnd::Eof) => Err(kernel::INPUT_EOF_MESSAGE.to_owned()),
@@ -817,7 +820,7 @@ pub async fn run_create_dummy_data(
     _args: &CreateDummyDataArgs,
     io: &mut OpsIo<'_>,
 ) -> Result<i32, clap::Error> {
-    use pidash_services::ops::users as kernel;
+    use opendash_services::ops::users as kernel;
     match run_create_dummy_data_inner(pool, io).await {
         Ok(()) => Ok(0),
         Err(message) => {
@@ -831,8 +834,8 @@ async fn run_create_dummy_data_inner(
     pool: &sqlx::PgPool,
     io: &mut OpsIo<'_>,
 ) -> Result<(), String> {
-    use pidash_db::ops::users as queries;
-    use pidash_services::ops::users as kernel;
+    use opendash_db::ops::users as queries;
+    use opendash_services::ops::users as kernel;
 
     let workspace_name = ask_line(io, kernel::PROMPT_WORKSPACE_NAME)?;
     let workspace_slug = ask_line(io, kernel::PROMPT_WORKSPACE_SLUG)?;
@@ -868,7 +871,7 @@ async fn run_create_dummy_data_inner(
     // (`:37`): `timezone UTC`, random `background_color`, `logo` /
     // `organization_size` `NULL`, `NULL` audit (no crum user). The
     // `post_save` seeding rides inside `domain::workspaces::create`.
-    use pidash_services::domain::workspaces::{self, members};
+    use opendash_services::domain::workspaces::{self, members};
     let now = chrono::Utc::now();
     let background_color = kernel::random_color();
     let stamps = workspaces::create(
@@ -898,7 +901,7 @@ async fn run_create_dummy_data_inner(
     let props = queries::workspace_member_props_json();
     let issue_props = queries::workspace_issue_props_json();
     members::add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &members::NewMember {
             workspace_id,
             user_id: Some(owner.id),
@@ -928,7 +931,7 @@ async fn run_create_dummy_data_inner(
         })
         .collect();
     members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk_rows,
         &props,
         &issue_props,
@@ -947,7 +950,7 @@ async fn run_create_dummy_data_inner(
         }
         // The synchronous task call (`:57-68`, plain call — not
         // `.delay()`): the ported task runs inline on this pool.
-        let task_args = pidash_services::tasks_cleanup::dummy_data::CreateDummyDataArgs {
+        let task_args = opendash_services::tasks_cleanup::dummy_data::CreateDummyDataArgs {
             slug: workspace_slug.clone(),
             email: creator.clone(),
             members: members.clone(),
@@ -957,7 +960,7 @@ async fn run_create_dummy_data_inner(
             pages_count: counts[3],
             intake_issue_count: counts[4],
         };
-        pidash_jobs::tasks_cleanup::dummy_data::PgDummyData::new(pool.clone())
+        opendash_jobs::tasks_cleanup::dummy_data::PgDummyData::new(pool.clone())
             .run(&task_args)
             .await?;
     }

@@ -21,11 +21,11 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::config::PidashAgentSettings;
-use pidash_db::entity::agent_run;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::pool::sea_orm_connection;
-use pidash_types::agent_runs::PidashAgentReason;
+use opendash_db::config::PidashAgentSettings;
+use opendash_db::entity::agent_run;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::pool::sea_orm_connection;
+use opendash_types::agent_runs::PidashAgentReason;
 
 use crate::queue::{JobRow, NewJob};
 use crate::task_message::TaskMessage;
@@ -224,8 +224,8 @@ impl LiveExecuteSeams {
 fn update_clause(
     column: &str,
     value: &Value,
-) -> Result<(&'static str, pidash_services::runner_runs::SetValue), SeamError> {
-    use pidash_services::runner_runs::SetValue;
+) -> Result<(&'static str, opendash_services::runner_runs::SetValue), SeamError> {
+    use opendash_services::runner_runs::SetValue;
     let text = |column: &'static str, value: &Value| match value {
         Value::String(text) => Ok((column, SetValue::Text(text.clone()))),
         other => Err(SeamError(format!(
@@ -255,8 +255,8 @@ fn update_clause(
 /// inline effects leg is skipped (see the module docs); the queued
 /// leg matches `reap_stalled_row`'s enqueue, including its log line.
 async fn finalize_agent_run(pool: &PgPool, call: FinalizeCall) -> Result<bool, SeamError> {
-    use pidash_services::runner_runs::finalization;
-    use pidash_types::runner_runs::{AgentRunStatus, TERMINAL_RUN_STATUSES};
+    use opendash_services::runner_runs::finalization;
+    use opendash_types::runner_runs::{AgentRunStatus, TERMINAL_RUN_STATUSES};
 
     let new_status = AgentRunStatus::from_value(call.new_status)
         .filter(|status| status.is_terminal())
@@ -272,8 +272,8 @@ async fn finalize_agent_run(pool: &PgPool, call: FinalizeCall) -> Result<bool, S
         .begin()
         .await
         .map_err(|error| SeamError(error.to_string()))?;
-    let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-    use pidash_db::entity::agent_run as run_entity;
+    let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+    use opendash_db::entity::agent_run as run_entity;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let seam_err = |error: sea_orm::DbErr| SeamError(error.to_string());
     let mut lock_query = run_entity::Entity::find_by_id(call.run_id)
@@ -347,13 +347,13 @@ async fn finalize_agent_run(pool: &PgPool, call: FinalizeCall) -> Result<bool, S
 
     for effect in finalization::plan_publish_effects(call.run_id) {
         match effect {
-            pidash_services::runner_runs::LifecycleEffect::PublishTerminalEffects { run_id } => {
+            opendash_services::runner_runs::LifecycleEffect::PublishTerminalEffects { run_id } => {
                 let job = crate::runner_runs::sweeps_chat::terminal_effects_job(&run_id);
                 if let Err(error) = crate::queue::enqueue(pool, &job).await {
                     tracing::error!(%error, "failed to publish terminal effects for run {run_id}");
                 }
             }
-            pidash_services::runner_runs::LifecycleEffect::ApplyTerminalEffectsInline {
+            opendash_services::runner_runs::LifecycleEffect::ApplyTerminalEffectsInline {
                 run_id,
             } => {
                 tracing::warn!(
@@ -371,17 +371,17 @@ async fn finalize_agent_run(pool: &PgPool, call: FinalizeCall) -> Result<bool, S
 /// `plan_finalize_values` can emit must map here: an unmapped one fails
 /// the whole finalize, and the sweep retries forever (PDASHOSS01-423).
 fn finalize_set(
-    update: sea_orm::UpdateMany<pidash_db::entity::agent_run::Entity>,
-    clause: &pidash_services::runner_runs::SetClause,
+    update: sea_orm::UpdateMany<opendash_db::entity::agent_run::Entity>,
+    clause: &opendash_services::runner_runs::SetClause,
     now: DateTime<Utc>,
     merged_error_details: Option<&Value>,
-) -> Result<sea_orm::UpdateMany<pidash_db::entity::agent_run::Entity>, SeamError> {
-    use pidash_db::entity::agent_run as run_entity;
+) -> Result<sea_orm::UpdateMany<opendash_db::entity::agent_run::Entity>, SeamError> {
+    use opendash_db::entity::agent_run as run_entity;
     let update = match clause.column {
         "status" => update.col_expr(
             run_entity::Column::Status,
             sea_orm::sea_query::Expr::value(match &clause.value {
-                pidash_services::runner_runs::SetValue::Text(text) => text.clone(),
+                opendash_services::runner_runs::SetValue::Text(text) => text.clone(),
                 _ => return Err(SeamError("status finalize clause".to_owned())),
             }),
         ),
@@ -407,8 +407,8 @@ fn finalize_set(
         "error_code" | "error" => update,
         "refusal_category" | "llm_model" | "failure_reason" => {
             let text = match &clause.value {
-                pidash_services::runner_runs::SetValue::Text(text) => text.clone(),
-                pidash_services::runner_runs::SetValue::Null => String::new(),
+                opendash_services::runner_runs::SetValue::Text(text) => text.clone(),
+                opendash_services::runner_runs::SetValue::Null => String::new(),
                 _ => return Err(SeamError("text finalize clause".to_owned())),
             };
             match clause.column {
@@ -427,12 +427,12 @@ fn finalize_set(
             }
         }
         "done_payload" | "usage" => match (&clause.value, clause.column) {
-            (pidash_services::runner_runs::SetValue::Json(value), "done_payload") => update
+            (opendash_services::runner_runs::SetValue::Json(value), "done_payload") => update
                 .col_expr(
                     run_entity::Column::DonePayload,
                     sea_orm::sea_query::Expr::value(value.clone()),
                 ),
-            (pidash_services::runner_runs::SetValue::Json(value), "usage") => update.col_expr(
+            (opendash_services::runner_runs::SetValue::Json(value), "usage") => update.col_expr(
                 run_entity::Column::Usage,
                 sea_orm::sea_query::Expr::value(value.clone()),
             ),
@@ -475,9 +475,9 @@ pub async fn drive_expire_waiting_runs<S: ExecuteSeams>(
         if seams
             .finalize_agent_run(FinalizeCall {
                 run_id,
-                new_status: pidash_db::agent_runs::AgentRunStatus::Failed.value(),
+                new_status: opendash_db::agent_runs::AgentRunStatus::Failed.value(),
                 updates: expire_updates(),
-                expected_status: Some(pidash_db::agent_runs::AgentRunStatus::Queued.value()),
+                expected_status: Some(opendash_db::agent_runs::AgentRunStatus::Queued.value()),
             })
             .await?
         {
@@ -591,13 +591,13 @@ mod tests {
     /// sweep that found a stale wait, and the job retried forever.
     #[test]
     fn every_planned_expiry_clause_maps_onto_the_update() {
-        use pidash_services::runner_runs::{finalization, SetValue};
+        use opendash_services::runner_runs::{finalization, SetValue};
         let extras: Vec<(&'static str, SetValue)> = expire_updates()
             .iter()
             .map(|(column, value)| update_clause(column, value).expect("expiry update maps"))
             .collect();
         let values = finalization::plan_finalize_values(
-            pidash_types::runner_runs::AgentRunStatus::Failed,
+            opendash_types::runner_runs::AgentRunStatus::Failed,
             &extras,
         )
         .expect("terminal plan");
@@ -608,7 +608,7 @@ mod tests {
                 .any(|clause| clause.column == "failure_reason"),
             "the FAILED plan carries the taxonomy clause"
         );
-        let mut update = pidash_db::entity::agent_run::Entity::update_many();
+        let mut update = opendash_db::entity::agent_run::Entity::update_many();
         for clause in &values.clauses {
             update = finalize_set(update, clause, Utc::now(), None)
                 .unwrap_or_else(|error| panic!("{}: {error}", clause.column));

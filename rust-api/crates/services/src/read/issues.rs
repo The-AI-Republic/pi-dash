@@ -8,8 +8,8 @@
 //! reads go through entities with typed rows.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{issues, projects, states, workspaces};
-use pidash_db::orm_tx::TxConn;
+use opendash_db::entity::{issues, projects, states, workspaces};
+use opendash_db::orm_tx::TxConn;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder, QuerySelect,
@@ -29,7 +29,7 @@ pub async fn fetch_blocker_summary(
     pool: &PgPool,
     issue_id: &Uuid,
 ) -> Result<RelationsSummary, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     fetch_relations_summary(&db, *issue_id)
         .await
         .map_err(|error| DbError::from_orm("fetch-blocker-summary", error).into())
@@ -46,7 +46,7 @@ pub async fn comment_url(
     issue_id: &Uuid,
     web_base: Option<&str>,
 ) -> Result<Option<String>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let slug: Option<String> = workspaces::Entity::find_by_id(*workspace_id)
         .select_only()
         .column(workspaces::Column::Slug)
@@ -186,7 +186,7 @@ pub async fn fetch_workpad(
     project_id: &Uuid,
     issue_id: &Uuid,
 ) -> Result<Option<WorkpadDbRow>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workpad_select(slug, project_id, issue_id)
         .into_model::<WorkpadDbRow>()
         .one(&db)
@@ -205,7 +205,7 @@ pub async fn fetch_workpad_by_id(
     pool: &PgPool,
     issue_id: &Uuid,
 ) -> Result<Option<WorkpadDbRow>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = issues::Entity::find_by_id(*issue_id)
         .select_only()
         .columns([issues::Column::Workpad, issues::Column::UpdatedAt])
@@ -219,14 +219,16 @@ pub async fn fetch_workpad_by_id(
 /// The workpad-PATCH `description_stripped` recompute
 /// (`db/models/issue.py:346-350`): `None` for empty HTML, else
 /// `html_processor.strip_tags` — the entity-decoding MLStripper
-/// (`pidash_db::app_pages::strip::ml_strip_tags`), NOT Django's
+/// (`opendash_db::app_pages::strip::ml_strip_tags`), NOT Django's
 /// verbatim-entity kernel. Moved from
 /// `v1_work_items::handlers_relations`.
 pub fn workpad_stripped(description_html: &str) -> Option<String> {
     if description_html.is_empty() {
         None
     } else {
-        Some(pidash_db::app_pages::strip::ml_strip_tags(description_html))
+        Some(opendash_db::app_pages::strip::ml_strip_tags(
+            description_html,
+        ))
     }
 }
 

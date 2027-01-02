@@ -18,7 +18,7 @@
 //! binding was authored by the owner. Non-private runners match nothing
 //! (`qs.none()`).
 
-use pidash_types::{UserId, WorkspaceId};
+use opendash_types::{UserId, WorkspaceId};
 
 use super::scope_allows;
 use crate::scope::TenantScope;

@@ -35,7 +35,7 @@
 //!   predicates are unchanged.
 //! - Every read carries the default-manager scope `"deleted_at" IS NULL`
 //!   (`SoftDeletionManager`, `db/mixins.py:57-59`; kernel reference
-//!   `pidash_db::soft_delete::active_condition`). The v1 delete never sets
+//!   `opendash_db::soft_delete::active_condition`). The v1 delete never sets
 //!   `deleted_at` (ported bug below), so delete/restore round-trip through
 //!   this scope; a row with `deleted_at` set is invisible here (404).
 //! - Filter (multi-row) builders carry the model default ordering
@@ -67,7 +67,7 @@
 //! cross-checked against `models/fileasset.columns.json`, WHERE fragments
 //! against the recorded `*_sql`, bodies/statuses asserted equal.
 
-use pidash_db::app_assets::columns;
+use opendash_db::app_assets::columns;
 use serde_json::{json, Value};
 
 /// Compose the stored asset key for workspace-scoped endpoints

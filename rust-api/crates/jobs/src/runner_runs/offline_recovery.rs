@@ -7,7 +7,7 @@
 //! QUEUED runs pinned to a long-silent runner to the pod queue, and
 //! [`FAIL_RUNS_TASK`] terminates BUSY runs whose runner never came
 //! back. SQL text lives in the services planners
-//! (`pidash_services::runner_sessions::offline_recovery`); this layer
+//! (`opendash_services::runner_sessions::offline_recovery`); this layer
 //! holds the settings readers, the pool-direct drivers (the
 //! `reconcile_stalled_runs` precedent — no store trait), the worker
 //! handlers and the registration.
@@ -39,14 +39,14 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::runner_runs::finalization;
-use pidash_services::runner_runs::{LifecycleEffect, SetValue};
-use pidash_services::runner_sessions::offline_recovery as kernel;
-use pidash_services::runner_sessions::session_service::RUNNER_OFFLINE_ERROR_CODE;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::runner_runs::finalization;
+use opendash_services::runner_runs::{LifecycleEffect, SetValue};
+use opendash_services::runner_sessions::offline_recovery as kernel;
+use opendash_services::runner_sessions::session_service::RUNNER_OFFLINE_ERROR_CODE;
+use opendash_types::runner_runs::AgentRunStatus;
 
 use super::sweeps_chat::{
     apply_agent_run_terminal_effects, terminal_effects_job, RunnerRunsSeams, SweepError,
@@ -465,8 +465,8 @@ pub async fn fail_runs_on_offline_runners(
 /// still unavailable after 12h, with `done_payload.stop_ticking` so
 /// the clock stops. Django's task body is the domain call only.
 pub async fn fail_dedicated_runs(pool: &PgPool) -> Result<u64, SweepError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let failed = pidash_services::domain::issue_assignment::fail_dedicated_runs(&db)
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let failed = opendash_services::domain::issue_assignment::fail_dedicated_runs(&db)
         .await
         .map_err(|error| SweepError::Seam(error.to_string()))?;
     if failed > 0 {
@@ -486,8 +486,8 @@ pub async fn sweep_stranded_dedicated_runs(pool: &PgPool) -> Result<u64, SweepEr
     } else {
         DEFAULT_PIN_RELEASE_SECS
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let handled = pidash_services::domain::issue_assignment::sweep_stranded_dedicated_runs(
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let handled = opendash_services::domain::issue_assignment::sweep_stranded_dedicated_runs(
         &db,
         sweep_interval_secs,
     )
@@ -687,7 +687,7 @@ mod tests {
         }
         fn issue_transition_hook(
             &self,
-        ) -> Option<std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>>
+        ) -> Option<std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook>>
         {
             None
         }

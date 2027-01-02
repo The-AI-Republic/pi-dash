@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use pidash_ipc::protocol::{
+use opendash_ipc::protocol::{
     EngineRunnerInfo, EngineSettings, EngineStatusInfo, HelloAccount, HelloInfo, Request, Response,
     RunnerChanges, StatusSnapshot,
 };
@@ -41,7 +41,7 @@ use uuid::Uuid;
 /// (`EngineStatus`, `EngineRunnerAdd`, `EngineSettings*`) the app relies on.
 pub const MIN_DAEMON_IPC: u32 = 6;
 /// Newest daemon protocol this build understands.
-pub const MAX_DAEMON_IPC: u32 = pidash_ipc::IPC_VERSION;
+pub const MAX_DAEMON_IPC: u32 = opendash_ipc::IPC_VERSION;
 
 /// How long a `Hello` may take before the daemon counts as not answering.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -114,10 +114,10 @@ impl DaemonPaths {
 
     /// `<runtime_dir>/opendash.sock`, byte-identical to the daemon's
     /// `Paths::ipc_socket_path` (a named pipe derived from it on Windows;
-    /// `pidash_ipc::Client::connect` falls back to the legacy Pi Dash socket
+    /// `opendash_ipc::Client::connect` falls back to the legacy Pi Dash socket
     /// or pipe when an older runner is listening).
     pub fn socket(&self) -> PathBuf {
-        pidash_ipc::socket_path(&self.runtime_dir)
+        opendash_ipc::socket_path(&self.runtime_dir)
     }
 
     /// The daemon's engine home for `account`:
@@ -194,7 +194,7 @@ pub async fn call_at(
     req: Request,
     timeout: Duration,
 ) -> Result<Response, CallError> {
-    let mut client = pidash_ipc::Client::connect(socket)
+    let mut client = opendash_ipc::Client::connect(socket)
         .await
         .map_err(classify_connect_error)?;
     match tokio::time::timeout(timeout, client.call(req)).await {
@@ -846,7 +846,7 @@ fn unexpected(resp: &Response) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_ipc::protocol::{EngineSignInState, EngineState, HelloWorkspace};
+    use opendash_ipc::protocol::{EngineSignInState, EngineState, HelloWorkspace};
 
     fn app() -> AppIdentity {
         AppIdentity {
@@ -1339,7 +1339,7 @@ mod tests {
             data_dir: old_dir.path().into(),
             runtime_dir: old_dir.path().into(),
         };
-        let legacy_sock = pidash_ipc::legacy_socket_path(&old_paths.socket()).unwrap();
+        let legacy_sock = opendash_ipc::legacy_socket_path(&old_paths.socket()).unwrap();
         let old_info = hello(MAX_DAEMON_IPC, None);
         serve_hello(legacy_sock, old_info.clone()).await;
         assert_eq!(

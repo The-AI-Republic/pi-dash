@@ -13,8 +13,8 @@
 //! (`agent/__init__.py:1477-1485,2588`). The `turn-runtime` captures
 //! show exactly two leading system messages on every request, and the
 //! provider request builders
-//! (`pidash_jobs::cloud_agent::streaming::openai_request_body` /
-//! `pidash_jobs::cloud_agent::streaming::anthropic_request_body`)
+//! (`opendash_jobs::cloud_agent::streaming::openai_request_body` /
+//! `opendash_jobs::cloud_agent::streaming::anthropic_request_body`)
 //! turn each into its own system message (OpenAI) or `system` block
 //! run (Anthropic).
 //!
@@ -43,7 +43,7 @@ pub const LOOP_MAX_WRITES_DEFAULT: i64 = 10;
 /// keeps one definition, and the second copy is how rule 4 drifted
 /// (PIDASHCONV-1662). The capture test below pins these bytes against
 /// the recorded provider requests.
-pub use pidash_services::assistant::agent::BASE_INSTRUCTIONS;
+pub use opendash_services::assistant::agent::BASE_INSTRUCTIONS;
 
 /// `LOOP_INSTRUCTIONS` (`instructions.py:58-67`), appended (not
 /// substituted) when a turn runs unattended. `{max_writes}` is the

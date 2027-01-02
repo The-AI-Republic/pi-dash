@@ -20,7 +20,7 @@
 //! with the retired execute plane.
 //!
 //! Out of scope here (owned by siblings): `AgentExecutorKind` / `MACHINE_EXECUTORS` /
-//! `get_default_agent_executor` (L1, `pidash_types::agent_runs`); `PidashAgentReason` /
+//! `get_default_agent_executor` (L1, `opendash_types::agent_runs`); `PidashAgentReason` /
 //! `PidashAgentUnavailable` (L1, reused, not redefined);
 //! `CloudAgentUnavailableAPI` (`cloud_agent/api.py`, L4 PIDASHCONV-485);
 //! `pidash_agent_availability` (`managed_runner/policy.py`, L4 — arrives here as a
@@ -30,7 +30,7 @@
 //! Translation notes:
 //!
 //! * Django settings arrive as the already-ported central structs
-//!   (`pidash_db::config::{CloudAgentSettings, PidashAgentSettings}`); no
+//!   (`opendash_db::config::{CloudAgentSettings, PidashAgentSettings}`); no
 //!   parallel settings struct is defined. The kill-switch getters stay as named
 //!   functions so call sites keep one switch point instead of reaching into fields.
 //! * Limits are `i64`, the central-`Settings` precedent for env-parsed ints.
@@ -58,9 +58,9 @@
 //! over the edge semantics: duplicate required capabilities, `""` overrides, catalog
 //! contents, plan key order).
 
-use pidash_db::config::PidashAgentSettings;
-use pidash_db::entity::{dev_machine, pod, runner};
-use pidash_types::agent_runs::AgentExecutorKind;
+use opendash_db::config::PidashAgentSettings;
+use opendash_db::entity::{dev_machine, pod, runner};
+use opendash_types::agent_runs::AgentExecutorKind;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;

@@ -50,12 +50,12 @@ use chrono_tz::Tz;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_types::WorkspaceId;
 
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-pub use pidash_compat::response::{json_response, SERVER_ERROR_BODY};
+pub use opendash_compat::response::{json_response, SERVER_ERROR_BODY};
 
 /// Owned D-33 app-integration routes (cutover granularity: registered
 /// paths serve from Rust, everything else keeps proxying). Sibling
@@ -199,9 +199,9 @@ pub async fn require_workspace_admin(
     method: &str,
     path: &str,
 ) -> Result<(), Denial> {
-    use pidash_db::entity::{workspace_members, workspaces};
+    use opendash_db::entity::{workspace_members, workspaces};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // The gate read needs the role row inside a live workspace (the
     // decorator's `workspace__slug` traversal): both tables live.
     let membership: Option<i16> = workspace_members::Entity::find()
@@ -240,8 +240,8 @@ pub async fn require_workspace_admin(
 /// `Workspace.objects.get(slug=slug)` (`webhook/base.py:23`): the live
 /// row's id, or the 404 branch when the slug names nothing.
 pub async fn workspace_id_or_404(pool: &PgPool, slug: &str) -> Result<Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    pidash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    opendash_db::app_integrations::fetch_workspace_id_by_slug(&db, slug)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::NotFound)

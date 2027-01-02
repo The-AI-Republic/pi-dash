@@ -16,15 +16,15 @@
 //!
 //! # Reuse, not forks
 //!
-//! * Guards/shapes: L3 (`pidash_services::runner_runs::{guards,shape}`)
-//!   plus the foundation kernels (`pidash_auth::permissions::{runner,
-//!   membership}`, `pidash_auth::token::hash_token`,
-//!   `pidash_auth::jwt::decode_access_token`, D-13 runner shapes).
+//! * Guards/shapes: L3 (`opendash_services::runner_runs::{guards,shape}`)
+//!   plus the foundation kernels (`opendash_auth::permissions::{runner,
+//!   membership}`, `opendash_auth::token::hash_token`,
+//!   `opendash_auth::jwt::decode_access_token`, D-13 runner shapes).
 //! * Lifecycle: L4 plans + SQL
-//!   (`pidash_services::runner_runs::{lifecycle,finalization,
+//!   (`opendash_services::runner_runs::{lifecycle,finalization,
 //!   scheduler_hook}`); this layer binds params, runs the statements,
-//!   and drains [`pidash_services::runner_runs::LifecycleEffect`].
-//! * Chat: L5 plans + SQL + [`pidash_services::runner_runs::chat::ChatEffect`].
+//!   and drains [`opendash_services::runner_runs::LifecycleEffect`].
+//! * Chat: L5 plans + SQL + [`opendash_services::runner_runs::chat::ChatEffect`].
 //! * Session auth: [`crate::license::resolve_actor`]; throttle denial
 //!   body: [`crate::assistant::throttles::RATE_LIMIT_BODY`]; SSE
 //!   transport: [`crate::sse_body::sse_channel`]; spaced `json.dumps`:
@@ -110,7 +110,7 @@
 //!
 //! The default-pod signal (`create_default_pod_for_new_project`,
 //! `runner/signals.py:32-66`) lives in
-//! `pidash_services::runner_runs::signals` — the single copy (lifted
+//! `opendash_services::runner_runs::signals` — the single copy (lifted
 //! from this module, PIDASHCONV-1268, so the jobs dummy-data path can
 //! call it too); the project-create handlers call that copy.
 //!
@@ -122,9 +122,9 @@
 //! # Layering: reuse, then proxy
 //!
 //! Everything portable with merged providers is owned here: L2 rows
-//! ([`pidash_db::runner_runs`]), L3 guards + shapes
-//! ([`pidash_services::runner_runs::guards`] / `shape`), L4 finalization
-//! plans ([`pidash_services::runner_runs::finalization`]), the D-13 pod-mini
+//! ([`opendash_db::runner_runs`]), L3 guards + shapes
+//! ([`opendash_services::runner_runs::guards`] / `shape`), L4 finalization
+//! plans ([`opendash_services::runner_runs::finalization`]), the D-13 pod-mini
 //! kernel, and the foundation session-auth / membership / runner kernels.
 //! Branches that need providers that have not landed (D-13
 //! `validate_run_creation`, PIDASHCONV-587; D-14 `send_to_runner`,
@@ -199,7 +199,7 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 
 use crate::state::AppState;
-pub use pidash_compat::response::{json_response, server_error, SERVER_ERROR_BODY};
+pub use opendash_compat::response::{json_response, server_error, SERVER_ERROR_BODY};
 
 // ---------------------------------------------------------------------------
 // Shared responses
@@ -618,7 +618,7 @@ fn dev_machine_rel<E>(from: E::Column) -> sea_orm::RelationDef
 where
     E: sea_orm::EntityTrait,
 {
-    use pidash_db::entity::dev_machine;
+    use opendash_db::entity::dev_machine;
     E::belongs_to(dev_machine::Entity)
         .from(from)
         .to(dev_machine::Column::Id)
@@ -632,7 +632,7 @@ async fn fetch_machine_token(
     pool: &PgPool,
     token_hash: &str,
 ) -> Result<Option<MachineTokenRow>, sea_orm::DbErr> {
-    use pidash_db::entity::{dev_machine, machine_token};
+    use opendash_db::entity::{dev_machine, machine_token};
     use sea_orm::sea_query::{Expr, JoinType};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     machine_token::Entity::find()
@@ -656,7 +656,7 @@ async fn fetch_machine_token(
         )
         .filter(machine_token::Column::TokenHash.eq(token_hash))
         .into_model::<MachineTokenRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
 }
 
@@ -667,7 +667,7 @@ async fn fetch_runner_for_auth(
     pool: &PgPool,
     runner_id: uuid::Uuid,
 ) -> Result<Option<RunnerAuthRow>, sea_orm::DbErr> {
-    use pidash_db::entity::{dev_machine, runner};
+    use opendash_db::entity::{dev_machine, runner};
     use sea_orm::sea_query::JoinType;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     runner::Entity::find()
@@ -692,7 +692,7 @@ async fn fetch_runner_for_auth(
         )
         .filter(runner::Column::Id.eq(runner_id))
         .into_model::<RunnerAuthRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
 }
 
@@ -719,7 +719,7 @@ async fn workspace_member_exists(
     workspace_id: uuid::Uuid,
     user_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::workspace_members::{Column, Entity};
+    use opendash_db::entity::workspace_members::{Column, Entity};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     Ok(Entity::find()
         .select_only()
@@ -730,7 +730,7 @@ async fn workspace_member_exists(
         .filter(Column::DeletedAt.is_null())
         .limit(1)
         .into_tuple::<uuid::Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await?
         .is_some())
 }
@@ -777,8 +777,8 @@ async fn authenticate_legacy_jwt(
     // Stock settings carry no `RUNNER_ACCESS_TOKEN_KEYS` (`[]`), so the
     // ring is the derived `"default"` key (`tokens.py:108-110`).
     let secret = String::from_utf8_lossy(secret_key).into_owned();
-    let ring = pidash_services::runner_enroll::tokens::build_key_ring(&[], &secret);
-    let payload = match pidash_auth::jwt::decode_access_token(raw, &ring) {
+    let ring = opendash_services::runner_enroll::tokens::build_key_ring(&[], &secret);
+    let payload = match opendash_auth::jwt::decode_access_token(raw, &ring) {
         Ok(claims) => claims,
         Err(error) => return Err(auth_failed(error.code())),
     };
@@ -805,14 +805,14 @@ async fn authenticate_legacy_jwt(
         return Err(auth_failed("access_token_stale_rtg"));
     }
     let min_rtg: Option<i32> = {
-        use pidash_db::entity::runner_force_refresh::{Column, Entity};
+        use opendash_db::entity::runner_force_refresh::{Column, Entity};
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
         Entity::find()
             .select_only()
             .column(Column::MinRtg)
             .filter(Column::RunnerId.eq(row.id))
             .into_tuple::<i32>()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
             .map_err(|_| server_error())?
     };
@@ -831,7 +831,7 @@ async fn authenticate_machine_token(
     headers: &HeaderMap,
     raw: &str,
 ) -> Result<Option<DaemonRunner>, Response> {
-    let token_hash = pidash_auth::token::hash_token(raw, secret_key);
+    let token_hash = opendash_auth::token::hash_token(raw, secret_key);
     let token = fetch_machine_token(pool, &token_hash)
         .await
         .map_err(|_| server_error())?;
@@ -859,8 +859,8 @@ async fn authenticate_machine_token(
     if !member {
         // `token.revoke()` then deny (`authentication.py:130-132`).
         let now = chrono::Utc::now();
-        let _ = pidash_services::domain::tokens::revoke_machine_token_by_id(
-            &pidash_db::pool::sea_orm_connection(pool),
+        let _ = opendash_services::domain::tokens::revoke_machine_token_by_id(
+            &opendash_db::pool::sea_orm_connection(pool),
             token.id,
             now,
         )
@@ -869,7 +869,7 @@ async fn authenticate_machine_token(
     }
     // A deactivated owner (OPENDASH-512) reads as a revoked token, like the
     // session and machine endpoints (`runner_enroll::auth`).
-    if !pidash_services::read::is_user_active(pool, token.user_id)
+    if !opendash_services::read::is_user_active(pool, token.user_id)
         .await
         .map_err(|_| server_error())?
     {
@@ -910,8 +910,8 @@ async fn authenticate_machine_token(
     // `last_used_at` bump (`authentication.py:153`): `QuerySet.update`
     // touches no `updated_at`.
     let now = chrono::Utc::now();
-    let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let _ = opendash_services::domain::tokens::touch_machine_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         token.id,
         now,
     )
@@ -1112,10 +1112,10 @@ pub trait RunnerPorts: Send + Sync {
     /// hooks marker on it.
     fn post_run_orchestration_in_tx<'t>(
         &self,
-        tx: pidash_db::tx::Transaction<'t>,
+        tx: opendash_db::tx::Transaction<'t>,
         pool: &'t PgPool,
         run_id: uuid::Uuid,
-    ) -> impl std::future::Future<Output = Result<pidash_db::tx::Transaction<'t>, PortError>> + Send;
+    ) -> impl std::future::Future<Output = Result<opendash_db::tx::Transaction<'t>, PortError>> + Send;
     /// `complete_project_move_handoff(run_id)` (D-12, after the hooks
     /// transaction commits, isolated). `terminal_created_by` is the
     /// ambient crum request user for the inline terminal effects.
@@ -1155,7 +1155,7 @@ pub trait RunnerPorts: Send + Sync {
     /// to Done).
     fn issue_transition_hook(
         &self,
-    ) -> std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook>;
+    ) -> std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook>;
 }
 
 // ---- Outbox wire (D-14 `outbox.py`, mirrored until the provider lands) ----
@@ -1243,7 +1243,7 @@ pub async fn active_session_exists(
     pool: &PgPool,
     runner_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::runner_session::{Column, Entity};
+    use opendash_db::entity::runner_session::{Column, Entity};
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
     Ok(Entity::find()
         .select_only()
@@ -1253,7 +1253,7 @@ pub async fn active_session_exists(
         .order_by_desc(Column::CreatedAt)
         .limit(1)
         .into_tuple::<uuid::Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await?
         .is_some())
 }
@@ -1287,7 +1287,7 @@ impl LivePorts {
             .url
             .as_deref()
             .filter(|url| !url.is_empty())
-            .and_then(|url| pidash_db::redis::open_client(url).ok());
+            .and_then(|url| opendash_db::redis::open_client(url).ok());
         Self {
             pool,
             redis,
@@ -1355,7 +1355,7 @@ impl RunnerPorts for LivePorts {
         // Unisolated in Python (`_pause_and_drain` propagates), so a
         // failure propagates to the caller.
         let runner = self.state.settings().runner.clone();
-        pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+        opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
             &self.pool,
             self.redis.as_ref(),
             &runner,
@@ -1369,7 +1369,7 @@ impl RunnerPorts for LivePorts {
     async fn drain_pod_by_id(&self, pod_id: uuid::Uuid) -> Result<(), PortError> {
         // `matcher.py:242-251`: real matcher pod drain (PIDASHCONV-862).
         let runner = self.state.settings().runner.clone();
-        pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+        opendash_services::runner_sessions::live_drains::drain_pod_by_id(
             &self.pool,
             self.redis.as_ref(),
             &runner,
@@ -1387,7 +1387,7 @@ impl RunnerPorts for LivePorts {
         // the jobs `sqlx::Error` where this method rendered
         // `PortError::Transport` — the static message is unchanged.
         let settings = self.state.settings();
-        pidash_jobs::orchestration::post_run_orchestration(
+        opendash_jobs::orchestration::post_run_orchestration(
             &self.pool,
             &settings.pidash_agent,
             run_id,
@@ -1398,13 +1398,13 @@ impl RunnerPorts for LivePorts {
 
     async fn post_run_orchestration_in_tx<'t>(
         &self,
-        tx: pidash_db::tx::Transaction<'t>,
+        tx: opendash_db::tx::Transaction<'t>,
         pool: &'t PgPool,
         run_id: uuid::Uuid,
-    ) -> Result<pidash_db::tx::Transaction<'t>, PortError> {
+    ) -> Result<opendash_db::tx::Transaction<'t>, PortError> {
         // Thin caller of the public jobs driver (OVL-06).
         let settings = self.state.settings();
-        let tx = pidash_jobs::orchestration::post_run_orchestration_in_tx(
+        let tx = opendash_jobs::orchestration::post_run_orchestration_in_tx(
             tx,
             pool,
             &settings.pidash_agent,
@@ -1447,20 +1447,20 @@ impl RunnerPorts for LivePorts {
         // Thin caller of the public identity driver (OVL-06): the
         // own-transaction wrapper over `get_agent_system_user`
         // (PIDASHCONV-1525 moved the flow to `domain::identity`).
-        pidash_services::domain::identity::agent_system_user_id(&self.pool)
+        opendash_services::domain::identity::agent_system_user_id(&self.pool)
             .await
             .map_err(|error| PortError::Transport(error.to_string()))
     }
 
     async fn emit_terminal_effects(&self, run_id: uuid::Uuid) -> Result<(), PortError> {
         // Thin caller of the public jobs driver (OVL-06).
-        pidash_jobs::runner_runs::emit_terminal_effects(&self.pool, run_id)
+        opendash_jobs::runner_runs::emit_terminal_effects(&self.pool, run_id)
             .await
             .map_err(|error| PortError::Transport(error.to_string()))
     }
 
     async fn emit_fire_tick(&self, ticker_id: uuid::Uuid) -> Result<(), PortError> {
-        pidash_jobs::tasks_ticker::scan::emit_fire_tick(&self.pool, ticker_id)
+        opendash_jobs::tasks_ticker::scan::emit_fire_tick(&self.pool, ticker_id)
             .await
             .map_err(|error| PortError::Transport(error.to_string()))
     }
@@ -1471,7 +1471,7 @@ impl RunnerPorts for LivePorts {
 
     fn issue_transition_hook(
         &self,
-    ) -> std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook> {
+    ) -> std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook> {
         std::sync::Arc::new(crate::issue_transition::AppTransitionHook::new(
             &self.state,
             &self.pool,
@@ -1552,13 +1552,13 @@ async fn xadd_offline(
 // ---------------------------------------------------------------------------
 // Chat event publish (`services/chat.py:140-147`)
 //
-// Re-export: the body moved to `pidash_jobs::oss_worker::runner_seams`
+// Re-export: the body moved to `opendash_jobs::oss_worker::runner_seams`
 // in PIDASHCONV-918 (the worker seam is its second caller, and
 // `pidash-jobs` cannot depend on `pidash-api`). This path stays so the
 // chat handler is untouched.
 // ---------------------------------------------------------------------------
 
-pub use pidash_jobs::oss_worker::runner_seams::publish_chat_event;
+pub use opendash_jobs::oss_worker::runner_seams::publish_chat_event;
 
 #[cfg(test)]
 mod ports_tests {
@@ -1629,11 +1629,11 @@ mod ports_tests {
     #[test]
     fn celery_task_names_match_python() {
         // Both pins moved with their consts: TERMINAL_EFFECTS_TASK to
-        // `pidash_services::runner_runs::finalization` (re-exported by
-        // jobs) and FIRE_TICK_TASK to `pidash_jobs::tasks_ticker::scan`
+        // `opendash_services::runner_runs::finalization` (re-exported by
+        // jobs) and FIRE_TICK_TASK to `opendash_jobs::tasks_ticker::scan`
         // (same assertions there).
         assert_eq!(
-            pidash_jobs::runner_runs::TERMINAL_EFFECTS_TASK,
+            opendash_jobs::runner_runs::TERMINAL_EFFECTS_TASK,
             "runner.apply_agent_run_terminal_effects"
         );
     }

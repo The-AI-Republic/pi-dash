@@ -15,8 +15,8 @@
 //!   id list of archived-or-deleted issues.
 //!
 //! The SQL itself is assembled in `pidash-api` (`app_issues` handlers) on
-//! the F-04 kernels (`pidash_db::{filter, filterset, issue_filters}`) and
-//! the F-07 kernels (`pidash_api::{paginator, serializer}`). This module
+//! the F-04 kernels (`opendash_db::{filter, filterset, issue_filters}`) and
+//! the F-07 kernels (`opendash_api::{paginator, serializer}`). This module
 //! owns everything above SQL text: query-param parsing with Django's exact
 //! error bodies, the `order_issue_queryset` port, the response field lists,
 //! the envelope assembly, and the timezone rendering rule.

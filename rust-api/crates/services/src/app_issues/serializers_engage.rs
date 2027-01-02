@@ -396,7 +396,7 @@ pub async fn git_issue_synced(
     db: &impl sea_orm::ConnectionTrait,
     issue_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::git_issue_syncs;
+    use opendash_db::entity::git_issue_syncs;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let hit: Option<uuid::Uuid> = git_issue_syncs::Entity::find()
         .select_only()
@@ -417,7 +417,7 @@ pub async fn git_comment_synced(
     db: &impl sea_orm::ConnectionTrait,
     comment_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::git_comment_syncs;
+    use opendash_db::entity::git_comment_syncs;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let hit: Option<uuid::Uuid> = git_comment_syncs::Entity::find()
         .select_only()

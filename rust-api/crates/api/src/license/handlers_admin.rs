@@ -42,7 +42,7 @@
 //!
 //! Layering: this module owns the HTTP shell (routes, session auth, the
 //! `InstanceAdminPermission` gate, SQL text, row fetching). Output shapes
-//! come from `pidash_types::license::serializers_core`, datetimes render
+//! come from `opendash_types::license::serializers_core`, datetimes render
 //! through the F-07 kernel in the acting user's zone (`TimezoneMixin`).
 //!
 //! Ported bugs and deliberate deviations (also listed in the PR):
@@ -77,12 +77,12 @@ use sqlx::PgPool;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
-use pidash_auth::csrf as csrf_kernel;
-use pidash_auth::session as session_kernel;
-use pidash_auth::signing::{Signer, SESSION_SIGNING_SALT};
-use pidash_services::domain::identity;
-use pidash_services::read::{self, UserShape};
-use pidash_types::license::serializers_core::{
+use opendash_auth::csrf as csrf_kernel;
+use opendash_auth::session as session_kernel;
+use opendash_auth::signing::{Signer, SESSION_SIGNING_SALT};
+use opendash_services::domain::identity;
+use opendash_services::read::{self, UserShape};
+use opendash_types::license::serializers_core::{
     instance_admin_me_to_representation, instance_admin_to_representation, AdminMeRow,
     InstanceAdminRow, LiteUserRow,
 };
@@ -104,10 +104,10 @@ use crate::serializer::render_datetime_in;
 use crate::state::AppState;
 use crate::uuid_path::is_canonical_uuid;
 use crate::v1_cycles_modules::json::{self, JsonFail};
-use pidash_compat::response::{
+use opendash_compat::response::{
     json_response as json_response_text, json_value as json_response, redirect_found_cookies,
 };
-use pidash_db::entity::{file_assets, instance_admins, instances, sessions, users, workspaces};
+use opendash_db::entity::{file_assets, instance_admins, instances, sessions, users, workspaces};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
     QuerySelect, Set, TransactionTrait,
@@ -321,7 +321,7 @@ async fn verified_actor(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_owned();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = users::Entity::find_by_id(id)
         .filter(users::Column::IsActive.eq(true))
         .one(&db)
@@ -355,7 +355,7 @@ async fn authed_user(
 /// `Instance.objects.first()`: `Meta.ordering = ("-created_at",)` over the
 /// soft-deletion manager (`queries/instance_first`; every view here uses it).
 async fn instance_first(pool: &PgPool) -> Result<Option<Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = instances::Entity::find()
         .filter(instances::Column::DeletedAt.is_null())
         .order_by_desc(instances::Column::CreatedAt)
@@ -391,7 +391,7 @@ async fn require_instance_admin(pool: &PgPool, user_id: &Uuid) -> Result<Uuid, D
     let Some(instance_id) = instance_first(pool).await? else {
         return Err(Denial::DefaultForbidden);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = instance_admins::Entity::find()
         .filter(instance_admins::Column::InstanceId.eq(instance_id))
         .filter(instance_admins::Column::UserId.eq(*user_id))
@@ -412,7 +412,7 @@ async fn require_instance_admin(pool: &PgPool, user_id: &Uuid) -> Result<Uuid, D
 /// not parse fails the request; Django raises out of `initial` into the
 /// generic 500 branch.
 async fn actor_timezone(pool: &PgPool, user_id: &Uuid) -> Result<Tz, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find_by_id(*user_id)
         .one(&db)
         .await
@@ -937,7 +937,7 @@ async fn create_admin(
 
     // `User.objects.get(email=email)`: exact match, no manager filter
     // (stock Django `UserManager`); `DoesNotExist` → 404 branch.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user_row = users::Entity::find()
         .filter(users::Column::Email.eq(&email))
         .one(&db)
@@ -975,7 +975,7 @@ async fn create_admin(
     let admin_id = match created {
         Ok(model) => model.id,
         Err(e) => {
-            let sqlx_err = pidash_db::orm_tx::into_sqlx(e);
+            let sqlx_err = opendash_db::orm_tx::into_sqlx(e);
             if let sqlx::Error::Database(db_err) = &sqlx_err {
                 if matches!(db_err.code().as_deref(), Some("23505" | "23514")) {
                     return Err(Denial::InvalidPayload);
@@ -1034,7 +1034,7 @@ async fn list_admins(
     // SeaORM: fetch admins, then users/assets/workspaces via is_in to
     // avoid the big hand-written JOIN while preserving the same wire
     // shape. Asset joins stay unscoped as before.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let admins = instance_admins::Entity::find()
         .filter(instance_admins::Column::InstanceId.eq(instance_id))
         .filter(instance_admins::Column::DeletedAt.is_null())
@@ -1200,7 +1200,7 @@ async fn delete_admin(
     // no `updated_at` touch, no signals, and no `soft_delete_related_objects`
     // publish — that `.delay` only fires in the instance `delete()` path, so
     // there is nothing to skip.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let now = Utc::now().fixed_offset();
     instance_admins::Entity::update_many()
         .col_expr(
@@ -1259,7 +1259,7 @@ async fn session(
                 .unwrap_or("UTC")
                 .parse()
                 .map_err(|_| Denial::ServerError)?;
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let row = instance_admins::Entity::find()
                 .filter(instance_admins::Column::UserId.eq(actor))
                 .filter(instance_admins::Column::DeletedAt.is_null())
@@ -1364,7 +1364,7 @@ async fn sign_out(
         let forwarded = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
         let ip = forms::client_ip(forwarded, peer.as_deref());
         identity::stamp_logout(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             actor,
             ip.as_deref(),
             now,
@@ -1384,7 +1384,7 @@ async fn sign_out(
         if let Some(key) =
             session_kernel::cookie_value(cookie_header, session_kernel::ADMIN_SESSION_COOKIE_NAME)
         {
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             sessions::Entity::delete_many()
                 .filter(sessions::Column::SessionKey.eq(key))
                 .exec(&db)
@@ -1421,7 +1421,7 @@ const PBKDF2_ITERATIONS: u32 = 600_000;
 /// `BasePasswordHasher.salt()` length: 128 bits over the 62-char alphabet.
 const PASSWORD_SALT_LEN: usize = 22;
 
-use pidash_compat::http::{
+use opendash_compat::http::{
     csrf_failure_response, csrf_token_source, hex_encode, session_auth_hash, TokenSource,
 };
 
@@ -1701,14 +1701,14 @@ async fn issue_admin_session(
     let entries = auth_payload_entries(user_id, password_field, &device_info, secret_key, age_secs);
     let user_id_str = user_id.to_string();
     let expire_unix = now_unix + age_secs;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // SeaORM replacement for the hand-written SELECT with EXTRACT(EPOCH):
     // fetch the row and compute the epoch in Rust.
     if let Some(old) = presented_key.filter(|key| session_kernel::is_plausible_session_key(key)) {
         let row = sessions::Entity::find_by_id(old)
             .one(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)?;
+            .map_err(opendash_db::orm_tx::into_sqlx)?;
         if let Some(model) = row {
             let session_data = model.session_data.clone();
             let expire_date_unix = model.expire_date.timestamp();
@@ -1738,7 +1738,9 @@ async fn issue_admin_session(
                         am.expire_date = Set(expire_dt);
                         am.user_id = Set(Some(user_id.to_string()));
                         am.device_info = Set(Some(device_info.clone()));
-                        am.update(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?;
+                        am.update(&db)
+                            .await
+                            .map_err(opendash_db::orm_tx::into_sqlx)?;
                         return Ok(vec![
                             session_set_cookie(old, ctx, age_secs, now_unix),
                             csrf_rotate_cookie(&csrf_kernel::new_secret(), ctx),
@@ -1749,7 +1751,7 @@ async fn issue_admin_session(
             sessions::Entity::delete_by_id(old)
                 .exec(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?;
+                .map_err(opendash_db::orm_tx::into_sqlx)?;
         }
     }
     let mut payload = serde_json::Map::new();
@@ -1818,7 +1820,7 @@ async fn signin_user_lookup(
     pool: &PgPool,
     email: &str,
 ) -> Result<Option<(Uuid, bool, String)>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .order_by_desc(users::Column::CreatedAt)
@@ -1836,7 +1838,7 @@ async fn is_instance_admin(
     instance_id: &Uuid,
     user_id: &Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = instance_admins::Entity::find()
         .filter(instance_admins::Column::InstanceId.eq(*instance_id))
         .filter(instance_admins::Column::UserId.eq(*user_id))
@@ -2261,10 +2263,10 @@ async fn sign_in(State(state): State<AppState>, req: Request) -> Result<Response
         if reached_check_password {
             if let Some(candidate) = form.password.as_deref() {
                 if let Some(new_hash) =
-                    pidash_auth::password::rehash_if_outdated(candidate, password_field)
+                    opendash_auth::password::rehash_if_outdated(candidate, password_field)
                 {
                     identity::rehash_password(
-                        &pidash_db::pool::sea_orm_connection(pool),
+                        &opendash_db::pool::sea_orm_connection(pool),
                         *id,
                         &new_hash,
                     )
@@ -2307,7 +2309,7 @@ async fn sign_in(State(state): State<AppState>, req: Request) -> Result<Response
     // `finish_login`.
     let now = Utc::now();
     let (ip, user_agent) = client_ip_ua(headers, peer.as_deref());
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     apply_login_stamps(&db, &user_id, now, ip.as_deref(), user_agent.as_deref()).await?;
     stamp_last_login(&db, &user_id, Utc::now()).await?;
     finish_login(

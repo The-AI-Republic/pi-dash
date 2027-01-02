@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use uuid::Uuid;
 
-pub use pidash_ipc::protocol::EngineSignInState;
+pub use opendash_ipc::protocol::EngineSignInState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {

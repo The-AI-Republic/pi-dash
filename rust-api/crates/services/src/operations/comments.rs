@@ -1,7 +1,7 @@
 //! Comment operations: create and partial update.
 //!
 //! The serializer step of the v1 comment endpoints, moved from
-//! `pidash_api::v1_work_items::handlers_social` (OVL-14, PIDASHCONV-1649):
+//! `opendash_api::v1_work_items::handlers_social` (OVL-14, PIDASHCONV-1649):
 //! `IssueCommentCreateSerializer` for create
 //! (`app/serializers/issue.py`, driven by `CommentListCreateAPIEndpoint`,
 //! `views/issue.py:1863-1935`) and the symmetric update
@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{issue_comments, workspaces};
+use opendash_db::entity::{issue_comments, workspaces};
 
 use crate::domain::comments as comment_domain;
 use crate::domain::scope::{ScopeError, ScopedIssue};
@@ -86,7 +86,7 @@ async fn comment_external_exists(
     source: Option<&str>,
     external_id: &str,
 ) -> Result<bool, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit = comment_dedupe_query(project_id, slug, source, external_id)
         .limit(1)
         .into_model::<CommentDedupeRow>()
@@ -106,7 +106,7 @@ async fn comment_external_first_id(
     external_id: &str,
 ) -> Result<Option<Uuid>, Error> {
     use sea_orm::QueryOrder;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = comment_dedupe_query(project_id, slug, Some(source), external_id)
         .order_by_desc(issue_comments::Column::CreatedAt)
         .into_model::<CommentDedupeRow>()
@@ -317,7 +317,7 @@ pub async fn create(
     // from the scoped row, like `ProjectBaseModel.save` set it from the
     // project.
     let scope = ScopedIssue::resolve(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *issue_id,
         project_id,
     )
@@ -394,7 +394,7 @@ pub async fn create(
         labels: &labels,
         edited_at: None,
     };
-    comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
+    comment_domain::insert_comment_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows)
         .await
         .map_err(|error| {
             // The scoped load above already proved the issue row, so an FK
@@ -408,11 +408,11 @@ pub async fn create(
                 db_error(error, "comment-post-insert")
             }
         })?;
-    comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows)
+    comment_domain::insert_description_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows)
         .await
         .map_err(|error| db_error(error, "comment-post-desc"))?;
     comment_domain::link_comment_description(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         rows.id,
         rows.description_id,
     )
@@ -437,7 +437,7 @@ pub async fn create(
     let (db_created_at, response_created_at) = resolve_created_at(map.get("created_at"))?;
     let created_by = override_user_id(map.get("created_by"), &actor_id)?;
     if let Err(error) = comment_domain::restamp_comment_created(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         comment_id,
         db_created_at,
         created_by,
@@ -457,7 +457,7 @@ pub async fn create(
         id: comment_id.to_string(),
         is_member: None,
         created_at: response_created_at,
-        updated_at: pidash_compat::datetime::render_datetime_in(&updated_at, &tz),
+        updated_at: opendash_compat::datetime::render_datetime_in(&updated_at, &tz),
         deleted_at: None,
         comment_json: comment_json.clone(),
         comment_html: comment_html.clone(),
@@ -481,7 +481,7 @@ pub async fn create(
     };
     // `requested_data` is the 9-field create shape over the saved row; the
     // activity actor is the post-override `created_by` (`"None"` wart).
-    let requested = pidash_compat::py::django_dumps(&render_comment_create_value(&decoded)?);
+    let requested = opendash_compat::py::django_dumps(&render_comment_create_value(&decoded)?);
     let actor_text = created_by
         .map(|id| id.to_string())
         .unwrap_or_else(|| "None".to_owned());
@@ -541,7 +541,7 @@ fn strip_comment_html(html: &str) -> String {
     if html.is_empty() {
         String::new()
     } else {
-        pidash_db::app_pages::strip::ml_strip_tags(html)
+        opendash_db::app_pages::strip::ml_strip_tags(html)
     }
 }
 
@@ -597,7 +597,7 @@ pub async fn update(
     )
     .await
     .map_err(map_read_error)?;
-    let current = pidash_compat::py::django_dumps(
+    let current = opendash_compat::py::django_dumps(
         &render_comment_value(&before_decoded, before_url, None, &[], &[])
             .map_err(|_| Error::ServerError)?,
     );
@@ -683,7 +683,7 @@ pub async fn update(
         .await
         .map_err(|error| db_error(error, "comment-patch-tx"))?;
     comment_domain::save_v1_comment_update(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         &comment_domain::V1CommentUpdate {
             id: *pk,
             json: &new_json,
@@ -723,7 +723,7 @@ pub async fn update(
     if let Some(description_id) = stored_description_id {
         if html_changed || json_changed || stripped_changed {
             comment_domain::sync_v1_description_subset(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 &comment_domain::V1DescriptionSync {
                     id: description_id,
                     html: html_changed.then_some(new_html.as_str()),
@@ -756,11 +756,14 @@ pub async fn update(
             html: &new_html,
             stripped: desc_stripped.as_deref(),
         };
-        comment_domain::insert_description_values(&pidash_db::orm_tx::TxConn::new(&mut tx), &desc)
-            .await
-            .map_err(|error| db_error(error, "comment-patch-desc-mint"))?;
+        comment_domain::insert_description_values(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
+            &desc,
+        )
+        .await
+        .map_err(|error| db_error(error, "comment-patch-desc-mint"))?;
         comment_domain::link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             *pk,
             desc.id,
         )

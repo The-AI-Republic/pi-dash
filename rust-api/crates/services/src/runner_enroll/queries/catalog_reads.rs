@@ -80,7 +80,7 @@
 //!   computed by the caller); the SQL only names the `$N` slots. The
 //!   pure helpers at the bottom compute exactly those values.
 //! * This module is self-contained within the declared DAG (blocked by
-//!   fixtures + models only): it reuses the merged `pidash_db` column
+//!   fixtures + models only): it reuses the merged `opendash_db` column
 //!   consts and pins its own cross-domain table facts as string consts
 //!   (`agent_run`, `issues`); it does NOT `use super::enroll_reads`.
 //!   Twin builders/helpers that emit identical text to queries-A (the
@@ -91,7 +91,7 @@
 //! Out of scope here (owned elsewhere, referenced so handlers can find them):
 //!
 //! * `is_workspace_member` / `is_workspace_admin` — kernel membership
-//!   facts (`pidash_auth`, consumed by handlers, never re-ported).
+//!   facts (`opendash_auth`, consumed by handlers, never re-ported).
 //!   `_can_manage_pod` (`pods.py:40-42`) is admin-OR-creator over them.
 //! * `validate_user_pod_name` — already ported
 //!   (`runner_enroll::pod_naming`, PIDASHCONV-585); the bare-suffix
@@ -185,11 +185,11 @@
 //! instead of cross-domain imports (split-review direction for
 //! `agent_run`).
 
-use pidash_compat::py::py_strip;
-use pidash_db::entity::{
+use opendash_compat::py::py_strip;
+use opendash_db::entity::{
     agent_run, dev_machine, machine_token, pod, projects, runner, workspace_members, workspaces,
 };
-use pidash_db::runner_enroll::columns::pod as pod_cols;
+use opendash_db::runner_enroll::columns::pod as pod_cols;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, JoinType, PaginatorTrait,
@@ -889,10 +889,10 @@ pub async fn soft_delete_pod(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::app_project::models::project as project_cols;
-    use pidash_db::runner_enroll::columns::dev_machine as dm_cols;
-    use pidash_db::runner_enroll::columns::runner as r_cols;
-    use pidash_db::runner_enroll::columns::{enums, machine_token as mt_cols};
+    use opendash_db::app_project::models::project as project_cols;
+    use opendash_db::runner_enroll::columns::dev_machine as dm_cols;
+    use opendash_db::runner_enroll::columns::runner as r_cols;
+    use opendash_db::runner_enroll::columns::{enums, machine_token as mt_cols};
 
     const FIXTURE_SQL: &str =
         include_str!("../../../../../fixtures/runner_enroll/queries/pods_projects_desktop.sql");
@@ -1140,7 +1140,7 @@ mod tests {
             return;
         };
         let world = crate::read::test_support::seed_world(&pool).await;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let now = chrono::Utc::now();
         let empty = || serde_json::json!({});
         workspace_members::ActiveModel {
@@ -1289,7 +1289,7 @@ mod tests {
         let machine = Uuid::new_v4();
         let then = chrono::Utc::now() - chrono::Duration::hours(1);
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             insert_dev_machine(
                 &conn,
                 machine,
@@ -1328,7 +1328,7 @@ mod tests {
         .await
         .expect("revoked token");
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             // QUIRK-desktop-join-ignores-token-revoked: a revoked token still joins.
             assert_eq!(
                 bundled_machine_for_update(
@@ -1434,7 +1434,7 @@ mod tests {
         .execute(&mut *tx)
         .await
         .expect("project");
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let now = chrono::Utc::now();
         let pod_row = |id: Uuid, name: &str, is_default: bool| pod::Model {
             id,

@@ -1337,8 +1337,14 @@ mod tests {
             lines[lines.len() - 2],
             lines[lines.len() - 1],
         );
-        assert_eq!(config, "/daemon/pidash", "rc file's OPENDASH_CONFIG_DIR won");
-        assert_eq!(data, "/daemon/pidash/data", "rc file's OPENDASH_DATA_DIR won");
+        assert_eq!(
+            config, "/daemon/pidash",
+            "rc file's OPENDASH_CONFIG_DIR won"
+        );
+        assert_eq!(
+            data, "/daemon/pidash/data",
+            "rc file's OPENDASH_DATA_DIR won"
+        );
         assert_eq!(
             exe,
             daemon_exe.to_string_lossy(),

@@ -115,7 +115,7 @@ use serde_json::{Map, Value};
 
 use super::shape_issue::{field_errors_body, BASE_EXPANSION_NAMES, INVALID_HTML_BODY};
 use super::{filter_fields, python_number_str, FieldSpec, FilterError};
-use pidash_compat::py::{py_is_space, py_strip};
+use opendash_compat::py::{py_is_space, py_strip};
 
 /// `IssueAttachmentSerializer` read order (`issue.py:907-927`,
 /// `fields="__all__"`): declared `id`, then plain model fields in model
@@ -1801,7 +1801,7 @@ pub fn render_activity(
 
 // ---------------------------------------------------------------------------
 // `render_comment_value`: moved from
-// `pidash_api::v1_work_items::handlers_social` by OVL-14
+// `opendash_api::v1_work_items::handlers_social` by OVL-14
 // (PIDASHCONV-1649).
 // ---------------------------------------------------------------------------
 

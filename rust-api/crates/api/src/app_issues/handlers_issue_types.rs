@@ -55,7 +55,9 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
-use pidash_db::entity::{issue_types, project_issue_types, project_members, projects, workspaces};
+use opendash_db::entity::{
+    issue_types, project_issue_types, project_members, projects, workspaces,
+};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
@@ -78,7 +80,7 @@ use crate::v1_cycles_modules::json::{
     parse_request_data, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
 
-use pidash_compat::response::{json_created, json_ok};
+use opendash_compat::response::{json_created, json_ok};
 
 /// Type collection (`app/urls/issue.py:144-148` on main).
 pub const ISSUE_TYPES_PATH: &str = "/api/workspaces/{slug}/projects/{project_id}/issue-types/";
@@ -181,7 +183,7 @@ async fn project_workspace_id(
         .filter(workspaces::Column::Slug.eq(slug))
         .filter(projects::Column::DeletedAt.is_null())
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError.into_response())?;
     workspace_id.ok_or_else(|| json_not_found(TYPE_PROJECT_NOT_FOUND_BODY))
@@ -213,7 +215,7 @@ async fn live_project_member(
     }
     let hit: Option<Uuid> = query
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await?;
     Ok(hit.is_some())
 }
@@ -529,7 +531,7 @@ pub async fn issue_type_list(
     if let Err(response) = project_workspace_id(&pool, &slug, &project_id).await {
         return Ok(response);
     }
-    let rows = linked_types(&pidash_db::pool::sea_orm_connection(&pool), project_id)
+    let rows = linked_types(&opendash_db::pool::sea_orm_connection(&pool), project_id)
         .await
         .map_err(|_| Denial::ServerError)?;
     let mut out = String::from("[");
@@ -596,7 +598,7 @@ pub async fn issue_type_create(
     let Some(logo) = logo_bind.clone() else {
         return Ok(json_bad_request(PAYLOAD_NOT_VALID_BODY));
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let inserted = issue_types::Entity::insert(issue_types::ActiveModel {
         id: Set(id),
         created_at: Set(now.into()),
@@ -619,7 +621,7 @@ pub async fn issue_type_create(
     .await;
     match inserted {
         Ok(_) => {}
-        Err(error) if pidash_db::orm_tx::is_integrity_violation(&error) => {
+        Err(error) if opendash_db::orm_tx::is_integrity_violation(&error) => {
             return Ok(json_bad_request(PAYLOAD_NOT_VALID_BODY));
         }
         Err(_) => return Err(Denial::ServerError),
@@ -662,7 +664,7 @@ pub async fn issue_type_create(
             };
             render_type_row(&created).map(json_created)
         }
-        Err(error) if pidash_db::orm_tx::is_integrity_violation(&error) => {
+        Err(error) if opendash_db::orm_tx::is_integrity_violation(&error) => {
             Ok(json_bad_request(PAYLOAD_NOT_VALID_BODY))
         }
         Err(_) => Err(Denial::ServerError),
@@ -973,7 +975,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
-        let rows = linked_types(&pidash_db::pool::sea_orm_connection(&pool), project)
+        let rows = linked_types(&opendash_db::pool::sea_orm_connection(&pool), project)
             .await
             .expect("read");
         assert_eq!(

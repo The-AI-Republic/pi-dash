@@ -17,7 +17,7 @@
 //! every database-, secret- or settings-derived input arrives as a
 //! caller-supplied value — row snapshots, validation bits, config
 //! strings. Nothing here performs I/O. The HTTP wiring lives in
-//! `pidash_api::auth_session::email`.
+//! `opendash_api::auth_session::email`.
 //!
 //! Fixtures: `rust-api/fixtures/auth_session/FX-AUTH-06.providers.json`
 //! (email-provider part) + `FX-AUTH-07.handlers_email.json`; the
@@ -98,7 +98,7 @@ pub fn field_payload_str(field: FormField<'_>) -> String {
 /// `email.strip().lower()` after the presence check (same operation as
 /// the D-01 `normalize_email`; `trim` + `to_lowercase`).
 pub fn normalize_email(raw: &str) -> String {
-    pidash_compat::http::normalize_email(raw)
+    opendash_compat::http::normalize_email(raw)
 }
 
 // ---------------------------------------------------------------------------

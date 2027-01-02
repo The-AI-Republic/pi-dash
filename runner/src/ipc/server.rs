@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 #[cfg(windows)]
-use pidash_ipc::windows_pipe::create_owner_only_pipe;
+use opendash_ipc::windows_pipe::create_owner_only_pipe;
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -115,7 +115,7 @@ impl IpcServer {
         // and CLI builds that only know the legacy socket keep connecting to a
         // new runner. Failure on the legacy socket is non-fatal so a problem
         // there cannot prevent the primary Open Dash socket from serving.
-        let legacy = match pidash_ipc::legacy_socket_path(&self.path) {
+        let legacy = match opendash_ipc::legacy_socket_path(&self.path) {
             Some(legacy_path) => match bind_unix_socket(&legacy_path).await {
                 Ok(listener) => Some(listener),
                 Err(e) => {
@@ -160,7 +160,7 @@ impl IpcServer {
         // Dual-listen on the legacy Pi Dash pipe during the P6 transition
         // (OPENDASH-499) with the same owner-only DACL (PIDESKAPP-152), so
         // older desktop and CLI builds keep connecting to a new runner.
-        let legacy = pidash_ipc::legacy_socket_path(&self.path).and_then(|legacy_path| {
+        let legacy = opendash_ipc::legacy_socket_path(&self.path).and_then(|legacy_path| {
             let legacy_name = crate::ipc::windows_pipe_name(&legacy_path);
             match create_owner_only_pipe(&legacy_name, true) {
                 Ok(pipe) => Some((legacy_name, pipe)),
@@ -463,7 +463,7 @@ impl IpcServer {
                         true,
                     )
                     .await;
-                    entries.push(pidash_ipc::dto::RunnerReadiness {
+                    entries.push(opendash_ipc::dto::RunnerReadiness {
                         name: inst.name.clone(),
                         readiness,
                     });
@@ -851,14 +851,14 @@ impl IpcServer {
     /// Live queue snapshot for IPC + Status. No coordinator means the
     /// store is blocked/unavailable: report `storage_blocked` mode with
     /// the persisted limit so the TUI never falsely claims "enforced".
-    async fn queue_snapshot(&self) -> pidash_ipc::RunQueueSnapshot {
+    async fn queue_snapshot(&self) -> opendash_ipc::RunQueueSnapshot {
         if let Some(coord) = self.coordinator() {
             coord.snapshot()
         } else {
             let limit = crate::config::file::load_config(&self.paths)
                 .map(|c| c.daemon.max_concurrent_agent_runs)
                 .unwrap_or(3);
-            pidash_ipc::RunQueueSnapshot {
+            opendash_ipc::RunQueueSnapshot {
                 mode: "storage_blocked".to_string(),
                 limit,
                 active: 0,
@@ -1576,7 +1576,7 @@ done
 
     #[tokio::test]
     async fn engine_chat_is_not_blocked_by_a_running_run() {
-        use pidash_ipc::protocol::CurrentRunSummary;
+        use opendash_ipc::protocol::CurrentRunSummary;
         let d = chat_daemon(&["web"]).await;
         d.insts[0]
             .state
@@ -2030,7 +2030,7 @@ done
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "box");
         let readiness = &entries[0].readiness;
-        assert_eq!(readiness.state, pidash_ipc::dto::ReadinessState::Unready);
+        assert_eq!(readiness.state, opendash_ipc::dto::ReadinessState::Unready);
         assert!(readiness.problems.iter().any(|p| p.name == "claude"));
 
         let mut client = crate::ipc::client::Client::connect(paths.ipc_socket_path())
@@ -2039,7 +2039,7 @@ done
         match client.call(Request::StatusGet).await.unwrap() {
             Response::Status(snap) => {
                 let r = snap.runners[0].readiness.as_ref().expect("readiness");
-                assert_eq!(r.state, pidash_ipc::dto::ReadinessState::Unready);
+                assert_eq!(r.state, opendash_ipc::dto::ReadinessState::Unready);
             }
             other => panic!("unexpected: {other:?}"),
         }
@@ -2067,7 +2067,8 @@ done
         };
         let spawn_ctx = RunnerSpawnCtx::for_tests(None, WorkspaceTokens::default(), &paths, &[]);
         let primary = paths.ipc_socket_path();
-        let legacy = pidash_ipc::legacy_socket_path(&primary).expect("standard socket has legacy");
+        let legacy =
+            opendash_ipc::legacy_socket_path(&primary).expect("standard socket has legacy");
         let server = IpcServer {
             path: primary.clone(),
             primary_state: crate::daemon::state::StateHandle::new(cfg),
@@ -2153,7 +2154,7 @@ done
         assert!(
             !paths
                 .runtime_dir
-                .join(pidash_ipc::LEGACY_IPC_SOCKET_NAME)
+                .join(opendash_ipc::LEGACY_IPC_SOCKET_NAME)
                 .exists()
         );
         handle.abort();

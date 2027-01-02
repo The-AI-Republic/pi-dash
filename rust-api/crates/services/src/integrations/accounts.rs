@@ -18,7 +18,7 @@
 //! (PIDASHCONV-147/148); its `apply_*` methods must run inside one
 //! transaction wherever Python holds `transaction.atomic()`.
 //!
-//! Writes take an explicit [`RequestContext`][pidash_db::RequestContext]
+//! Writes take an explicit [`RequestContext`][opendash_db::RequestContext]
 //! (Porting guide: handlers never hold an unscoped handle); the audit
 //! columns come from `ctx.audit_actor()` (`None` stays NULL, mirroring
 //! `getattr(actor, "id", None)` when the actor has no id).
@@ -57,9 +57,9 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::integrations::git_models::git_provider_account::{self, GitProviderAccount};
-use pidash_db::RequestContext;
-use pidash_types::integrations::{
+use opendash_db::integrations::git_models::git_provider_account::{self, GitProviderAccount};
+use opendash_db::RequestContext;
+use opendash_types::integrations::{
     GitProviderAdapter, GitProviderCapabilities, GitProviderError, ParsedRepository,
     RemoteRepository, RepositoryPage,
 };
@@ -222,7 +222,7 @@ pub enum ServiceError {
     /// `get_adapter` found no adapter for the parsed provider
     /// (`registry.py:21` `KeyError("Unsupported Git provider: …")`).
     #[error("{0}")]
-    UnknownProvider(pidash_types::integrations::UnknownProvider),
+    UnknownProvider(opendash_types::integrations::UnknownProvider),
 }
 
 /// Python truthiness over a JSON value.
@@ -376,7 +376,7 @@ pub trait GitStore {
         host_url: &str,
         external_id: &str,
     ) -> Result<
-        Option<pidash_db::integrations::git_models::git_repository::GitRepository>,
+        Option<opendash_db::integrations::git_models::git_repository::GitRepository>,
         StoreError,
     >;
 
@@ -388,7 +388,7 @@ pub trait GitStore {
         host_url: &str,
         full_name: &str,
     ) -> Result<
-        Option<pidash_db::integrations::git_models::git_repository::GitRepository>,
+        Option<opendash_db::integrations::git_models::git_repository::GitRepository>,
         StoreError,
     >;
 
@@ -398,13 +398,13 @@ pub trait GitStore {
         id: Uuid,
         defaults: super::repositories::RepositoryDefaults,
         now: DateTime<Utc>,
-    ) -> Result<pidash_db::integrations::git_models::git_repository::GitRepository, StoreError>;
+    ) -> Result<opendash_db::integrations::git_models::git_repository::GitRepository, StoreError>;
 
     /// `update_or_create` create branch (`REPOSITORY_INSERT_SQL`).
     async fn insert_repository(
         &self,
         row: super::repositories::NewRepository,
-    ) -> Result<pidash_db::integrations::git_models::git_repository::GitRepository, StoreError>;
+    ) -> Result<opendash_db::integrations::git_models::git_repository::GitRepository, StoreError>;
 
     /// `get_object_or_404(Workspace, slug=…)` id lookup.
     async fn find_workspace_id(&self, slug: &str) -> Result<Option<Uuid>, StoreError>;
@@ -424,7 +424,7 @@ pub trait GitStore {
         &self,
         plan: super::repositories::BindPlan,
     ) -> Result<
-        pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+        opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
         StoreError,
     >;
 
@@ -443,7 +443,7 @@ pub trait GitStore {
         enabled: bool,
         now: DateTime<Utc>,
     ) -> Result<
-        pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+        opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
         StoreError,
     >;
 
@@ -866,8 +866,8 @@ pub async fn resolve_provider_account_repository<S: GitStore>(
 /// `PROVIDER_ACCOUNT_INSERT_SQL`), for store implementations that run on
 /// a SeaORM connection. Same filters, ordering and column sets.
 pub mod orm {
-    use pidash_db::entity::{git_provider_accounts, workspaces};
-    use pidash_db::integrations::git_models::git_provider_account::GitProviderAccount;
+    use opendash_db::entity::{git_provider_accounts, workspaces};
+    use opendash_db::integrations::git_models::git_provider_account::GitProviderAccount;
     use sea_orm::sea_query::{Expr, Query, SimpleExpr};
     use sea_orm::{
         ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
@@ -1008,7 +1008,7 @@ pub mod orm {
 #[cfg(test)]
 pub(crate) mod fakes {
     use super::*;
-    use pidash_types::integrations::{GitProviderCapabilities, RepositoryPage};
+    use opendash_types::integrations::{GitProviderCapabilities, RepositoryPage};
     use std::sync::Mutex;
 
     fn golden(name: &str) -> Value {
@@ -1227,7 +1227,7 @@ pub(crate) mod fakes {
             _host_url: &str,
             _external_id: &str,
         ) -> Result<
-            Option<pidash_db::integrations::git_models::git_repository::GitRepository>,
+            Option<opendash_db::integrations::git_models::git_repository::GitRepository>,
             StoreError,
         > {
             unimplemented!("repositories tests provide the full fake")
@@ -1239,7 +1239,7 @@ pub(crate) mod fakes {
             _host_url: &str,
             _full_name: &str,
         ) -> Result<
-            Option<pidash_db::integrations::git_models::git_repository::GitRepository>,
+            Option<opendash_db::integrations::git_models::git_repository::GitRepository>,
             StoreError,
         > {
             unimplemented!("repositories tests provide the full fake")
@@ -1250,7 +1250,7 @@ pub(crate) mod fakes {
             _id: Uuid,
             _defaults: super::super::repositories::RepositoryDefaults,
             _now: DateTime<Utc>,
-        ) -> Result<pidash_db::integrations::git_models::git_repository::GitRepository, StoreError>
+        ) -> Result<opendash_db::integrations::git_models::git_repository::GitRepository, StoreError>
         {
             unimplemented!("repositories tests provide the full fake")
         }
@@ -1258,7 +1258,7 @@ pub(crate) mod fakes {
         async fn insert_repository(
             &self,
             _row: super::super::repositories::NewRepository,
-        ) -> Result<pidash_db::integrations::git_models::git_repository::GitRepository, StoreError>
+        ) -> Result<opendash_db::integrations::git_models::git_repository::GitRepository, StoreError>
         {
             unimplemented!("repositories tests provide the full fake")
         }
@@ -1279,7 +1279,7 @@ pub(crate) mod fakes {
             &self,
             _plan: super::super::repositories::BindPlan,
         ) -> Result<
-            pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+            opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
             StoreError,
         > {
             unimplemented!("repositories tests provide the full fake")
@@ -1299,7 +1299,7 @@ pub(crate) mod fakes {
             _enabled: bool,
             _now: DateTime<Utc>,
         ) -> Result<
-            pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+            opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
             StoreError,
         > {
             unimplemented!("repositories tests provide the full fake")
@@ -1789,7 +1789,7 @@ mod tests {
     }
 
     fn ctx_for(actor: Option<Uuid>) -> RequestContext {
-        use pidash_types::{UserId, WorkspaceId};
+        use opendash_types::{UserId, WorkspaceId};
         let workspace = WorkspaceId::from("ws".to_owned());
         match actor {
             Some(id) => RequestContext::new(workspace, Some(UserId::from(id.to_string()))),

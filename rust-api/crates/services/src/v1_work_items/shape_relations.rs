@@ -90,7 +90,7 @@ use serde_json::{Map, Value};
 
 use super::shape_issue::{field_errors_body, BASE_EXPANSION_NAMES};
 use super::{filter_fields, FieldSpec, FilterError};
-use pidash_compat::py::py_float_repr;
+use opendash_compat::py::py_float_repr;
 
 /// `IssueRelationResponseSerializer` declared fields
 /// (`serializers/issue.py:736-767`), the GET grouping key order.

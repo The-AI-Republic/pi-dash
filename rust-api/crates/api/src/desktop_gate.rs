@@ -5,7 +5,7 @@
 //! hardcoding the CE session-key check, so the private overlay
 //! substitutes its OIDC `client`-claim check without touching the
 //! callers. The verdict routes through the admission closure form
-//! ([`pidash_services::run_creation::is_desktop_session`], the DRF
+//! ([`opendash_services::run_creation::is_desktop_session`], the DRF
 //! `IsDesktopSession.has_permission` shape: the authentication fold,
 //! then the EE seam verdict), and the closure consults the gate the
 //! overlay installed on [`crate::state::AppState`].
@@ -65,7 +65,7 @@ pub trait PidashAgentDesktopRequestGate: Send + Sync {
 
 /// CE verdict: the `pidash_client == "desktop"` session-key check
 /// (`ee/authentication/desktop.py:27-37`), through the F-10
-/// [`pidash_auth::permissions::desktop::DesktopGate`] so the CE check
+/// [`opendash_auth::permissions::desktop::DesktopGate`] so the CE check
 /// keeps its single definition. Headers are ignored — CE
 /// authenticates with Django sessions. A missing/unreadable session is
 /// not a desktop (the `except` in Python returns `False`).
@@ -73,9 +73,9 @@ pub struct CePidashAgentPidashAgentDesktopRequestGate;
 
 impl PidashAgentDesktopRequestGate for CePidashAgentPidashAgentDesktopRequestGate {
     fn is_desktop(&self, credential: &PidashAgentDesktopCredential) -> bool {
-        use pidash_auth::permissions::desktop::desktop_session_value;
-        use pidash_auth::permissions::desktop::DesktopGate;
-        use pidash_auth::permissions::desktop::SessionDesktopGate;
+        use opendash_auth::permissions::desktop::desktop_session_value;
+        use opendash_auth::permissions::desktop::DesktopGate;
+        use opendash_auth::permissions::desktop::SessionDesktopGate;
         let value = credential.session.and_then(desktop_session_value);
         SessionDesktopGate.is_desktop(true, value)
     }

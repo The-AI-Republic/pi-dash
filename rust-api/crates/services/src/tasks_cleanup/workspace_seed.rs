@@ -9,7 +9,7 @@
 //! Same insert order and id-mapping (seed-int → uuid maps threaded through
 //! `workspace_seed :543-564`); same seed-file rows; explicit request context
 //! on writes (the jobs layer runs every write under a
-//! [`pidash_db::context::RequestContext`] whose actor is the seed bot user,
+//! [`opendash_db::context::RequestContext`] whose actor is the seed bot user,
 //! mirroring `save(created_by_id=bot_user.id, disable_auto_set_user=True)`).
 //! Same Celery task name/payload (see the jobs-layer `tasks_cleanup`
 //! module, which owns the wire name and the `Registry` entry).
@@ -352,7 +352,7 @@ pub fn bot_email(workspace_id: &str) -> String {
 /// the F-05 kernel. `salt` is caller-generated (Django uses 22 random
 /// alphanumerics); it must not contain `$`.
 pub fn bot_password_hash(secret_hex: &str, salt: &str) -> String {
-    pidash_auth::password::hash_password(secret_hex, salt, 600_000)
+    opendash_auth::password::hash_password(secret_hex, salt, 600_000)
 }
 
 /// `User.save` (`user.py:169-173`): `email.lower().strip()`.
@@ -728,7 +728,7 @@ pub fn plan_view_seed(row: &Map<String, Value>) -> (Option<i64>, Map<String, Val
 /// `IssueView.save` (`view.py:79-81`): `query = issue_filters(filters,
 /// "POST") if filters else {}`. Seed rows carry `"filters": {}`, so the
 /// stored query is `{}`; a non-empty filter map compiles through the F-07
-/// kernel (`pidash_db::issue_filters::issue_filters_post`, same POST
+/// kernel (`opendash_db::issue_filters::issue_filters_post`, same POST
 /// branch) and serializes back to a JSON object for the `query` column.
 /// `today` is the job's run date (relative-date filters need it).
 pub fn view_query_value(
@@ -738,14 +738,14 @@ pub fn view_query_value(
     if filters.is_empty() {
         return Ok(Value::Object(Map::new()));
     }
-    let mut params: HashMap<String, pidash_db::issue_filters::PostVal> = HashMap::new();
+    let mut params: HashMap<String, opendash_db::issue_filters::PostVal> = HashMap::new();
     for (key, value) in filters {
         let entry = match value {
             Value::Null => continue,
-            Value::Bool(b) => pidash_db::issue_filters::PostVal::Text(b.to_string()),
-            Value::Number(n) => pidash_db::issue_filters::PostVal::Text(n.to_string()),
-            Value::String(s) => pidash_db::issue_filters::PostVal::Text(s.clone()),
-            Value::Array(items) => pidash_db::issue_filters::PostVal::List(
+            Value::Bool(b) => opendash_db::issue_filters::PostVal::Text(b.to_string()),
+            Value::Number(n) => opendash_db::issue_filters::PostVal::Text(n.to_string()),
+            Value::String(s) => opendash_db::issue_filters::PostVal::Text(s.clone()),
+            Value::Array(items) => opendash_db::issue_filters::PostVal::List(
                 items
                     .iter()
                     .map(|item| match item {
@@ -758,25 +758,25 @@ pub fn view_query_value(
         };
         params.insert(key.clone(), entry);
     }
-    let compiled = pidash_db::issue_filters::issue_filters_post(&params, "", today)
+    let compiled = opendash_db::issue_filters::issue_filters_post(&params, "", today)
         .map_err(|e| e.to_string())?;
     let mut out = Map::new();
     for (key, value) in compiled.predicates() {
         out.insert(
             key.clone(),
             match value {
-                pidash_db::issue_filters::FilterValue::Uuids(ids) => {
+                opendash_db::issue_filters::FilterValue::Uuids(ids) => {
                     Value::Array(ids.iter().map(|id| Value::String(id.to_string())).collect())
                 }
-                pidash_db::issue_filters::FilterValue::Strings(items) => {
+                opendash_db::issue_filters::FilterValue::Strings(items) => {
                     Value::Array(items.iter().map(|s| Value::String(s.clone())).collect())
                 }
-                pidash_db::issue_filters::FilterValue::Text(s) => Value::String(s.clone()),
-                pidash_db::issue_filters::FilterValue::Flag(b) => Value::Bool(*b),
-                pidash_db::issue_filters::FilterValue::Day(d) => {
+                opendash_db::issue_filters::FilterValue::Text(s) => Value::String(s.clone()),
+                opendash_db::issue_filters::FilterValue::Flag(b) => Value::Bool(*b),
+                opendash_db::issue_filters::FilterValue::Day(d) => {
                     Value::String(d.format("%Y-%m-%d").to_string())
                 }
-                pidash_db::issue_filters::FilterValue::Null => Value::Null,
+                opendash_db::issue_filters::FilterValue::Null => Value::Null,
             },
         );
     }

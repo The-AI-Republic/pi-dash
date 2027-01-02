@@ -1199,11 +1199,11 @@ mod tests {
         // Single source of truth stays in L5; this layer mirrors it.
         assert_eq!(
             RESOLVE_NOT_FOUND_DETAIL,
-            pidash_db::app_project::models::project::NOT_FOUND_DETAIL
+            opendash_db::app_project::models::project::NOT_FOUND_DETAIL
         );
         assert_eq!(
             normalize_resolve_identifier("  p6d98814 "),
-            pidash_db::app_project::models::project::normalize_identifier("  p6d98814 ")
+            opendash_db::app_project::models::project::normalize_identifier("  p6d98814 ")
         );
         let body: Value = serde_json::from_str(RESOLVE_NOT_FOUND_BODY).expect("body is JSON");
         assert_eq!(body["Detail"], Value::from("Project not found"));
@@ -1269,7 +1269,7 @@ mod pidashconv_736_tests {
         // Same expression as the db helper; pin them equal.
         assert_eq!(
             normalize_resolve_identifier("\u{1c}p6d98814\u{1c}"),
-            pidash_db::app_project::models::project::normalize_identifier("\u{1c}p6d98814\u{1c}")
+            opendash_db::app_project::models::project::normalize_identifier("\u{1c}p6d98814\u{1c}")
         );
     }
 }

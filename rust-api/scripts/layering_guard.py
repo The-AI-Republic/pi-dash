@@ -7,11 +7,11 @@ constructs that break the layering:
 
   * R1_DB      `Entity::`, `ActiveModel`, `sea_orm_connection(`,
                `TxConn::new(`, `.begin()`, `sqlx::query`
-  * R2_DOMAIN  a direct `pidash_services::domain::` (or imported
+  * R2_DOMAIN  a direct `opendash_services::domain::` (or imported
                `domain::`) reference
-  * R3_READ    a direct call to a `pidash_services::read::` loader
+  * R3_READ    a direct call to a `opendash_services::read::` loader
                (naming a type from `read::` is allowed and is not counted)
-  * R4_OUTSIDE `pidash_storage::`, `pidash_db::redis::` or a task-enqueue
+  * R4_OUTSIDE `opendash_storage::`, `opendash_db::redis::` or a task-enqueue
                call (`enqueue...(`)
 
 The counts are compared with a committed allowlist
@@ -69,23 +69,23 @@ RE_R1 = re.compile(
 )
 
 # R2: direct domain access from a handler, qualified or through a `domain`
-# import (`pidash_services::domain` covers the import too).
-RE_R2_QUALIFIED = re.compile(r"\bpidash_services::domain\b")
+# import (`opendash_services::domain` covers the import too).
+RE_R2_QUALIFIED = re.compile(r"\bopendash_services::domain\b")
 RE_R2_SHORT = re.compile(r"(?<![\w:])domain::")
 
 # R3: a call to a `read::` loader. Qualified calls and calls to functions
 # imported by name are counted; type names (capitalised) are not.
 RE_R3_QUALIFIED_CALL = re.compile(
-    r"(?:\bpidash_services::read|\bread)::[\w:]*\b([a-z_][a-z0-9_]*)\s*\("
+    r"(?:\bopendash_services::read|\bread)::[\w:]*\b([a-z_][a-z0-9_]*)\s*\("
 )
 RE_USE_READ = re.compile(
-    r"\buse\s+(?:pidash_services::)?read::(?:\{([^}]*)\}|([A-Za-z_]\w*))\s*;"
+    r"\buse\s+(?:opendash_services::)?read::(?:\{([^}]*)\}|([A-Za-z_]\w*))\s*;"
 )
 
 # R4: outside systems called from a handler.
 RE_R4 = re.compile(
-    r"\bpidash_storage::|\bpidash_db::redis::|"
-    r"\bpidash_jobs::[\w:]*::enqueue\w*\s*\(|\benqueue[A-Za-z0-9_]*\s*\("
+    r"\bopendash_storage::|\bopendash_db::redis::|"
+    r"\bopendash_jobs::[\w:]*::enqueue\w*\s*\(|\benqueue[A-Za-z0-9_]*\s*\("
 )
 
 # R7: per-file plumbing and role constants, tracked as one total.

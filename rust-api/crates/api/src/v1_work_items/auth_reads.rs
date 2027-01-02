@@ -31,11 +31,11 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, api_tokens, dev_machine, machine_token, project_members, projects, runner, users,
     workspace_members, workspaces,
 };
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_runs::AgentRunStatus;
 
 use super::perms::RunFacts;
 
@@ -50,7 +50,7 @@ pub struct ApiTokenLookup {
 
 /// The live `api_tokens` row with exactly this token (`deleted_at IS
 /// NULL`, the manager scope). `is_active` / `expired_at` are judged by
-/// `pidash_auth::token::validate_api_token`.
+/// `opendash_auth::token::validate_api_token`.
 pub async fn live_api_token<C: ConnectionTrait>(
     db: &C,
     presented: &str,
@@ -522,7 +522,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
 
         let live = live_api_token(&db, "tok-live").await.expect("token");
         assert_eq!(

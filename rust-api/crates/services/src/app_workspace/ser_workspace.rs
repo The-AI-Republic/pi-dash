@@ -31,7 +31,7 @@
 //! Single-owner notes (never fork a helper):
 //!
 //! * `RESTRICTED_WORKSPACE_SLUGS` is reused from
-//!   `pidash_types::license::serializers_workspace` (verbatim port of
+//!   `opendash_types::license::serializers_workspace` (verbatim port of
 //!   `pi_dash/utils/constants.py:5-71`, duplicates included), not
 //!   redefined. Only the list is shared: the app `validate_slug` has no
 //!   `iexact` taken-branch and adds the charset rule, so it keeps its own
@@ -68,7 +68,7 @@
 //! ["message"]}` error envelope — the handler arm; this kernel returns
 //! the message via `Display`.
 
-use pidash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS;
+use opendash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS;
 use serde::Serialize;
 use std::sync::LazyLock;
 use thiserror::Error as ThisError;

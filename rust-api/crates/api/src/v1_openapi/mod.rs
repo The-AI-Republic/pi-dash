@@ -369,14 +369,14 @@ pub(crate) async fn is_session_authenticated(
         return false;
     };
     use sea_orm::{EntityTrait as _, QuerySelect as _};
-    let row: Option<(String, bool)> = pidash_db::entity::users::Entity::find_by_id(user_id)
+    let row: Option<(String, bool)> = opendash_db::entity::users::Entity::find_by_id(user_id)
         .select_only()
         .columns([
-            pidash_db::entity::users::Column::Password,
-            pidash_db::entity::users::Column::IsActive,
+            opendash_db::entity::users::Column::Password,
+            opendash_db::entity::users::Column::IsActive,
         ])
         .into_tuple::<(String, bool)>()
-        .one(&pidash_db::pool::sea_orm_connection(pools.primary()))
+        .one(&opendash_db::pool::sea_orm_connection(pools.primary()))
         .await
         .ok()
         .flatten();
@@ -396,7 +396,7 @@ pub(crate) async fn is_session_authenticated(
     )
 }
 
-use pidash_compat::http::verify_session_hash;
+use opendash_compat::http::verify_session_hash;
 
 /// Stamp the DRF view shell on a response: `Allow` on every response, plus
 /// `Vary: Accept` on the doc routes (two renderer classes).
@@ -753,7 +753,7 @@ mod tests {
         let password = "pbkdf2_sha256$720000$salt$hash";
         let key = Sha256::digest(
             [
-                pidash_compat::http::SESSION_AUTH_HASH_SALT.as_bytes(),
+                opendash_compat::http::SESSION_AUTH_HASH_SALT.as_bytes(),
                 secret.as_slice(),
             ]
             .concat(),

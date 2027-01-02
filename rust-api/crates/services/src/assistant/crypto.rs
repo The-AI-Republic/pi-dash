@@ -32,8 +32,8 @@
 //! * The default backend is `aws-kms` when `ASSISTANT_CRYPTO_BACKEND` is
 //!   unset or empty (`crypto.py:207`).
 
-use pidash_db::assistant::fernet_keys::{FernetKeyError, FernetKeyring};
-use pidash_types::assistant::AssistantError;
+use opendash_db::assistant::fernet_keys::{FernetKeyError, FernetKeyring};
+use opendash_types::assistant::AssistantError;
 
 /// Registry name of the AWS KMS backend (`crypto.py:196`).
 pub const BACKEND_AWS_KMS: &str = "aws-kms";
@@ -236,7 +236,7 @@ impl KmsBackend {
 
 /// Local Fernet backend (`crypto.py:134-190`): app-managed keys, first
 /// encrypts, all decrypt. Raw cipher work delegates to
-/// [`FernetKeyring`](pidash_db::assistant::fernet_keys::FernetKeyring).
+/// [`FernetKeyring`](opendash_db::assistant::fernet_keys::FernetKeyring).
 #[derive(Debug, Clone)]
 pub struct FernetBackend {
     keys_raw: String,

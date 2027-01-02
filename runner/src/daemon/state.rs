@@ -12,7 +12,7 @@ use crate::config::schema::{AgentWatchdogConfig, Config};
 use crate::daemon::observability::TokenUsage;
 use crate::daemon::readiness::ReadinessTracker;
 use crate::ipc::protocol::{CurrentRunSummary, RunnerStatusSnapshot};
-use pidash_ipc::dto::{Check, ReadinessReport};
+use opendash_ipc::dto::{Check, ReadinessReport};
 
 static AUTO_SWAP_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
@@ -30,7 +30,7 @@ impl Drop for AutoSwapGuard {
 // wire type the IPC `Response` reaches into. They are re-exported here so
 // every `daemon::state::{ObservabilitySnapshot, ExecCommandSnapshot}` call
 // site is unchanged.
-pub use pidash_ipc::dto::{ExecCommandSnapshot, ObservabilitySnapshot};
+pub use opendash_ipc::dto::{ExecCommandSnapshot, ObservabilitySnapshot};
 
 /// Why the daemon is shutting down (NEWPIDASH-253): the trigger the
 /// shutdown drain sends with every `DaemonRestart` failure so the issue

@@ -20,7 +20,7 @@
 //!   `py_uuid_or_none` (the `None`-rendering `opt_uuid` pair),
 //!   `django_dumps` + `dumps_value` + `dumps_escape` + `dumps_number`
 //!   (the iterative `json.dumps`, moved from
-//!   `pidash_jobs::tasks_webhooks::activity_dispatch` by OVL-14,
+//!   `opendash_jobs::tasks_webhooks::activity_dispatch` by OVL-14,
 //!   PIDASHCONV-1649; the jobs module re-exports it);
 //! - kept local: the `shape`/`shape_relations` str/repr set (escapes
 //!   `\u{2028}` through, own float algorithm), the invites str/repr
@@ -850,7 +850,7 @@ fn is_exact_midpoint(digit_value: u128, exp10: i32, m: u64, e: i32) -> bool {
 
 // ---------------------------------------------------------------------------
 // `django_dumps`: moved verbatim from
-// `pidash_jobs::tasks_webhooks::activity_dispatch` by OVL-14
+// `opendash_jobs::tasks_webhooks::activity_dispatch` by OVL-14
 // (PIDASHCONV-1649) — the operations in `pidash-services` need it and
 // cannot depend on `pidash-jobs`. The jobs module re-exports it, so
 // every existing path (including the jobs unit tests) runs this copy.

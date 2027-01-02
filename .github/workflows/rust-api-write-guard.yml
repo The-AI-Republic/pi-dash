@@ -1,7 +1,7 @@
 name: rust-api-write-guard
 
 # ORM-09 (design D7): ratchet against new writes to ORM-covered tables outside
-# pidash_services::domain. Pure Python, no DB. Runs on push to rust-dev and on
+# opendash_services::domain. Pure Python, no DB. Runs on push to rust-dev and on
 # pull requests into rust-dev (OVL-01, PIDASHCONV-1539); the heavy contract
 # suites stay push-only. Advisory like all rust-api CI -- it does not gate
 # merge, per the rulebook; a red PR check must be explained in the PR body

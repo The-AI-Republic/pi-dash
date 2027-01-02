@@ -7,7 +7,7 @@
 //! `apps/api/pi_dash/authentication/views/space/google.py` (space twins
 //! `:26-54`, `:58-102`). `provider/oauth/google.py` is a read-only
 //! reference: its pure parts already live in
-//! `pidash_services::auth_oauth::providers` (PIDASHCONV-325).
+//! `opendash_services::auth_oauth::providers` (PIDASHCONV-325).
 //!
 //! Fixture ids: AUTHOAUTH-F10 (initiate goldens) and AUTHOAUTH-F11
 //! (callback goldens) in `rust-api/fixtures/auth_oauth/` (PIDASHCONV-324).
@@ -63,7 +63,7 @@
 //! * Avatar persistence (`download_and_upload_avatar`, `delete_old_avatar`,
 //!   `base.py:139-254,285-287`): the provider bytes download over reqwest
 //!   (10s timeout, `DATA_UPLOAD_MAX_MEMORY_SIZE` guards) and upload through
-//!   the assets/storage-owned signer (`pidash_storage::sign_put`,
+//!   the assets/storage-owned signer (`opendash_storage::sign_put`,
 //!   `sign_head`, `sign_delete` — PIDASHCONV-480; this domain never signs
 //!   SigV4 itself), then a `FileAsset` row (`USER_AVATAR`, uploaded) is
 //!   inserted and the FK set. Every S3 failure takes Python's own fallback
@@ -81,7 +81,7 @@
 //! # Remaining documented divergences
 //!
 //! * Celery `.delay()` publishes (`user_activation_email`, `track_event`)
-//!   enqueue into the Postgres job queue (`pidash_jobs::queue::enqueue`,
+//!   enqueue into the Postgres job queue (`opendash_jobs::queue::enqueue`,
 //!   warn-and-continue on failure) per the `handlers_webhook` precedent.
 //!   Python raises to 500 when the broker is down; the Rust port lets the
 //!   response stand, like every other merged handler.
@@ -101,7 +101,7 @@ use axum::routing::get;
 use axum::{Extension, Router};
 use serde_json::Value;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     accounts, file_assets, project_member_invites, users, workspace_member_invites,
     workspace_members, workspaces,
 };
@@ -109,20 +109,20 @@ use pidash_db::entity::{
 use crate::auth_session::render::disallowed_redirect;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_db::redis::RedisHandle;
+use opendash_db::redis::RedisHandle;
 
-use pidash_compat::response::redirect_found;
-use pidash_services::auth_oauth::error::AuthenticationException;
-use pidash_services::auth_oauth::exchange::map_exchange_error;
-use pidash_services::auth_oauth::providers::{
+use opendash_compat::response::redirect_found;
+use opendash_services::auth_oauth::error::AuthenticationException;
+use opendash_services::auth_oauth::exchange::map_exchange_error;
+use opendash_services::auth_oauth::providers::{
     google_auth_url, google_configured, google_token_data, google_token_post_data,
     google_user_data, redirect_uri, GOOGLE_USERINFO_URL,
 };
-use pidash_services::auth_session::{
+use opendash_services::auth_session::{
     allowed_hosts_for, base_host, get_safe_redirect_url, redirection_path_str,
     select_redirection_path, HostSettings, ParamValue, MAX_URL_REDIRECT_LENGTH,
 };
-use pidash_services::domain::workspaces::members;
+use opendash_services::domain::workspaces::members;
 
 // ---------------------------------------------------------------------------
 // Route registration: the cutover granularity is the route. Only these four
@@ -213,7 +213,7 @@ pub const PASSWORD_HASH_ITERATIONS: u32 = 600_000;
 /// characters the final `Location` answers 400 (`DisallowedRedirect`).
 pub fn redirect_response(location: &str) -> Response {
     let too_long = location.chars().count() > MAX_URL_REDIRECT_LENGTH;
-    let encoded = pidash_compat::http::iri_to_uri(location);
+    let encoded = opendash_compat::http::iri_to_uri(location);
     let Some(value) = crate::response_headers::header_value(&encoded) else {
         return server_error();
     };
@@ -228,7 +228,7 @@ pub fn redirect_response(location: &str) -> Response {
 /// technical 500 page. The contract pins the status only, so the body is
 /// empty.
 pub fn server_error() -> Response {
-    pidash_compat::response::empty_response_no_content_type(StatusCode::INTERNAL_SERVER_ERROR)
+    opendash_compat::response::empty_response_no_content_type(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// `params = exc.get_error_dict()` rendered for `get_safe_redirect_url`:
@@ -302,7 +302,7 @@ pub fn app_initiate_session_next(get_next_path: Option<&str>) -> Option<String> 
 }
 
 /// `HostSettings` over the resolved `Settings` URL fields.
-pub fn host_settings(settings: &pidash_db::config::Settings) -> HostSettings<'_> {
+pub fn host_settings(settings: &opendash_db::config::Settings) -> HostSettings<'_> {
     HostSettings {
         web_url: settings.urls.web_url.as_deref(),
         app_base_url: settings.urls.app_base_url.as_deref(),
@@ -327,9 +327,11 @@ pub fn allowed_hosts<'a>(settings: &'a HostSettings<'a>) -> Vec<&'a str> {
 /// caller-supplied default is the only fallback; unregistered keys read
 /// the environment. Returns the string when non-empty (Python truthiness
 /// for the `configured` checks).
-pub fn config_string(value: &pidash_db::config::value::ConfigValue) -> Option<String> {
+pub fn config_string(value: &opendash_db::config::value::ConfigValue) -> Option<String> {
     match value {
-        pidash_db::config::value::ConfigValue::Str(text) if !text.is_empty() => Some(text.clone()),
+        opendash_db::config::value::ConfigValue::Str(text) if !text.is_empty() => {
+            Some(text.clone())
+        }
         _ => None,
     }
 }
@@ -337,7 +339,7 @@ pub fn config_string(value: &pidash_db::config::value::ConfigValue) -> Option<St
 /// `request.is_secure()`: `X-Forwarded-Proto: https` exactly when
 /// `SECURE_PROXY_SSL_HEADER` is configured (production), else the local
 /// (http) scheme — mirroring `HttpRequest.is_secure()`.
-pub fn is_secure_request(headers: &HeaderMap, settings: &pidash_db::config::Settings) -> bool {
+pub fn is_secure_request(headers: &HeaderMap, settings: &opendash_db::config::Settings) -> bool {
     if !settings.secure_proxy_ssl_header {
         return false;
     }
@@ -409,7 +411,7 @@ pub struct RequestContext<'a> {
     pub app_base: String,
     pub space_base: String,
     pub pool: sqlx::PgPool,
-    pub orm: pidash_db::DatabaseConnection,
+    pub orm: opendash_db::DatabaseConnection,
     pub session: SessionHandle,
     /// Shared Redis handle for the join-path cache invalidation
     /// (`invalidate_cache_directly`, PIDASHCONV-479). `None` when
@@ -417,8 +419,8 @@ pub struct RequestContext<'a> {
     /// when its cache backend is down.
     pub redis: Option<RedisHandle>,
     /// S3 endpoint/credentials for the avatar upload + delete
-    /// (`pidash_storage`, PIDASHCONV-480).
-    pub storage: pidash_db::config::StorageSettings,
+    /// (`opendash_storage`, PIDASHCONV-480).
+    pub storage: opendash_db::config::StorageSettings,
 }
 
 impl<'a> RequestContext<'a> {
@@ -472,7 +474,7 @@ impl<'a> RequestContext<'a> {
         })
     }
 
-    pub fn finish_scheme(mut self, settings: &pidash_db::config::Settings) -> Self {
+    pub fn finish_scheme(mut self, settings: &opendash_db::config::Settings) -> Self {
         self.secure = is_secure_request(&self.headers, settings);
         self
     }
@@ -488,7 +490,7 @@ impl<'a> RequestContext<'a> {
 /// with `INSTANCE_NOT_CONFIGURED` (5000). Returns `Ok(true)` when setup
 /// is done.
 pub async fn instance_setup_done(pool: &sqlx::PgPool) -> Result<bool, sqlx::Error> {
-    let row = pidash_db::license::queries::fetch_instance_first(pool).await?;
+    let row = opendash_db::license::queries::fetch_instance_first(pool).await?;
     Ok(row.is_some_and(|instance| instance.is_setup_done))
 }
 
@@ -502,10 +504,10 @@ pub async fn google_config(
     pool: &sqlx::PgPool,
     secret: &str,
 ) -> Result<(String, String), CallbackError> {
-    use pidash_db::config::accessor::PgConfigStore;
-    use pidash_db::config::encryption::Keyring;
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::{registry, value::ConfigValue};
+    use opendash_db::config::accessor::PgConfigStore;
+    use opendash_db::config::encryption::Keyring;
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::{registry, value::ConfigValue};
 
     let store = PgConfigStore::new(pool.clone());
     let keyring = Keyring::from_secret(secret);
@@ -768,8 +770,8 @@ pub fn expires_at(value: &Value) -> Result<Option<chrono::DateTime<chrono::Utc>>
 /// mapper's `None` stands.
 pub fn token_fields(
     token_response: &Value,
-) -> Result<pidash_services::domain::identity::account::TokenFields, CallbackError> {
-    use pidash_services::domain::identity::account::TokenFields;
+) -> Result<opendash_services::domain::identity::account::TokenFields, CallbackError> {
+    use opendash_services::domain::identity::account::TokenFields;
     let mapped = google_token_data(token_response);
     Ok(TokenFields {
         access_token: mapped.access_token.as_str().map(str::to_owned),
@@ -881,14 +883,14 @@ pub async fn find_user_by_email(
     email: &str,
 ) -> Result<Option<UserRow>, CallbackError> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .order_by_desc(users::Column::CreatedAt)
         .limit(1)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     Ok(model.map(|user| UserRow {
         id: user.id,
@@ -914,10 +916,10 @@ pub async fn check_signup(
     secret: &str,
     email: &str,
 ) -> Result<(), CallbackError> {
-    use pidash_db::config::accessor::PgConfigStore;
-    use pidash_db::config::encryption::Keyring;
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::{registry, value::ConfigValue};
+    use opendash_db::config::accessor::PgConfigStore;
+    use opendash_db::config::encryption::Keyring;
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::{registry, value::ConfigValue};
 
     let store = PgConfigStore::new(pool.clone());
     let keyring = Keyring::from_secret(secret);
@@ -938,7 +940,7 @@ pub async fn check_signup(
         return Ok(());
     }
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let invited: Option<uuid::Uuid> = workspace_member_invites::Entity::find()
         .filter(workspace_member_invites::Column::Email.eq(email))
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
@@ -948,7 +950,7 @@ pub async fn check_signup(
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     if invited.is_some() {
         return Ok(());
@@ -963,8 +965,8 @@ pub async fn check_signup(
 
 /// String rendering of a non-string config value for the `== "0"` /
 /// `== "1"` compares (`py_str` in the license domain).
-pub fn config_display(value: &pidash_db::config::value::ConfigValue) -> String {
-    use pidash_db::config::value::ConfigValue;
+pub fn config_display(value: &opendash_db::config::value::ConfigValue) -> String {
+    use opendash_db::config::value::ConfigValue;
     match value {
         ConfigValue::Null => "None".to_owned(),
         ConfigValue::Str(text) => text.clone(),
@@ -1025,9 +1027,9 @@ pub async fn get_or_create_profile(
     user_id: uuid::Uuid,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<ProfileState, CallbackError> {
-    use pidash_services::domain::identity;
+    use opendash_services::domain::identity;
     let path = identity::get_or_create_profile(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user_id,
         now,
         &random_color(),
@@ -1044,10 +1046,10 @@ pub async fn get_or_create_profile(
 /// `ENABLE_GOOGLE_SYNC` flag (default `"0"`, string compare). A failing
 /// config read escapes to the technical 500 in Python.
 pub async fn google_sync_enabled(pool: &sqlx::PgPool, secret: &str) -> Result<bool, CallbackError> {
-    use pidash_db::config::accessor::PgConfigStore;
-    use pidash_db::config::encryption::Keyring;
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::{registry, value::ConfigValue};
+    use opendash_db::config::accessor::PgConfigStore;
+    use opendash_db::config::encryption::Keyring;
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::{registry, value::ConfigValue};
 
     let store = PgConfigStore::new(pool.clone());
     let keyring = Keyring::from_secret(secret);
@@ -1075,7 +1077,7 @@ pub async fn google_sync_enabled(pool: &sqlx::PgPool, secret: &str) -> Result<bo
 pub async fn sync_user_data(
     client: &reqwest::Client,
     pool: &sqlx::PgPool,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     user: &UserRow,
@@ -1086,9 +1088,9 @@ pub async fn sync_user_data(
     max_bytes: u64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<(), CallbackError> {
-    use pidash_services::domain::identity;
+    use opendash_services::domain::identity;
     identity::sync_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         &identity::SyncUpdate {
             first_name,
@@ -1121,7 +1123,7 @@ pub async fn sync_user_data(
     {
         Some(asset_id) => {
             identity::stamp_avatar_asset(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 user.id,
                 asset_id,
             )
@@ -1130,7 +1132,7 @@ pub async fn sync_user_data(
         }
         None => {
             identity::stamp_avatar_url(
-                &pidash_db::pool::sea_orm_connection(pool),
+                &opendash_db::pool::sea_orm_connection(pool),
                 user.id,
                 avatar_url,
             )
@@ -1155,7 +1157,7 @@ pub async fn sync_user_data(
 pub async fn download_and_upload_avatar(
     client: &reqwest::Client,
     pool: &sqlx::PgPool,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     avatar_url: &str,
@@ -1165,7 +1167,7 @@ pub async fn download_and_upload_avatar(
 ) -> Option<uuid::Uuid> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let server = opendash_storage::server_side_storage(storage, scheme, host);
     let (storage, scheme, host) = (
         &server.storage,
         server.scheme.as_str(),
@@ -1212,7 +1214,7 @@ pub async fn download_and_upload_avatar(
         None | Some("") => {}
         Some(raw) => match raw.parse::<i64>() {
             Ok(length)
-                if pidash_storage::content_length_allowed(Some(length), max_bytes as i64) => {}
+                if opendash_storage::content_length_allowed(Some(length), max_bytes as i64) => {}
             _ => {
                 tracing::warn!(
                     "avatar over size limit or bad length; falling back to provider URL"
@@ -1236,7 +1238,7 @@ pub async fn download_and_upload_avatar(
         }
         None => "image/jpeg".to_owned(),
     };
-    let extension = match pidash_storage::avatar_extension(Some(&content_type)) {
+    let extension = match opendash_storage::avatar_extension(Some(&content_type)) {
         Some(extension) => extension,
         None => {
             tracing::warn!("avatar content type not allowed; falling back to provider URL");
@@ -1253,7 +1255,7 @@ pub async fn download_and_upload_avatar(
                 return None;
             }
         };
-        if !pidash_storage::chunk_fits(content.len() as u64, chunk.len() as u64, max_bytes) {
+        if !opendash_storage::chunk_fits(content.len() as u64, chunk.len() as u64, max_bytes) {
             tracing::warn!("avatar over size limit; falling back to provider URL");
             return None;
         }
@@ -1264,8 +1266,8 @@ pub async fn download_and_upload_avatar(
     // and, verbatim, the `asset` column (`objects.create` stores the raw
     // string — `upload_to` never applies).
     let filename =
-        pidash_storage::avatar_object_key(&uuid::Uuid::new_v4().simple().to_string(), extension);
-    let resolved_storage = match pidash_storage::resolve_storage_credentials(storage).await {
+        opendash_storage::avatar_object_key(&uuid::Uuid::new_v4().simple().to_string(), extension);
+    let resolved_storage = match opendash_storage::resolve_storage_credentials(storage).await {
         Ok(creds) => {
             let mut s = storage.clone();
             s.access_key_id = creds.access_key.clone();
@@ -1280,7 +1282,7 @@ pub async fn download_and_upload_avatar(
     };
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
-    let Ok(signed) = pidash_storage::sign_put(
+    let Ok(signed) = opendash_storage::sign_put(
         &resolved_storage,
         scheme,
         host,
@@ -1346,7 +1348,7 @@ pub async fn download_and_upload_avatar(
 /// exactly Python's logged-and-`None` contract.
 pub async fn head_storage_metadata(
     client: &reqwest::Client,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_key: &str,
@@ -1354,7 +1356,7 @@ pub async fn head_storage_metadata(
 ) -> Option<serde_json::Value> {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let server = opendash_storage::server_side_storage(storage, scheme, host);
     let (storage, scheme, host) = (
         &server.storage,
         server.scheme.as_str(),
@@ -1362,14 +1364,14 @@ pub async fn head_storage_metadata(
     );
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
-    let resolved = pidash_storage::resolve_storage_credentials(storage)
+    let resolved = opendash_storage::resolve_storage_credentials(storage)
         .await
         .ok()?;
     let mut resolved_storage = storage.clone();
     resolved_storage.access_key_id = resolved.access_key.clone();
     resolved_storage.secret_access_key = resolved.secret_key.clone();
     resolved_storage.session_token = resolved.session_token.clone();
-    let Ok(signed) = pidash_storage::sign_head(
+    let Ok(signed) = opendash_storage::sign_head(
         &resolved_storage,
         scheme,
         host,
@@ -1406,7 +1408,7 @@ pub async fn head_storage_metadata(
     let last_modified = header_str("last-modified")
         .and_then(|value| chrono::DateTime::parse_from_rfc2822(&value).ok())
         .map(|dt| dt.to_rfc3339());
-    Some(pidash_storage::head_to_storage_metadata(
+    Some(opendash_storage::head_to_storage_metadata(
         header_str("content-type").as_deref(),
         content_length,
         last_modified.as_deref(),
@@ -1436,9 +1438,9 @@ pub async fn insert_file_asset(
 ) -> Result<(), sqlx::Error> {
     use sea_orm::{ActiveModelTrait, Set};
     let attributes =
-        pidash_storage::avatar_attributes(PROVIDER, extension, content_type, file_size);
+        opendash_storage::avatar_attributes(PROVIDER, extension, content_type, file_size);
     let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     file_assets::ActiveModel {
         id: Set(id),
         created_at: Set(now_tz),
@@ -1470,7 +1472,7 @@ pub async fn insert_file_asset(
     }
     .insert(&db)
     .await
-    .map_err(pidash_db::orm_tx::into_sqlx)?;
+    .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(())
 }
 
@@ -1495,7 +1497,7 @@ pub async fn insert_file_asset(
 pub async fn delete_old_avatar(
     client: &reqwest::Client,
     pool: &sqlx::PgPool,
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     user_id: uuid::Uuid,
@@ -1504,7 +1506,7 @@ pub async fn delete_old_avatar(
 ) {
     // Server-to-server (`is_server=True`): MinIO's internal endpoint, not
     // the browser-facing Host, which the server may not reach.
-    let server = pidash_storage::server_side_storage(storage, scheme, host);
+    let server = opendash_storage::server_side_storage(storage, scheme, host);
     let (storage, scheme, host) = (
         &server.storage,
         server.scheme.as_str(),
@@ -1514,7 +1516,7 @@ pub async fn delete_old_avatar(
     let Some(asset_id) = avatar_asset_id else {
         return;
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<String> = match file_assets::Entity::find_by_id(asset_id)
         .filter(file_assets::Column::DeletedAt.is_null())
         .select_only()
@@ -1522,7 +1524,7 @@ pub async fn delete_old_avatar(
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
     {
         Ok(row) => row,
         Err(error) => {
@@ -1533,7 +1535,7 @@ pub async fn delete_old_avatar(
     let Some(key) = row else {
         return;
     };
-    let resolved_storage = match pidash_storage::resolve_storage_credentials(storage).await {
+    let resolved_storage = match opendash_storage::resolve_storage_credentials(storage).await {
         Ok(creds) => {
             let mut s = storage.clone();
             s.access_key_id = creds.access_key.clone();
@@ -1548,7 +1550,7 @@ pub async fn delete_old_avatar(
     };
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date_stamp = now.format("%Y%m%d").to_string();
-    let Ok(signed) = pidash_storage::sign_delete(
+    let Ok(signed) = opendash_storage::sign_delete(
         &resolved_storage,
         scheme,
         host,
@@ -1579,7 +1581,7 @@ pub async fn delete_old_avatar(
 }
 
 /// Best-effort `.delay()` through the Postgres job queue
-/// (`pidash_jobs::queue::enqueue`, `handlers_webhook` precedent):
+/// (`opendash_jobs::queue::enqueue`, `handlers_webhook` precedent):
 /// enqueue failures warn and the response stands — Python would raise to
 /// 500 when the broker is down (see the module docs).
 pub async fn enqueue_task(
@@ -1588,13 +1590,13 @@ pub async fn enqueue_task(
     args: Vec<Value>,
     kwargs: serde_json::Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, args, kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1629,9 +1631,9 @@ pub async fn save_user_data(
         .await;
     }
     let token = format!("{}{}", new_state(), new_state());
-    use pidash_services::domain::identity;
+    use opendash_services::domain::identity;
     identity::save_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
         &identity::LoginStamps {
             medium: Some(PROVIDER),
@@ -1683,7 +1685,7 @@ pub async fn fetch_workspace_invites(
     use sea_orm::{
         ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(uuid::Uuid, i16, String, uuid::Uuid)> = workspace_member_invites::Entity::find()
         .join(
             JoinType::InnerJoin,
@@ -1703,7 +1705,7 @@ pub async fn fetch_workspace_invites(
         .into_tuple()
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     Ok(rows
         .into_iter()
@@ -1724,7 +1726,7 @@ pub async fn fetch_project_invites(
     email: &str,
 ) -> Result<Vec<ProjectInvite>, CallbackError> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(uuid::Uuid, uuid::Uuid, i16, Option<uuid::Uuid>)> =
         project_member_invites::Entity::find()
             .select_only()
@@ -1741,7 +1743,7 @@ pub async fn fetch_project_invites(
             .into_tuple()
             .all(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
             .map_err(|_| CallbackError::Internal)?;
     Ok(rows
         .into_iter()
@@ -1815,7 +1817,7 @@ pub async fn insert_workspace_members(
         )
         .collect();
     members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk_rows,
         &props,
         &issues,
@@ -1840,22 +1842,22 @@ pub async fn insert_project_members(
     }
     let props = default_props();
     let prefs = default_preferences();
-    let bulk: Vec<pidash_services::domain::projects::members::BulkRow> = rows
+    let bulk: Vec<opendash_services::domain::projects::members::BulkRow> = rows
         .iter()
         .map(|(workspace_id, project_id, member_id, role, created_by)| {
-            pidash_services::domain::projects::members::BulkRow {
+            opendash_services::domain::projects::members::BulkRow {
                 workspace_id: *workspace_id,
                 project_id: Some(*project_id),
                 user_id: *member_id,
-                role: pidash_services::domain::projects::members::RoleBind::Int(i64::from(*role)),
+                role: opendash_services::domain::projects::members::RoleBind::Int(i64::from(*role)),
                 created_by: *created_by,
                 created_at: now,
                 updated_at: now,
             }
         })
         .collect();
-    pidash_services::domain::projects::members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::bulk_add(
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk,
         &props,
         &prefs,
@@ -1969,7 +1971,7 @@ pub async fn process_invitations(
     // Both invite sets soft-delete (queryset `.delete()` → `UPDATE
     // deleted_at`, `mixins.py:SoftDeletionQuerySet`).
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspace_member_invites::Entity::update_many()
         .col_expr(
             workspace_member_invites::Column::DeletedAt,
@@ -1980,7 +1982,7 @@ pub async fn process_invitations(
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
         .exec(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     project_member_invites::Entity::update_many()
         .col_expr(
@@ -1992,7 +1994,7 @@ pub async fn process_invitations(
         .filter(project_member_invites::Column::DeletedAt.is_null())
         .exec(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     Ok(())
 }
@@ -2009,17 +2011,17 @@ pub async fn upsert_account(
     pool: &sqlx::PgPool,
     user_id: uuid::Uuid,
     user_data: &Value,
-    tokens: &pidash_services::domain::identity::account::TokenFields,
+    tokens: &opendash_services::domain::identity::account::TokenFields,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<(), CallbackError> {
-    use pidash_services::domain::identity::account::{create_update_account, ExistingAccount};
+    use opendash_services::domain::identity::account::{create_update_account, ExistingAccount};
     let provider_id =
-        pidash_services::domain::identity::account::lookup_provider_id(user_data).unwrap_or("");
+        opendash_services::domain::identity::account::lookup_provider_id(user_data).unwrap_or("");
     let prior: Option<(chrono::DateTime<chrono::Utc>, Value)> = if provider_id.is_empty() {
         None
     } else {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let model = accounts::Entity::find()
             .filter(accounts::Column::UserId.eq(user_id))
             .filter(accounts::Column::Provider.eq(PROVIDER))
@@ -2027,7 +2029,7 @@ pub async fn upsert_account(
             .limit(1)
             .one(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx);
+            .map_err(opendash_db::orm_tx::into_sqlx);
         model
             .map_err(|_| CallbackError::Internal)?
             .map(|m| (m.created_at.with_timezone(&chrono::Utc), m.metadata))
@@ -2038,7 +2040,7 @@ pub async fn upsert_account(
         metadata,
     });
     create_update_account(
-        &pidash_db::orm_tx::TxConn::new(&mut conn),
+        &opendash_db::orm_tx::TxConn::new(&mut conn),
         user_id,
         PROVIDER,
         user_data,
@@ -2062,7 +2064,7 @@ pub async fn upsert_account(
 /// answer never persists (status gate).
 pub async fn login_user(
     ctx: &RequestContext<'_>,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     user: &UserRow,
     secret: &[u8],
     domain: &str,
@@ -2107,7 +2109,7 @@ pub async fn redirection_path(
     use sea_orm::{
         ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let profile = get_or_create_profile(pool, user_id, now).await?;
     if !profile.is_onboarded {
         return Ok("onboarding".to_owned());
@@ -2130,7 +2132,7 @@ pub async fn redirection_path(
             .into_tuple()
             .one(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
             .map_err(|_| CallbackError::Internal)?;
     }
     let fallback_slug: Option<String> = workspaces::Entity::find()
@@ -2149,7 +2151,7 @@ pub async fn redirection_path(
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     let invited: Option<uuid::Uuid> = workspace_member_invites::Entity::find()
         .filter(workspace_member_invites::Column::Email.eq(email))
@@ -2160,7 +2162,7 @@ pub async fn redirection_path(
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackError::Internal)?;
     let target = select_redirection_path(
         profile.is_onboarded,
@@ -2239,7 +2241,7 @@ pub async fn authenticate_google(
             // `User(...)` + first `save()` with the `post_save`
             // preferences row and the adapter profile row, all inside
             // `domain::identity::create_user`.
-            use pidash_services::domain::identity;
+            use opendash_services::domain::identity;
             let password = encode_password(&new_state());
             let display_name = backfill_display_name(&email);
             let id = identity::create_user(
@@ -2286,7 +2288,7 @@ pub async fn authenticate_google(
             };
             if !avatar_url.is_empty() {
                 identity::stamp_avatar_url(
-                    &pidash_db::pool::sea_orm_connection(&ctx.pool),
+                    &opendash_db::pool::sea_orm_connection(&ctx.pool),
                     row.id,
                     avatar_url,
                 )
@@ -2310,7 +2312,7 @@ pub async fn authenticate_google(
                 .await
                 {
                     identity::stamp_avatar_asset(
-                        &pidash_db::pool::sea_orm_connection(&ctx.pool),
+                        &opendash_db::pool::sea_orm_connection(&ctx.pool),
                         row.id,
                         asset_id,
                     )
@@ -2897,7 +2899,7 @@ mod tests {
     fn signup_disabled_code_matches_adapter_catalog() {
         assert_eq!(SIGNUP_DISABLED_CODE, 5015);
         assert_eq!(
-            pidash_services::auth_session::shapes::error_code("SIGNUP_DISABLED"),
+            opendash_services::auth_session::shapes::error_code("SIGNUP_DISABLED"),
             Some(SIGNUP_DISABLED_CODE),
         );
     }
@@ -2921,7 +2923,7 @@ mod tests {
                     .await
                     .expect("connect to scratch DATABASE_URL");
                 let _guard = SCHEMA_LOCK.lock().await;
-                pidash_jobs::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
+                opendash_jobs::queue::ensure_schema(&opendash_db::sea_orm_connection(&pool))
                     .await
                     .expect("queue schema");
                 Some(pool)
@@ -3158,11 +3160,11 @@ mod tests {
     /// `https://oauth2.googleapis.com` URLs on both backends).
     #[tokio::test]
     async fn google_kernel_signup_creates_notification_prefs() {
-        use pidash_services::domain::identity;
+        use opendash_services::domain::identity;
         let Some(pool) = kernel_pool().await else {
             return;
         };
-        let orm = pidash_db::sea_orm_connection(&pool);
+        let orm = opendash_db::sea_orm_connection(&pool);
         let tag = uuid::Uuid::new_v4().simple().to_string()[..8].to_owned();
         let email = format!("go1528-{tag}@example.test");
         let now = chrono::Utc::now();
@@ -3247,8 +3249,8 @@ mod tests {
         let Some(pool) = kernel_pool().await else {
             return;
         };
-        let redis =
-            pidash_db::redis::RedisHandle::from_url(&kernel_redis_url()).expect("redis url parses");
+        let redis = opendash_db::redis::RedisHandle::from_url(&kernel_redis_url())
+            .expect("redis url parses");
         let tag = uuid::Uuid::new_v4().simple().to_string()[..8].to_owned();
         let email = format!("go1089-{tag}@example.test");
         let slug = format!("go1089-{tag}");
@@ -3656,7 +3658,7 @@ mod tests {
             return;
         };
         let (s3_base, hits) = s3_stub_200();
-        let storage = pidash_db::config::StorageSettings {
+        let storage = opendash_db::config::StorageSettings {
             use_minio: false,
             minio_endpoint_ssl: false,
             access_key_id: "kernel-access".to_owned(),
@@ -3744,7 +3746,7 @@ mod tests {
             return;
         };
         let (s3_base, hits) = s3_stub_200();
-        let storage = pidash_db::config::StorageSettings {
+        let storage = opendash_db::config::StorageSettings {
             use_minio: false,
             minio_endpoint_ssl: false,
             access_key_id: "kernel-access".to_owned(),
@@ -3948,7 +3950,7 @@ mod tests {
             return;
         };
         let s3_base = s3_stub_drain();
-        let storage = pidash_db::config::StorageSettings {
+        let storage = opendash_db::config::StorageSettings {
             use_minio: false,
             minio_endpoint_ssl: false,
             access_key_id: "kernel-access".to_owned(),
@@ -4019,14 +4021,14 @@ mod tests {
 
     // -- hermetic tests: RequestContext client-IP resolution (NEWPIDASH-14)
 
-    fn full_test_settings() -> pidash_db::config::Settings {
+    fn full_test_settings() -> opendash_db::config::Settings {
         let mut vars = HashMap::new();
         vars.insert("APP_BASE_URL".to_owned(), "http://app.test".to_owned());
         vars.insert("SPACE_BASE_URL".to_owned(), "http://space.test".to_owned());
-        pidash_db::config::Settings::from_map_with(
+        opendash_db::config::Settings::from_map_with(
             &vars,
-            pidash_db::config::Profile::Common,
-            &pidash_db::config::NoOverlay,
+            opendash_db::config::Profile::Common,
+            &opendash_db::config::NoOverlay,
         )
         .expect("test settings")
     }
@@ -4038,8 +4040,8 @@ mod tests {
     fn ctx_test_state() -> AppState {
         let pool = sqlx::PgPool::connect_lazy("postgres://127.0.0.1:1/google_ctx_hermetic")
             .expect("lazy pool");
-        let pools = pidash_db::Pools::primary_only(pool);
-        let orm = pidash_db::sea_orm_connection(pools.primary());
+        let pools = opendash_db::Pools::primary_only(pool);
+        let orm = opendash_db::sea_orm_connection(pools.primary());
         AppState::with_settings("test", full_test_settings())
             .with_pools(pools)
             .with_orm(orm)

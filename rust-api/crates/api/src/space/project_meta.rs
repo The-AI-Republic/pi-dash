@@ -24,9 +24,9 @@
 //! * `GET anchor/<anchor>/labels/` (`views/label.py:15-28`)
 //!
 //! Layering: SQL text comes from
-//! `pidash_services::space::queries::project_meta`, anchor/error mapping from
-//! `pidash_services::space::guards`, the meta leaf from
-//! `pidash_services::space::serializers::lite`. This module owns the HTTP
+//! `opendash_services::space::queries::project_meta`, anchor/error mapping from
+//! `opendash_services::space::guards`, the meta leaf from
+//! `opendash_services::space::serializers::lite`. This module owns the HTTP
 //! shell (routes, session timezone, row fetching) plus the three reads no
 //! query builder covers: the nested project row, the workspace-detail row
 //! and the logo/cover asset row for the `DeployBoardSerializer` nests
@@ -110,12 +110,12 @@ use sqlx::Row;
 
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::datetime::render_rfc3339_in;
-use pidash_compat::response::json_response;
-use pidash_db::entity::users;
-use pidash_services::space::guards::{self, AnchorLookup, ErrorBody, ExceptionKind};
-use pidash_services::space::queries::project_meta as queries;
-use pidash_services::space::serializers::lite;
+use opendash_compat::datetime::render_rfc3339_in;
+use opendash_compat::response::json_response;
+use opendash_db::entity::users;
+use opendash_services::space::guards::{self, AnchorLookup, ErrorBody, ExceptionKind};
+use opendash_services::space::queries::project_meta as queries;
+use opendash_services::space::serializers::lite;
 use sea_orm::EntityTrait;
 
 // ---------------------------------------------------------------------------
@@ -265,7 +265,7 @@ async fn request_tz(
         Some(id) => id,
         None => return Ok(chrono_tz::UTC),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find_by_id(id)
         .one(&db)
         .await
@@ -310,7 +310,7 @@ async fn fetch_optional_object(
     params: &[SqlParam<'_>],
 ) -> Result<Option<Value>, HandlerError> {
     let sql = format!("SELECT row_to_json(__r)::text AS __row FROM ({inner}) AS __r");
-    // raw-sql: executes pidash_services::space::queries::project_meta builder SQL (boards/members/meta/cycles/modules joins, ordering, pagination) that the queries module owns as text; rebuilding the same joins/filters via sea-query here would duplicate those builders and risk drift — simple author lookups use SeaORM Entities directly
+    // raw-sql: executes opendash_services::space::queries::project_meta builder SQL (boards/members/meta/cycles/modules joins, ordering, pagination) that the queries module owns as text; rebuilding the same joins/filters via sea-query here would duplicate those builders and risk drift — simple author lookups use SeaORM Entities directly
     let mut query = sqlx::query(&sql);
     for param in params {
         query = match param {

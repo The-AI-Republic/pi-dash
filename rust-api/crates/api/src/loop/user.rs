@@ -16,8 +16,8 @@
 //!
 //! Layering: the toggle-only body guard lives in
 //! [`crate::r#loop::guards`], the settings reads in
-//! `pidash_db::r#loop::queries`, the card shape in
-//! `pidash_services::r#loop::shape`. This module owns the HTTP shell
+//! `opendash_db::r#loop::queries`, the card shape in
+//! `opendash_services::r#loop::shape`. This module owns the HTTP shell
 //! (routes, session auth), the upsert SQL, and the response rendering.
 //!
 //! Auth is `IsAuthenticated` only — preferences are the requesting user's
@@ -56,10 +56,10 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use crate::state::AppState;
 use crate::v1_cycles_modules::body::{negotiate_body, BodyError, NegotiatedBody};
 
-use pidash_compat::response::json_value as error_response;
-use pidash_db::entity::{loop_jobs, loop_user_preferences};
-use pidash_db::r#loop::models::loop_job::LoopJob;
-use pidash_services::r#loop::shape::{public_job_payload, PublicJobRow};
+use opendash_compat::response::json_value as error_response;
+use opendash_db::entity::{loop_jobs, loop_user_preferences};
+use opendash_db::r#loop::models::loop_job::LoopJob;
+use opendash_services::r#loop::shape::{public_job_payload, PublicJobRow};
 
 /// `loop/urls.py:10` (under the `api/` include).
 pub const SETTINGS_PATH: &str = "/api/users/me/auto-pm/";
@@ -261,16 +261,16 @@ fn settings_body(
 /// The three settings reads (`views.py:24-49`): master flag (absent row =
 /// enabled), off-job-id set, enabled jobs in display order.
 async fn read_settings(pool: &sqlx::PgPool, user_id: uuid::Uuid) -> Result<Value, Denial> {
-    let db = pidash_db::sea_orm_connection(pool);
-    let master = pidash_db::r#loop::queries::fetch_master_enabled(&db, user_id)
+    let db = opendash_db::sea_orm_connection(pool);
+    let master = opendash_db::r#loop::queries::fetch_master_enabled(&db, user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
-    let off: HashSet<uuid::Uuid> = pidash_db::r#loop::queries::fetch_off_job_ids(&db, user_id)
+    let off: HashSet<uuid::Uuid> = opendash_db::r#loop::queries::fetch_off_job_ids(&db, user_id)
         .await
         .map_err(|_| Denial::ServerError)?
         .into_iter()
         .collect();
-    let jobs = pidash_db::r#loop::queries::fetch_enabled_jobs(&db)
+    let jobs = opendash_db::r#loop::queries::fetch_enabled_jobs(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(settings_body(master, &off, &jobs))
@@ -360,7 +360,7 @@ async fn upsert_preference(
     enabled: bool,
 ) -> Result<(), Denial> {
     let now = chrono::Utc::now();
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     preference_upsert_insert(user_id, job_id, enabled, now)
         .exec_without_returning(&db)
         .await
@@ -453,7 +453,7 @@ async fn patch_job(
         Ok(actor) => actor,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::sea_orm_connection(&pool);
+    let db = opendash_db::sea_orm_connection(&pool);
     // `filter(slug, enabled=True, deleted_at__isnull=True).first()`:
     // at most one live row per slug (partial unique), so `LIMIT 1` without
     // `ORDER BY` is the same row `.first()` (default `-created_at`) finds.

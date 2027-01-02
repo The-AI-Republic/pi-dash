@@ -27,7 +27,7 @@
 //! - `utils/issue_filters.py:485-654` — `IssueFilterError`,
 //!   `work_item_list_filters` and its `_resolve_*` helpers
 //! - `utils/paginator.py:635-694` — `BasePaginator.get_per_page`/`paginate`
-//!   call surface (cursor math itself is the shared `pidash_api::paginator`
+//!   call surface (cursor math itself is the shared `opendash_api::paginator`
 //!   kernel, reused by handlers, never forked here)
 //! - `db/models/issue.py:95-103` — `IssueManager` scope
 //! - `db/mixins.py:56-68` — `SoftDeletionManager` (`objects` scope)
@@ -48,10 +48,10 @@
 //!   `per_page`/error-body semantics, tested here against the F18-06 pins.
 //! - `crate::app_issues::ordering::{STATE_ORDER, PRIORITY_ORDER}` — the same
 //!   `STATE_GROUP_ORDER` tuple and priority list.
-//! - `pidash_db::issue_filters::issue_filters_get` — the legacy GET leaves
+//! - `opendash_db::issue_filters::issue_filters_get` — the legacy GET leaves
 //!   (`state__in`, `state__group__in`, `priority__in`, `parent__isnull`,
 //!   `parent__in`) this compiler normalizes into.
-//! - `pidash_api::paginator` — cursor/offset math for handlers.
+//! - `opendash_api::paginator` — cursor/offset math for handlers.
 //!
 //! Ported bugs and quirks (translation, don't redesign; also listed in the
 //! PR):
@@ -101,7 +101,7 @@ use chrono::NaiveDate;
 
 use crate::app_issues::ordering::{PRIORITY_ORDER, STATE_ORDER};
 use crate::app_issues::params::ParamError;
-use pidash_db::issue_filters::{issue_filters_get, FilterValue, IssueFilter};
+use opendash_db::issue_filters::{issue_filters_get, FilterValue, IssueFilter};
 
 // ---------------------------------------------------------------------------
 // Base scope: IssueManager + select_related joins + sub_issues_count
@@ -1109,7 +1109,7 @@ pub fn total_count_query(filters: &IssueFilter) -> (String, bool) {
     (where_clause, true)
 }
 
-/// Cursor/offset math lives in the shared `pidash_api::paginator` kernel
+/// Cursor/offset math lives in the shared `opendash_api::paginator` kernel
 /// (`Cursor::from_string`, `offset_window`, `next_cursor`/`prev_cursor`,
 /// `max_hits`, `PageResponse` envelope); handlers use it directly. This
 /// module owns only the v1 call surface above.

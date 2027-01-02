@@ -8,7 +8,7 @@
 //!
 //! Wiring only, no new logic: gates from [`super::gate`] (PIDASHCONV-632),
 //! statements as SeaORM entities/queries (orm-migration), shapes from
-//! `pidash_services::app_scheduler::shape` (PIDASHCONV-629).
+//! `opendash_services::app_scheduler::shape` (PIDASHCONV-629).
 //! Fixture: `rust-api/fixtures/app_scheduler/handlers/scheduler_io.golden.json`
 //! (F36-10; trace: `rust-api/fixtures/app_scheduler/TRACE.md`).
 //!
@@ -79,9 +79,9 @@ use http_body_util::BodyExt;
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 
-use pidash_db::entity::{scheduler_bindings, schedulers, workspaces};
-use pidash_db::orm_tx;
-use pidash_services::app_scheduler::shape;
+use opendash_db::entity::{scheduler_bindings, schedulers, workspaces};
+use opendash_db::orm_tx;
+use opendash_services::app_scheduler::shape;
 use sea_orm::sea_query::{Expr, Func, JoinType};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter,
@@ -92,7 +92,7 @@ use super::gate::{self, Gate};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_compat::response::json_response;
+use opendash_compat::response::json_response;
 
 // ---------------------------------------------------------------------------
 // Exact bodies
@@ -706,7 +706,7 @@ async fn slug_in_use(
     slug: &str,
     exclude_scheduler: Option<&uuid::Uuid>,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let found: Option<uuid::Uuid> =
         scheduler_slug_statement(slug, *workspace_id, exclude_scheduler.copied())
             .into_tuple::<uuid::Uuid>()
@@ -851,7 +851,7 @@ pub async fn scheduler_list(
         Ok(pool) => pool,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<AnnotatedSchedulerRow> = match scheduler_list_statement(gate.workspace_id)
         .into_model::<AnnotatedSchedulerRow>()
         .all(&db)
@@ -929,7 +929,7 @@ pub(crate) async fn create_scheduler(
     let id = uuid::Uuid::new_v4();
     let now = Utc::now();
     let stamped: sea_orm::prelude::DateTimeWithTimeZone = now.into();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     schedulers::ActiveModel {
         id: Set(id),
         created_at: Set(stamped),
@@ -1012,7 +1012,7 @@ pub async fn scheduler_detail(
         Ok(pool) => pool,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<AnnotatedSchedulerRow> = match scheduler_detail_statement(scheduler_id, &slug)
         .into_model::<AnnotatedSchedulerRow>()
         .one(&db)
@@ -1062,7 +1062,7 @@ pub async fn scheduler_patch(
         Ok(pool) => pool,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<AnnotatedSchedulerRow> = match scheduler_detail_statement(scheduler_id, &slug)
         .into_model::<AnnotatedSchedulerRow>()
         .one(&db)
@@ -1130,11 +1130,11 @@ pub async fn scheduler_patch(
 /// call sends it with `using=None`. Fires on every instance `.delete()`
 /// in these views (`Scheduler` lives in the `db` app,
 /// `db/models/scheduler.py:107`).
-pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -1148,12 +1148,12 @@ pub(crate) fn soft_delete_message(model: &str, pk: &uuid::Uuid) -> pidash_jobs::
 /// the response still stands.
 pub(crate) async fn enqueue_soft_delete(pool: &PgPool, model: &str, pk: &uuid::Uuid) {
     let message = soft_delete_message(model, pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1219,7 +1219,7 @@ pub async fn scheduler_delete(
     };
     // R5 lookup (`:139-141`): the un-annotated row; only existence
     // matters (404 before the transaction opens).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<schedulers::Model> =
         match scheduler_delete_lookup_statement(scheduler_id, &slug)
             .into_model::<schedulers::Model>()

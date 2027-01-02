@@ -1303,10 +1303,13 @@ Owner: OSS (`skill/`); Private (`plugins/`). Reason: renaming installs a
 second skill beside the old one. Only prose around these names may change.
 Since design P6 the OSS skill is named `opendash` and its installer removes
 an older `pidash` folder; the entries below still guard the installer
-package name and the private plugins.
+package name and the private plugins. The YAML skill header `name: pidash`
+is anchored against a trailing underscore (`[^_]|$`, mirroring A11) so
+struct field initializers like `admin_cookie_name: pidash_auth::…` do not
+false-match it.
 
-```frozen
-name: pidash
+```frozen-re
+name: pidash([^_]|$)
 ```
 
 ```frozen

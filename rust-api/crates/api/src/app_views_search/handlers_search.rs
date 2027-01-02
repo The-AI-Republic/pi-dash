@@ -9,7 +9,7 @@
 //! patterns live in `apps/api/pi_dash/app/urls/search.py` (3 patterns).
 //!
 //! Query construction lives in
-//! [`pidash_services::app_views_search::queries_search`]; this file owns
+//! [`opendash_services::app_views_search::queries_search`]; this file owns
 //! param parsing at the HTTP boundary, the issue pipeline's small lookups,
 //! row fetching (via [`super::fetch_shaped`]) and response assembly.
 //!
@@ -38,7 +38,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 
-use pidash_services::app_views_search::queries_search::{
+use opendash_services::app_views_search::queries_search::{
     self, EntityScope, GlobalScope, IssueSearchError, IssueSearchInput,
 };
 
@@ -48,7 +48,7 @@ use super::{
 };
 use crate::edge;
 use crate::state::AppState;
-use pidash_db::entity::{issue_relations, issues, project_members, projects, states};
+use opendash_db::entity::{issue_relations, issues, project_members, projects, states};
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait,
 };
@@ -552,7 +552,7 @@ async fn lookup_issue_parent(
     pool: &sqlx::PgPool,
     issue_id: &uuid::Uuid,
 ) -> Result<Option<Option<uuid::Uuid>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Option<uuid::Uuid>> = parent_query(*issue_id)
         .into_tuple()
         .one(&db)
@@ -584,7 +584,7 @@ async fn lookup_related_ids(
     pool: &sqlx::PgPool,
     issue_id: &uuid::Uuid,
 ) -> Result<Vec<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(uuid::Uuid, uuid::Uuid)> = related_query(*issue_id)
         .into_tuple()
         .all(&db)
@@ -620,7 +620,7 @@ async fn is_guest(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = guest_query(*project_id, *user_id)
         .into_tuple()
         .one(&db)
@@ -700,7 +700,7 @@ mod tests {
         .to_vec();
         assert_eq!(
             keys,
-            pidash_services::app_views_search::queries_search::PROJECT_SEARCH_KEYS
+            opendash_services::app_views_search::queries_search::PROJECT_SEARCH_KEYS
         );
     }
 
@@ -813,7 +813,7 @@ mod tests {
     #[tokio::test]
     async fn live_search_sections() {
         use crate::app_views_search::{fetch_shaped, Col};
-        use pidash_services::app_views_search::queries_search::{
+        use opendash_services::app_views_search::queries_search::{
             self, EntityScope, GlobalScope, IssueSearchInput,
         };
         let Ok(url) = std::env::var("DATABASE_URL") else {

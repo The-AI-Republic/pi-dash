@@ -27,7 +27,7 @@ pub struct ScopeRecord {
     /// Windows Job Object containing the anchor (kill-on-close).
     /// `None` until the Job is created on this scope.
     #[cfg(windows)]
-    pub job: Option<std::sync::Arc<pidash_ipc::job::JobHandle>>,
+    pub job: Option<std::sync::Arc<opendash_ipc::job::JobHandle>>,
 }
 
 #[derive(Debug, Clone)]
@@ -218,7 +218,7 @@ fn read_anchor_identity(pid: u32) -> Option<String> {
     }
     #[cfg(target_os = "windows")]
     {
-        pidash_ipc::job::process_identity(pid)
+        opendash_ipc::job::process_identity(pid)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -286,8 +286,8 @@ fn spawn_anchor_windows() -> u32 {
 
 /// Windows Job for one scope (kill-on-close containment).
 #[cfg(windows)]
-fn create_scope_job(pid: u32) -> Option<std::sync::Arc<pidash_ipc::job::JobHandle>> {
-    let job = pidash_ipc::job::create_job().ok()?;
+fn create_scope_job(pid: u32) -> Option<std::sync::Arc<opendash_ipc::job::JobHandle>> {
+    let job = opendash_ipc::job::create_job().ok()?;
     job.assign(pid).ok()?;
     Some(job)
 }

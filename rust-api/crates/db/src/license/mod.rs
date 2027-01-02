@@ -11,7 +11,7 @@
 //! ported `ROLE_CHOICES` constants. `ChangeLog` is **not** re-exported,
 //! mirroring Django where it is not importable via the package (only via
 //! `pi_dash.license.models.instance`): it stays reachable through the full
-//! `pidash_db::license::models::changelog` path. See the `models` module
+//! `opendash_db::license::models::changelog` path. See the `models` module
 //! docs for the ChangeLog-no-readers note.
 
 pub mod models;

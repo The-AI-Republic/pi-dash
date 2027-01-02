@@ -26,7 +26,7 @@
 //! * Authentication is `APIKeyAuthentication`
 //!   (`api/middleware/api_authentication.py`) — the `X-Api-Key` header only;
 //!   there is no session auth on these routes. This module is the first Rust
-//!   consumer of the [`pidash_auth::token`] kernel. Missing/empty header →
+//!   consumer of the [`opendash_auth::token`] kernel. Missing/empty header →
 //!   401; unknown/revoked/expired/inactive token → 403 `Given API token is
 //!   not valid` (pinned by contract `test_me_bad_token_403`).
 //! * Order per request mirrors DRF `initial()`: authN (401/403), the
@@ -35,7 +35,7 @@
 //!   then `check_permissions` (403 [`CLASS_DENIAL_BODY`]), then the body.
 //!   Anonymous callers skip the rewrite so slugs cannot be probed via
 //!   404-vs-401 (the `base.py:60-66` guard).
-//! * Reads reuse `pidash_db::v1_projects::queries_projmem` wherever its
+//! * Reads reuse `opendash_db::v1_projects::queries_projmem` wherever its
 //!   columns suffice. Three shapes need columns that layer doesn't carry,
 //!   so they are fetched here with the same JOIN/WHERE semantics (no fork —
 //!   the predicates are spelled out per statement): invite `created_at` /
@@ -93,19 +93,19 @@ use serde_json::Value;
 
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_auth::permissions::{project, workspace};
-use pidash_auth::scope::TenantScope as AuthScope;
-use pidash_auth::token as auth_token;
-use pidash_db::entity::{
+use opendash_auth::permissions::{project, workspace};
+use opendash_auth::scope::TenantScope as AuthScope;
+use opendash_auth::token as auth_token;
+use opendash_db::entity::{
     api_tokens, dev_machine, file_assets, machine_token, project_members, project_user_properties,
     projects, users, workspace_member_invites, workspace_members, workspaces,
 };
-use pidash_db::v1_projects::queries_projmem::{self, TenantScope as QueryScope};
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_db::v1_projects::queries_projmem::{self, TenantScope as QueryScope};
+use opendash_types::{ProjectId, WorkspaceId};
 
 use super::perms::{self, V1Route, CLASS_DENIAL_BODY};
-use pidash_compat::py::py_strip;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::py::py_strip;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -341,7 +341,7 @@ pub struct Actor {
 
 /// SeaORM over the request pool (a wrapper, no I/O).
 fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// The `api_tokens` columns the validator reads (liveness, expiry).
@@ -530,15 +530,15 @@ async fn authenticate_api_token(
     // expires.
     auth_token::validate_api_token(Some(&row), presented, now.timestamp())
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
         return Err(Denial::InvalidToken);
     }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
-    pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+        &opendash_db::pool::sea_orm_connection(pool),
         presented,
     )
     .await
@@ -570,7 +570,7 @@ async fn authenticate_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, row.user_id)
+    if !opendash_services::read::is_user_active(pool, row.user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
@@ -580,16 +580,16 @@ async fn authenticate_machine_token(
     // A non-member is revoked first, then denied — exactly like Python.
     let member = is_active_workspace_member(pool, row.workspace_id, row.user_id).await?;
     if !member {
-        pidash_services::domain::tokens::revoke_machine_token_by_id_now(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_id_now(
+            &opendash_db::pool::sea_orm_connection(pool),
             row.id,
         )
         .await
         .map_err(|_| Denial::ServerError)?;
         return Err(Denial::InvalidToken);
     }
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id_now(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id_now(
+        &opendash_db::pool::sea_orm_connection(pool),
         row.id,
     )
     .await
@@ -2125,9 +2125,9 @@ async fn pm_create_inner(
         serde_json::from_str(&default_props_json()).map_err(|_| Denial::ServerError)?;
     let prefs: Value =
         serde_json::from_str(&default_preferences_json()).map_err(|_| Denial::ServerError)?;
-    let membership_id = match pidash_services::domain::projects::members::add(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
-        &pidash_services::domain::projects::members::NewProjectMember {
+    let membership_id = match opendash_services::domain::projects::members::add(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_services::domain::projects::members::NewProjectMember {
             workspace_id,
             project_id: Some(project_id),
             user_id: Some(member_id),
@@ -2202,7 +2202,7 @@ async fn create_project_user_property(
     // 65535.0 when none (`sort_order` is NOT NULL, so the first row in
     // ascending order is the minimum). On the caller's transaction
     // through `TxConn`; the `add_property_db_now` kernel below stays sqlx.
-    let conn = pidash_db::orm_tx::TxConn::new(tx);
+    let conn = opendash_db::orm_tx::TxConn::new(tx);
     let min_sort: Option<f64> = project_user_properties::Entity::find()
         .select_only()
         .column(project_user_properties::Column::SortOrder)
@@ -2224,9 +2224,9 @@ async fn create_project_user_property(
         .map_err(|_| Denial::ServerError)?;
     let prefs: Value =
         serde_json::from_str(&default_preferences_json()).map_err(|_| Denial::ServerError)?;
-    let insert = pidash_services::domain::projects::members::add_property_db_now(
-        &pidash_db::orm_tx::TxConn::new(tx),
-        &pidash_services::domain::projects::members::NewMemberProperty {
+    let insert = opendash_services::domain::projects::members::add_property_db_now(
+        &opendash_db::orm_tx::TxConn::new(tx),
+        &opendash_services::domain::projects::members::NewMemberProperty {
             workspace_id,
             project_id,
             user_id: member_id,
@@ -2549,8 +2549,8 @@ async fn pm_detail_patch_inner(
     if !errors.is_empty() {
         return Err(Denial::BadJson(errors.body()));
     }
-    pidash_services::domain::projects::members::update_member_identity(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    opendash_services::domain::projects::members::update_member_identity(
+        &opendash_db::pool::sea_orm_connection(&pool),
         membership.id,
         member_id,
         role,
@@ -2629,8 +2629,8 @@ async fn pm_detail_delete_inner(
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::MemberNotFound)?;
-    pidash_services::domain::projects::members::deactivate_actor_first(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    opendash_services::domain::projects::members::deactivate_actor_first(
+        &opendash_db::pool::sea_orm_connection(&pool),
         membership.id,
         actor.id,
     )
@@ -2812,7 +2812,7 @@ async fn inv_create_inner(
         .exec_without_returning(&db)
         .await
         .map_err(|error| {
-            if pidash_db::orm_tx::is_integrity_violation(&error) {
+            if opendash_db::orm_tx::is_integrity_violation(&error) {
                 Denial::BadPayload
             } else {
                 Denial::ServerError
@@ -3735,8 +3735,8 @@ mod live_tests {
 
     async fn live_app(pool: &sqlx::PgPool) -> Option<Router> {
         let url = std::env::var("DATABASE_URL").ok()?;
-        let cfg = pidash_db::config::DbConfig::new(url, 5).expect("db config");
-        let pools = pidash_db::Pools::connect(&cfg, None)
+        let cfg = opendash_db::config::DbConfig::new(url, 5).expect("db config");
+        let pools = opendash_db::Pools::connect(&cfg, None)
             .await
             .expect("connect pools");
         let state = AppState::new("test").with_pools(pools);
@@ -4188,7 +4188,8 @@ mod live_tests {
         )
         .await
         .expect("app accept insert");
-        let state = AppState::new("test").with_pools(pidash_db::Pools::primary_only(pool.clone()));
+        let state =
+            AppState::new("test").with_pools(opendash_db::Pools::primary_only(pool.clone()));
         let app = Router::new().merge(routes()).with_state(state);
         let (status, bytes) = call(
             app,

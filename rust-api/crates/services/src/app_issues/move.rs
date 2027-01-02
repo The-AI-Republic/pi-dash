@@ -32,7 +32,7 @@
 //! 3. post-commit (`MovePostCommit`, `:364-372`): the cancel frame, then
 //!    one drain per source pod — the executing layer registers these
 //!    on the foundation post-commit wrapper
-//!    (`pidash_db::tx::AfterCommit`);
+//!    (`opendash_db::tx::AfterCommit`);
 //! 4. enqueues (`:374-392`): `issue_activity` then `model_activity`
 //!    (plain `.delay`, after commit — not `on_commit`).
 //!
@@ -54,16 +54,16 @@
 //!   `advisory_lock_key` + `CREATE_ADVISORY_LOCK_SQL` +
 //!   `CREATE_SEQ_SCAN_SQL` + `saved_sequence_id` +
 //!   `CREATE_SAVE_DEFAULT_STATE_SQL` + `CREATE_SAVE_FALLBACK_STATE_SQL`
-//!   (`dispatch::tools`), `Role::Member` (`pidash_auth::permissions`),
+//!   (`dispatch::tools`), `Role::Member` (`opendash_auth::permissions`),
 //!   `render_issue` + row/input types (`v1_work_items::shape_issue`),
 //!   `relations_summary`/`summary_list`/`BlockerRow`/`summary_sql`/
 //!   `has_open_blockers_sql` (`orchestration::blockers`),
 //!   `classify_lookup`/`ProjectLookup`/`NOT_FOUND_DETAIL`
-//!   (`pidash_db::app_project`), `DEFAULT_FOR_PROJECT_ID_SQL`
-//!   (`pidash_db::runner_enroll`), `send_to_runner` + `PubsubStore` +
+//!   (`opendash_db::app_project`), `DEFAULT_FOR_PROJECT_ID_SQL`
+//!   (`opendash_db::runner_enroll`), `send_to_runner` + `PubsubStore` +
 //!   `OutboxError::RunnerOffline` (`runner_sessions::pubsub`,
-//!   `pidash_db::runner_sessions`), `AgentRunStatus`
-//!   (`pidash_db::agent_runs`), `ISSUE_ACTIVITY_TASK`
+//!   `opendash_db::runner_sessions`), `AgentRunStatus`
+//!   (`opendash_db::agent_runs`), `ISSUE_ACTIVITY_TASK`
 //!   (`app_project::tasks`), `MODEL_ACTIVITY_TASK`
 //!   (`v1_projects::tasks`) — all reused, never re-ported.
 //! * `_create_project_move_handoff_run` runs behind
@@ -80,7 +80,7 @@
 //! * `json.dumps(..., cls=DjangoJSONEncoder)` is [`py_dumps`]: no shared
 //!   public helper exists in the services-reachable crates, so the
 //!   separators + `ensure_ascii` + float-`repr` algorithm is ported
-//!   here from `pidash_db::runner_sessions::machine_outbox` (private
+//!   here from `opendash_db::runner_sessions::machine_outbox` (private
 //!   there). All rendered values are JSON-native (datetimes/UUIDs cross
 //!   pre-rendered), so the encoder extras never trigger.
 //!
@@ -104,13 +104,13 @@
 
 use std::fmt::Write as _;
 
-use pidash_db::agent_runs::AgentRunStatus;
+use opendash_db::agent_runs::AgentRunStatus;
 /// Re-exported for the pool implementation + the 404 handler: the
 /// generic resolve-miss detail (`"Project not found"`).
-pub use pidash_db::app_project::models::project::NOT_FOUND_DETAIL;
-use pidash_db::app_project::models::project::{classify_lookup, ProjectLookup};
-use pidash_db::runner_sessions::outbox::OutboxError;
-use pidash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
+pub use opendash_db::app_project::models::project::NOT_FOUND_DETAIL;
+use opendash_db::app_project::models::project::{classify_lookup, ProjectLookup};
+use opendash_db::runner_sessions::outbox::OutboxError;
+use opendash_types::orchestration::PROJECT_MOVE_HANDOFF_CONFIG_KEY;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -343,8 +343,8 @@ pub const DESCRIPTION_IDS_SQL: &str = "SELECT \"issue_comments\".\"description_i
 /// SeaORM statements for the move store reads and locks, decoded by
 /// name. Each mirrors the constant of the same name.
 pub mod orm {
-    use pidash_db::app_project::models::project::ProjectLookup;
-    use pidash_db::entity::{
+    use opendash_db::app_project::models::project::ProjectLookup;
+    use opendash_db::entity::{
         agent_run, issue_assignees, issue_comments, issue_labels, issues, project_members,
         projects, states, workspaces,
     };
@@ -1236,7 +1236,7 @@ pub fn failed_cancel_line(run_id: &Uuid, error: &dyn std::fmt::Display) -> Strin
 /// default separators (`', '`, `': '`), `ensure_ascii` quoting, key
 /// order preserved, floats in CPython `repr` spelling (`NaN`/`Infinity`
 /// words, `allow_nan=True`). Algorithm ported from
-/// `pidash_db::runner_sessions::machine_outbox` (private there). All
+/// `opendash_db::runner_sessions::machine_outbox` (private there). All
 /// `current_instance` values cross pre-rendered (datetimes as DRF
 /// strings, UUIDs as strings), so the encoder extras never trigger.
 pub fn py_dumps(value: &Value) -> String {
@@ -1414,7 +1414,7 @@ fn dumps_string(s: &str, out: &mut String) {
 // ---------------------------------------------------------------------------
 
 /// Post-commit actions (`:364-372`): the executing layer registers these
-/// on `pidash_db::tx::AfterCommit`, in order — the cancel first, then one
+/// on `opendash_db::tx::AfterCommit`, in order — the cancel first, then one
 /// drain per source pod.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MovePostCommit {
@@ -1992,7 +1992,7 @@ pub async fn move_work_item_to_project<S: MoveStore>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::runner_sessions::RunnerSession;
+    use opendash_db::runner_sessions::RunnerSession;
     use std::cell::RefCell;
 
     /// Load the FX-ISS-13 fixture.
@@ -2511,7 +2511,7 @@ mod tests {
             &self,
             _dev_machine_id: Uuid,
             _message: &Map<String, Value>,
-        ) -> Result<Option<String>, pidash_db::runner_sessions::machine_outbox::MachineOutboxError>
+        ) -> Result<Option<String>, opendash_db::runner_sessions::machine_outbox::MachineOutboxError>
         {
             Ok(None)
         }
@@ -3389,7 +3389,7 @@ mod tests {
 
     #[test]
     fn sql_texts_carry_scope_locks_and_order() {
-        use pidash_auth::permissions::Role;
+        use opendash_auth::permissions::Role;
         // The `role >= 15` literal is `ROLE.MEMBER.value`.
         assert_eq!(Role::Member.value(), 15);
         assert!(MEMBER_EXISTS_SQL.contains("\"role\" >= 15"));

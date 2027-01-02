@@ -51,11 +51,11 @@ pub fn requested_data_text(value: &Value, from_form: bool) -> String {
     if from_form {
         let mut projected = value.clone();
         if let Value::Object(map) = &mut projected {
-            pidash_compat::http::project_list_scalars(map, &["labels"]);
+            opendash_compat::http::project_list_scalars(map, &["labels"]);
         }
-        pidash_compat::py::django_dumps(&projected)
+        opendash_compat::py::django_dumps(&projected)
     } else {
-        pidash_compat::py::django_dumps(value)
+        opendash_compat::py::django_dumps(value)
     }
 }
 
@@ -65,7 +65,7 @@ pub fn requested_data_value(value: &Value, from_form: bool) -> Value {
     if from_form {
         let mut projected = value.clone();
         if let Value::Object(map) = &mut projected {
-            pidash_compat::http::project_list_scalars(map, &["labels"]);
+            opendash_compat::http::project_list_scalars(map, &["labels"]);
         }
         projected
     } else {

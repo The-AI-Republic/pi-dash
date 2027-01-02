@@ -14,7 +14,7 @@
 //! happens before the query, so the kernel takes the precomputed
 //! membership booleans and the caller converts its role lists.
 
-use pidash_types::WorkspaceId;
+use opendash_types::WorkspaceId;
 
 use super::scope_allows;
 use crate::scope::TenantScope;

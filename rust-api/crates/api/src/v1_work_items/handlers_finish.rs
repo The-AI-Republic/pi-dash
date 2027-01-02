@@ -43,15 +43,15 @@ use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_compat::response::json_response;
-use pidash_db::entity::{agent_run, issues, states};
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{WriteActor, WriteCtx, WriteScope};
-use pidash_services::operations;
-use pidash_services::orchestration::creation;
-use pidash_types::orchestration::{
+use opendash_compat::response::json_response;
+use opendash_db::entity::{agent_run, issues, states};
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{WriteActor, WriteCtx, WriteScope};
+use opendash_services::operations;
+use opendash_services::orchestration::creation;
+use opendash_types::orchestration::{
     agent_move_refusal, phase_config_for, stage_runs_automatically, template_name_for,
     AgentMoveRefusal, StageSwitches, StateRef, KIND_CODING_TASK, OUTCOME_BLOCKED, OUTCOME_DONE,
     OUTCOME_PROGRESSED, OUTCOME_WAITING_ON_EXTERNAL, OUTCOME_WAITING_ON_HUMAN,
@@ -118,7 +118,7 @@ impl FinishResult {
     ];
 
     /// The wire names, derived from the one vocabulary in
-    /// `pidash_types::orchestration` (NEWPIDASH-338 item 10): the api list
+    /// `opendash_types::orchestration` (NEWPIDASH-338 item 10): the api list
     /// can no longer drift from the types crate. Order of [`FinishResult::ALL`]
     /// is untouched (the F18-11 golden pins the `allowed` order).
     pub fn as_wire(self) -> &'static str {
@@ -332,7 +332,7 @@ pub fn resolve_target<'a>(
         // state, gets "unknown state", and burns retries without recording
         // a result — so name staying + `waiting_on_human` instead, as the
         // lifecycle prompt does.
-        use pidash_types::orchestration::AI_COMPLETED_STATE_NAME;
+        use opendash_types::orchestration::AI_COMPLETED_STATE_NAME;
         let names_ai_completed = states
             .iter()
             .any(|s| s.group == "completed" && s.name == AI_COMPLETED_STATE_NAME);
@@ -512,7 +512,7 @@ pub async fn post_finish(
     }
     let run_id = run_id.parse::<Uuid>().expect("checked segment");
     let (_parts, body) = req.into_parts();
-    let bytes = match pidash_compat::http::read_body(body).await {
+    let bytes = match opendash_compat::http::read_body(body).await {
         Ok(bytes) => bytes,
         Err(error) => return db_error(error, "read-body").into_response(),
     };
@@ -680,7 +680,7 @@ async fn finish_inner(
         transition,
         enqueue,
     };
-    let web_base = pidash_services::v1_work_items::shape_issue::web_base_url(
+    let web_base = opendash_services::v1_work_items::shape_issue::web_base_url(
         state.settings().urls.web_url.as_deref(),
         state.settings().urls.app_base_url.as_deref(),
     );
@@ -721,7 +721,7 @@ async fn finish_inner(
                 Err(denial) => return Ok(denial.into_response()),
             };
         let current_text =
-            pidash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
+            opendash_jobs::tasks_webhooks::activity_dispatch::django_dumps(&current_rendered);
         let move_body = json!({ "state": target_id.to_string() });
         let write = operations::issues::IssueWrite {
             slug,
@@ -746,7 +746,9 @@ async fn finish_inner(
             &update_target,
             operations::issues::UpdateOptions {
                 emit_activity: true,
-                pod_once: pidash_services::orchestration::creation::pod_once_requested(&move_body),
+                pod_once: opendash_services::orchestration::creation::pod_once_requested(
+                    &move_body,
+                ),
             },
         )
         .await
@@ -844,7 +846,7 @@ async fn refuse_if_archived(pool: &PgPool, project_id: Uuid) -> Result<(), Denia
 fn op_failure(error: operations::Error) -> Response {
     let (status, body) = error.status_and_body();
     let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    json_response(status, pidash_compat::response::escape_u2028(&body))
+    json_response(status, opendash_compat::response::escape_u2028(&body))
 }
 
 /// Post one `finish` comment through the comment-create operation (steps
@@ -870,7 +872,7 @@ async fn post_finish_comment(
     slot: &str,
 ) -> Option<Response> {
     let body = json!({
-        "comment_html": pidash_services::assistant::markdown::to_safe_html(Some(markdown)),
+        "comment_html": opendash_services::assistant::markdown::to_safe_html(Some(markdown)),
         "speaker_type": "agent",
         "speaker_label": as_agent,
         "speaker_agent_run_id": run_id.to_string(),
@@ -930,15 +932,15 @@ async fn merge_done_payload(pool: &PgPool, run_id: Uuid, delta: &Value) -> Resul
 async fn fetch_clock_view(
     pool: &PgPool,
     issue_id: Uuid,
-    policy: &pidash_services::orchestration::clock::ProjectClockPolicy,
+    policy: &opendash_services::orchestration::clock::ProjectClockPolicy,
 ) -> Result<ClockView, Denial> {
-    let rows = pidash_db::tasks_ticker::models::issue_agent_ticker::tickers_for_issue(
+    let rows = opendash_db::tasks_ticker::models::issue_agent_ticker::tickers_for_issue(
         &sea_orm_connection(pool),
         issue_id,
     )
     .await
     .map_err(|error| db_error(error, "finish-ticker"))?;
-    let pool_size = pidash_services::orchestration::clock::pool_size(policy);
+    let pool_size = opendash_services::orchestration::clock::pool_size(policy);
     Ok(rows
         .into_iter()
         .find(|ticker| ticker.deleted_at.is_none())

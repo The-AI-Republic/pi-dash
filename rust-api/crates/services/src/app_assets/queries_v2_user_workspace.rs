@@ -36,7 +36,7 @@
 //! handlers-owned (`sqlx::query` at runtime — no `query!` macros, there is
 //! no build-time database, same as the merged `queries_views` precedent).
 //! The services crate holds no `sea-query` dependency, so statements are
-//! assembled as strings over [`pidash_db::app_assets::columns`] consts; the
+//! assembled as strings over [`opendash_db::app_assets::columns`] consts; the
 //! Django fixtures spell binds `%s` and the tests normalize both.
 //! The cross-table `workspace__slug` filter renders with Django's `U0`
 //! join alias (same alias-map convention as the merged `db` queries
@@ -79,7 +79,7 @@
 //! (recorded by PIDASHCONV-306). The `#[cfg(test)]` suite matches every
 //! builder and helper against that fixture.
 
-use pidash_db::app_assets::columns;
+use opendash_db::app_assets::columns;
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------
@@ -87,7 +87,7 @@ use serde_json::{json, Value};
 // ---------------------------------------------------------------------------
 
 /// `file_assets` (`db/models/asset.py:67`,
-/// `pidash_db::app_assets::columns::TABLE`).
+/// `opendash_db::app_assets::columns::TABLE`).
 pub const FILE_ASSET_TABLE: &str = columns::TABLE;
 /// `users` (`db/models/user.py:136`).
 pub const USER_TABLE: &str = "users";
@@ -136,7 +136,7 @@ pub const ALLOWED_FILE_TYPES: &[&str] = &[
 
 /// `FileAsset.EntityTypeContext.values` membership for the workspace post
 /// (`v2.py:322`): the full 10-value set
-/// (`pidash_db::app_assets::columns::ENTITY_TYPES`).
+/// (`opendash_db::app_assets::columns::ENTITY_TYPES`).
 pub fn is_known_entity_type(entity_type: &str) -> bool {
     columns::ENTITY_TYPES.contains(&entity_type)
 }
@@ -298,7 +298,7 @@ pub fn clamp_size(size: i64, file_size_limit: i64) -> i64 {
 }
 
 /// Default `FILE_SIZE_LIMIT`
-/// (`pidash_db::app_assets::columns::FILE_SIZE_LIMIT_DEFAULT`,
+/// (`opendash_db::app_assets::columns::FILE_SIZE_LIMIT_DEFAULT`,
 /// `settings/common.py:428`).
 pub const FILE_SIZE_LIMIT_DEFAULT: i64 = columns::FILE_SIZE_LIMIT_DEFAULT as i64;
 

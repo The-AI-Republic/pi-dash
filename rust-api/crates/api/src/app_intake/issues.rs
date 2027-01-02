@@ -67,29 +67,29 @@ use crate::app_issues::resolve_gate;
 use crate::domain_hooks::AppTaskEnqueueHook;
 use crate::issue_transition::AppTransitionHook;
 use crate::middleware::SessionHandle;
-use pidash_db::app_intake::queries;
-use pidash_db::entity::{
+use opendash_db::app_intake::queries;
+use opendash_db::entity::{
     intake_issues as bridge_entity, issue_labels as il_entity, issues as issue_entity,
     workspaces as ws_entity,
 };
-use pidash_db::issue_filters::{
+use opendash_db::issue_filters::{
     issue_filters_get, FilterValue, IssueFilterError, ISSUE_FILTER_KEYS,
 };
-use pidash_db::tasks_ticker::IssueAgentTicker;
-use pidash_services::app_intake::permissions as guards;
-use pidash_services::app_intake::tasks as intake_tasks;
-use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
-use pidash_services::app_issues::serializers_detail::{
+use opendash_db::tasks_ticker::IssueAgentTicker;
+use opendash_services::app_intake::permissions as guards;
+use opendash_services::app_intake::tasks as intake_tasks;
+use opendash_services::app_issues::agent_runs::{self, RenderedAgentRun};
+use opendash_services::app_issues::serializers_detail::{
     agent_status_to_representation, agent_ticker_to_representation, AgentTickerView,
 };
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::issues::IssueFieldSet;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
-use pidash_services::orchestration::clock::ProjectClockPolicy;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::orchestration::StateRef;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::issues::IssueFieldSet;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use opendash_services::orchestration::clock::ProjectClockPolicy;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::orchestration::StateRef;
 
 use super::{
     actor, enqueue_message, enqueue_soft_delete, guard_denial, guards_error, guest_view_all,
@@ -98,8 +98,8 @@ use super::{
 };
 use crate::serializer::render_datetime_in;
 use crate::state::AppState;
-use pidash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
-use pidash_compat::validate::{char_internal, push_error, validate_char, validate_datetime};
+use opendash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
+use opendash_compat::validate::{char_internal, push_error, validate_char, validate_datetime};
 
 // ---------------------------------------------------------------------------
 // Rows
@@ -286,7 +286,7 @@ impl IntakeIssueRow {
 
 /// SeaORM connection over the request pool (no I/O; built once per call).
 fn sea_conn(pool: &PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Map a SeaORM `issues` row onto the handler row (datetimes in UTC,
@@ -1150,7 +1150,7 @@ pub enum PkKind {
 
 async fn pk_exists(pool: &PgPool, kind: PkKind, id: Uuid) -> Result<bool, sea_orm::DbErr> {
     {
-        use pidash_db::entity::{
+        use opendash_db::entity::{
             estimate_points as ep_entity, issue_types as it_entity, labels as lb_entity,
             states as st_entity, users as u_entity,
         };
@@ -1181,7 +1181,7 @@ async fn pk_exists(pool: &PgPool, kind: PkKind, id: Uuid) -> Result<bool, sea_or
                 .await?
                 .is_some()),
             PkKind::DuplicateToLive => {
-                use pidash_db::entity::projects as proj_entity;
+                use opendash_db::entity::projects as proj_entity;
                 Ok(issue_entity::Entity::find_by_id(id)
                     .join(JoinType::LeftJoin, issue_entity::Relation::States.def())
                     .join(JoinType::LeftJoin, issue_entity::Relation::Projects.def())
@@ -1328,7 +1328,7 @@ async fn default_state_fill(
     pool: &PgPool,
     project_id: Uuid,
 ) -> Result<(Option<Uuid>, bool), Response> {
-    use pidash_db::entity::states as st_entity;
+    use opendash_db::entity::states as st_entity;
     use sea_orm::sea_query::{Condition, Order};
     for default_only in [true, false] {
         let mut select = st_entity::Entity::find()
@@ -1690,7 +1690,7 @@ pub async fn validate_issue_fields(
         } else if let Some(id) = validate_uuid_field(errors, "assigned_pod_id", value, false) {
             // `Pod.all_objects`: tombstoned rows still resolve
             // here; `validate()` reports them next.
-            use pidash_db::entity::pod as pod_entity;
+            use opendash_db::entity::pod as pod_entity;
             let row = pod_entity::Entity::find_by_id(id)
                 .select_only()
                 .column(pod_entity::Column::Id)
@@ -1861,7 +1861,7 @@ pub async fn is_synced(pool: &PgPool, issue: &IssueRow) -> Result<bool, Denial> 
     // No `is_synced` annotation rides these handlers, so the sync table
     // decides (generic `git_issue_syncs`, provider='github' rows included;
     // legacy GitHub tables sunset, PDASHOSS01-354).
-    use pidash_db::entity::git_issue_syncs as git_entity;
+    use opendash_db::entity::git_issue_syncs as git_entity;
     let db = sea_conn(pool);
     let git = git_entity::Entity::find()
         .filter(git_entity::Column::IssueId.eq(issue.id))
@@ -1887,7 +1887,7 @@ pub async fn is_synced_safe(pool: &PgPool, issue: &IssueRow) -> bool {
 /// canonical `agent_run` existence check with the app-issues create path.
 /// SeaORM beside `HAS_ACTIVE_RUN_SQL` (same statuses, same manager).
 pub async fn has_active_run(pool: &PgPool, issue_id: &Uuid) -> Result<bool, Denial> {
-    use pidash_db::entity::agent_run as run_entity;
+    use opendash_db::entity::agent_run as run_entity;
     const NON_TERMINAL: &[&str] = &[
         "queued",
         "assigned",
@@ -1921,7 +1921,7 @@ pub async fn has_active_run(pool: &PgPool, issue_id: &Uuid) -> Result<bool, Deni
 #[allow(unused_variables)]
 pub async fn validate_issue_object(
     pool: &PgPool,
-    _settings: &pidash_db::config::Settings,
+    _settings: &opendash_db::config::Settings,
     project_id: &Uuid,
     _workspace_id: &Uuid,
     _viewer_id: &Uuid,
@@ -2010,11 +2010,11 @@ pub async fn validate_issue_object(
     // (`None`); a truthy key must be registered.
     // The `""` → `None` normalization lands at the save.
     if let Some(Some(work_type)) = validated.work_type.as_ref() {
-        if !work_type.is_empty() && !pidash_services::prompting::work_types::is_known(work_type) {
+        if !work_type.is_empty() && !opendash_services::prompting::work_types::is_known(work_type) {
             push_error(
                 errors,
                 "work_type",
-                pidash_services::prompting::work_types::unknown_work_type_message(),
+                opendash_services::prompting::work_types::unknown_work_type_message(),
             );
         }
     }
@@ -2042,7 +2042,7 @@ pub async fn validate_issue_object(
     let mut assignee_ids = validated.assignee_ids.clone();
     if let Some(ids) = assignee_ids.as_ref() {
         if !ids.is_empty() {
-            use pidash_db::entity::project_members as pm_entity;
+            use opendash_db::entity::project_members as pm_entity;
             let rows = pm_entity::Entity::find()
                 .filter(pm_entity::Column::ProjectId.eq(*project_id))
                 .filter(pm_entity::Column::Role.gte(15))
@@ -2061,7 +2061,7 @@ pub async fn validate_issue_object(
     let mut label_ids = validated.label_ids.clone();
     if let Some(ids) = label_ids.as_ref() {
         if !ids.is_empty() {
-            use pidash_db::entity::labels as lb_entity;
+            use opendash_db::entity::labels as lb_entity;
             let rows = lb_entity::Entity::find()
                 .filter(lb_entity::Column::ProjectId.eq(*project_id))
                 .filter(lb_entity::Column::Id.is_in(ids.to_vec()))
@@ -2084,7 +2084,7 @@ pub async fn validate_issue_object(
         // a live TRIAGE row in this project
         // (`serializers/issue.py:207-208,357-364`; verified live — a
         // live backlog id 400s here on Django).
-        use pidash_db::entity::states as st_entity;
+        use opendash_db::entity::states as st_entity;
         let row = st_entity::Entity::find_by_id(*state_id)
             .filter(st_entity::Column::ProjectId.eq(*project_id))
             .filter(st_entity::Column::DeletedAt.is_null())
@@ -2117,7 +2117,7 @@ pub async fn validate_issue_object(
         }
     }
     if let Some(Some(estimate_id)) = validated.estimate_point_id.as_ref() {
-        use pidash_db::entity::estimate_points as ep_entity;
+        use opendash_db::entity::estimate_points as ep_entity;
         let row = ep_entity::Entity::find_by_id(*estimate_id)
             .filter(ep_entity::Column::ProjectId.eq(*project_id))
             .filter(ep_entity::Column::DeletedAt.is_null())
@@ -2155,7 +2155,7 @@ async fn validate_pod(
     _non_field: &mut Vec<String>,
 ) -> Result<bool, Denial> {
     let Some(pod_id) = pod else { return Ok(false) };
-    use pidash_db::entity::pod as pod_entity;
+    use opendash_db::entity::pod as pod_entity;
     let row = pod_entity::Entity::find_by_id(pod_id)
         .select_only()
         .column(pod_entity::Column::ProjectId)
@@ -2242,7 +2242,7 @@ async fn validate_executor(
         );
         return Ok(Some(ExecutorTranslation { stored: None }));
     }
-    let normalized = pidash_types::agent_runs::normalize_executor_write(&value)
+    let normalized = opendash_types::agent_runs::normalize_executor_write(&value)
         .expect("known value parses")
         .value()
         .to_owned();
@@ -2297,7 +2297,7 @@ pub async fn validate_accept_transition(
     if !accepted || !triage {
         return Ok(None);
     }
-    use pidash_db::entity::states as st_entity;
+    use opendash_db::entity::states as st_entity;
     let row = st_entity::Entity::find()
         .filter(st_entity::Column::WorkspaceId.eq(*workspace_id))
         .filter(st_entity::Column::ProjectId.eq(*project_id))
@@ -2316,7 +2316,7 @@ pub async fn validate_accept_transition(
         // running backend — the services doc note claiming no list wrap
         // describes the helper, not the wire.
         None => Err(Denial::BadJson(serde_json::json!({
-            "status": [pidash_services::app_intake::shape::NO_DEFAULT_STATE_MESSAGE],
+            "status": [opendash_services::app_intake::shape::NO_DEFAULT_STATE_MESSAGE],
         }))
         .into_response()),
     }
@@ -2734,7 +2734,7 @@ pub async fn blocker_summary(
     // stored-reversed form (blocker is `issue`, type `blocking`).
     // One statement per list: the two UNION legs become an OR over the
     // edge rows, mapping the matching FK in Rust (same DISTINCT set).
-    use pidash_db::entity::issue_relations as rel_entity;
+    use opendash_db::entity::issue_relations as rel_entity;
     use sea_orm::sea_query::Condition;
     let db = sea_conn(pool);
     let blocked_ids = edge_ids(
@@ -2832,7 +2832,7 @@ pub async fn blocker_summary(
         // annotation sorts open rows first and the cap applies after,
         // so open items are never the ones cut. A NULL group takes the
         // ELSE branch (open), like Django.
-        use pidash_db::entity::{projects as proj_entity, states as st_entity};
+        use opendash_db::entity::{projects as proj_entity, states as st_entity};
         // One statement, no SQL ORDER BY: SeaORM `Select` has no
         // `order_by_expr` for the CASE ordering, so the (closed,
         // identifier, sequence) ordering + `LIMIT 100` cap sort in Rust
@@ -2914,7 +2914,7 @@ pub async fn blocker_summary(
     let (blocking, _) = summarize(pool, blocking_ids).await?;
     // `has_open_blockers`: any live open blocker, uncapped (the list
     // above caps at 100; the flag does not).
-    use pidash_db::entity::projects as proj_entity;
+    use opendash_db::entity::projects as proj_entity;
     // The edge match is an EXISTS over issue_relations (the row's own
     // filters sit inside the subquery so the join/alias shape matches).
     let edge_exists = Expr::exists(
@@ -2982,15 +2982,15 @@ pub async fn blocker_summary(
             Condition::any()
                 .add(
                     Expr::col((
-                        pidash_db::entity::states::Entity,
-                        pidash_db::entity::states::Column::Group,
+                        opendash_db::entity::states::Entity,
+                        opendash_db::entity::states::Column::Group,
                     ))
                     .is_null(),
                 )
                 .add(
                     Expr::col((
-                        pidash_db::entity::states::Entity,
-                        pidash_db::entity::states::Column::Group,
+                        opendash_db::entity::states::Entity,
+                        opendash_db::entity::states::Column::Group,
                     ))
                     .is_not_in(["triage", "completed", "cancelled"]),
                 ),
@@ -3003,15 +3003,15 @@ pub async fn blocker_summary(
             Condition::any()
                 .add(
                     Expr::col((
-                        pidash_db::entity::states::Entity,
-                        pidash_db::entity::states::Column::Group,
+                        opendash_db::entity::states::Entity,
+                        opendash_db::entity::states::Column::Group,
                     ))
                     .is_null(),
                 )
                 .add(
                     Expr::col((
-                        pidash_db::entity::states::Entity,
-                        pidash_db::entity::states::Column::Group,
+                        opendash_db::entity::states::Entity,
+                        opendash_db::entity::states::Column::Group,
                     ))
                     .is_not_in(["completed", "cancelled"]),
                 ),
@@ -3039,7 +3039,7 @@ async fn fetch_ticker_owned(
     pool: &PgPool,
     issue: &IssueRow,
 ) -> Result<Option<TickerOwned>, Denial> {
-    use pidash_db::entity::{issue_agent_ticker as tick_entity, projects as proj_entity};
+    use opendash_db::entity::{issue_agent_ticker as tick_entity, projects as proj_entity};
     let db = sea_conn(pool);
     let Some(tick) = tick_entity::Entity::find()
         .filter(tick_entity::Column::IssueId.eq(issue.id))
@@ -3088,7 +3088,7 @@ async fn fetch_ticker_owned(
     let state: Option<(String, String)> = match issue.state_id {
         None => None,
         Some(state_id) => {
-            use pidash_db::entity::states as st_entity;
+            use opendash_db::entity::states as st_entity;
             st_entity::Entity::find_by_id(state_id)
                 .select_only()
                 .column(st_entity::Column::Group)
@@ -3225,7 +3225,7 @@ async fn fetch_is_epic(pool: &PgPool, type_id: Option<Uuid>) -> Result<bool, Den
     let Some(id) = type_id else {
         return Ok(false);
     };
-    use pidash_db::entity::issue_types as it_entity;
+    use opendash_db::entity::issue_types as it_entity;
     let row = it_entity::Entity::find_by_id(id)
         .select_only()
         .column(it_entity::Column::IsEpic)
@@ -3408,7 +3408,7 @@ pub fn render_detail_shell(
         .snoozed_till
         .as_ref()
         .map(|dt| render_datetime_in(dt, &timezone));
-    let row = pidash_services::app_intake::shape::DetailRow {
+    let row = opendash_services::app_intake::shape::DetailRow {
         id: &id,
         status: i64::from(bridge.status),
         duplicate_to: duplicate_to.as_deref(),
@@ -3417,7 +3417,7 @@ pub fn render_detail_shell(
         source: bridge.source.as_deref(),
         issue,
     };
-    pidash_services::app_intake::shape::render_detail(&row)
+    opendash_services::app_intake::shape::render_detail(&row)
 }
 
 /// `IntakeIssueSerializer(...).data` for the intake-branch
@@ -3691,7 +3691,7 @@ pub async fn partial_update(
         let state_group: Option<String> = match bridge_issue.state_id {
             None => None,
             Some(state_id) => {
-                use pidash_db::entity::states as st_entity;
+                use opendash_db::entity::states as st_entity;
                 let row = st_entity::Entity::find_by_id(state_id)
                     .select_only()
                     .column(st_entity::Column::Group)
@@ -3769,7 +3769,7 @@ pub async fn partial_update(
             );
             enqueue_message(
                 pool,
-                pidash_jobs::TaskMessage::new(activity.task_name(), vec![], activity.kwargs()),
+                opendash_jobs::TaskMessage::new(activity.task_name(), vec![], activity.kwargs()),
             )
             .await;
             let version = intake_tasks::intake_update_description_version(
@@ -3779,7 +3779,7 @@ pub async fn partial_update(
             );
             enqueue_message(
                 pool,
-                pidash_jobs::TaskMessage::new(version.task_name(), vec![], version.kwargs()),
+                opendash_jobs::TaskMessage::new(version.task_name(), vec![], version.kwargs()),
             )
             .await;
         }
@@ -3819,7 +3819,7 @@ pub async fn partial_update(
         );
         enqueue_message(
             pool,
-            pidash_jobs::TaskMessage::new(activity.task_name(), vec![], activity.kwargs()),
+            opendash_jobs::TaskMessage::new(activity.task_name(), vec![], activity.kwargs()),
         )
         .await;
     }
@@ -4124,10 +4124,10 @@ async fn soft_delete_bridge(
 //   200; serializer errors 400.
 //
 // Layering: param parsing, role gates and shapes live in
-// `pidash_services::app_intake` and `pidash_db::app_intake`; the session
+// `opendash_services::app_intake` and `opendash_db::app_intake`; the session
 // gate (`@allow_permission([ADMIN, MEMBER, GUEST])` + `IsAuthenticated`
 // order) is `crate::app_issues::resolve_gate`; the paginator envelope is
-// `pidash_services::app_issues::envelope`. This module owns the HTTP
+// `opendash_services::app_issues::envelope`. This module owns the HTTP
 // shell, the `issue_filters` SQL compiler (transcribed from
 // `api/src/app_issues` `legacy_sql`/`legacy_text_sql` against the real
 // table names — those fns are private, so the compiler lives here
@@ -4167,7 +4167,7 @@ async fn soft_delete_bridge(
 //   select — absent keys, not nulls.
 //
 // Task delivery: `serve` carries no AMQP publisher (only the worker
-// does), so `.delay()` calls enqueue a [`pidash_jobs::queue::NewJob`]
+// does), so `.delay()` calls enqueue a [`opendash_jobs::queue::NewJob`]
 // into `rust_job_queue`; the worker forwards Python-owned names to the
 // broker. Enqueue is best-effort after commit: a missing queue table
 // must not turn user-visible writes into 500s, so failures are traced
@@ -4184,7 +4184,7 @@ async fn first_intake_id(
     workspace_id: Uuid,
     project_id: Uuid,
 ) -> Result<Option<Uuid>, sea_orm::DbErr> {
-    use pidash_db::entity::intakes as intake_entity;
+    use opendash_db::entity::intakes as intake_entity;
     intake_entity::Entity::find()
         .filter(intake_entity::Column::WorkspaceId.eq(workspace_id))
         .filter(intake_entity::Column::ProjectId.eq(project_id))
@@ -4576,7 +4576,7 @@ pub async fn collection_list(
     // `next.has_results` is `page_results.count() > limit` over the
     // over-fetched window — exactly `total > offset + limit`.
     let next_page_results = i128::from(total) > i128::from(page.offset) + i128::from(page.limit);
-    let body = pidash_services::app_issues::envelope(
+    let body = opendash_services::app_issues::envelope(
         None,
         None,
         total,
@@ -4731,7 +4731,7 @@ fn through_join(kind: JoinType, table: &'static str) -> FilterJoin {
 }
 
 /// Compile `issue_filters(request.GET, "GET", "issue__")` (`base.py:183`)
-/// to SQL. Param parsing is the shared `pidash_db::issue_filters` kernel
+/// to SQL. Param parsing is the shared `opendash_db::issue_filters` kernel
 /// (`issue_filters_get`); predicate compilation is transcribed from
 /// `api/src/app_issues` `legacy_sql`/`legacy_text_sql` (private there)
 /// against the real table names of the list query. Django `filter()`
@@ -5310,7 +5310,7 @@ pub async fn collection_create(
     };
     // Project context for the serializer (`:236,255-261`): workspace id
     // (backfilled from the project) and the default assignee.
-    use pidash_db::entity::projects as proj_entity;
+    use opendash_db::entity::projects as proj_entity;
     let project_row = proj_entity::Entity::find_by_id(gate.project_id)
         .select_only()
         .column(proj_entity::Column::DefaultAssigneeId)
@@ -5512,7 +5512,7 @@ pub async fn collection_create(
         <bridge_entity::ActiveModel as sea_orm::ActiveModelTrait>::insert(bridge, &sea_conn(pool))
             .await
     {
-        return db_error(pidash_db::orm_tx::into_sqlx(error));
+        return db_error(opendash_db::orm_tx::into_sqlx(error));
     }
     // Emits (`:274-292`): `requested_data`/`updated_issue` dump the full
     // (mutated) request JSON; `current_instance` is `None`; the origin is
@@ -5534,7 +5534,7 @@ pub async fn collection_create(
     );
     enqueue_message(
         pool,
-        pidash_jobs::TaskMessage::new(activity.task_name(), vec![], activity.kwargs()),
+        opendash_jobs::TaskMessage::new(activity.task_name(), vec![], activity.kwargs()),
     )
     .await;
     // v1 description version (`:287-292`): enqueue only, like Django.
@@ -5548,7 +5548,7 @@ pub async fn collection_create(
     );
     enqueue_message(
         pool,
-        pidash_jobs::TaskMessage::new(version.task_name(), vec![], version.kwargs()),
+        opendash_jobs::TaskMessage::new(version.task_name(), vec![], version.kwargs()),
     )
     .await;
     // Re-fetch with the label/assignee annotates (`:293-322`) and render
@@ -5576,7 +5576,7 @@ async fn ensure_triage_state(
     pool: &PgPool,
     gate: &crate::app_issues::Gate,
 ) -> Result<Uuid, Response> {
-    use pidash_db::entity::{states as st_entity, workspaces as ws_entity};
+    use opendash_db::entity::{states as st_entity, workspaces as ws_entity};
     let db = sea_conn(pool);
     let slug = ws_entity::Entity::find_by_id(gate.workspace_id)
         .select_only()
@@ -5625,8 +5625,8 @@ async fn ensure_triage_state(
     // Full `State.objects.create` row: explicit kwargs plus the
     // `save()`-filled columns (`description=""`, `slug="triage"`,
     // `is_triage=False`) and the crum `created_by`.
-    match pidash_services::domain::projects::states::add_triage(
-        &pidash_db::pool::sea_orm_connection(pool),
+    match opendash_services::domain::projects::states::add_triage(
+        &opendash_db::pool::sea_orm_connection(pool),
         gate.project_id,
         gate.workspace_id,
         sequence,
@@ -5778,7 +5778,7 @@ struct ValidatedCreate {
 async fn validate_issue_create(
     pool: &PgPool,
     gate: &crate::app_issues::Gate,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     issue_data: &serde_json::Map<String, serde_json::Value>,
     _default_assignee_id: Option<Uuid>,
 ) -> Result<ValidatedCreate, Response> {
@@ -6115,7 +6115,7 @@ async fn validate_issue_create(
         {
             // #2903: deprecated writes translate to local_runner.
             Some(
-                pidash_types::agent_runs::normalize_executor_write(executor)
+                opendash_types::agent_runs::normalize_executor_write(executor)
                     .expect("choice passes")
                     .value()
                     .to_owned(),
@@ -6274,7 +6274,7 @@ async fn validate_issue_create(
         (triage_id, false)
     };
     if let Some(state) = state_override {
-        use pidash_db::entity::states as st_entity;
+        use opendash_db::entity::states as st_entity;
         let in_triage = st_entity::Entity::find_by_id(state)
             .filter(st_entity::Column::ProjectId.eq(gate.project_id))
             .filter(st_entity::Column::DeletedAt.is_null())
@@ -6317,7 +6317,7 @@ async fn validate_issue_create(
         }
     }
     if let Some(estimate) = estimate_point_id {
-        use pidash_db::entity::estimate_points as ep_entity;
+        use opendash_db::entity::estimate_points as ep_entity;
         let in_project = ep_entity::Entity::find_by_id(estimate)
             .filter(ep_entity::Column::ProjectId.eq(gate.project_id))
             .filter(ep_entity::Column::DeletedAt.is_null())
@@ -6457,7 +6457,7 @@ async fn resolve_pk(
     // `IssueType.objects`) hide `deleted_at` rows, while
     // `Pod.all_objects` and the `users` table (no `deleted_at` column)
     // stay unfiltered.
-    use pidash_db::entity::{
+    use opendash_db::entity::{
         estimate_points as ep_entity, issue_types as it_entity, labels as lb_entity,
         pod as pod_entity, users as u_entity,
     };
@@ -6893,7 +6893,7 @@ fn opt_limited_string(
 #[allow(dead_code)]
 async fn check_agent_executor(
     _pool: &PgPool,
-    _settings: &pidash_db::config::Settings,
+    _settings: &opendash_db::config::Settings,
     _user_id: Uuid,
     _executor: &str,
 ) -> Result<(), Response> {
@@ -6906,7 +6906,7 @@ async fn check_agent_executor(
 /// instance (create has none). Errors are field errors.
 #[allow(clippy::result_large_err)]
 async fn check_assigned_pod(pool: &PgPool, project_id: Uuid, pod_id: Uuid) -> Result<(), Response> {
-    use pidash_db::entity::pod as pod_entity;
+    use opendash_db::entity::pod as pod_entity;
     let row = pod_entity::Entity::find_by_id(pod_id)
         .select_only()
         .column(pod_entity::Column::ProjectId)
@@ -6949,7 +6949,7 @@ async fn filter_project_assignees(
     ids: &[Uuid],
 ) -> Result<Vec<Uuid>, Response> {
     // `ProjectMember.objects` is the soft-delete-scoped default manager.
-    use pidash_db::entity::project_members as pm_entity;
+    use opendash_db::entity::project_members as pm_entity;
     let rows = pm_entity::Entity::find()
         .filter(pm_entity::Column::ProjectId.eq(project_id))
         .filter(pm_entity::Column::Role.gte(15))
@@ -6973,7 +6973,7 @@ async fn filter_project_labels(
     ids: &[Uuid],
 ) -> Result<Vec<Uuid>, Response> {
     // `Label.objects` is the soft-delete-scoped default manager.
-    use pidash_db::entity::labels as lb_entity;
+    use opendash_db::entity::labels as lb_entity;
     let rows = lb_entity::Entity::find()
         .filter(lb_entity::Column::ProjectId.eq(project_id))
         .filter(lb_entity::Column::DeletedAt.is_null())
@@ -7105,7 +7105,7 @@ async fn render_created_detail(
     // `member_project` is the `User -> ProjectMember` reverse join with
     // no project scoping, exactly as Django spans it. Create re-fetch
     // guard: `is_active`, no through-table `deleted_at` (asymmetry).
-    use pidash_db::entity::{issue_assignees as ia_entity2, project_members as pm_entity};
+    use opendash_db::entity::{issue_assignees as ia_entity2, project_members as pm_entity};
     let assignee_ids = issue_entity::Entity::find_by_id(issue_id)
         .select_only()
         .column_as(create_assignee_annotation(), "assignee_ids")
@@ -7116,8 +7116,8 @@ async fn render_created_detail(
         .join(JoinType::LeftJoin, ia_entity2::Relation::Users3.def())
         .join(
             JoinType::LeftJoin,
-            pidash_db::entity::users::Entity::belongs_to(pm_entity::Entity)
-                .from(pidash_db::entity::users::Column::Id)
+            opendash_db::entity::users::Entity::belongs_to(pm_entity::Entity)
+                .from(opendash_db::entity::users::Column::Id)
                 .to(pm_entity::Column::MemberId)
                 .into(),
         )
@@ -7183,8 +7183,8 @@ async fn render_created_detail(
     let snoozed_text = rows
         .snoozed_till
         .map(|moment| crate::serializer::render_datetime_in(&moment, &gate.timezone));
-    let detail = pidash_services::app_intake::shape::render_detail(
-        &pidash_services::app_intake::shape::DetailRow {
+    let detail = opendash_services::app_intake::shape::render_detail(
+        &opendash_services::app_intake::shape::DetailRow {
             id: &bridge_id_text,
             status: i64::from(rows.status),
             duplicate_to: duplicate_to_text.as_deref(),
@@ -7329,7 +7329,7 @@ mod tests {
     use serde_json::json;
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)

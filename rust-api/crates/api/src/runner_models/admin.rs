@@ -31,8 +31,8 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use pidash_db::entity::rust_runner_model_catalog as catalog_table;
-use pidash_db::orm_tx::TxConn;
+use opendash_db::entity::rust_runner_model_catalog as catalog_table;
+use opendash_db::orm_tx::TxConn;
 
 use crate::edge;
 use crate::middleware::SessionHandle;
@@ -107,7 +107,7 @@ async fn create_model(
     // surfaces a typo as a runtime error). No extra server check here beyond
     // non-empty (guards) — the catalog cannot validate slugs against
     // OpenHub's own catalog.
-    let db = pidash_db::sea_orm_connection(&pool);
+    let db = opendash_db::sea_orm_connection(&pool);
 
     // Duplicate (agent, model): the unique index would answer 500, so
     // check first and answer the validation code. The catalog is tiny
@@ -192,7 +192,7 @@ async fn patch_model(
     // Validate after the row is loaded so the openhub rule (no
     // reasoning_efforts) sees the row's agent; the agent-agnostic check
     // would let an openhub PATCH add efforts.
-    let db = pidash_db::sea_orm_connection(&pool);
+    let db = opendash_db::sea_orm_connection(&pool);
     let existing = catalog_table::Entity::find_by_id(row_id)
         .one(&db)
         .await
@@ -264,7 +264,7 @@ async fn delete_model(
         _ => return proxy_pass(state, method, uri, headers, &[]).await,
     };
     let (_, pool) = actor_admin(&state, extension).await?;
-    let db = pidash_db::sea_orm_connection(&pool);
+    let db = opendash_db::sea_orm_connection(&pool);
     let result = catalog_table::Entity::delete_by_id(row_id)
         .exec(&db)
         .await

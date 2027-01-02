@@ -72,7 +72,7 @@
 
 use base64::Engine as _;
 use hmac::{Hmac, KeyInit, Mac};
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 use serde_json::{Map, Value};
 use sha2::Sha256;
 

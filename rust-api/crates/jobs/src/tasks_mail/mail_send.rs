@@ -7,7 +7,7 @@
 //! `user_email_update_task.py:27-64,72-113`):
 //!
 //! * `get_email_configuration()` 7-tuple (`instance_value.py:57-74`) via the
-//!   existing [`pidash_services::license::config`] composition (DB rows with
+//!   existing [`opendash_services::license::config`] composition (DB rows with
 //!   call-time env/default fallback — no new resolver is written here);
 //! * `get_connection(host, int(port), user, pass, use_tls == "1",
 //!   use_ssl == "1")` — plain string compares, `int()` failure swallowed;
@@ -61,7 +61,7 @@
 
 use std::collections::HashMap;
 
-use pidash_db::config::{ConfigRegistry, ConfigValue};
+use opendash_db::config::{ConfigRegistry, ConfigValue};
 
 /// `emails/auth/magic_signin.html` — serves `magic_link` and
 /// `send_email_update_magic_code` with different subjects.
@@ -1835,11 +1835,11 @@ async fn try_send_mail(
 ) -> Result<(), String> {
     // `get_email_configuration()` runs INSIDE the `try` in all four tasks:
     // a store failure is swallowed like any other error.
-    let store = pidash_db::config::PgConfigStore::new(pool.clone());
-    let keyring = pidash_db::config::encryption::Keyring::from_env();
-    let registry: &ConfigRegistry = pidash_db::config::registry::global();
+    let store = opendash_db::config::PgConfigStore::new(pool.clone());
+    let keyring = opendash_db::config::encryption::Keyring::from_env();
+    let registry: &ConfigRegistry = opendash_db::config::registry::global();
     let values =
-        pidash_services::license::config::get_email_configuration(&store, &keyring, registry)
+        opendash_services::license::config::get_email_configuration(&store, &keyring, registry)
             .await
             .map_err(|e| format!("email configuration failed: {e}"))?;
     let cfg = resolve_smtp(&values)?;
@@ -1900,11 +1900,11 @@ async fn try_send_mail_with_attachment(
 ) -> Result<(), String> {
     // `get_email_configuration()` runs INSIDE the `try` (`:60-68`): a
     // store failure is swallowed like any other error.
-    let store = pidash_db::config::PgConfigStore::new(pool.clone());
-    let keyring = pidash_db::config::encryption::Keyring::from_env();
-    let registry: &ConfigRegistry = pidash_db::config::registry::global();
+    let store = opendash_db::config::PgConfigStore::new(pool.clone());
+    let keyring = opendash_db::config::encryption::Keyring::from_env();
+    let registry: &ConfigRegistry = opendash_db::config::registry::global();
     let values =
-        pidash_services::license::config::get_email_configuration(&store, &keyring, registry)
+        opendash_services::license::config::get_email_configuration(&store, &keyring, registry)
             .await
             .map_err(|e| format!("email configuration failed: {e}"))?;
     let cfg = resolve_smtp(&values)?;

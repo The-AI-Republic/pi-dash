@@ -10,7 +10,7 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use pidash_api::{with_routes, AppState, EdgeHandle, Prefix};
+use opendash_api::{with_routes, AppState, EdgeHandle, Prefix};
 
 const HEALTH_BODY: &[u8] = b"{\"status\": \"OK\"}";
 const ROBOTS_BODY: &[u8] = b"User-agent: *\nDisallow: /";

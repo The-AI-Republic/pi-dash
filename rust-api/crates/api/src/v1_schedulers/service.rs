@@ -24,7 +24,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_compat::http::{OneOrMany, QueryMap};
+use opendash_compat::http::{OneOrMany, QueryMap};
 
 use super::handlers;
 use super::perms;
@@ -139,7 +139,7 @@ async fn workspace_id(pool: &PgPool, slug: &str) -> Result<Option<Uuid>, Denial>
 /// same decisions through `write_context`; this is the non-HTTP twin.
 async fn authorize_write(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_id: Option<Uuid>,
     workspace_id: Option<Uuid>,
     scope: writes::Scope,
@@ -186,7 +186,7 @@ async fn authorize_write(
 /// with the caller's visible bindings, paginated.
 pub async fn list_definitions(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     params: &ListParams,
 ) -> Result<Outcome, Denial> {
     let wid = workspace_id(&ctx.pool, &ctx.workspace_slug).await?;
@@ -214,7 +214,7 @@ pub async fn list_definitions(
 /// the identifier or UUID, rewritten exactly as the v1 route rewrites it.
 pub async fn list_project_schedulers(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     params: &ListParams,
 ) -> Result<Outcome, Denial> {
@@ -253,7 +253,7 @@ pub async fn list_project_schedulers(
 /// miss answers the detail 404.
 pub async fn get_scheduler(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     scheduler_ref: &str,
 ) -> Result<Outcome, Denial> {
@@ -293,7 +293,7 @@ pub async fn get_scheduler(
 /// guard 404.
 pub async fn list_runs(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     scheduler_ref: &str,
     params: &ListParams,
@@ -342,7 +342,7 @@ pub async fn list_runs(
 /// `expected_updated_at` still applies without one.
 pub async fn patch_binding(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     scheduler_ref: &str,
     data: &Value,
@@ -369,7 +369,7 @@ pub async fn patch_binding(
 /// miss answers the binding-lock 404.
 pub async fn run_now(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     scheduler_ref: &str,
     if_match: Option<String>,
@@ -390,7 +390,7 @@ pub async fn run_now(
 /// named by id or slug in the body's `scheduler` key.
 pub async fn install_binding(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     data: &Value,
 ) -> Result<Outcome, Denial> {
@@ -406,7 +406,7 @@ pub async fn install_binding(
 /// miss answers the binding-lock 404.
 pub async fn uninstall_binding(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     project_raw: &str,
     scheduler_ref: &str,
     if_match: Option<String>,
@@ -433,7 +433,7 @@ pub async fn uninstall_binding(
 /// `POST /api/v1/workspaces/<slug>/schedulers/`: create a definition.
 pub async fn create_definition(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     data: &Value,
 ) -> Result<Outcome, Denial> {
     let wid = workspace_id(&ctx.pool, &ctx.workspace_slug).await?;
@@ -447,7 +447,7 @@ pub async fn create_definition(
 /// miss answers the definition 404.
 pub async fn patch_definition(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     scheduler_ref: &str,
     data: &Value,
     if_match: Option<String>,
@@ -477,7 +477,7 @@ pub async fn patch_definition(
 /// definition 404.
 pub async fn delete_definition(
     ctx: &ServiceCtx,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     scheduler_ref: &str,
     if_match: Option<String>,
 ) -> Result<Outcome, Denial> {

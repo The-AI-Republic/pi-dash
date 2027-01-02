@@ -11,9 +11,9 @@
 //! would break the contract).
 //!
 //! Layering: SQL fragments come from
-//! [`issue_list`](pidash_services::space::queries::issue_list) and
-//! [`issue_retrieve`](pidash_services::space::queries::issue_retrieve),
-//! anchor/error mapping from [`guards`](pidash_services::space::guards),
+//! [`issue_list`](opendash_services::space::queries::issue_list) and
+//! [`issue_retrieve`](opendash_services::space::queries::issue_retrieve),
+//! anchor/error mapping from [`guards`](opendash_services::space::guards),
 //! and window/grouping math from the F-07 paginator kernel
 //! ([`crate::paginator`]). This module owns the HTTP shell (routes,
 //! session timezone, row fetching, envelope) plus the SQL assembly the
@@ -56,12 +56,12 @@
 //! * BUG-always-annotate (`space/utils/grouper.py:67`): the
 //!   `default_annotations` guard is `or`, not `and`, so all three id-list
 //!   annotations apply on every path — ported via
-//!   [`default_annotation_keys`](pidash_services::space::queries::issue_list::default_annotation_keys).
+//!   [`default_annotation_keys`](opendash_services::space::queries::issue_list::default_annotation_keys).
 //! * BUG-group-values-no-queryset (`grouper.py:233-250`): grouping by
 //!   `target_date` / `start_date` / `created_by` calls
 //!   `queryset.values_list(...)` on the default `queryset=None`, raising
 //!   `AttributeError` (500 via the dispatch path). Ported: those fields
-//!   answer the 500 envelope (see [`group_values_requires_queryset`](pidash_services::space::queries::issue_list::group_values_requires_queryset)).
+//!   answer the 500 envelope (see [`group_values_requires_queryset`](opendash_services::space::queries::issue_list::group_values_requires_queryset)).
 //! * QUIRK-unscoped-board-get (`views/issue.py:598`): the retrieve board
 //!   lookup is `.get(anchor=anchor)` with no `entity_name` scoping — kept
 //!   via [`retrieve_board_sql`].
@@ -74,7 +74,7 @@
 //!   that raise through DRF's dispatch answer the dispatch-computed
 //!   envelope. The retrieve board miss (`.get()` → `DoesNotExist`) answers
 //!   the `ObjectDoesNotExist` 404 envelope via
-//!   [`AnchorLookup::GetRaises`](pidash_services::space::guards::AnchorLookup).
+//!   [`AnchorLookup::GetRaises`](opendash_services::space::guards::AnchorLookup).
 //!
 //! Non-obvious faithful corners:
 //!
@@ -84,7 +84,7 @@
 //! * `order_issue_queryset`'s `ORDER BY` is dead on every path: all three
 //!   paginators re-order by the returned key (`paginator.py:136-139,
 //!   :253-267, :454-472`). Only the returned key matters, mapped by
-//!   [`order_key`](pidash_services::space::queries::issue_list::order_key);
+//!   [`order_key`](opendash_services::space::queries::issue_list::order_key);
 //!   the base statement carries no `ORDER BY`.
 //! * The base `.distinct()` (`views/issue.py:124`) is subsumed by
 //!   `GROUP BY "issues"."id"` (+ the state group and any m2m group keys):
@@ -121,14 +121,14 @@ use sqlx::Row;
 
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_db::entity::{deploy_boards, users, workspaces};
-use pidash_services::space::guards::{self, AnchorLookup, ErrorBody, ExceptionKind};
-use pidash_services::space::queries::issue_list as list_q;
+use opendash_db::entity::{deploy_boards, users, workspaces};
+use opendash_services::space::guards::{self, AnchorLookup, ErrorBody, ExceptionKind};
+use opendash_services::space::queries::issue_list as list_q;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 
 use super::{guards_error, owned, QueryMap};
 use crate::paginator::{self, Cursor, PageError, PageResponse};
-use pidash_compat::response::json_ok;
+use opendash_compat::response::json_ok;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -267,7 +267,7 @@ async fn request_tz(
         Some(id) => id,
         None => return Ok(chrono_tz::UTC),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let user = users::Entity::find_by_id(id)
         .one(&db)
         .await
@@ -303,7 +303,7 @@ fn bind_query<'q>(
     sql: &'q str,
     params: &'q [SqlParam],
 ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    // raw-sql: dynamic issue list/retrieve query assembled per-request from list_q builder fragments (WHERE/ORDER/CASE/annotations/pagination/group-values); rebuilding via sea-query here would duplicate pidash_services::space::queries::issue_list and risk drift — simple paths use SeaORM Entities directly
+    // raw-sql: dynamic issue list/retrieve query assembled per-request from list_q builder fragments (WHERE/ORDER/CASE/annotations/pagination/group-values); rebuilding via sea-query here would duplicate opendash_services::space::queries::issue_list and risk drift — simple paths use SeaORM Entities directly
     let mut query = sqlx::query(sql);
     for param in params {
         query = match param {
@@ -474,7 +474,7 @@ async fn load_list_board(pool: &sqlx::PgPool, anchor: &str) -> Result<BoardScope
     let project_id = opt_uuid(row, "entity_identifier")?;
     // Forward-FK liveness (`deploy_board.workspace`, soft-deletion
     // manager): a dead workspace is a 500, not a 404.
-    let db_live = pidash_db::pool::sea_orm_connection(pool);
+    let db_live = opendash_db::pool::sea_orm_connection(pool);
     let live = workspaces::Entity::find_by_id(workspace_id)
         .filter(workspaces::Column::DeletedAt.is_null())
         .one(&db_live)
@@ -511,7 +511,7 @@ async fn load_retrieve_board(
     pool: &sqlx::PgPool,
     anchor: &str,
 ) -> Result<RetrieveBoard, HandlerError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let boards = deploy_boards::Entity::find()
         .filter(deploy_boards::Column::Anchor.eq(anchor))
         .filter(deploy_boards::Column::DeletedAt.is_null())
@@ -558,7 +558,7 @@ async fn fetch_workspace_slug(
 ) -> Result<String, HandlerError> {
     // Dead workspace: Django's `.workspace` hop raises
     // `ObjectDoesNotExist` → the same 404 envelope as a board miss.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let workspace = workspaces::Entity::find_by_id(workspace_id)
         .filter(workspaces::Column::DeletedAt.is_null())
         .one(&db)

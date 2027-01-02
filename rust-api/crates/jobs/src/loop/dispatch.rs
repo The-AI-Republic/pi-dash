@@ -2,7 +2,7 @@
 //!
 //! Ports `pi_dash/loop/dispatch.py` in full (`_ensure_thread`, lines 39-71,
 //! and `dispatch_loop_turn`, lines 74-131) via the D-03 models layer
-//! ([`pidash_db::r#loop`], owned by PIDASHCONV-153 — called, never
+//! ([`opendash_db::r#loop`], owned by PIDASHCONV-153 — called, never
 //! re-ported). From the `run_assistant_turn` enqueue onward, nothing is
 //! loop-specific — the stock assistant runtime resolves the user,
 //! credentials, history, limits, and finalization (the runtime itself is
@@ -67,9 +67,9 @@ use uuid::Uuid;
 use crate::loop_scan::FIRE_LOOP_TARGET_TASK;
 use crate::queue::{enqueue_exec, JobRow, NewJob};
 use crate::Error;
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::orm_tx::into_sqlx;
 #[cfg(test)]
-use pidash_db::r#loop::SkipReason;
+use opendash_db::r#loop::SkipReason;
 
 // ---------------------------------------------------------------------------
 // Task + assistant wire names, settings
@@ -548,7 +548,7 @@ enum Inner {
 async fn dispatch_inner(pool: &PgPool, target_id: &Uuid) -> Result<Inner, Error> {
     let mut tx = pool.begin().await?;
     let (queued_turn, settled) = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let claim: Option<DispatchClaim> = conn
             .query_one(DbBackend::Postgres.build(&dispatch_claim_select(*target_id)))
             .await
@@ -608,7 +608,7 @@ async fn dispatch_inner(pool: &PgPool, target_id: &Uuid) -> Result<Inner, Error>
                 .transpose()?
                 .ok_or(sqlx::Error::RowNotFound)?;
             let message_id = Uuid::new_v4();
-            pidash_services::domain::assistant::create_prompt_message(
+            opendash_services::domain::assistant::create_prompt_message(
                 &conn,
                 message_id,
                 thread_id,
@@ -640,7 +640,7 @@ async fn dispatch_inner(pool: &PgPool, target_id: &Uuid) -> Result<Inner, Error>
 /// Record an unexpected dispatch failure (`dispatch.py:126-130`).
 async fn record_dispatch_error(pool: &PgPool, target_id: &Uuid) -> Result<(), Error> {
     let now = Utc::now();
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     exec_update(&db, &dispatch_error_update(now, *target_id)).await?;
     Ok(())
 }

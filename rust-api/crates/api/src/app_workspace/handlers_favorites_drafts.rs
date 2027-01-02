@@ -33,7 +33,7 @@
 //! projection; merged predicates are rebuilt verbatim, never re-ported. DRF field validation (`is_valid()` before `validate()`)
 //! is translated here per serializer (verified field-by-field against the pinned
 //! Django 4.2.30 + DRF 3.15.2); the issue-create object leg reuses the merged
-//! [`issue_create_validate`](pidash_services::app_issues::serializers_create::issue_create_validate)
+//! [`issue_create_validate`](opendash_services::app_issues::serializers_create::issue_create_validate)
 //! kernel with prefetched probes (the unmerged D-26 handlers-A branch
 //! `origin/pi-dash/pidashconv-651` served as a cross-check, never a source).
 //!
@@ -110,42 +110,42 @@ use chrono_tz::Tz;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_db::app_pages::strip::sync_description_stripped;
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_db::app_pages::strip::sync_description_stripped;
+use opendash_db::entity::{
     assistant_user_llm_config, cycle_issues, cycles, draft_issue_assignees, draft_issue_cycles,
     draft_issue_labels, draft_issue_modules, draft_issues, estimate_points, file_assets,
     issue_assignees, issue_labels, issue_types, issue_views, issues, labels, module_issues,
     modules, pages, pod, project_members, project_pages, projects, states, user_favorites, users,
     workspaces,
 };
-use pidash_db::orm_tx::{is_integrity_violation as sea_is_integrity, TxConn};
-use pidash_jobs::queue::{self, NewJob};
-use pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK;
-use pidash_jobs::TaskMessage;
-use pidash_services::app_issues::serializers_create as create_q;
-use pidash_services::app_issues::serializers_create::{
+use opendash_db::orm_tx::{is_integrity_violation as sea_is_integrity, TxConn};
+use opendash_jobs::queue::{self, NewJob};
+use opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK;
+use opendash_jobs::TaskMessage;
+use opendash_services::app_issues::serializers_create as create_q;
+use opendash_services::app_issues::serializers_create::{
     issue_create_to_representation, issue_create_validate, CreateValidateError, ExecutorPolicy,
     IssueCreateRow, LockedIssueAttrs, PodRef, ResolvedProject, ValidateAttrs, ValidateContext,
     ValidateProbes, ValidatedAttrs,
 };
-use pidash_services::app_issues::shape::envelope;
-use pidash_services::app_workspace::ser_account_token as fav;
-use pidash_services::app_workspace::tasks as wtask;
-use pidash_services::auth_session::shapes::{base_host, HostSettings};
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::issues::IssueFieldSet as IssueSaveRow;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
-use pidash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
-use pidash_services::run_creation::pidash_agent_availability::{
+use opendash_services::app_issues::shape::envelope;
+use opendash_services::app_workspace::ser_account_token as fav;
+use opendash_services::app_workspace::tasks as wtask;
+use opendash_services::auth_session::shapes::{base_host, HostSettings};
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::issues::IssueFieldSet as IssueSaveRow;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use opendash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
+use opendash_services::run_creation::pidash_agent_availability::{
     self as admission_q, LlmProfile, PidashAgentProbe, HEARTBEAT_GRACE_SECS,
 };
-use pidash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
-use pidash_types::v1_assets::sticky as sticky_kernel;
-use pidash_types::WorkspaceId;
+use opendash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
+use opendash_types::v1_assets::sticky as sticky_kernel;
+use opendash_types::WorkspaceId;
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::extension::postgres::{PgExpr, PgFunc};
 use sea_orm::sea_query::{
@@ -169,10 +169,10 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_data_spans, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::datetime::{
+use opendash_compat::datetime::{
     parse_digits, parse_iso_date_part, parse_iso_datetime, split_tz_suffix,
 };
-use pidash_compat::response::{json_response, no_content as empty_response, SERVER_ERROR_BODY};
+use opendash_compat::response::{json_response, no_content as empty_response, SERVER_ERROR_BODY};
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -321,7 +321,7 @@ fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
 /// A SeaORM connection over the request pool (no I/O, `list_engine`
 /// precedent).
 fn orm(pool: &sqlx::PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 fn a(name: &'static str) -> Alias {
@@ -8135,7 +8135,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let fav_stmt = favorites_select("acme", user, None, true);
         let fav_rows = query_built::<FavoriteDbRow>(&db, &fav_stmt)
             .await

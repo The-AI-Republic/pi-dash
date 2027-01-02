@@ -13,7 +13,7 @@
 //!   parser and persist the outcome onto the run with a single `UPDATE`.
 //!
 //! Rows reuse the D-11 [`AgentRun`] read shape and [`AgentRunStatus`]
-//! (`pidash_db::agent_runs`, never re-ported): the lookup `SELECT`s
+//! (`opendash_db::agent_runs`, never re-ported): the lookup `SELECT`s
 //! project [`READ_COLUMNS`] (22 columns) where Django selects the full
 //! 39-column row — same row-selection semantics, narrower projection.
 //! The fixture (`active_run.sql`) pins the 39-column Django text; the
@@ -43,8 +43,8 @@ use crate::agent_runs::status::AgentRunStatus;
 use crate::entity::agent_run;
 use crate::orm_tx;
 use crate::runner_runs::agent_run::merge_error_details;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::orchestration::{parse, DoneSignal};
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::orchestration::{parse, DoneSignal};
 
 /// The 7 statuses that occupy the single-active-run slot
 /// (`service.py:89-99`, fixture order).
@@ -302,7 +302,7 @@ pub fn plan_ingest(
             let error = format!("done-signal parse error: {err}");
             let failure_reason =
                 if status == AgentRunStatus::Failed && current_failure_reason.is_empty() {
-                    pidash_types::runner_runs::classify_failure(&error, "", "")
+                    opendash_types::runner_runs::classify_failure(&error, "", "")
                         .value()
                         .to_owned()
                 } else {

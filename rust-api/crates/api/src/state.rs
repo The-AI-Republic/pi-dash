@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use pidash_db::config::Settings;
-use pidash_db::redis::RedisHandle;
-use pidash_db::DatabaseConnection;
-use pidash_db::Pools;
-use pidash_services::user_settings::{base_settings_schema, SettingsSchema};
+use opendash_db::config::Settings;
+use opendash_db::redis::RedisHandle;
+use opendash_db::DatabaseConnection;
+use opendash_db::Pools;
+use opendash_services::user_settings::{base_settings_schema, SettingsSchema};
 
 use crate::desktop_gate::CePidashAgentPidashAgentDesktopRequestGate;
 use crate::desktop_gate::PidashAgentDesktopCredential;
@@ -49,7 +49,7 @@ pub struct AppState {
     redis: Option<RedisHandle>,
     shadow_gate: Option<Arc<ShadowGate>>,
     shadow_config: Option<ShadowConfig>,
-    assistant_seam: Arc<dyn pidash_services::extensions::AssistantModelSeam>,
+    assistant_seam: Arc<dyn opendash_services::extensions::AssistantModelSeam>,
     user_settings_schema: Arc<SettingsSchema>,
     desktop_gate: Option<DesktopGateHandle>,
 }
@@ -156,14 +156,14 @@ impl AppState {
     /// fakes to prove the callers consult the seam.
     pub fn with_assistant_seam(
         mut self,
-        seam: Arc<dyn pidash_services::extensions::AssistantModelSeam>,
+        seam: Arc<dyn opendash_services::extensions::AssistantModelSeam>,
     ) -> Self {
         self.assistant_seam = seam;
         self
     }
 
     /// The assistant model-provider seam every non-turn caller consults.
-    pub fn assistant_seam(&self) -> &Arc<dyn pidash_services::extensions::AssistantModelSeam> {
+    pub fn assistant_seam(&self) -> &Arc<dyn opendash_services::extensions::AssistantModelSeam> {
         &self.assistant_seam
     }
 
@@ -195,7 +195,7 @@ impl AppState {
     /// still 401s), keeping this predicate purely the desktop check.
     pub fn is_desktop_request(&self, credential: &PidashAgentDesktopCredential) -> bool {
         let gate = self.desktop_gate();
-        pidash_services::run_creation::is_desktop_session(true, || gate.is_desktop(credential))
+        opendash_services::run_creation::is_desktop_session(true, || gate.is_desktop(credential))
     }
 
     /// Attach the F-04 pools. `None` until the binary connects, so unit
@@ -206,7 +206,7 @@ impl AppState {
     }
 
     /// Attach the shared SeaORM connection (ORM-01, design D5), built
-    /// with [`pidash_db::sea_orm_connection`] over the primary pool.
+    /// with [`opendash_db::sea_orm_connection`] over the primary pool.
     /// `None` until the binary connects, like [`AppState::with_pools`]:
     /// the handle wraps the pool (no second pool), and `Clone` is cheap
     /// (Arc), so the shadow clone shares it.
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    use pidash_services::user_settings::extend_settings_schema;
+    use opendash_services::user_settings::extend_settings_schema;
 
     #[test]
     fn settings_schema_defaults_to_empty_ce_schema() {

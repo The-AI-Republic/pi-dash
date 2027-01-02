@@ -24,10 +24,10 @@
 //! F-C27-10 (favorites scope reference).
 //!
 //! Layering: SQL builders live in
-//! [`pidash_services::app_cycles::queries`]; gates in [`super::gates`]
+//! [`opendash_services::app_cycles::queries`]; gates in [`super::gates`]
 //! over the F-06 kernel; the list pipeline composes the shared kernels —
-//! `pidash_db::{filter, filterset, issue_filters}`, the D-26
-//! `crate::app_issues` list helpers, `pidash_services::app_issues`
+//! `opendash_db::{filter, filterset, issue_filters}`, the D-26
+//! `crate::app_issues` list helpers, `opendash_services::app_issues`
 //! ordering/params/shape, and `crate::paginator`. Cycle-specific SQL
 //! (scope preamble, join selection, annotation/legacy/group glue) lives
 //! here because it names this endpoint's bridge scope; the D-26 helpers
@@ -70,9 +70,9 @@ use crate::middleware::body_limit::read_request_bytes;
 use crate::state::AppState;
 use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{self, JsonFail};
-use pidash_auth::permissions::allow::AllowFacts;
-pub(crate) use pidash_compat::response::{empty_response, json_response};
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+pub(crate) use opendash_compat::response::{empty_response, json_response};
+use opendash_db::entity::{
     cycle_issues, cycles, project_members, projects, workspace_members, workspaces,
 };
 use sea_orm::FromQueryResult;
@@ -136,8 +136,8 @@ pub const CYCLE_ISSUES_PATH: &str =
 pub const CYCLE_ISSUE_PATH: &str =
     "/api/workspaces/{slug}/projects/{project_id}/cycles/{cycle_id}/cycle-issues/{issue_id}/";
 
-/// Re-export of the canonical [`pidash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
-pub use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+/// Re-export of the canonical [`opendash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
+pub use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// Group-clash message (`issue.py:146-150`); renders as
 /// [`cycle_queries::GROUP_CLASH_BODY`] through `Denial::BadError`.
@@ -259,7 +259,7 @@ pub(crate) async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = projects::Entity::find()
         .join(JoinType::InnerJoin, projects::Relation::Workspaces.def())
         .filter(projects::Column::Identifier.eq(&upper))
@@ -295,7 +295,7 @@ pub(crate) async fn fetch_allow_facts(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<AllowFacts, Denial> {
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
     fetch_allow_facts_for(pool, slug, project_id, user_id, &[ROLE_ADMIN, ROLE_MEMBER]).await
 }
 
@@ -308,7 +308,7 @@ pub(crate) async fn fetch_allow_facts_for(
     user_id: &uuid::Uuid,
     allowed: &[i32],
 ) -> Result<AllowFacts, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let project_role_row = project_members::Entity::find()
         .join(
             JoinType::InnerJoin,
@@ -342,9 +342,9 @@ pub(crate) async fn fetch_allow_facts_for(
         .map_err(|_| Denial::ServerError)?;
     let project_role = project_role_row.map(|r| r.role);
     let workspace_role = workspace_role_row.map(|r| r.role);
-    use pidash_auth::permissions::ROLE_ADMIN;
+    use opendash_auth::permissions::ROLE_ADMIN;
     Ok(AllowFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: workspace_role.is_some(),
         has_allowed_workspace_role: workspace_role
@@ -381,13 +381,13 @@ pub(crate) fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
 /// Best-effort deferred publish of an `issue_activity.delay(...)` call
 /// (handlers_views precedent): enqueue failures never change the response.
 pub(crate) async fn enqueue_activity(pool: &sqlx::PgPool, kwargs: serde_json::Map<String, Value>) {
-    let message = pidash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -422,7 +422,7 @@ async fn guest_creator_scope(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<Option<uuid::Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let is_guest = project_members::Entity::find()
         .join(
             JoinType::InnerJoin,
@@ -805,13 +805,13 @@ fn group_member_select(group_by: &str) -> &'static str {
 }
 
 /// Bind a `sea_query::Value` vec to raw SQL, over this endpoint's
-/// placeholders. The mapping is the canonical `pidash_compat::db`
+/// placeholders. The mapping is the canonical `opendash_compat::db`
 /// binder (OVL-04); this wrapper only maps its error to the local 500.
 fn bind_values<'a>(
     sql: &'a str,
     values: Vec<sea_query::Value>,
 ) -> Result<sqlx::query::Query<'a, Postgres, sqlx::postgres::PgArguments>, Denial> {
-    pidash_compat::db::bind_all(sql, values).map_err(|_| Denial::ServerError)
+    opendash_compat::db::bind_all(sql, values).map_err(|_| Denial::ServerError)
 }
 
 /// Filtered `FROM … WHERE` for the cycle-issue list (`issue.py:111-128`):
@@ -869,7 +869,7 @@ fn cycle_filtered_set(
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut legacy_sql_text = String::new();
     for (name, value) in legacy.predicates() {
@@ -1022,9 +1022,9 @@ async fn cycle_issue_list(
             return Err(Denial::BadError(GROUP_CLASH_MESSAGE.to_owned()));
         }
     }
-    let params = pidash_services::app_issues::params::ListParams::parse_with(
+    let params = opendash_services::app_issues::params::ListParams::parse_with(
         &multi_map(&query),
-        pidash_services::app_issues::params::ParseOptions {
+        opendash_services::app_issues::params::ParseOptions {
             require_issues: false,
             strict_per_page: true,
         },
@@ -1065,7 +1065,7 @@ async fn cycle_issue_list(
     // `WHERE` actually references, so Django has it too — wins over the
     // base (pinned live: Django reuses the filter's scope, not the
     // base's).
-    let order_spec = pidash_services::app_issues::ordering::order_sql(
+    let order_spec = opendash_services::app_issues::ordering::order_sql(
         &params.order_by,
         "state.\"group\"",
         |name| format!("min_{}", name.replace("__", "_")),
@@ -1183,7 +1183,7 @@ async fn cycle_flat_response(
     use crate::paginator::{
         apply_offset_window, max_hits, next_cursor, offset_window, prev_cursor,
     };
-    use pidash_services::app_issues::shape::envelope;
+    use opendash_services::app_issues::shape::envelope;
     let limit = per_page.min(1000);
     let window = offset_window(limit, cursor.offset, cursor.value, cursor.is_prev, None)
         .map_err(page_denial)?;
@@ -1380,7 +1380,7 @@ async fn cycle_grouped_response(
         process_sub_grouped_results, sub_field_dict, sub_total_dicts, total_dict,
         unquote_sort_order,
     };
-    use pidash_services::app_issues::shape::envelope;
+    use opendash_services::app_issues::shape::envelope;
     let limit = per_page.min(1000);
     let window = grouped_window(limit, cursor.offset, cursor.value, None).map_err(page_denial)?;
     let group_expr = group_expression(group_by)?;
@@ -1661,7 +1661,7 @@ async fn cycle_issue_create(
     };
     let issue_inputs = extract_issue_inputs(&issues_value)?;
     // `Cycle.objects.get(workspace__slug, project_id, pk)` (`:230`).
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let cycle_row = cycles::Entity::find()
         .join(JoinType::InnerJoin, cycles::Relation::Workspaces.def())
         .filter(cycles::Column::Id.eq(cycle_id))
@@ -1940,7 +1940,7 @@ async fn cycle_issue_destroy(
     kwargs.insert("notification".to_owned(), Value::Bool(true));
     kwargs.insert("origin".to_owned(), Value::String(origin));
     enqueue_activity(&pool, kwargs).await;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let workspace_id_subquery = workspaces::Entity::find()
         .filter(workspaces::Column::Slug.eq(slug.as_str()))
         .select_only()
@@ -1968,7 +1968,7 @@ async fn cycle_issue_destroy(
 mod tests {
     use super::*;
     use crate::app_issues::OneOrMany;
-    use pidash_services::app_cycles::queries as cycle_queries;
+    use opendash_services::app_cycles::queries as cycle_queries;
 
     fn empty_query() -> QueryMap {
         HashMap::new()
@@ -2003,7 +2003,7 @@ mod tests {
         for row in [list, retrieve] {
             assert!(matches!(
                 row.gate,
-                gates::Gate::Project { roles } if roles.contains(&pidash_auth::permissions::ROLE_GUEST)
+                gates::Gate::Project { roles } if roles.contains(&opendash_auth::permissions::ROLE_GUEST)
             ));
         }
         for row in [list, create, destroy] {

@@ -5,7 +5,7 @@
 //! schema, the Redis client, the [`Registry`], the Mongo sink,
 //! [`register_oss_handlers`], the turn handler (with the configured
 //! `turn_soft_limit`), the worker and scheduler loops over
-//! [`default_schedule`](pidash_jobs::default_schedule), and the
+//! [`default_schedule`](opendash_jobs::default_schedule), and the
 //! timeout-bounded shutdown drain — with the same fail-fast behaviour.
 //! The OSS binary calls `from_env` plus [`WorkerBuilder::run`]; an
 //! extension binary composes the same path with its own seams
@@ -25,13 +25,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
-use pidash_db::config::Settings;
-use pidash_jobs::assistant::{register_turn_handler, TurnSeam};
-use pidash_jobs::{
+use opendash_db::config::Settings;
+use opendash_jobs::assistant::{register_turn_handler, TurnSeam};
+use opendash_jobs::{
     default_schedule, register_oss_handlers, BeatEntry, Handler, OssWorkerCtx, Registry,
     WorkerConfig,
 };
-use pidash_services::extensions::AssistantModelSeam;
+use opendash_services::extensions::AssistantModelSeam;
 
 use super::{queue_schema_pool, seed_data_dir, settings_from_env, shutdown_signal};
 use crate::assistant::model_seam::CeAssistantSeam;
@@ -83,7 +83,7 @@ impl<S> BuiltWorker<S> {
         &self.ctx
     }
 
-    /// The beat schedule: [`default_schedule`](pidash_jobs::default_schedule)
+    /// The beat schedule: [`default_schedule`](opendash_jobs::default_schedule)
     /// plus every [`WorkerBuilder::schedule`] entry, in order.
     pub fn schedule(&self) -> &[BeatEntry] {
         &self.schedule
@@ -107,8 +107,8 @@ impl<S> BuiltWorker<S> {
 /// cloud overlay uses instead of re-doing the sequence by hand.
 pub struct WorkerBuilder<S = LiveTurnSeam> {
     settings: Settings,
-    pools: pidash_db::Pools,
-    mongo: Option<pidash_db::tasks_cleanup::cleanup_queries::MongoSink>,
+    pools: opendash_db::Pools,
+    mongo: Option<opendash_db::tasks_cleanup::cleanup_queries::MongoSink>,
     seed_dir: Option<PathBuf>,
     assistant_seam: Arc<dyn AssistantModelSeam>,
     assistant_seam_is_default: bool,
@@ -141,15 +141,15 @@ impl WorkerBuilder<LiveTurnSeam> {
     /// Mongo sink; the turn seam over the multiplexed Redis client) —
     /// everything `worker` did before registering.
     pub async fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        let db = pidash_db::DbConfig::from_env()?;
-        let pools = pidash_db::Pools::connect(&db, None).await?;
+        let db = opendash_db::DbConfig::from_env()?;
+        let pools = opendash_db::Pools::connect(&db, None).await?;
         tracing::info!(target = %db.redacted_url(), "connected postgres");
         let settings = settings_from_env()?;
         // No broker: the job queue is Postgres and every task name has a
         // registered handler; an unknown name parks as failed
         // (`unknown task <name>`), never forwarded to Python (PIDASHCONV-1108,
         // the standalone rule).
-        let mongo = pidash_db::tasks_cleanup::cleanup_queries::MongoSink::from_env().await;
+        let mongo = opendash_db::tasks_cleanup::cleanup_queries::MongoSink::from_env().await;
         if mongo.is_none() {
             tracing::info!("MongoDB not configured; cleanup tasks will delete from Postgres only");
         }
@@ -185,7 +185,7 @@ impl WorkerBuilder<LiveTurnSeam> {
             .ok()
             .map(|raw| raw.trim().to_owned())
             .filter(|raw| !raw.is_empty())
-            .unwrap_or_else(|| pidash_jobs::queue::DEFAULT_QUEUE.to_owned());
+            .unwrap_or_else(|| opendash_jobs::queue::DEFAULT_QUEUE.to_owned());
         let scheduler_enabled = !matches!(
             std::env::var("WORKER_NO_SCHEDULER")
                 .ok()
@@ -219,7 +219,7 @@ impl WorkerBuilder<LiveTurnSeam> {
     /// the seed dir is the temp dir; a never-dialed Redis URL satisfies
     /// the mail seams' boot-time URL parse (PIDASHCONV-865, the 918-test
     /// precedent — the client only parses, it never dials).
-    pub fn for_tests(pools: pidash_db::Pools, mut settings: Settings) -> Result<Self, String> {
+    pub fn for_tests(pools: opendash_db::Pools, mut settings: Settings) -> Result<Self, String> {
         settings.redis.url = Some("redis://localhost:1/".to_owned());
         let turn_seam = Arc::new(
             LiveTurnSeam::new(pools.primary().clone(), Arc::new(settings.clone()), None)
@@ -237,7 +237,7 @@ impl WorkerBuilder<LiveTurnSeam> {
             turn_seam_is_default: true,
             turn_soft_limit,
             concurrency: 4,
-            queue: pidash_jobs::queue::DEFAULT_QUEUE.to_owned(),
+            queue: opendash_jobs::queue::DEFAULT_QUEUE.to_owned(),
             scheduler_enabled: true,
             shutdown_grace_secs: 30,
             extras: Vec::new(),
@@ -292,7 +292,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
     /// this way (PIDASHCONV-1586). The serve side reads the same pools
     /// from the built state; the worker side has no deferred-seam
     /// hook, so the builder exposes them here instead.
-    pub fn pools(&self) -> &pidash_db::Pools {
+    pub fn pools(&self) -> &opendash_db::Pools {
         &self.pools
     }
 
@@ -411,7 +411,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
     }
 
     /// Append extra beat entries after
-    /// [`default_schedule`](pidash_jobs::default_schedule).
+    /// [`default_schedule`](opendash_jobs::default_schedule).
     pub fn schedule(mut self, entries: Vec<BeatEntry>) -> Self {
         self.extra_schedule.extend(entries);
         self
@@ -441,9 +441,9 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
         } = self;
         let _ = queue;
         // Task handlers register through the shared OSS composition
-        // (`pidash_jobs::register_oss_handlers`, PIDASHCONV-918).
+        // (`opendash_jobs::register_oss_handlers`, PIDASHCONV-918).
         let ctx = OssWorkerCtx {
-            orm: pidash_db::sea_orm_connection(pools.primary()),
+            orm: opendash_db::sea_orm_connection(pools.primary()),
             pools,
             settings,
             mongo,
@@ -510,7 +510,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
         // `m000002_ensure_schema` native migration (NEWPIDASH-380): the
         // worker never runs DDL, it runs only the read-only `migrate
         // check` and refuses to start when the schema is not current.
-        pidash_migration::check(&pidash_db::sea_orm_connection(queue_schema_pool(
+        pidash_migration::check(&opendash_db::sea_orm_connection(queue_schema_pool(
             self.queue_schema_owner.as_ref(),
             self.pools.primary(),
         )))
@@ -525,7 +525,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
         // coexistence is visible at boot, and unknown names are warned
         // (Finding 7): a typo'd allowlist that silently drops to a
         // subset would otherwise hide the error.
-        let allowlist = pidash_jobs::scheduler::scheduler_allowlist();
+        let allowlist = opendash_jobs::scheduler::scheduler_allowlist();
         if let Some(allowed) = &allowlist {
             let known: std::collections::HashSet<_> = built
                 .schedule
@@ -544,7 +544,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
                 tracing::warn!("PIDASH_BEAT_ONLY is set but empty; scheduler will fire no entries (maintenance still runs)");
             }
         }
-        let schedule = pidash_jobs::scheduler::filter_schedule_by_allowlist(
+        let schedule = opendash_jobs::scheduler::filter_schedule_by_allowlist(
             built.schedule.clone(),
             &allowlist,
         );
@@ -555,7 +555,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
                 "worker scheduler allowlist active (PIDASH_BEAT_ONLY)"
             );
         }
-        let owner = pidash_jobs::worker::default_worker_owner();
+        let owner = opendash_jobs::worker::default_worker_owner();
         let worker_config = WorkerConfig {
             queue: queue.clone(),
             owner,
@@ -572,7 +572,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
             schedule_entries = schedule.len(),
             "worker + scheduler loops started"
         );
-        let worker_fut = pidash_jobs::worker::run_worker(
+        let worker_fut = opendash_jobs::worker::run_worker(
             built.ctx.pools.primary().clone(),
             built.registry,
             worker_config,
@@ -582,7 +582,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
         // only (--no-scheduler). Maintenance still purges and reclaims.
         // Both loops share the shutdown watch.
         let scheduler_fut = if scheduler_enabled {
-            pidash_jobs::scheduler::run_scheduler(
+            opendash_jobs::scheduler::run_scheduler(
                 built.ctx.pools.primary().clone(),
                 schedule,
                 shutdown_rx.clone(),
@@ -592,7 +592,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
             // --no-scheduler: run the maintenance tick only. It takes the
             // same shutdown watch and never fires a scheduled entry.
             async move {
-                pidash_jobs::scheduler::run_maintenance(
+                opendash_jobs::scheduler::run_maintenance(
                     built.ctx.pools.primary().clone(),
                     shutdown_rx.clone(),
                 )
@@ -638,7 +638,7 @@ impl<S: TurnSeam + 'static> WorkerBuilder<S> {
 /// settings tweak rebuilds the client from the final URL.
 fn turn_redis_client(settings: &Settings) -> Option<RedisClient> {
     match settings.redis.url.as_deref().filter(|url| !url.is_empty()) {
-        Some(url) => match pidash_db::redis::open_client(url) {
+        Some(url) => match opendash_db::redis::open_client(url) {
             Ok(client) => Some(Arc::new(client)),
             Err(error) => {
                 tracing::warn!(%error, "assistant: REDIS_URL unparsable; cancel key disabled");
@@ -663,11 +663,11 @@ fn snapshot_handlers(registry: &Registry) -> Vec<(String, Handler)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_jobs::assistant::run_turn::{
+    use opendash_jobs::assistant::run_turn::{
         AgentError, ModelError, SeamError, SkippedServer, StreamItem, ToolsetHandle, TurnContext,
         TurnUsage,
     };
-    use pidash_jobs::Verdict;
+    use opendash_jobs::Verdict;
 
     /// Turn-seam double: never driven (the tests assert identity, not
     /// behaviour), so every method is unreachable.
@@ -833,10 +833,10 @@ mod tests {
     impl AssistantModelSeam for MarkerAssistantSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("marker-title".to_owned()) })
@@ -846,10 +846,10 @@ mod tests {
     /// `connect_lazy` never touches the network (it needs a Tokio
     /// context to build the pool, hence `tokio::test`): the builder
     /// stays hermetic over lazy pools.
-    fn lazy_pools() -> pidash_db::Pools {
+    fn lazy_pools() -> opendash_db::Pools {
         let pool =
             sqlx::PgPool::connect_lazy("postgres://localhost:1/unused").expect("lazy pool builds");
-        pidash_db::Pools::primary_only(pool)
+        opendash_db::Pools::primary_only(pool)
     }
 
     fn stub_handler() -> Handler {
@@ -871,10 +871,10 @@ mod tests {
             .build()
             .expect("build registers");
         for name in [
-            pidash_jobs::assistant::RUN_TURN_TASK,
-            pidash_jobs::assistant::SWEEP_TASK,
-            pidash_jobs::tasks_webhooks::TRACK_EVENT_TASK,
-            pidash_jobs::tasks_ticker::scan::FIRE_TICK_TASK,
+            opendash_jobs::assistant::RUN_TURN_TASK,
+            opendash_jobs::assistant::SWEEP_TASK,
+            opendash_jobs::tasks_webhooks::TRACK_EVENT_TASK,
+            opendash_jobs::tasks_ticker::scan::FIRE_TICK_TASK,
             "acme.extra",
         ] {
             assert!(built.registry().owns(name), "{name} must be registered");
@@ -891,13 +891,13 @@ mod tests {
         let err = WorkerBuilder::for_tests(lazy_pools(), Settings::test_defaults())
             .expect("test builder builds")
             .register(|registry, _ctx| {
-                registry.register(pidash_jobs::assistant::RUN_TURN_TASK, stub_handler());
+                registry.register(opendash_jobs::assistant::RUN_TURN_TASK, stub_handler());
                 Ok(())
             })
             .build()
             .expect_err("replacing the OSS turn handler must fail");
         assert!(
-            err.contains(pidash_jobs::assistant::RUN_TURN_TASK),
+            err.contains(opendash_jobs::assistant::RUN_TURN_TASK),
             "unexpected error: {err}"
         );
     }
@@ -958,7 +958,7 @@ mod tests {
         let extra = BeatEntry {
             name: "acme-extra",
             task: "acme.extra",
-            cadence: pidash_jobs::Cadence::IntervalSecs(60),
+            cadence: opendash_jobs::Cadence::IntervalSecs(60),
         };
         let built = WorkerBuilder::for_tests(lazy_pools(), Settings::test_defaults())
             .expect("test builder builds")
@@ -1060,7 +1060,7 @@ mod tests {
         let pool =
             sqlx::PgPool::connect_lazy("postgres://localhost:1/unused").expect("lazy pool builds");
         let builder = WorkerBuilder::for_tests(
-            pidash_db::Pools::primary_only(pool.clone()),
+            opendash_db::Pools::primary_only(pool.clone()),
             Settings::test_defaults(),
         )
         .expect("test builder builds")
