@@ -12,6 +12,7 @@ pub mod error;
 pub mod fields;
 pub mod issue;
 pub mod legacy;
+pub mod module;
 
 pub use legacy::comments;
 pub use legacy::deps::Deps;

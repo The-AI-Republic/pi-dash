@@ -65,6 +65,7 @@ pub mod issue_links;
 pub mod issues;
 pub mod issues_move;
 pub(crate) mod issues_move_creation;
+pub mod modules;
 pub mod pages;
 pub mod pidash_agent_credential;
 pub mod pidash_agent_state;
