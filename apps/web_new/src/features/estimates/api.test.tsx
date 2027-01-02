@@ -11,6 +11,10 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../core/api/client.js";
+import { authKeys } from "../auth/index.js";
+import { projectKeys } from "../projects/index.js";
+import { pickerKeys } from "../../shared/pickers/reference.js";
+import { contextualKeys } from "../../shared/shell/contextual/api.js";
 import { notifyError, notifySuccess } from "../../shared/shell/index.js";
 import {
   ESTIMATE_CREATE_FAILED_TITLE,
@@ -19,6 +23,7 @@ import {
   ESTIMATE_UPDATE_FAILED_BODY,
   ESTIMATE_UPDATE_FAILED_TITLE,
   estimatesKeys,
+  invalidateEstimateConsumers,
   projectEstimatesQueryOptions,
   useCreateEstimate,
   useDeleteEstimate,
@@ -441,5 +446,105 @@ describe("estimates data hooks", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(notifyError).toHaveBeenCalledWith(ESTIMATE_UPDATE_FAILED_TITLE, ESTIMATE_UPDATE_FAILED_BODY);
     expect(notifySuccess).not.toHaveBeenCalled();
+  });
+
+  describe("consumer invalidation (NEWPIDASH-373)", () => {
+    /** Every cache an estimate control can read (EST-017/EST-018). */
+    function consumerKeys(): (readonly unknown[])[] {
+      return [
+        estimatesKeys.project(WORKSPACE, PROJECT),
+        projectKeys.details(WORKSPACE),
+        authKeys.project(WORKSPACE, PROJECT),
+        pickerKeys.project(WORKSPACE, PROJECT),
+        pickerKeys.estimates(WORKSPACE, PROJECT),
+        contextualKeys.estimates(WORKSPACE, PROJECT),
+      ];
+    }
+
+    function spiedClient(): { client: QueryClient; invalidated: (readonly unknown[])[] } {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const invalidated: (readonly unknown[])[] = [];
+      const original = client.invalidateQueries.bind(client);
+      vi.spyOn(client, "invalidateQueries").mockImplementation(((filters?: { queryKey?: unknown }) => {
+        if (filters?.queryKey !== undefined) invalidated.push(filters.queryKey as readonly unknown[]);
+        return original(filters as never);
+      }) as never);
+      return { client, invalidated };
+    }
+
+    function wrapperFor(client: QueryClient): ({ children }: WrapperProps) => React.ReactElement {
+      return ({ children }) => <QueryClientProvider client={client}>{children as never}</QueryClientProvider>;
+    }
+
+    it("fans one helper out to every consumer key", () => {
+      const { client, invalidated } = spiedClient();
+      invalidateEstimateConsumers(client, WORKSPACE, PROJECT);
+      expect(invalidated).toEqual(consumerKeys());
+    });
+
+    it("toggle off refreshes the list, the board, the sidebar, the picker and the palette (EST-018)", async () => {
+      stubApi();
+      const { client, invalidated } = spiedClient();
+      const { result } = renderHook(() => useToggleEstimates(WORKSPACE, PROJECT), {
+        wrapper: wrapperFor(client),
+      });
+      result.current.mutate({ enabled: false, activeId: SYSTEM_ID });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(invalidated).toEqual(consumerKeys());
+    });
+
+    it("toggle on refreshes every consumer as well", async () => {
+      stubApi();
+      const { client, invalidated } = spiedClient();
+      const { result } = renderHook(() => useToggleEstimates(WORKSPACE, PROJECT), {
+        wrapper: wrapperFor(client),
+      });
+      result.current.mutate({ enabled: true, activeId: SYSTEM_ID });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(invalidated).toEqual(consumerKeys());
+    });
+
+    it("delete-unlink refreshes every consumer (EST-018)", async () => {
+      stubApi();
+      const { client, invalidated } = spiedClient();
+      const { result } = renderHook(() => useDeleteEstimate(WORKSPACE, PROJECT), {
+        wrapper: wrapperFor(client),
+      });
+      result.current.mutate({ estimate: system(SYSTEM_ID) as never, active: true });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(invalidated).toEqual(consumerKeys());
+    });
+
+    it("create refreshes the picker and palette options after replacement (EST-017)", async () => {
+      stubApi();
+      const { client, invalidated } = spiedClient();
+      const { result } = renderHook(() => useCreateEstimate(WORKSPACE, PROJECT), {
+        wrapper: wrapperFor(client),
+      });
+      result.current.mutate({ name: "Points", type: "points", values: ["1", "2"] });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(invalidated).toContainEqual(pickerKeys.estimates(WORKSPACE, PROJECT));
+      expect(invalidated).toContainEqual(contextualKeys.estimates(WORKSPACE, PROJECT));
+      expect(invalidated).toEqual(consumerKeys());
+    });
+
+    it("update refreshes the picker and palette options after replacement (EST-017)", async () => {
+      stubApi();
+      const { client, invalidated } = spiedClient();
+      const { result } = renderHook(() => useUpdateEstimate(WORKSPACE, PROJECT), {
+        wrapper: wrapperFor(client),
+      });
+      result.current.mutate({
+        estimateId: SYSTEM_ID,
+        name: "Renamed",
+        survivors: [{ id: POINT_A, key: 1, value: "A" }],
+        adds: [],
+        removals: [],
+      });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(invalidated).toContainEqual(pickerKeys.estimates(WORKSPACE, PROJECT));
+      expect(invalidated).toContainEqual(contextualKeys.estimates(WORKSPACE, PROJECT));
+      expect(invalidated).toEqual(consumerKeys());
+    });
   });
 });
