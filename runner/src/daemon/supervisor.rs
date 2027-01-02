@@ -3891,9 +3891,9 @@ impl RunnerLoop {
                     // re-Hello for the dead runner_id and the cloud
                     // would tear it down again on every boot.
                     //
-                    // The systemd unit (`pidash.service`) hosts every
+                    // The systemd unit (`opendash.service`) hosts every
                     // runner under one process, so we deliberately
-                    // never touch it here — only `pidash uninstall`
+                    // never touch it here — only `opendash uninstall`
                     // does. If this was the last runner, log a hint
                     // so the operator knows they can remove the unit.
                     let target_runner_id = self.runner_paths.runner_id;
@@ -3918,7 +3918,7 @@ impl RunnerLoop {
                                 tracing::warn!(
                                     "config.toml has no remaining runners; \
                                      run `opendash uninstall` to remove the \
-                                     pidash.service systemd unit if you \
+                                     opendash.service systemd unit if you \
                                      no longer need the daemon on this host.",
                                 );
                             }

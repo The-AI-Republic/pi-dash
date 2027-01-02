@@ -887,22 +887,29 @@ KEYRING_SERVICE: &str = "pidash"
 
 ### C7. Services
 
-Owner: OSS. Reason: a new name means a second daemon next to the old one.
-The systemd unit, launchd label and Windows task name:
+Owner: OSS (`runner/src/service/`). Legacy spelling, allowed only in its seam
+(design §5 P6, OPENDASH-500). The runner installs and manages the Open Dash
+background service (`opendash.service` on Linux systemd, `so.opendash.daemon`
+on macOS launchd, `"OpenDash"` on Windows Task Scheduler). Install, update,
+restart, and daemon startup handoff stop and remove the legacy Pi Dash service
+when present so only one daemon runs on a machine (keeping the Open Dash
+service when both exist after an interrupted install, and acting as a no-op
+when only the Open Dash service exists). Uninstall removes either name.
+
+The old spelling is pinned to its seam constants below until P6 step 3
+(`OPENDASH-503`) removes it once no runners on the legacy service remain:
 
 ```frozen
-pidash.service
+pub(crate) const LEGACY_UNIT_NAME: &str = "pidash.service";
 ```
 
 ```frozen
-so.pidash.daemon
+pub(crate) const LEGACY_LABEL: &str = "so.pidash.daemon";
 ```
 
 ```frozen
-"PiDash"
+pub(crate) const LEGACY_TASK_NAME: &str = "PiDash";
 ```
-
-The Windows task name is frozen with its quoting for precision.
 
 ### C8. IPC socket and pipe
 
