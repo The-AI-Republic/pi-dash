@@ -5377,6 +5377,34 @@ pub async fn remove_module_issue_inner(
 // Archive / unarchive
 // ---------------------------------------------------------------------------
 
+/// Map an operation error onto the v1 wire denial for the archive paths.
+fn archive_op_denial(error: pidash_services::operations::error::OpError) -> Denial {
+    use pidash_services::operations::error::{Entity as ErrorEntity, OpError, RuleViolation};
+    match error {
+        OpError::Unauthenticated => Denial::Unauthorized,
+        OpError::Forbidden(_) => Denial::Forbidden,
+        OpError::NotFound(ErrorEntity::Project) => Denial::ProjectNotFound,
+        OpError::NotFound(_) => Denial::NotFound,
+        OpError::Rule(RuleViolation::Custom(message)) => Denial::BadError(message),
+        _ => Denial::ServerError,
+    }
+}
+
+/// The operation actor for this v1 request.
+fn archive_op_actor(
+    actor: &Actor,
+    headers: &HeaderMap,
+) -> pidash_services::operations::actor::Actor {
+    use pidash_services::operations::actor::{Actor as OpActor, Surface};
+    OpActor {
+        user_id: actor.id,
+        timezone: actor.timezone.clone(),
+        credential: crate::surface::v1::credential_from_headers(headers),
+        surface: Surface::V1,
+        run: None,
+    }
+}
+
 /// `POST .../modules/<pk>/archive/` (`views/module.py:994-1021`): plain
 /// `.get` → status must be completed/cancelled → stamp `archived_at` (+ the
 /// `save()` stamps) → favorite queryset soft-delete → 204.
@@ -5387,61 +5415,26 @@ pub async fn archive_module_inner(
     project_raw: &str,
     pk: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::archive as module_archive;
+
     let pre = preamble(state, headers, slug).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "POST",
-        PATH_MODULE_ARCHIVE,
-    )
-    .await?;
+    pre.workspace_id.ok_or(Denial::Forbidden)?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = archive_op_actor(&pre.actor, headers);
+    let grant =
+        module_archive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+            .await
+            .map_err(archive_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    #[derive(sea_orm::FromQueryResult)]
-    struct ModuleStatusRow {
-        status: String,
-    }
-    let row = live_module_in_tenant(slug, &project_id, pk)
-        .select_only()
-        .column(modules::Column::Status)
-        .into_model::<ModuleStatusRow>()
-        .one(&orm(&pre.pool))
+    let grant = module_archive::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(|error| db_error(error, "module-archive-get"))?;
-    let Some(row) = row else {
-        return Err(Denial::NotFound);
-    };
-    let status = row.status;
-    if status != "completed" && status != "cancelled" {
-        return Err(Denial::BadError(
-            "Only completed or cancelled modules can be archived".to_owned(),
-        ));
-    }
-    let now = micros_now();
-    stamp_module(
-        &pre.pool,
-        pk,
-        modules::Column::ArchivedAt,
-        Some(now),
-        now,
-        &pre.actor.id,
-        "module-archive-stamp",
-    )
-    .await?;
-    soft_delete_module_favorites(
-        &pre.pool,
-        pk,
-        &project_id,
-        Some(slug),
-        "module-archive-favorites",
-    )
-    .await?;
+        .map_err(archive_op_denial)?;
+    module_archive::apply(&deps, grant)
+        .await
+        .map_err(archive_op_denial)?;
     Ok(no_content())
 }
 
@@ -5456,43 +5449,26 @@ pub async fn unarchive_module_inner(
     project_raw: &str,
     pk: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::unarchive as module_unarchive;
+
     let pre = preamble(state, headers, slug).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "DELETE",
-        PATH_MODULE_UNARCHIVE,
-    )
-    .await?;
+    pre.workspace_id.ok_or(Denial::Forbidden)?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = archive_op_actor(&pre.actor, headers);
+    let grant =
+        module_unarchive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+            .await
+            .map_err(archive_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    let row: Option<uuid::Uuid> = live_module_in_tenant(slug, &project_id, pk)
-        .select_only()
-        .column(modules::Column::Id)
-        .into_tuple()
-        .one(&orm(&pre.pool))
+    let grant = module_unarchive::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(|error| db_error(error, "module-unarchive-get"))?;
-    if row.is_none() {
-        return Err(Denial::NotFound);
-    }
-    let now = micros_now();
-    stamp_module(
-        &pre.pool,
-        pk,
-        modules::Column::ArchivedAt,
-        None,
-        now,
-        &pre.actor.id,
-        "module-unarchive-stamp",
-    )
-    .await?;
+        .map_err(archive_op_denial)?;
+    module_unarchive::apply(&deps, grant)
+        .await
+        .map_err(archive_op_denial)?;
     Ok(no_content())
 }
 
