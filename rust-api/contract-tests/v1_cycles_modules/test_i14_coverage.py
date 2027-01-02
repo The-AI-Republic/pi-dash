@@ -752,19 +752,24 @@ def test_cycle_delete_permissions_and_creator_rule(
     r = admin_client.delete(api.cycle_detail_url(SLUG, PROJ, cid))
     assert r.status_code == 204, r.text[:300]
 
-    # Member non-owner gets the view-inline 403.
+    # Member non-creator gets the shared class denial body (DIFF-117).
     cid = _new_draft_cycle(admin_client, "CT i14 delete member denied")
     r = member_client.delete(api.cycle_detail_url(SLUG, PROJ, cid))
     assert r.status_code == 403, r.text[:300]
-    assert r.json() == {"error": "Only admin or creator can delete the cycle"}
+    assert r.json() == CLASS_DENIAL
 
-    # Creator rule reads owned_by_id: a member who patched the cycle becomes
-    # its owner (PB-1724) and can delete it.
+    # Creator rule reads created_by_id (DIFF-116): a member who created the
+    # cycle can delete it without the ADMIN role, and patching the cycle no
+    # longer transfers that creator exception (the old owned_by_id rule).
+    cid_creator = _new_draft_cycle(member_client, "CT i14 delete member creator")
+    r = member_client.delete(api.cycle_detail_url(SLUG, PROJ, cid_creator))
+    assert r.status_code == 204, r.text[:300]
     assert member_client.patch(
-        api.cycle_detail_url(SLUG, PROJ, cid), json={"name": "CT i14 owned"}
+        api.cycle_detail_url(SLUG, PROJ, cid), json={"name": "CT i14 not owner"}
     ).status_code == 200
     r = member_client.delete(api.cycle_detail_url(SLUG, PROJ, cid))
-    assert r.status_code == 204, r.text[:300]
+    assert r.status_code == 403, r.text[:300]
+    assert r.json() == CLASS_DENIAL
 
     # Gate runs before the creator rule.
     cid = _new_past_cycle(admin_client, "CT i14 delete gate")
@@ -787,6 +792,41 @@ def test_cycle_delete_permissions_and_creator_rule(
     assert r.status_code == 204, r.text[:300]
     row = db.fetch_cycle(db_conn, cid)
     assert row is not None and row[2] is not None
+
+
+def test_cycle_delete_workspace_admin_guest_bypass(admin_client, db_conn):
+    """DIFF-115: cycle.delete applies the web workspace-admin exception on
+    v1 (DR-86)."""
+    user = db.create_user(db_conn, "i14wsadmincycledelete")
+    uid = user["id"]
+    ws_member = db.add_workspace_member(db_conn, db.WS_A_ID, uid, role=20)
+    proj_member = db.add_project_member(
+        db_conn, db.WS_A_ID, PROJ, uid, role=5
+    )
+    token = db.create_api_token(db_conn, uid, "i14wsadmincycledelete")
+    cid = _new_draft_cycle(admin_client, "CT i14 wsadmin delete")
+    try:
+        with api.client_for(token["token"]) as client:
+            r = client.delete(api.cycle_detail_url(SLUG, PROJ, cid))
+            assert r.status_code == 204, r.text[:300]
+            r = client.delete(api.cycle_detail_url(SLUG, PROJ, cid))
+            assert r.status_code == 404, r.text[:300]
+            assert r.json() == NOT_FOUND
+    finally:
+        with db_conn.cursor() as cur:
+            # The delete stamped updated_by_id to the token user.
+            cur.execute("delete from cycles where id = %s", [cid])
+            cur.execute("delete from api_tokens where id = %s", [token["id"]])
+            cur.execute(
+                "delete from project_members where id = %s",
+                [proj_member["id"]],
+            )
+            cur.execute(
+                "delete from workspace_members where id = %s",
+                [ws_member["id"]],
+            )
+            cur.execute("delete from users where id = %s", [uid])
+        db_conn.commit()
 
 
 def test_cycle_issue_add_list_get_remove(

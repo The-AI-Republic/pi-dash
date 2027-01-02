@@ -99,8 +99,8 @@ use pidash_auth::permissions::project;
 use pidash_compat::response::{json_created, json_ok, no_content};
 use pidash_db::entity::{
     api_tokens, cycle_issues, cycles, dev_machine, estimate_points, file_assets, issue_assignees,
-    issue_labels, issues, labels, machine_token, project_members, projects, states, user_favorites,
-    users, workspace_members, workspaces,
+    issue_labels, issues, labels, machine_token, project_members, projects, states, users,
+    workspace_members, workspaces,
 };
 use pidash_db::v1_cycles_modules::cycle_queries::{self as queries, TenantScope};
 
@@ -5083,13 +5083,10 @@ fn live_cycle_in_tenant(
 }
 
 /// The `cycles` columns the plain `.get` paths read before a write
-/// (`end_date` for the completed gates, `name`/`owned_by_id` for the
-/// delete).
+/// (`end_date` for the completed gates).
 #[derive(Debug, Clone, FromQueryResult)]
 struct CycleGetRow {
     workspace_id: uuid::Uuid,
-    name: String,
-    owned_by_id: uuid::Uuid,
     end_date: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -5104,74 +5101,11 @@ async fn cycle_get(
 ) -> Result<Option<CycleGetRow>, Denial> {
     live_cycle_in_tenant(slug, project_id, pk)
         .select_only()
-        .columns([
-            cycles::Column::WorkspaceId,
-            cycles::Column::Name,
-            cycles::Column::OwnedById,
-            cycles::Column::EndDate,
-        ])
+        .columns([cycles::Column::WorkspaceId, cycles::Column::EndDate])
         .into_model::<CycleGetRow>()
         .one(&orm(pool))
         .await
         .map_err(|error| db_error(error, site))
-}
-
-/// Soft-delete / archive stamps on one `cycles` row: the instance
-/// `save()` columns (`updated_at` + the CRUM `updated_by`) plus the
-/// stamped column.
-async fn stamp_cycle(
-    pool: &PgPool,
-    pk: &uuid::Uuid,
-    column: cycles::Column,
-    value: Option<chrono::DateTime<chrono::Utc>>,
-    updated_at: chrono::DateTime<chrono::Utc>,
-    actor: &uuid::Uuid,
-    site: &str,
-) -> Result<(), Denial> {
-    cycles::Entity::update_many()
-        .col_expr(column, Expr::value(value))
-        .col_expr(cycles::Column::UpdatedAt, Expr::value(updated_at))
-        .col_expr(cycles::Column::UpdatedById, Expr::value(*actor))
-        .filter(cycles::Column::Id.eq(*pk))
-        .exec(&orm(pool))
-        .await
-        .map(|_| ())
-        .map_err(|error| orm_write_error(error, site))
-}
-
-/// The `UserFavorite` queryset soft-delete of a cycle's favorites
-/// (`views/cycle.py:612,:790`): `entity_type='cycle'`, this pk, this
-/// project, live rows; `workspace_slug` adds the archive path's
-/// `workspace__slug` traversal.
-async fn soft_delete_cycle_favorites(
-    pool: &PgPool,
-    pk: &uuid::Uuid,
-    project_id: &uuid::Uuid,
-    workspace_slug: Option<&str>,
-    site: &str,
-) -> Result<(), Denial> {
-    let mut update = user_favorites::Entity::update_many()
-        .col_expr(user_favorites::Column::DeletedAt, Expr::value(micros_now()))
-        .filter(user_favorites::Column::EntityType.eq("cycle"))
-        .filter(user_favorites::Column::EntityIdentifier.eq(*pk))
-        .filter(user_favorites::Column::ProjectId.eq(*project_id))
-        .filter(user_favorites::Column::DeletedAt.is_null());
-    if let Some(slug) = workspace_slug {
-        update = update.filter(
-            user_favorites::Column::WorkspaceId.in_subquery(
-                Query::select()
-                    .column(workspaces::Column::Id)
-                    .from(workspaces::Entity)
-                    .and_where(workspaces::Column::Slug.eq(slug))
-                    .to_owned(),
-            ),
-        );
-    }
-    update
-        .exec(&orm(pool))
-        .await
-        .map(|_| ())
-        .map_err(|error| orm_write_error(error, site))
 }
 
 /// `DELETE .../cycles/<pk>/` (`views/cycle.py:571-613`): plain `.get` →
@@ -5185,107 +5119,48 @@ pub async fn delete_cycle_inner(
     project_raw: &str,
     pk: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::cycle::delete as cycle_delete;
+
     let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
     let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "DELETE",
-        PATH_CYCLE_DETAIL,
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = cycle_op_actor(&pre.actor, headers);
+    let grant = cycle_delete::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(slug, project_raw),
+        *pk,
     )
-    .await?;
+    .await
+    .map_err(cycle_op_denial)?;
+    let project_id = grant.project_id();
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    let row = cycle_get(&pre.pool, slug, &project_id, pk, "cycle-delete-get").await?;
-    let Some(row) = row else {
-        return Err(Denial::NotFound);
-    };
-    let name = row.name;
-    let owned_by = row.owned_by_id;
-    // Owner or project admin (role 20), else the view's own inline
-    // 403 (`views/cycle.py:578-584` — a `Response`, not `PermissionDenied`,
-    // so the `{"error": ...}` key, not the class body).
-    if owned_by != pre.actor.id {
-        let admin: Option<uuid::Uuid> = project_members::Entity::find()
-            .select_only()
-            .column(project_members::Column::Id)
-            .filter(project_members::Column::WorkspaceId.eq(workspace_id))
-            .filter(project_members::Column::MemberId.eq(pre.actor.id))
-            .filter(project_members::Column::Role.eq(20i16))
-            .filter(project_members::Column::ProjectId.eq(project_id))
-            .filter(project_members::Column::IsActive.eq(true))
-            .filter(project_members::Column::DeletedAt.is_null())
-            .limit(1)
-            .into_tuple()
-            .one(&orm(&pre.pool))
-            .await
-            .map_err(|error| db_error(error, "cycle-delete-admin"))?;
-        if admin.is_none() {
-            return Err(Denial::ForbiddenError(
-                "Only admin or creator can delete the cycle".to_owned(),
-            ));
-        }
-    }
-    // The payload reads the LIVE bridge issue ids before the delete
-    // (`views/cycle.py:586-590`, default `-created_at` order).
-    let issues: Vec<uuid::Uuid> = cycle_issues::Entity::find()
-        .select_only()
-        .column(cycle_issues::Column::IssueId)
-        .filter(cycle_issues::Column::CycleId.eq(*pk))
-        .filter(cycle_issues::Column::DeletedAt.is_null())
-        .order_by_desc(cycle_issues::Column::CreatedAt)
-        .into_tuple()
-        .all(&orm(&pre.pool))
+    let grant = cycle_delete::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(|error| db_error(error, "cycle-delete-issues"))?;
-    let now = micros_now();
-    let issue_texts: Vec<String> = issues.iter().map(|id| id.to_string()).collect();
+        .map_err(cycle_op_denial)?;
+    let outcome = cycle_delete::apply(&deps, grant)
+        .await
+        .map_err(cycle_op_denial)?;
+    let issue_texts: Vec<String> = outcome
+        .issue_ids
+        .iter()
+        .map(uuid::Uuid::to_string)
+        .collect();
     let issue_refs: Vec<&str> = issue_texts.iter().map(String::as_str).collect();
     let job = pidash_jobs::v1_cycles_modules::publish::cycle_deleted_job(
         &pk.to_string(),
-        &name,
+        &outcome.name,
         &issue_refs,
         &pre.actor.id.to_string(),
         &project_id.to_string(),
-        now.timestamp(),
+        outcome.deleted_at.timestamp(),
     );
     enqueue_best_effort(&pre.pool, &job).await;
-    // Instance `delete()`: `deleted_at = now()` then `save()` (whose
-    // `auto_now` samples again) plus the CRUM `updated_by`.
-    let deleted_at = micros_now();
-    let updated_at = micros_now();
-    stamp_cycle(
-        &pre.pool,
-        pk,
-        cycles::Column::DeletedAt,
-        Some(deleted_at),
-        updated_at,
-        &pre.actor.id,
-        "cycle-delete-soft",
-    )
-    .await?;
     enqueue_soft_delete(&pre.pool, "cycle", pk).await;
-    // The eager `soft_delete_related_objects` cascade (`cycle.delete()`
-    // at `views/cycle.py:610` → `bgtasks/deletion_task.py:18-97`): the
-    // reverse-FK manager filters by `cycle_id` only, so moved bridges
-    // keeping an old `project_id` die too — no project scope. The cascade
-    // `.save()` would re-stamp `updated_at`, but no read observes a
-    // soft-deleted bridge (all filter `deleted_at IS NULL`), so a
-    // `deleted_at`-only stamp is equivalent. (The `UserFavorite` cleanup
-    // below IS project-scoped, per `views/cycle.py:612`.)
-    cycle_issues::Entity::update_many()
-        .col_expr(cycle_issues::Column::DeletedAt, Expr::value(micros_now()))
-        .filter(cycle_issues::Column::CycleId.eq(*pk))
-        .filter(cycle_issues::Column::DeletedAt.is_null())
-        .exec(&orm(&pre.pool))
-        .await
-        .map_err(|error| orm_write_error(error, "cycle-delete-bridges"))?;
-    soft_delete_cycle_favorites(&pre.pool, pk, &project_id, None, "cycle-delete-favorites").await?;
+    let _ = workspace_id;
     Ok(no_content())
 }
 
