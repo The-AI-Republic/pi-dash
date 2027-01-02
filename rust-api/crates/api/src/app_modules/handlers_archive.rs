@@ -47,14 +47,16 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::IntoResponse;
 use axum::Router;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QuerySelect, RelationTrait,
-};
 use serde_json::{Map, Value};
 
-use pidash_db::entity::{modules, user_favorites, workspaces};
 use pidash_services::app_modules::queries;
+use pidash_services::operations::actor::{
+    Actor as OpActor, Credential as OpCredential, Surface as OpSurface,
+};
+use pidash_services::operations::authz::ProjectRef;
+use pidash_services::operations::module::{
+    archive as module_archive, unarchive as module_unarchive,
+};
 
 use super::gates;
 use super::handlers_module_links::{
@@ -119,35 +121,6 @@ fn gate_for(method: &str, path: &str) -> &'static gates::Gate {
     &gates::gate_for(method, path)
         .unwrap_or_else(|| panic!("D-28 gate for {method} {path}"))
         .gate
-}
-
-#[derive(Debug, FromQueryResult)]
-#[allow(dead_code)]
-struct ArchiveModuleRow {
-    id: uuid::Uuid,
-    status: String,
-    archived_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    workspace_id: uuid::Uuid,
-}
-
-fn archive_module_select(
-    slug: &str,
-    project_id: &uuid::Uuid,
-    module_id: &uuid::Uuid,
-) -> sea_orm::Select<modules::Entity> {
-    modules::Entity::find()
-        .select_only()
-        .columns([
-            modules::Column::Id,
-            modules::Column::Status,
-            modules::Column::ArchivedAt,
-            modules::Column::WorkspaceId,
-        ])
-        .join(JoinType::InnerJoin, modules::Relation::Workspaces.def())
-        .filter(modules::Column::Id.eq(*module_id))
-        .filter(modules::Column::ProjectId.eq(*project_id))
-        .filter(workspaces::Column::Slug.eq(slug))
-        .filter(modules::Column::DeletedAt.is_null())
 }
 
 // ---------------------------------------------------------------------------
@@ -335,23 +308,6 @@ async fn archive_get(
     }
 }
 
-/// Fetch one live module row for archive writes (`Module.objects.get` over
-/// the tenant scope — archived or not; a miss is the `DoesNotExist` 404).
-async fn fetch_archive_module(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &uuid::Uuid,
-    module_id: &uuid::Uuid,
-) -> Result<ArchiveModuleRow, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    archive_module_select(slug, project_id, module_id)
-        .into_model::<ArchiveModuleRow>()
-        .one(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?
-        .ok_or(Denial::NotFound)
-}
-
 /// `str(timezone.now())` for the archive response (`archive.py:559`):
 /// `YYYY-MM-DD HH:MM:SS[.ffffff]+00:00` — space separator, microseconds
 /// iff nonzero, literal `+00:00` (no `Z` rewrite — `str()` doesn't do that).
@@ -361,6 +317,39 @@ fn python_str_utc(stamp: &chrono::DateTime<chrono::Utc>) -> String {
         format!("{base}+00:00")
     } else {
         format!("{}.{:06}+00:00", base, stamp.timestamp_subsec_micros())
+    }
+}
+
+/// Map a module archive operation error to the web wire response.
+///
+/// The archive routes use the `ProjectEntityPermission`-family gate, whose
+/// denial body is the DRF-default lowercase `detail` body, not the decorator
+/// body `Denial::Forbidden` renders.
+fn module_archive_error(
+    error: pidash_services::operations::error::OpError,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    use pidash_services::operations::error::{Entity as ErrorEntity, OpError, RuleViolation};
+    match error {
+        OpError::Unauthenticated => Denial::Unauthorized.into_response(),
+        OpError::Forbidden(_) => json_response(
+            StatusCode::FORBIDDEN,
+            gates::deny_body(&gates::Gate::Entity).to_owned(),
+        ),
+        OpError::NotFound(ErrorEntity::Project) => Denial::ProjectNotFound.into_response(),
+        OpError::NotFound(_) => Denial::NotFound.into_response(),
+        OpError::Rule(RuleViolation::Custom(message)) => Denial::BadError(message).into_response(),
+        _ => Denial::ServerError.into_response(),
+    }
+}
+
+fn module_archive_actor(user_id: uuid::Uuid) -> OpActor {
+    OpActor {
+        user_id,
+        timezone: None,
+        credential: OpCredential::Session,
+        surface: OpSurface::Web,
+        run: None,
     }
 }
 
@@ -379,63 +368,35 @@ async fn archive_post(
     if is_noncanonical_uuid(&module_raw) {
         return Ok(proxy_segment(state, method, uri, headers).await);
     }
-    let context = match archive_context(
-        &state,
-        &slug,
-        &project_raw,
-        extension,
-        "POST",
-        "workspaces/<slug>/projects/<project_id>/modules/<module_id>/archive/",
+    let user_id = super::handlers_modules::actor_user_id(extension)?;
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let op_actor = module_archive_actor(user_id);
+    let grant = match module_archive::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
     )
     .await
     {
-        Ok(context) => context,
-        Err(response) => return Ok(response),
+        Ok(grant) => grant,
+        Err(error) => return Ok(module_archive_error(error)),
     };
-    let ArchiveContext {
-        pool,
-        project_id,
-        user_id,
-        ..
-    } = context;
+    // `TimezoneMixin` activation runs after the permission gate and before
+    // the body, even without rendered datetimes (`archive_context` order).
+    super::handlers_modules::actor_timezone(deps.pool(), &user_id).await?;
     let module_id = parse_uuid_or_invalid(&module_raw)?;
-    let module = fetch_archive_module(&pool, &slug, &project_id, &module_id).await?;
-    if !matches!(module.status.as_str(), "completed" | "cancelled") {
-        return Err(Denial::BadError(
-            "Only completed or cancelled modules can be archived".to_owned(),
-        ));
-    }
-    // One stamp stands in for the three `timezone.now()` calls (field,
-    // `save()`, favorites cleanup — indistinguishable on the wire); the
-    // favorites cleanup is the queryset `delete()` default: soft
-    // (`deleted_at` only, no `updated_at` bump), across users.
-    let now = chrono::Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    // SeaORM stores timestamptz; pass UTC explicitly to avoid naive drift.
-    let now_sea = now.fixed_offset();
-    modules::Entity::update_many()
-        .col_expr(modules::Column::ArchivedAt, Expr::value(Some(now_sea)))
-        .col_expr(modules::Column::UpdatedAt, Expr::value(now_sea))
-        .col_expr(modules::Column::UpdatedById, Expr::value(Some(user_id)))
-        .filter(modules::Column::Id.eq(module_id))
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    user_favorites::Entity::update_many()
-        .col_expr(
-            user_favorites::Column::DeletedAt,
-            Expr::value(Some(now_sea)),
-        )
-        .filter(user_favorites::Column::WorkspaceId.eq(module.workspace_id))
-        .filter(user_favorites::Column::ProjectId.eq(Some(project_id)))
-        .filter(user_favorites::Column::EntityType.eq("module"))
-        .filter(user_favorites::Column::EntityIdentifier.eq(Some(module_id)))
-        .filter(user_favorites::Column::DeletedAt.is_null())
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
+    let grant = match module_archive::open_with_authz(&deps, grant, module_id).await {
+        Ok(grant) => grant,
+        Err(error) => return Ok(module_archive_error(error)),
+    };
+    let outcome = match module_archive::apply(&deps, grant).await {
+        Ok(outcome) => outcome,
+        Err(error) => return Ok(module_archive_error(error)),
+    };
     let mut out = String::from("{\"archived_at\":");
-    out.push_str(&super::handlers_modules::json_string(&python_str_utc(&now)));
+    out.push_str(&super::handlers_modules::json_string(&python_str_utc(
+        &outcome.archived_at,
+    )));
     out.push('}');
     Ok(json_response(StatusCode::OK, out))
 }
@@ -454,44 +415,31 @@ async fn archive_delete(
     if is_noncanonical_uuid(&module_raw) {
         return Ok(proxy_segment(state, method, uri, headers).await);
     }
-    let context = match archive_context(
-        &state,
-        &slug,
-        &project_raw,
-        extension,
-        "DELETE",
-        "workspaces/<slug>/projects/<project_id>/modules/<module_id>/archive/",
+    let user_id = super::handlers_modules::actor_user_id(extension)?;
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let op_actor = module_archive_actor(user_id);
+    let grant = match module_unarchive::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
     )
     .await
     {
-        Ok(context) => context,
-        Err(response) => return Ok(response),
+        Ok(grant) => grant,
+        Err(error) => return Ok(module_archive_error(error)),
     };
-    let ArchiveContext {
-        pool,
-        project_id,
-        user_id,
-        ..
-    } = context;
-    // `TimezoneMixin` activation (bad zone → 500) already ran inside
-    // `archive_context`, before the body — even without rendered datetimes.
+    // `TimezoneMixin` activation (bad zone → 500) runs after the gate and
+    // before the body — even without rendered datetimes.
+    super::handlers_modules::actor_timezone(deps.pool(), &user_id).await?;
     let module_id = parse_uuid_or_invalid(&module_raw)?;
-    fetch_archive_module(&pool, &slug, &project_id, &module_id).await?;
-    let now = chrono::Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    let now_sea = now.fixed_offset();
-    modules::Entity::update_many()
-        .col_expr(
-            modules::Column::ArchivedAt,
-            Expr::value(None::<sea_orm::prelude::DateTimeWithTimeZone>),
-        )
-        .col_expr(modules::Column::UpdatedAt, Expr::value(now_sea))
-        .col_expr(modules::Column::UpdatedById, Expr::value(Some(user_id)))
-        .filter(modules::Column::Id.eq(module_id))
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    Ok(empty_response(StatusCode::NO_CONTENT))
+    let grant = match module_unarchive::open_with_authz(&deps, grant, module_id).await {
+        Ok(grant) => grant,
+        Err(error) => return Ok(module_archive_error(error)),
+    };
+    match module_unarchive::apply(&deps, grant).await {
+        Ok(_) => Ok(empty_response(StatusCode::NO_CONTENT)),
+        Err(error) => Ok(module_archive_error(error)),
+    }
 }
 
 /// `GET archived-modules/`: archived rows as a bare array.
