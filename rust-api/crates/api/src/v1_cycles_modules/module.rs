@@ -5306,67 +5306,41 @@ pub async fn remove_module_issue_inner(
     module_id: &uuid::Uuid,
     issue_id: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::remove_issue as module_remove_issue;
+
     let pre = preamble(state, headers, slug).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "DELETE",
-        PATH_MODULE_ISSUE_DETAIL,
-    )
-    .await?;
+    pre.workspace_id.ok_or(Denial::Forbidden)?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = module_op_actor(&pre.actor, headers);
+    let grant =
+        module_remove_issue::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+            .await
+            .map_err(module_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    let scope = TenantScope { slug, project_id };
-    let stmt = queries::module_issue_delete_lookup(&scope, *module_id, *issue_id);
-    let rows = fetch_rows(&pre.pool, &stmt, "module-issue-remove-get").await?;
-    let Some(row) = rows.first() else {
+    let grant = module_remove_issue::open_with_authz(&deps, grant, *module_id, *issue_id)
+        .await
+        .map_err(module_op_denial)?;
+    let Some(snapshot) = grant.snapshot().cloned() else {
         return Err(Denial::NotFound);
     };
-    // Django's `.get()` adds no `LIMIT` (multiple rows → 500 via
-    // `MultipleObjectsReturned`, outside `handle_exception`'s mapping).
-    if rows.len() > 1 {
-        return Err(Denial::ServerError);
-    }
-    let bridge_id = row_uuid(row, "id", "module-issue-remove-get")?;
-    // `module_issue.module.name`: the FK descriptor re-reads the live
-    // module row (a miss 404s like `DoesNotExist`).
-    let module_name: Option<String> = modules::Entity::find()
-        .select_only()
-        .column(modules::Column::Name)
-        .filter(modules::Column::Id.eq(*module_id))
-        .filter(modules::Column::DeletedAt.is_null())
-        .into_tuple()
-        .one(&orm(&pre.pool))
+    let outcome = module_remove_issue::apply(&deps, grant)
         .await
-        .map_err(|error| db_error(error, "module-issue-remove-module"))?;
-    let Some(module_name) = module_name else {
-        return Err(Denial::NotFound);
-    };
-    let now = micros_now();
-    module_issues::Entity::update_many()
-        .col_expr(module_issues::Column::DeletedAt, Expr::value(now))
-        .col_expr(module_issues::Column::UpdatedAt, Expr::value(now))
-        .col_expr(
-            module_issues::Column::UpdatedById,
-            Expr::value(pre.actor.id),
-        )
-        .filter(module_issues::Column::Id.eq(bridge_id))
-        .exec(&orm(&pre.pool))
-        .await
-        .map_err(|error| orm_write_error(error, "module-issue-remove-soft"))?;
-    enqueue_soft_delete(&pre.pool, "moduleissue", &bridge_id).await;
+        .map_err(module_op_denial)?;
+    let now = outcome
+        .removed
+        .as_ref()
+        .map(|removed| removed.deleted_at)
+        .unwrap_or_else(micros_now);
+    enqueue_soft_delete(&pre.pool, "moduleissue", &snapshot.row.id).await;
     let job = pidash_jobs::v1_cycles_modules::publish::module_issue_removed_job(
         &module_id.to_string(),
-        &module_name,
+        &snapshot.module_name,
         &issue_id.to_string(),
         &pre.actor.id.to_string(),
-        &project_id.to_string(),
+        &snapshot.row.project_id.to_string(),
         now.timestamp(),
     );
     enqueue_best_effort(&pre.pool, &job).await;
@@ -5378,7 +5352,7 @@ pub async fn remove_module_issue_inner(
 // ---------------------------------------------------------------------------
 
 /// Map an operation error onto the v1 wire denial for the archive paths.
-fn archive_op_denial(error: pidash_services::operations::error::OpError) -> Denial {
+fn module_op_denial(error: pidash_services::operations::error::OpError) -> Denial {
     use pidash_services::operations::error::{Entity as ErrorEntity, OpError, RuleViolation};
     match error {
         OpError::Unauthenticated => Denial::Unauthorized,
@@ -5391,7 +5365,7 @@ fn archive_op_denial(error: pidash_services::operations::error::OpError) -> Deni
 }
 
 /// The operation actor for this v1 request.
-fn archive_op_actor(
+fn module_op_actor(
     actor: &Actor,
     headers: &HeaderMap,
 ) -> pidash_services::operations::actor::Actor {
@@ -5421,20 +5395,20 @@ pub async fn archive_module_inner(
     let pre = preamble(state, headers, slug).await?;
     pre.workspace_id.ok_or(Denial::Forbidden)?;
     let deps = state.v1_deps().ok_or(Denial::ServerError)?;
-    let op_actor = archive_op_actor(&pre.actor, headers);
+    let op_actor = module_op_actor(&pre.actor, headers);
     let grant =
         module_archive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
             .await
-            .map_err(archive_op_denial)?;
+            .map_err(module_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
     let grant = module_archive::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(module_op_denial)?;
     module_archive::apply(&deps, grant)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(module_op_denial)?;
     Ok(no_content())
 }
 
@@ -5455,20 +5429,20 @@ pub async fn unarchive_module_inner(
     let pre = preamble(state, headers, slug).await?;
     pre.workspace_id.ok_or(Denial::Forbidden)?;
     let deps = state.v1_deps().ok_or(Denial::ServerError)?;
-    let op_actor = archive_op_actor(&pre.actor, headers);
+    let op_actor = module_op_actor(&pre.actor, headers);
     let grant =
         module_unarchive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
             .await
-            .map_err(archive_op_denial)?;
+            .map_err(module_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
     let grant = module_unarchive::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(module_op_denial)?;
     module_unarchive::apply(&deps, grant)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(module_op_denial)?;
     Ok(no_content())
 }
 

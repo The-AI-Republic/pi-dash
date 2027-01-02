@@ -87,6 +87,9 @@ use serde_json::{Map, Value};
 use sqlx::{Postgres, Row};
 
 use pidash_services::app_modules::tasks;
+use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+use pidash_services::operations::authz::ProjectRef;
+use pidash_services::operations::module::remove_issue as module_remove_issue;
 
 use super::gates;
 use crate::app_issues::{
@@ -468,15 +471,6 @@ fn gate_for_create_issue_modules() -> &'static gates::Gate {
         "workspaces/<slug>/projects/<project_id>/issues/<issue_id>/modules/",
     )
     .expect("issue-modules create gate")
-    .gate
-}
-
-fn gate_for_destroy() -> &'static gates::Gate {
-    &gates::gate_for(
-        "DELETE",
-        "workspaces/<slug>/projects/<project_id>/modules/<module_id>/issues/<issue_id>/",
-    )
-    .expect("module-issue destroy gate")
     .gate
 }
 
@@ -1980,30 +1974,17 @@ async fn bridge_module_name(
     }
 }
 
-/// One detachment: the `activity.deleted` publish fires before the bridge
-/// soft delete (`issue.py:303-329` removals, `:341-352` destroy).
-/// `module_wire` is `str()` of the raw item (`:312`); `module_id=None`
-/// matches no bridge (the `null`-item removal); `module_name=None` is the
-/// missing-bridge publish (removals only — `destroy` 500s before this on
-/// a missing bridge, `:347` has no `None` guard).
+/// Publish the `module.activity.deleted` task for one bridge removal.
 #[allow(clippy::too_many_arguments)]
-async fn detach_module_bridge(
+async fn publish_module_deleted_activity(
     pool: &sqlx::PgPool,
-    slug: &str,
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
     issue_id: &uuid::Uuid,
     module_wire: &str,
-    module_id: Option<uuid::Uuid>,
+    module_name: Value,
     origin: &str,
-) -> Result<(), Denial> {
-    let module_name = match module_id {
-        Some(id) => match bridge_module_name(pool, slug, project_id, &id, issue_id).await? {
-            Some(name) => name,
-            None => Value::Null,
-        },
-        None => Value::Null,
-    };
+) {
     let mut kwargs = Map::new();
     kwargs.insert(
         "type".to_owned(),
@@ -2030,6 +2011,42 @@ async fn detach_module_bridge(
     kwargs.insert("notification".to_owned(), Value::Bool(true));
     kwargs.insert("origin".to_owned(), Value::String(origin.to_owned()));
     super::handlers_modules::enqueue_task(pool, tasks::ISSUE_ACTIVITY_TASK, kwargs).await;
+}
+
+/// One detachment: the `activity.deleted` publish fires before the bridge
+/// soft delete (`issue.py:303-329` removals, `:341-352` destroy).
+/// `module_wire` is `str()` of the raw item (`:312`); `module_id=None`
+/// matches no bridge (the `null`-item removal); `module_name=None` is the
+/// missing-bridge publish (removals only — `destroy` 500s before this on
+/// a missing bridge, `:347` has no `None` guard).
+#[allow(clippy::too_many_arguments)]
+async fn detach_module_bridge(
+    pool: &sqlx::PgPool,
+    slug: &str,
+    project_id: &uuid::Uuid,
+    user_id: &uuid::Uuid,
+    issue_id: &uuid::Uuid,
+    module_wire: &str,
+    module_id: Option<uuid::Uuid>,
+    origin: &str,
+) -> Result<(), Denial> {
+    let module_name = match module_id {
+        Some(id) => match bridge_module_name(pool, slug, project_id, &id, issue_id).await? {
+            Some(name) => name,
+            None => Value::Null,
+        },
+        None => Value::Null,
+    };
+    publish_module_deleted_activity(
+        pool,
+        project_id,
+        user_id,
+        issue_id,
+        module_wire,
+        module_name,
+        origin,
+    )
+    .await;
     // `module_id` is `Option` (`None` on the null-item removal): binding
     // NULL matches nothing under `= NULL`, and the `NOT NULL` column
     // cannot match `IS NULL` either — either spelling answers the same.
@@ -2077,31 +2094,53 @@ async fn module_issue_destroy(
     if is_noncanonical_uuid(&module_raw) || is_noncanonical_uuid(&issue_raw) {
         return Ok(proxy_segment(state, method, uri, headers).await);
     }
-    let (pool, user_id, project_id) =
-        module_issue_context(&state, &slug, &project_raw, gate_for_destroy(), extension).await?;
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let user_id = actor_user_id(extension)?;
+    let op_actor = OpActor {
+        user_id,
+        timezone: None,
+        credential: Credential::Session,
+        surface: Surface::Web,
+        run: None,
+    };
+    let grant = match module_remove_issue::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let project_id = grant.project_id();
     let module_id = parse_uuid_or_invalid(&module_raw)?;
     let issue_id = parse_uuid_or_invalid(&issue_raw)?;
     let origin = request_origin(&state)?;
-    // `:347` has no `None` guard: a missing bridge is `None.module`
-    // (`AttributeError`) → 500 before anything is published.
-    if bridge_module_name(&pool, &slug, &project_id, &module_id, &issue_id)
-        .await?
-        .is_none()
+    let grant = match module_remove_issue::open_with_authz(&deps, grant, module_id, issue_id).await
     {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let Some(snapshot) = grant.snapshot().cloned() else {
+        // `:347` has no `None` guard: a missing bridge is `None.module`
+        // (`AttributeError`) -> 500 before anything is published.
         return Err(Denial::ServerError);
-    }
-    detach_module_bridge(
-        &pool,
-        &slug,
+    };
+    publish_module_deleted_activity(
+        deps.pool(),
         &project_id,
         &user_id,
         &issue_id,
         &module_id.to_string(),
-        Some(module_id),
+        Value::String(snapshot.module_name.clone()),
         &origin,
     )
-    .await?;
-    Ok(empty_response(StatusCode::NO_CONTENT))
+    .await;
+    match module_remove_issue::apply(&deps, grant).await {
+        Ok(_) => Ok(empty_response(StatusCode::NO_CONTENT)),
+        Err(error) => Ok(crate::surface::web::render_error(error)),
+    }
 }
 
 #[cfg(test)]
