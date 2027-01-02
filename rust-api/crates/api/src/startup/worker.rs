@@ -841,6 +841,17 @@ mod tests {
             let _ = request;
             Box::pin(async move { Ok("marker-title".to_owned()) })
         }
+
+        fn editor_task(
+            &self,
+            request: pidash_services::extensions::EditorTaskRequest,
+        ) -> pidash_services::extensions::SeamFuture<
+            '_,
+            Result<String, pidash_services::extensions::EditorTaskError>,
+        > {
+            let _ = request;
+            Box::pin(async move { Ok("marker-task".to_owned()) })
+        }
     }
 
     /// `connect_lazy` never touches the network (it needs a Tokio

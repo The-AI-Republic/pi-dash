@@ -685,7 +685,9 @@ mod live_tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use pidash_services::extensions::{AssistantModelSeam, SeamFuture};
+    use pidash_services::extensions::{
+        AssistantModelSeam, EditorTaskError, EditorTaskRequest, SeamFuture,
+    };
 
     /// Spy seam: records the title request, answers a canned title.
     #[derive(Debug, Default)]
@@ -700,6 +702,14 @@ mod live_tests {
         ) -> SeamFuture<'_, Result<String, TitleError>> {
             *self.seen.lock().expect("spy lock") = Some(request);
             Box::pin(async move { Ok("Canned title".to_owned()) })
+        }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("Canned task".to_owned()) })
         }
     }
 

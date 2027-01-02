@@ -555,8 +555,8 @@ mod live_tests {
 
     use super::*;
     use pidash_services::extensions::{
-        AssistantModelSeam, CredentialError, PidashAgentProfile, SeamFuture, TitleError,
-        TitleRequest,
+        AssistantModelSeam, CredentialError, EditorTaskError, EditorTaskRequest,
+        PidashAgentProfile, SeamFuture, TitleError, TitleRequest,
     };
     use serde_json::Value;
 
@@ -604,6 +604,14 @@ mod live_tests {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
         }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("seam task".to_owned()) })
+        }
     }
 
     /// Overlay-shaped seam: the profile said available but the gateway
@@ -636,6 +644,14 @@ mod live_tests {
         ) -> SeamFuture<'_, Result<String, TitleError>> {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
+        }
+
+        fn editor_task(
+            &self,
+            request: EditorTaskRequest,
+        ) -> SeamFuture<'_, Result<String, EditorTaskError>> {
+            let _ = request;
+            Box::pin(async move { Ok("classified task".to_owned()) })
         }
     }
 
