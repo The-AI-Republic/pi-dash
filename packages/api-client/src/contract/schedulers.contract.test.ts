@@ -133,7 +133,6 @@ describe.skipIf(!contractEnabled)("scheduler binding contract", () => {
       tzid: "UTC",
       rrule: "FREQ=DAILY",
       extra_context: "Contract context.",
-      outcome_mode: "apply_fix",
     });
     expect(installed.scheduler).toBe(definition.id);
     expect(installed.scheduler_slug).toBe(slug);
@@ -159,11 +158,10 @@ describe.skipIf(!contractEnabled)("scheduler binding contract", () => {
       const edited = await updateSchedulerBinding(client, CONTRACT_WORKSPACE, projectId, installed.id, {
         enabled: true,
         extra_context: "Edited context.",
-        outcome_mode: "fix_and_review",
       });
       expect(edited.enabled).toBe(true);
       expect(edited.extra_context).toBe("Edited context.");
-      expect(edited.outcome_mode).toBe("fix_and_review");
+      expect("outcome_mode" in edited).toBe(false);
     } finally {
       await deleteSchedulerBinding(client, CONTRACT_WORKSPACE, projectId, installed.id).catch(() => 0);
       await deleteScheduler(client, CONTRACT_WORKSPACE, definition.id).catch(() => 0);

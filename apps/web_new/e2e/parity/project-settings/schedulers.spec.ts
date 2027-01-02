@@ -458,16 +458,6 @@ test(
         expect(await driver.schedulerProjectInstallHumanizer()).not.toBe("");
       });
 
-      await test.step("the findings field offers its three modes", async () => {
-        const state = await driver.schedulerOutcomeState();
-        expect(state.options.map((row) => row.label)).toEqual(["Create issues", "Apply fix", "Fix & open for review"]);
-        expect(state.options.filter((row) => row.checked).map((row) => row.label)).toEqual(["Create issues"]);
-        await driver.schedulerOutcomeSelect("Apply fix");
-        expect(
-          (await driver.schedulerOutcomeState()).options.filter((row) => row.checked).map((row) => row.label)
-        ).toEqual(["Apply fix"]);
-      });
-
       await test.step("a full configuration persists and reads back", async () => {
         // The zone picker lists Intl.supportedValuesOf("timeZone"),
         // which has no UTC entry in modern runtimes (UTC survives only
@@ -492,7 +482,7 @@ test(
         );
         expect(installed).toBeDefined();
         installedBinding = installed?.id;
-        expect(installed?.outcome_mode).toBe("apply_fix");
+        expect(installed && "outcome_mode" in installed).toBe(false);
         const detail = await serverBindingDetail(workspaceSlug, project.id, installedBinding ?? "", ownerSession);
         expect(detail.rrule).toContain("FREQ=WEEKLY");
         expect(detail.tzid).toBe("America/New_York");

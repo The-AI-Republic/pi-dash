@@ -339,7 +339,6 @@ where
                     scheduler_bindings::Column::WorkspaceId,
                     scheduler_bindings::Column::ProjectId,
                     scheduler_bindings::Column::SchedulerId,
-                    scheduler_bindings::Column::OutcomeMode,
                     scheduler_bindings::Column::ExtraContext,
                     scheduler_bindings::Column::ActorId,
                     scheduler_bindings::Column::PodId,
@@ -350,7 +349,6 @@ where
                     Option<Uuid>,
                     Uuid,
                     String,
-                    String,
                     Option<Uuid>,
                     Option<Uuid>,
                 )>()
@@ -358,16 +356,8 @@ where
                 .await
                 .map_err(db_err)?
         };
-        let Some((
-            id,
-            workspace_id,
-            project_id,
-            scheduler_id,
-            outcome_mode,
-            extra_context,
-            actor_id,
-            pod_id,
-        )) = row
+        let Some((id, workspace_id, project_id, scheduler_id, extra_context, actor_id, pod_id)) =
+            row
         else {
             return Err(CreationError::MissingRow(format!(
                 "no binding {binding_id}"
@@ -385,7 +375,6 @@ where
             workspace_id,
             project_id,
             scheduler_id,
-            outcome_mode,
             extra_context,
             actor_id,
             pod_id,
@@ -1034,8 +1023,8 @@ mod tests {
         .expect("seed scheduler");
         sqlx::query(
             "INSERT INTO scheduler_bindings \
-             (id, workspace_id, project_id, scheduler_id, outcome_mode, extra_context) \
-             VALUES ($1, $2, $3, $4, 'mode', '{}')",
+             (id, workspace_id, project_id, scheduler_id, extra_context) \
+             VALUES ($1, $2, $3, $4, '{}')",
         )
         .bind(binding_id)
         .bind(workspace_id)
@@ -1113,7 +1102,6 @@ mod tests {
         assert_eq!(binding.workspace_id, workspace_id);
         assert_eq!(binding.project_id, Some(project_id));
         assert_eq!(binding.scheduler_id, scheduler_id);
-        assert_eq!(binding.outcome_mode, "mode");
 
         let scheduler = store.scheduler_row(scheduler_id).await.expect("scheduler");
         assert_eq!(scheduler.slug, "sched");

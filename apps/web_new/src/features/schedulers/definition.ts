@@ -82,3 +82,11 @@ export function validateSchedulerDefinition(value: SchedulerDefinitionValue): Sc
 export function hasSchedulerDefinitionErrors(errors: SchedulerDefinitionErrors): boolean {
   return Object.keys(errors).length > 0;
 }
+
+/**
+ * Hint under the prompt field (PDASHOSS01-281): nothing is appended to a
+ * scheduler run's task any more, so the prompt itself must say what the
+ * run does with what it finds.
+ */
+export const PROMPT_OUTCOME_HINT =
+  "Nothing is added to this prompt. It must say what the run should do with what it finds (for example file issues or open a pull request), and how; otherwise the run only reports in its final message.";

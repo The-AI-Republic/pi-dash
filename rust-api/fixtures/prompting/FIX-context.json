@@ -86,12 +86,7 @@
         ],
         "workpad_body": ""
       },
-      "human_triggers": [
-        "comment_and_run",
-        "direct",
-        "run_ai",
-        "state_transition"
-      ],
+      "human_triggers": ["comment_and_run", "direct", "run_ai", "state_transition"],
       "run_is_human_triggered_tick": false,
       "scheduler_context": {
         "has_issue_key": false,
@@ -107,7 +102,7 @@
           "name": "Security Audit",
           "slug": "security-audit"
         },
-        "task_body_len": 1091,
+        "task_body_len": 696,
         "top_keys": [
           "available_tools",
           "extra_toolsets",
@@ -123,8 +118,8 @@
       },
       "task_body_cloud": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create an Open Dash issue using the `pi-dash` CLI:\n    pi-dash issue create \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.\n\nSearch for duplicates and create at most one Open Dash backlog issue for the most important new finding.",
       "task_body_cloud_run_differs": true,
-      "task_body_local": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create an Open Dash issue using the `pi-dash` CLI:\n    pi-dash issue create \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.\n\n## Work mode: create issues\n\nFor each distinct finding, file an Open Dash issue with the `pidash` CLI:\n    pidash issue create --project <PROJ> --title \"<short summary>\" \\\n        --description \"<file path, line range, evidence, severity, suggested fix>\"\nBefore creating an issue, list existing open issues and skip any finding that already has a corresponding open issue (de-dupe by file + root cause, not by exact title). Do NOT modify code.",
-      "trace": "context.py:521-643 (build_context), 646-663 (build_scheduler_task_body: prompt + extra_context + outcome directive joined by blank lines), 666-718 (build_scheduler_context: no issue keys, cloud branch 677-689 replaces directive); helpers 22-32 (description fallback), 35-43 (identifier), 55-69 (ancestor cap 50), 332-338 (_humanize_interval), 497-518 (extra_toolsets_vars)"
+      "task_body_local": "Scan this project's source code for potential security vulnerabilities\n(injection, auth bypass, secret leakage, unsafe deserialization, SSRF,\ninsecure defaults).\n\nFor each finding, create an Open Dash issue using the `pidash` CLI:\n    pidash issue create \\\n      --project <this project's identifier> \\\n      --title \"[security] <short summary>\" \\\n      --description \"<file path, line range, vulnerable snippet,\n                     severity (high|medium|low), and suggested fix>\"\n\nBefore creating an issue, list existing open issues with the\n\"[security]\" title prefix and skip any finding that already has a\ncorresponding open issue (de-dupe by file + rule, not by exact title).\n\nFocus on auth.",
+      "trace": "build_scheduler_task_body: prompt + extra_context joined by blank lines; no platform-added work-mode directive (PDASHOSS01-281)"
     },
     "helpers": {
       "actor_label_display_wins": "D",
@@ -132,10 +127,7 @@
       "actor_label_none": "Unknown",
       "ancestor_chain_len_3": 3,
       "ancestor_cycle_terminates_len": 2,
-      "closed_state_groups": [
-        "cancelled",
-        "completed"
-      ],
+      "closed_state_groups": ["cancelled", "completed"],
       "comment_labels": {
         "agent_bot": "AI agent: Helper (submitted by a@b.c)",
         "agent_human_token": "AI agent: Helper (submitted by H)",
@@ -162,10 +154,7 @@
         "extra_toolsets": false,
         "extra_toolsets_schema_tool": ""
       },
-      "extra_toolsets_on_shape": [
-        "extra_toolsets",
-        "extra_toolsets_schema_tool"
-      ],
+      "extra_toolsets_on_shape": ["extra_toolsets", "extra_toolsets_schema_tool"],
       "humanize_interval": {
         "0": "0 hours",
         "10800": "3 hours",
@@ -180,9 +169,9 @@
     }
   },
   "fixture_id": "FIX-context",
-  "how_produced": "executed against the real Python under pi_dash.settings.test (Django 4.2): pure units with no DB; DB-backed units against scratch database pidash_prompt_fx (migrated from this tree). Throwaway generators: /tmp/fxP_nodb.py, /tmp/fxP_nodb2.py, /tmp/fxP_db1.py, /tmp/fxP_db2.py (+ /tmp/fxP_setup.py world). LEAN-WORKFLOW-C (design .ai_design/lean_agent_workflow/design.md, D13/\u00a710.2): re-based on the Rust implementation; these entries NO LONGER MIRROR Django. build_context.top_keys gained stages, handoff, stage_history (Rust-only context keys).",
+  "how_produced": "executed against the real Python under pi_dash.settings.test (Django 4.2): pure units with no DB; DB-backed units against scratch database pidash_prompt_fx (migrated from this tree). Throwaway generators: /tmp/fxP_nodb.py, /tmp/fxP_nodb2.py, /tmp/fxP_db1.py, /tmp/fxP_db2.py (+ /tmp/fxP_setup.py world). LEAN-WORKFLOW-C (design .ai_design/lean_agent_workflow/design.md, D13/§10.2): re-based on the Rust implementation; these entries NO LONGER MIRROR Django. build_context.top_keys gained stages, handoff, stage_history (Rust-only context keys).",
   "notes": [
-    "LEAN-WORKFLOW-C (design .ai_design/lean_agent_workflow/design.md, D13/\u00a710.2): re-based on the Rust implementation; these entries NO LONGER MIRROR Django. build_context.top_keys gained stages, handoff, stage_history."
+    "LEAN-WORKFLOW-C (design .ai_design/lean_agent_workflow/design.md, D13/§10.2): re-based on the Rust implementation; these entries NO LONGER MIRROR Django. build_context.top_keys gained stages, handoff, stage_history."
   ],
   "ported_from": "01a93e17216faea7bfc156b0f864cbbe420d1c52",
   "trace": [

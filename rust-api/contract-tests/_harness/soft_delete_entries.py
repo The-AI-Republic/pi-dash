@@ -169,7 +169,6 @@ def seed_scheduler_binding(conn, tag: str):
             "rrule": "FREQ=DAILY;BYHOUR=3;BYMINUTE=0",
             "rdates": [],
             "exdates": [],
-            "outcome_mode": "issue",
             "extra_context": "",
             "enabled": True,
             "last_error": "",

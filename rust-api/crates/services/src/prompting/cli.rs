@@ -496,10 +496,7 @@ mod tests {
             .zip(["scheduler-populated", "scheduler-minimal"])
         {
             let mut sample = sample;
-            sample["scheduler_task_body"] = Value::String(format!(
-                "Audit the TODOs.\n\n{}",
-                context::OUTCOME_FIX_AND_REVIEW_DIRECTIVE
-            ));
+            sample["scheduler_task_body"] = Value::String("Audit the TODOs.".to_owned());
             let turn = context::build_scheduler_turn(
                 &sample,
                 &composer::OverrideIndex::new(),

@@ -105,7 +105,6 @@ export function configRows(binding: SchedulerBindingDetail, installedBy: string 
     { label: "Starts at", value: formatMoment(binding.dtstart) },
     { label: "Time zone", value: displayTimeZone(binding.tzid) },
     { label: "Next run", value: formatMoment(binding.next_run_at) },
-    { label: "Outcome mode", value: binding.outcome_mode },
     { label: "Pod", value: binding.pod_name ?? "(default pod)" },
   ];
   if (binding.rdates.length > 0) {

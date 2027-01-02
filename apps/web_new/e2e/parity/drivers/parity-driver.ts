@@ -3168,10 +3168,6 @@ export interface ParityDriver {
   schedulerProjectEditOpen(): Promise<boolean>;
   /** Close the edit dialog via its cancel control. */
   schedulerCloseProjectEdit(): Promise<void>;
-  /** Outcome-mode options in the open modal, with the help line for the current choice. */
-  schedulerOutcomeState(): Promise<{ options: { label: string; checked: boolean }[]; help: string }>;
-  /** Pick one outcome-mode option in the open modal by label. */
-  schedulerOutcomeSelect(label: string): Promise<void>;
   /** Pod options in the open modal (the empty value is the project default). */
   schedulerPodOptions(): Promise<{ value: string; label: string; selected: boolean }[]>;
   /** Pick one pod in the open modal by option value ("" for the project default). */
@@ -11758,8 +11754,6 @@ export interface SchedulerScheduleValues {
 
 /** Current values of every edit-dialog field. */
 export interface SchedulerBindingValues extends SchedulerScheduleValues {
-  /** Visible label of the checked outcome-mode option. */
-  outcomeLabel: string;
   /** Selected pod option value ("" is the project default). */
   pod: string;
 }

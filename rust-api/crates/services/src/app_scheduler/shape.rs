@@ -11,7 +11,7 @@
 //!   query itself lives in the queries layer; this module resolves
 //!   annotated vs counted), and color validation via `_validate_color`
 //!   (`:37-43`).
-//! - `SchedulerBindingSerializer` (`:114-268`): the 26-field list, the
+//! - `SchedulerBindingSerializer` (`:114-268`): the 25-field list, the
 //!   read-only set (12 Meta entries plus the 3 declared read-only derived
 //!   fields = 15 effective), the derived reads (`scheduler_slug/name/color`,
 //!   `last_run_status`, `last_run_ended_at`, `pod_name`), and every
@@ -21,12 +21,12 @@
 //!   `validate` (`:225-268`: scheduler/project lock, rrule+dtstart
 //!   re-check, pod-must-belong-to-project).
 //! - `SchedulerBindingDetailSerializer` (`:292-331`, `474123e5`): the
-//!   30-field list (26 + `resolved_prompt`, `run_count`,
-//!   `scheduler_source`, `scheduler_is_enabled`), the 18-key effective
+//!   29-field list (25 + `resolved_prompt`, `run_count`,
+//!   `scheduler_source`, `scheduler_is_enabled`), the 19-key effective
 //!   read-only set, and `get_resolved_prompt` composed through the
-//!   prompting layer's `build_scheduler_task_body` +
-//!   `outcome_mode_directive` (the `run_count` query itself lives in
-//!   the handlers, next to the other per-object dereferences).
+//!   prompting layer's `build_scheduler_task_body` (the `run_count` query
+//!   itself lives in the handlers, next to the other per-object
+//!   dereferences).
 //!
 //! Fixture oracles: F36-01
 //! (`rust-api/fixtures/app_scheduler/serializers/scheduler_shapes.golden.json`),
@@ -125,7 +125,6 @@ pub const BINDING_SERIALIZER_FIELDS: &[&str] = &[
     "exdates",
     "extra_context",
     "enabled",
-    "outcome_mode",
     "pod",
     "pod_name",
     "next_run_at",
@@ -173,7 +172,7 @@ pub fn binding_read_only_fields() -> Vec<&'static str> {
 }
 
 /// `SchedulerBindingDetailSerializer.Meta.fields` (drift port of
-/// `474123e5`, `app/serializers/scheduler.py:292-331`): the 26 list
+/// `474123e5`, `app/serializers/scheduler.py:292-331`): the 25 list
 /// fields plus the 4 detail-only reads, appended in Meta order
 /// (`SchedulerBindingSerializer.Meta.fields + [...]`). Served by the
 /// binding GET detail and the PATCH response — never by list/install.
@@ -192,7 +191,6 @@ pub const BINDING_DETAIL_FIELDS: &[&str] = &[
     "exdates",
     "extra_context",
     "enabled",
-    "outcome_mode",
     "pod",
     "pod_name",
     "next_run_at",
@@ -230,23 +228,12 @@ pub fn binding_detail_read_only_fields() -> Vec<&'static str> {
 
 /// `get_resolved_prompt` (`scheduler.py:320-324`): the exact prompt the
 /// dispatched agent receives, composed via `build_scheduler_task_body`
-/// — scheduler prompt, per-install extra context, then the
-/// outcome-mode directive; stripped, empties dropped, joined with blank
-/// lines. Unknown outcome modes fall back to the create-issue directive
-/// (`outcome_mode_directive`, `db/models/scheduler.py:96-104`), so a
-/// stale row still dispatches with work-mode guidance. The composition
-/// lives here (not in handlers) so the strip/join parity is pinned by
-/// the golden vectors below.
-pub fn resolved_prompt_for(
-    scheduler_prompt: &str,
-    extra_context: &str,
-    outcome_mode: &str,
-) -> String {
-    crate::prompting::context::build_scheduler_task_body(
-        scheduler_prompt,
-        extra_context,
-        crate::prompting::context::outcome_mode_directive(outcome_mode),
-    )
+/// — scheduler prompt and per-install extra context; stripped, empties
+/// dropped, joined with blank lines. The platform appends no work-mode
+/// section (PDASHOSS01-281). The composition lives here (not in handlers)
+/// so the strip/join parity is pinned by the golden vectors below.
+pub fn resolved_prompt_for(scheduler_prompt: &str, extra_context: &str) -> String {
+    crate::prompting::context::build_scheduler_task_body(scheduler_prompt, extra_context)
 }
 
 /// `EXTRA_CONTEXT_MAX_LENGTH = 16 * 1024` (`scheduler.py:27`).
@@ -1560,7 +1547,7 @@ mod tests {
     fn binding_fields_match_f36_02_in_order() {
         let parsed = golden(F36_02);
         let expected = str_list(&parsed["fields"]);
-        assert_eq!(BINDING_SERIALIZER_FIELDS.len(), 26);
+        assert_eq!(BINDING_SERIALIZER_FIELDS.len(), 25);
         assert_eq!(BINDING_SERIALIZER_FIELDS, expected.as_slice());
     }
 
@@ -1584,7 +1571,7 @@ mod tests {
         for key in &effective {
             assert!(BINDING_SERIALIZER_FIELDS.contains(key));
         }
-        // The render example carries exactly the 26 keys.
+        // The render example carries exactly the 25 keys.
         let mut rendered: Vec<&str> = parsed["render_example"]
             .as_object()
             .expect("golden carries render_example")
@@ -1601,13 +1588,13 @@ mod tests {
     fn detail_fields_match_golden_in_order() {
         let parsed = golden(F36_02);
         let expected = str_list(&parsed["detail_fields"]);
-        assert_eq!(expected.len(), 30);
-        assert_eq!(BINDING_DETAIL_FIELDS.len(), 30);
+        assert_eq!(expected.len(), 29);
+        assert_eq!(BINDING_DETAIL_FIELDS.len(), 29);
         assert_eq!(BINDING_DETAIL_FIELDS, expected.as_slice());
-        // The 26 list fields first, in list order, then the 4 extras.
-        assert_eq!(&BINDING_DETAIL_FIELDS[..26], BINDING_SERIALIZER_FIELDS);
+        // The 25 list fields first, in list order, then the 4 extras.
+        assert_eq!(&BINDING_DETAIL_FIELDS[..25], BINDING_SERIALIZER_FIELDS);
         assert_eq!(
-            &BINDING_DETAIL_FIELDS[26..],
+            &BINDING_DETAIL_FIELDS[25..],
             BINDING_DETAIL_EXTRA_READ_ONLY_FIELDS
         );
     }
@@ -1640,7 +1627,6 @@ mod tests {
             let got = resolved_prompt_for(
                 input["scheduler_prompt"].as_str().unwrap(),
                 input["extra_context"].as_str().unwrap(),
-                input["outcome_mode"].as_str().unwrap(),
             );
             if let Some(want) = vector.get("want").and_then(Value::as_str) {
                 assert_eq!(got, want, "exact composition");
@@ -1658,13 +1644,9 @@ mod tests {
                 );
             }
         }
-        // Unknown modes fall back to the create-issue directive (the
-        // golden's stale-mode vector pins the prefix; pin the full
-        // fallback equality here).
-        assert_eq!(
-            resolved_prompt_for("p", "", "stale-mode"),
-            resolved_prompt_for("p", "", "create_issue")
-        );
+        // The task body never gains a platform-appended work-mode section
+        // (PDASHOSS01-281).
+        assert!(!resolved_prompt_for("p", "").contains("Work mode"));
     }
 
     #[test]

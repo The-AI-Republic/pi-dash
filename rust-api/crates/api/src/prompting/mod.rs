@@ -3171,12 +3171,11 @@ async fn load_scheduler_context(
     let Some(bm) = binding_model else {
         return Err(Denial::NotError("scheduler binding not found".to_owned()));
     };
-    let (_, project_id, scheduler_id, extra_context, outcome_mode) = (
+    let (_, project_id, scheduler_id, extra_context) = (
         bm.id,
         bm.project_id,
         bm.scheduler_id,
         Some(bm.extra_context),
-        Some(bm.outcome_mode),
     );
     let scheduler_model = schedulers::Entity::find_by_id(scheduler_id)
         .one(&db)
@@ -3214,8 +3213,6 @@ async fn load_scheduler_context(
         }
         None => (String::new(), String::new(), String::new(), None),
     };
-    let outcome_directive =
-        context::outcome_mode_directive(outcome_mode.as_deref().unwrap_or("")).to_owned();
     let input = context::SchedulerContextInput {
         workspace_slug: workspace.slug.clone(),
         workspace_name: workspace.name.clone(),
@@ -3241,7 +3238,6 @@ async fn load_scheduler_context(
         limits: Value::Null,
         scheduler_prompt: scheduler_prompt.unwrap_or_default(),
         binding_extra_context: extra_context.unwrap_or_default(),
-        outcome_directive,
     };
     Ok(context::build_scheduler_context(&input))
 }

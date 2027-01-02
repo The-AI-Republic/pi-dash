@@ -15706,14 +15706,8 @@ export class WebNewDriver implements ParityDriver {
   async schedulerProjectEditValues(): Promise<SchedulerBindingValues> {
     const dialog = this.schedulerDialog();
     const schedule = await this.schedulerScheduleValues(dialog);
-    // Scope to the findings field: the recurrence builder's "Ends" group
-    // also holds radios, and its first checked option has no label text.
-    const checked = dialog
-      .getByRole("radiogroup", { name: "What to do with findings" })
-      .getByRole("radio", { checked: true });
     return {
       ...schedule,
-      outcomeLabel: await this.schedulerOutcomeLabel(checked.first()),
       pod: await dialog.getByLabel("Pod").inputValue(),
     };
   }
@@ -15740,21 +15734,6 @@ export class WebNewDriver implements ParityDriver {
     // monthly fields come and go with it, but the control itself always
     // renders for an expressible rule.
     return dialog.getByLabel("Repeat unit");
-  }
-
-  /** The visible words on one outcome radio, whatever element carries them. */
-  private async schedulerOutcomeLabel(radio: Locator): Promise<string> {
-    // The findings field uses button-radios, so their own text is what a
-    // person sees. An input radio has no text: read its accessible name,
-    // then fall back to a wrapping label only when one exists (waiting on
-    // an absent label would burn the whole scenario timeout).
-    const own = ((await radio.innerText().catch(() => "")) ?? "").trim();
-    if (own !== "") return own;
-    const named = ((await radio.getAttribute("aria-label").catch(() => null)) ?? "").trim();
-    if (named !== "") return named;
-    const wrapped = radio.locator("xpath=ancestor::label[1]");
-    if ((await wrapped.count().catch(() => 0)) === 0) return "";
-    return ((await wrapped.innerText().catch(() => "")) ?? "").trim();
   }
 
   async schedulerRecurrenceFacts(): Promise<SchedulerRecurrenceFacts> {
@@ -15925,31 +15904,6 @@ export class WebNewDriver implements ParityDriver {
     const dialog = this.schedulerDialog();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect.poll(() => this.schedulerProjectEditOpen(), { timeout: WebNewDriver.WAIT_MS }).toBe(false);
-  }
-
-  async schedulerOutcomeState(): Promise<{ options: { label: string; checked: boolean }[]; help: string }> {
-    const dialog = this.schedulerDialog();
-    const group = dialog.getByRole("radiogroup", { name: "What to do with findings" });
-    const radios = group.getByRole("radio");
-    const total = await radios.count();
-    const options: { label: string; checked: boolean }[] = [];
-    for (let i = 0; i < total; i++) {
-      const radio = radios.nth(i);
-      options.push({
-        label: await this.schedulerOutcomeLabel(radio),
-        checked: await radio.isChecked().catch(() => false),
-      });
-    }
-    // The help line is the paragraph right after the option row.
-    const help = group.locator("xpath=following-sibling::p[1]");
-    return { options, help: ((await help.innerText().catch(() => "")) ?? "").trim() };
-  }
-
-  async schedulerOutcomeSelect(label: string): Promise<void> {
-    await this.schedulerDialog()
-      .getByRole("radiogroup", { name: "What to do with findings" })
-      .getByRole("radio", { name: label, exact: true })
-      .click();
   }
 
   async schedulerPodOptions(): Promise<{ value: string; label: string; selected: boolean }[]> {

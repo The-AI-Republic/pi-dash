@@ -16467,15 +16467,8 @@ export class WebDriver implements ParityDriver {
   async schedulerProjectEditValues(): Promise<SchedulerBindingValues> {
     const dialog = this.schedulerDialog();
     const schedule = await this.schedulerScheduleValues(dialog);
-    const checked = dialog.getByRole("radio", { checked: true });
     return {
       ...schedule,
-      outcomeLabel: (
-        (await checked
-          .first()
-          .innerText()
-          .catch(() => "")) ?? ""
-      ).trim(),
       pod: await dialog.getByLabel("Pod").inputValue(),
     };
   }
@@ -16739,35 +16732,6 @@ export class WebDriver implements ParityDriver {
     const dialog = this.schedulerDialog();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect.poll(() => this.schedulerProjectEditOpen(), { timeout: WebDriver.OPEN_MS }).toBe(false);
-  }
-
-  async schedulerOutcomeState(): Promise<{ options: { label: string; checked: boolean }[]; help: string }> {
-    const dialog = this.schedulerDialog();
-    const group = dialog.getByRole("radiogroup", { name: "What to do with findings" });
-    const radios = group.getByRole("radio");
-    const total = await radios.count();
-    const options: { label: string; checked: boolean }[] = [];
-    for (let i = 0; i < total; i++) {
-      options.push({
-        label: (
-          (await radios
-            .nth(i)
-            .innerText()
-            .catch(() => "")) ?? ""
-        ).trim(),
-        checked: (await radios.nth(i).getAttribute("aria-checked")) === "true",
-      });
-    }
-    // The help line is the paragraph right after the option row.
-    const help = group.locator("xpath=following-sibling::p[1]");
-    return { options, help: ((await help.innerText().catch(() => "")) ?? "").trim() };
-  }
-
-  async schedulerOutcomeSelect(label: string): Promise<void> {
-    await this.schedulerDialog()
-      .getByRole("radiogroup", { name: "What to do with findings" })
-      .getByRole("radio", { name: label, exact: true })
-      .click();
   }
 
   async schedulerPodOptions(): Promise<{ value: string; label: string; selected: boolean }[]> {

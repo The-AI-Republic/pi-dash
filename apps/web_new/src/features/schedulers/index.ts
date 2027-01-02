@@ -85,8 +85,6 @@ export { RecurrenceBuilder } from "./RecurrenceBuilder.js";
 export type { RecurrenceBuilderProps } from "./RecurrenceBuilder.js";
 export { ScheduleFields, scheduleFieldIds, useScheduleDraft } from "./ScheduleFields.js";
 export type { ScheduleFieldsProps } from "./ScheduleFields.js";
-export { DEFAULT_OUTCOME_MODE, OUTCOME_OPTIONS, OutcomeModeField, outcomeHelp } from "./OutcomeModeField.js";
-export type { OutcomeMode, OutcomeModeFieldProps } from "./OutcomeModeField.js";
 export {
   DEFAULT_POD_VALUE,
   PodField,

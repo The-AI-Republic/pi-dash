@@ -32,7 +32,6 @@ pub struct Model {
     #[sea_orm(column_type = "JsonBinary")]
     pub exdates: Json,
     pub pod_id: Option<Uuid>,
-    pub outcome_mode: String,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

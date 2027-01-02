@@ -206,8 +206,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1002,
-          "body_sha256": "4370a81a9aba1f109189a034bf4315bf6b175c2901e41dca39d85c6c6ed042e4"
+          "body_len": 1000,
+          "body_sha256": "3a31e68d32ecb7a61f12103a3220a11f7a0269afdbf1eaf2f8af36efa277e25f"
         },
         {
           "key": "scheduler-intro",
@@ -217,8 +217,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1513,
-          "body_sha256": "79af71ff6b29f0c18df6ffd4ad6ab5d338e026504736e8ca1a12b67ade9f56b9"
+          "body_len": 1536,
+          "body_sha256": "20f58638294c346bc9f4237c626f26d4859e334941d24c8cbce5c4bfe324337a"
         },
         {
           "key": "scheduler-task",

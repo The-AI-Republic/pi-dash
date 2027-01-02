@@ -48,6 +48,11 @@ RUST_ONLY_TABLES = {
 # frozen (NEWPIDASH-379):
 # - `dev_machine.fingerprint` + partial unique index (`rust/0006`, OPENDASH-516).
 RUST_ONLY_COLUMNS = {("dev_machine", "fingerprint")}
+# Columns Django still has (its app is frozen) but a native Rust migration
+# dropped: the scheduler binding's `outcome_mode` (PDASHOSS01-281, folded
+# into `extra_context` by `rust/0007_scheduler_outcome_mode`). Excluded from
+# both snapshots so the rest of the schema still compares exactly.
+DROPPED_COLUMNS = {("scheduler_bindings", "outcome_mode")}
 RUST_ONLY_INDEXES = {"dev_machine_one_active_per_owner_fingerprint"}
 # Columns whose values depend on the run wall-clock or are generated fresh
 # on every install. The payloads are still compared exactly:
@@ -102,7 +107,7 @@ def snapshot(dsn):
                     (table,),
                 )
                 for col, typ, nullable, default in cur.fetchall():
-                    if (table, col) in RUST_ONLY_COLUMNS:
+                    if (table, col) in RUST_ONLY_COLUMNS or (table, col) in DROPPED_COLUMNS:
                         continue
                     out.append(f"{table}.{col}: {typ} nullable={nullable} default={default}")
                 cur.execute(
@@ -138,7 +143,7 @@ def snapshot(dsn):
                     for row in cur.fetchall():
                         cells = []
                         for col, val in zip(cols, row):
-                            if (table, col) in RUST_ONLY_COLUMNS:
+                            if (table, col) in RUST_ONLY_COLUMNS or (table, col) in DROPPED_COLUMNS:
                                 continue
                             if (table, col) in SKIP_COLUMNS:
                                 val = "<volatile>"

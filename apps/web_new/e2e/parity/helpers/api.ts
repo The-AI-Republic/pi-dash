@@ -8877,7 +8877,6 @@ export interface ParitySchedulerBinding {
   exdates: string[];
   extra_context: string;
   enabled: boolean;
-  outcome_mode: string;
   pod: string | null;
   pod_name: string | null;
   next_run_at: string | null;
@@ -8909,7 +8908,6 @@ export interface ParitySchedulerBindingInput {
   exdates?: string[];
   extra_context?: string;
   enabled?: boolean;
-  outcome_mode?: string;
   /** Pod override id, or null/omitted for the project default. */
   pod?: string | null;
 }
@@ -9731,7 +9729,7 @@ export async function serverDevMachinesDelete(
 export type ParitySchedulerBindingPatch = Partial<
   Pick<
     ParitySchedulerBinding,
-    "dtstart" | "tzid" | "rrule" | "rdates" | "exdates" | "extra_context" | "enabled" | "outcome_mode" | "pod"
+    "dtstart" | "tzid" | "rrule" | "rdates" | "exdates" | "extra_context" | "enabled" | "pod"
   >
 >;
 

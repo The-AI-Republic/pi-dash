@@ -188,7 +188,8 @@ test(
       expect(installed?.rrule).toBe("FREQ=WEEKLY;BYDAY=TU");
       expect(installed?.extra_context).toBe("AGT8 project framing.");
       expect(installed?.enabled).toBe(true);
-      expect(installed?.outcome_mode).toBe("create_issue");
+      expect(installed).toBeDefined();
+      expect(installed && "outcome_mode" in installed).toBe(false);
       const skew = Math.abs(new Date(installed?.dtstart ?? 0).getTime() - new Date(localInputDaysOut(3)).getTime());
       expect(skew).toBeLessThan(60_000);
       await expect

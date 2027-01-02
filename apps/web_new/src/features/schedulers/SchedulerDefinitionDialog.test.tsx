@@ -21,6 +21,7 @@ vi.mock("@open-dash/api-client", async (importOriginal) => {
 });
 vi.mock("../../shared/shell/index.js", () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
+import { PROMPT_OUTCOME_HINT } from "./definition.js";
 import { SchedulerDefinitionDialog } from "./SchedulerDefinitionDialog.js";
 
 const SLUG = "acme";
@@ -61,6 +62,11 @@ beforeEach(() => {
 afterEach(() => resetAppClient());
 
 describe("SchedulerDefinitionDialog", () => {
+  it("shows the prompt outcome hint under the base prompt field", () => {
+    setup();
+    expect(screen.getByText(PROMPT_OUTCOME_HINT)).toBeInTheDocument();
+  });
+
   it("renders no form while closed", () => {
     setup(null, false);
     expect(screen.queryByRole("form")).not.toBeInTheDocument();

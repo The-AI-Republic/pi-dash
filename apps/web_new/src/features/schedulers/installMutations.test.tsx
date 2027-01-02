@@ -136,7 +136,8 @@ describe("schedulerBindingFailure", () => {
         fields: Object.fromEntries(names.map((name) => [name, [`${name} is wrong.`]])),
       });
     expect(schedulerBindingFailure(fields("enabled", "pod"))).toBe("pod is wrong.");
-    expect(schedulerBindingFailure(fields("outcome_mode"))).toBe("outcome_mode is wrong.");
+    // outcome_mode is no longer a binding field (PDASHOSS01-281).
+    expect(schedulerBindingFailure(fields("outcome_mode"))).toBe("Bad Request");
     expect(schedulerBindingFailure(fields("rrule"))).toBe("rrule is wrong.");
     expect(schedulerBindingFailure(fields("other"))).toBe("Bad Request");
     expect(schedulerBindingFailure(new ApiError({ status: 500, code: "oops", message: "  " }))).toBe(

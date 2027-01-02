@@ -4,9 +4,7 @@
   "scheduler": {
     "model": "db.Scheduler",
     "db_table": "schedulers",
-    "ordering": [
-      "-created_at"
-    ],
+    "ordering": ["-created_at"],
     "fields": [
       {
         "name": "created_at",
@@ -117,14 +115,8 @@
         "max_length": 16,
         "default": "builtin",
         "choices": [
-          [
-            "builtin",
-            "Builtin"
-          ],
-          [
-            "manifest",
-            "Manifest"
-          ]
+          ["builtin", "Builtin"],
+          ["manifest", "Manifest"]
         ]
       },
       {
@@ -145,17 +137,12 @@
         "default": "#3b82f6"
       }
     ],
-    "reverse_relations": [
-      "bindings"
-    ],
+    "reverse_relations": ["bindings"],
     "constraints": [
       {
         "name": "scheduler_unique_workspace_slug_when_active",
         "type": "UniqueConstraint",
-        "fields": [
-          "workspace",
-          "slug"
-        ],
+        "fields": ["workspace", "slug"],
         "condition": "<Q: (AND: ('deleted_at__isnull', True))>"
       }
     ],
@@ -164,9 +151,7 @@
   "scheduler_binding": {
     "model": "db.SchedulerBinding",
     "db_table": "scheduler_bindings",
-    "ordering": [
-      "-created_at"
-    ],
+    "ordering": ["-created_at"],
     "fields": [
       {
         "name": "created_at",
@@ -314,29 +299,6 @@
         "default": true
       },
       {
-        "name": "outcome_mode",
-        "type": "CharField",
-        "column": "outcome_mode",
-        "null": false,
-        "blank": false,
-        "max_length": 16,
-        "default": "create_issue",
-        "choices": [
-          [
-            "create_issue",
-            "Create issues"
-          ],
-          [
-            "apply_fix",
-            "Apply fix (open PR)"
-          ],
-          [
-            "fix_and_review",
-            "Fix & open for review"
-          ]
-        ]
-      },
-      {
         "name": "next_run_at",
         "type": "DateTimeField",
         "column": "next_run_at",
@@ -386,27 +348,19 @@
         "related_name": "scheduler_bindings"
       }
     ],
-    "reverse_relations": [
-      "agent_runs"
-    ],
+    "reverse_relations": ["agent_runs"],
     "constraints": [
       {
         "name": "scheduler_binding_unique_per_project_when_active",
         "type": "UniqueConstraint",
-        "fields": [
-          "scheduler",
-          "project"
-        ],
+        "fields": ["scheduler", "project"],
         "condition": "<Q: (AND: ('deleted_at__isnull', True))>"
       }
     ],
     "indexes": [
       {
         "name": "sched_binding_due_idx",
-        "fields": [
-          "enabled",
-          "next_run_at"
-        ]
+        "fields": ["enabled", "next_run_at"]
       }
     ]
   }

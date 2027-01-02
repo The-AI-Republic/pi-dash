@@ -47,7 +47,6 @@ function binding(overrides: Partial<SchedulerBinding> = {}): SchedulerBinding {
     exdates: [],
     extra_context: "",
     enabled: true,
-    outcome_mode: "create_issue",
     pod: null,
     pod_name: null,
     next_run_at: "2026-10-20T09:00:00Z",

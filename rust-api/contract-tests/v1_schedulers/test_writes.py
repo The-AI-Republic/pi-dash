@@ -32,7 +32,7 @@ PROMPT = "Scan the project for stalled issues."
 BINDING_KEYS = [
     "id", "scheduler", "scheduler_slug", "scheduler_name", "project",
     "workspace", "dtstart", "tzid", "rrule", "rdates", "exdates",
-    "extra_context", "enabled", "outcome_mode", "pod", "pod_name",
+    "extra_context", "enabled", "pod", "pod_name",
     "next_run_at", "last_run", "last_run_status", "last_run_started_at",
     "last_run_ended_at", "last_error", "created_at", "updated_at",
 ]
@@ -42,7 +42,7 @@ SCHEDULER_KEYS = [
 ]
 BINDING_WRITABLE = [
     "extra_context", "enabled", "dtstart", "rrule", "tzid", "rdates",
-    "exdates", "outcome_mode", "pod",
+    "exdates", "pod",
 ]
 
 CLASS_DENIED = {"detail": "You do not have permission to perform this action."}
@@ -96,7 +96,6 @@ def _binding(conn, *, workspace_id, project_id, scheduler_id, actor_id, **overri
         "exdates": [],
         "extra_context": "",
         "enabled": True,
-        "outcome_mode": "create_issue",
         "next_run_at": NEXT_RUN_AT,
         "last_error": "",
         "actor_id": actor_id,
@@ -333,7 +332,9 @@ def test_cadence_edit_recomputes_next_run_at(world):
     assert nxt.hour % 3 == 0 and nxt.minute == 0
 
 
-def test_pod_and_outcome_mode(world):
+def test_pod_and_stale_outcome_mode_is_ignored(world):
+    # PDASHOSS01-281: a stale client still sending outcome_mode gets a
+    # normal write; the write ignores the field.
     r = send(
         "PATCH", world["keys"]["owner"], binding_url(world),
         json={"pod": str(world["pod"]["id"]), "outcome_mode": "apply_fix"},
@@ -342,8 +343,16 @@ def test_pod_and_outcome_mode(world):
     body = r.json()
     assert body["pod"] == str(world["pod"]["id"])
     assert body["pod_name"] == world["pod"]["name"]
-    assert body["outcome_mode"] == "apply_fix"
-    assert body["previous"] == {"pod": None, "outcome_mode": "create_issue"}
+    assert "outcome_mode" not in body
+    assert body["previous"] == {"pod": None}
+    for value in ("garbage", None):
+        stale = send(
+            "PATCH", world["keys"]["owner"], binding_url(world),
+            json={"outcome_mode": value},
+        )
+        assert stale.status_code == 200, stale.text
+        assert "outcome_mode" not in stale.json()
+        assert stale.json()["previous"] == {}
 
 
 def test_invalid_values_are_field_errors(world, conn):
@@ -354,9 +363,6 @@ def test_invalid_values_are_field_errors(world, conn):
     foreign = send("PATCH", key, binding_url(world), json={"pod": str(world["foreign_pod"]["id"])})
     assert foreign.status_code == 400
     assert list(foreign.json().keys()) == ["pod"]
-    bad_mode = send("PATCH", key, binding_url(world), json={"outcome_mode": "nope"})
-    assert bad_mode.status_code == 400
-    assert bad_mode.json() == {"outcome_mode": ['"nope" is not a valid choice.']}
     row = binding_row(conn, world["binding"]["id"])
     assert row["rrule"] == "FREQ=HOURLY" and row["pod_id"] is None
 
@@ -1036,7 +1042,6 @@ def test_project_admin_installs_by_slug(world, conn):
     assert body["rrule"] == "FREQ=DAILY"
     assert body["extra_context"] == "Only the API."
     assert body["enabled"] is True
-    assert body["outcome_mode"] == "create_issue"
     nxt = datetime.fromisoformat(body["next_run_at"].replace("Z", "+00:00"))
     assert nxt > datetime.now(timezone.utc)
     assert nxt.hour == 0 and nxt.minute == 0
@@ -1064,7 +1069,7 @@ def test_install_by_id_with_every_field(world):
     body = r.json()
     assert body["tzid"] == "America/New_York"
     assert body["rdates"] == ["2027-01-01T09:00:00+00:00"]
-    assert body["outcome_mode"] == "apply_fix"
+    assert "outcome_mode" not in body
     assert body["pod"] == str(world["pod"]["id"])
     assert body["pod_name"] == world["pod"]["name"]
     assert body["enabled"] is False

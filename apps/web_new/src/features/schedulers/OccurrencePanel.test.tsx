@@ -45,7 +45,6 @@ function binding(overrides: Partial<SchedulerBinding> = {}): SchedulerBinding {
     exdates: [],
     extra_context: "AGT17 project framing.",
     enabled: true,
-    outcome_mode: "create_issue",
     pod: null,
     pod_name: null,
     next_run_at: null,

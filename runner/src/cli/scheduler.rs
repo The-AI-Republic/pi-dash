@@ -52,7 +52,7 @@ pub enum SchedulerCommand {
         project: Option<String>,
     },
     /// Read one scheduler's full definition — prompt, enabled flags, and its
-    /// install on the project (cadence, outcome mode, pod, last error).
+    /// install on the project (cadence, extra context, pod, last error).
     Get {
         /// Scheduler UUID or slug (from `opendash scheduler list`).
         scheduler_id: String,
@@ -73,7 +73,7 @@ pub enum SchedulerCommand {
         project: Option<String>,
     },
     /// Edit a scheduler's install on a project: its extra context, whether
-    /// it is enabled, its cadence, outcome mode or pod. Project admins only.
+    /// it is enabled, its cadence, extra context or pod. Project admins only.
     /// Prints the updated install plus `previous`, the prior value of each
     /// field changed.
     ///
@@ -256,11 +256,6 @@ pub struct InstallArgs {
     #[arg(long = "extra-context-file", value_name = "PATH")]
     pub extra_context_file: Option<PathBuf>,
 
-    /// What the install's runs do with findings: `create_issue`,
-    /// `apply_fix` or `fix_and_review`.
-    #[arg(long)]
-    pub outcome_mode: Option<String>,
-
     /// Pod UUID the install's runs execute on (default: the project's).
     #[arg(long)]
     pub pod: Option<String>,
@@ -337,11 +332,6 @@ pub struct UpdateArgs {
     /// Remove every skipped firing.
     #[arg(long)]
     pub clear_exdates: bool,
-
-    /// What the install's runs do with findings: `create_issue`,
-    /// `apply_fix` or `fix_and_review`.
-    #[arg(long)]
-    pub outcome_mode: Option<String>,
 
     /// Pod UUID the install's runs execute on.
     #[arg(long, conflicts_with = "clear_pod")]
@@ -836,7 +826,6 @@ fn has_binding_flags(args: &UpdateArgs) -> bool {
         || args.clear_rdates
         || !args.exdates.is_empty()
         || args.clear_exdates
-        || args.outcome_mode.is_some()
         || args.pod.is_some()
         || args.clear_pod
 }
@@ -858,7 +847,6 @@ fn update_body(
         ("rrule", &args.rrule),
         ("dtstart", &args.dtstart),
         ("tzid", &args.tzid),
-        ("outcome_mode", &args.outcome_mode),
     ] {
         if let Some(value) = value {
             body.insert(key.into(), json!(value.trim()));
@@ -881,7 +869,7 @@ fn update_body(
         return Err(CliError::new(
             EXIT_INVALID,
             "nothing to update: pass at least one of --extra-context[-file], --enable, \
-             --disable, --rrule, --dtstart, --tzid, --rdate, --exdate, --outcome-mode, --pod \
+             --disable, --rrule, --dtstart, --tzid, --rdate, --exdate, --pod \
              (install), or --prompt-file, --name, --description (definition)",
         ));
     }
@@ -957,11 +945,7 @@ fn install_body(
         "dtstart".into(),
         json!(args.dtstart.as_deref().map_or(now, str::trim)),
     );
-    for (key, value) in [
-        ("tzid", &args.tzid),
-        ("outcome_mode", &args.outcome_mode),
-        ("pod", &args.pod),
-    ] {
+    for (key, value) in [("tzid", &args.tzid), ("pod", &args.pod)] {
         if let Some(value) = value {
             body.insert(key.into(), json!(value.trim()));
         }
@@ -1086,8 +1070,6 @@ mod tests {
                 "2026-03-01T09:00:00Z",
                 "--exdate",
                 "2026-01-02T09:00:00Z",
-                "--outcome-mode",
-                "apply_fix",
                 "--pod",
                 "pod-uuid",
                 "--if-updated-at",
@@ -1101,7 +1083,6 @@ mod tests {
                 "tzid": "America/New_York",
                 "rdates": ["2026-02-01T09:00:00Z", "2026-03-01T09:00:00Z"],
                 "exdates": ["2026-01-02T09:00:00Z"],
-                "outcome_mode": "apply_fix",
                 "pod": "pod-uuid",
                 "expected_updated_at": "2026-10-03T12:00:00.123456Z",
             })
@@ -1595,8 +1576,6 @@ mod tests {
                 "2026-01-12T09:00:00Z",
                 "--extra-context",
                 "-",
-                "--outcome-mode",
-                "apply_fix",
                 "--pod",
                 "pod-uuid",
                 "--disabled",
@@ -1609,7 +1588,6 @@ mod tests {
                 "rdates": ["2026-02-01T09:00:00Z"],
                 "exdates": ["2026-01-12T09:00:00Z"],
                 "extra_context": "From stdin",
-                "outcome_mode": "apply_fix",
                 "pod": "pod-uuid",
                 "enabled": false,
             })

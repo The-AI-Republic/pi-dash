@@ -63,7 +63,6 @@ function binding(overrides: Partial<SchedulerBinding> = {}): SchedulerBinding {
     project: PROJECT,
     workspace: "w1",
     enabled: true,
-    outcome_mode: "create_issue",
     pod: null,
     pod_name: null,
     ...WEEKLY_SERIES,

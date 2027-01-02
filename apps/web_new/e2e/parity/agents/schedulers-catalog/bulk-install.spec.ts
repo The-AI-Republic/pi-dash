@@ -224,7 +224,6 @@ test(
       expect(bindingsB[0]).toMatchObject({
         scheduler_slug: slug,
         rrule: "FREQ=DAILY",
-        outcome_mode: "create_issue",
         enabled: true,
       });
       expect(bindingsB[0]?.tzid.length).toBeGreaterThan(0);

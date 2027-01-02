@@ -109,8 +109,6 @@ export async function deleteScheduler(client: ApiClient, slug: string, scheduler
   return response.status;
 }
 
-export const OUTCOME_MODES = ["create_issue", "apply_fix", "fix_and_review"] as const;
-
 /**
  * One project install of a scheduler. `dtstart` anchors the series and an
  * empty `rrule` means a single firing at `dtstart`; `pod` is null when
@@ -134,7 +132,6 @@ export const SchedulerBinding = z.object({
   exdates: z.array(z.string()),
   extra_context: z.string(),
   enabled: z.boolean(),
-  outcome_mode: z.enum(OUTCOME_MODES),
   pod: nullableUuid(),
   pod_name: z.nullable(z.string()),
   next_run_at: nullableDateTime(),
@@ -203,7 +200,6 @@ export interface SchedulerBindingCreateInput {
   exdates?: string[];
   extra_context?: string;
   enabled?: boolean;
-  outcome_mode?: (typeof OUTCOME_MODES)[number];
   pod?: string | null;
 }
 
@@ -233,7 +229,6 @@ export interface SchedulerBindingUpdateInput {
   exdates?: string[];
   extra_context?: string;
   enabled?: boolean;
-  outcome_mode?: (typeof OUTCOME_MODES)[number];
   pod?: string | null;
 }
 

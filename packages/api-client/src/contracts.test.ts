@@ -7367,7 +7367,6 @@ describe("scheduler contracts", () => {
     exdates: [],
     extra_context: "",
     enabled: true,
-    outcome_mode: "create_issue",
     pod: null,
     pod_name: null,
     next_run_at: "2026-10-02T00:00:00Z",

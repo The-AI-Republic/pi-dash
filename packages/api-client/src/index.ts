@@ -786,7 +786,6 @@ export {
 export type { EditorTaskInput, RephraseGrammarInput } from "./contracts/assistant-editor.js";
 export {
   OCCURRENCE_KINDS,
-  OUTCOME_MODES,
   SCHEDULER_SOURCES,
   Scheduler,
   SchedulerBinding,

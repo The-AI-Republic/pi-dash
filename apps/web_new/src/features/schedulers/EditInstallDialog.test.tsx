@@ -54,7 +54,6 @@ function binding(overrides: Partial<SchedulerBinding> = {}): SchedulerBinding {
     exdates: [],
     extra_context: "Frame the week.",
     enabled: true,
-    outcome_mode: "create_issue",
     pod: null,
     pod_name: null,
     next_run_at: null,
@@ -106,7 +105,6 @@ describe("installDraftFromBinding", () => {
     expect(draft.schedule.rrule).toBe("FREQ=WEEKLY;BYDAY=MO,WE");
     expect(draft.schedule.projectContext).toBe("Frame the week.");
     expect(draft.schedule.enabled).toBe(true);
-    expect(draft.outcomeMode).toBe("create_issue");
     expect(draft.pod).toBeNull();
   });
 
@@ -128,14 +126,13 @@ describe("installDraftFromBinding", () => {
 
 describe("installUpdatePayload", () => {
   it("writes every binding field and sends an empty pod as null", () => {
-    const draft = installDraftFromBinding(binding({ pod: "pod1", outcome_mode: "apply_fix", enabled: false }));
+    const draft = installDraftFromBinding(binding({ pod: "pod1", enabled: false }));
     expect(installUpdatePayload(draft)).toEqual({
       dtstart: "2026-10-21T07:30:00.000Z",
       tzid: "Europe/Berlin",
       rrule: "FREQ=WEEKLY;BYDAY=MO,WE",
       extra_context: "Frame the week.",
       enabled: false,
-      outcome_mode: "apply_fix",
       pod: "pod1",
     });
   });
@@ -172,7 +169,6 @@ describe("EditInstallDialog", () => {
     expect(screen.getByRole("button", { name: "Wednesday" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Project context (optional)")).toHaveValue("Frame the week.");
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("radio", { name: "Create issues" })).toBeChecked();
     expect(screen.getByLabelText("Pod")).toHaveValue("");
   });
 
@@ -199,7 +195,6 @@ describe("EditInstallDialog", () => {
     const user = userEvent.setup();
     setup({ binding: binding({ rrule: "FREQ=HOURLY;BYHOUR=9 " }) });
     expect(screen.getByLabelText("Recurrence (RRULE)")).toHaveValue("FREQ=HOURLY;BYHOUR=9 ");
-    await user.click(screen.getByRole("radio", { name: "Apply fix" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalled());
     expect(contracts.updateSchedulerBinding.mock.calls[0]?.[4]).toMatchObject({ rrule: "FREQ=HOURLY;BYHOUR=9 " });
@@ -212,7 +207,6 @@ describe("EditInstallDialog", () => {
     const user = userEvent.setup();
     setup({ binding: binding({ dtstart: "2026-11-01T09:15:00Z" }) });
     expect(screen.getByLabelText("Starts at")).toHaveValue("2026-11-01T01:15");
-    await user.click(screen.getByRole("radio", { name: "Apply fix" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalled());
     expect(contracts.updateSchedulerBinding.mock.calls[0]?.[4]).toMatchObject({ dtstart: "2026-11-01T09:15:00.000Z" });
@@ -232,7 +226,6 @@ describe("EditInstallDialog", () => {
     const { onClose, invalidate } = setup({ binding: binding(), onSaved });
     await user.selectOptions(screen.getByLabelText("Time zone"), "Asia/Tokyo");
     await user.type(screen.getByLabelText("Project context (optional)"), " Again");
-    await user.click(screen.getByRole("radio", { name: "Apply fix" }));
     await user.click(screen.getByRole("switch"));
     await user.selectOptions(screen.getByLabelText("Repeat unit"), "month");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -243,7 +236,6 @@ describe("EditInstallDialog", () => {
       rrule: "FREQ=MONTHLY;BYMONTHDAY=21",
       extra_context: "Frame the week. Again",
       enabled: false,
-      outcome_mode: "apply_fix",
       pod: null,
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -297,7 +289,6 @@ describe("EditInstallDialog", () => {
     setup({ binding: binding({ pod: "gone" }) });
     await screen.findByRole("option", { name: "Replacement pool (default)" });
     expect(screen.getByLabelText("Pod")).toHaveValue("");
-    await user.click(screen.getByRole("radio", { name: "Apply fix" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalled());
     expect(contracts.updateSchedulerBinding.mock.calls[0]?.[4]).toMatchObject({ pod: null });

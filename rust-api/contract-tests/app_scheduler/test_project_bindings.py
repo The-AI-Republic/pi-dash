@@ -19,7 +19,7 @@ def bind_list(world):
 BINDING_KEYS = {
     "id", "scheduler", "scheduler_slug", "scheduler_name",
     "scheduler_color", "project", "workspace", "dtstart", "tzid", "rrule",
-    "rdates", "exdates", "extra_context", "enabled", "outcome_mode", "pod",
+    "rdates", "exdates", "extra_context", "enabled", "pod",
     "pod_name", "next_run_at", "last_run", "last_run_status",
     "last_run_ended_at", "last_error", "series_exhausted", "actor",
     "created_at", "updated_at",
@@ -71,7 +71,6 @@ def test_install_shape(org):
     assert body["exdates"] == []
     assert body["extra_context"] == ""
     assert body["enabled"] is True
-    assert body["outcome_mode"] == "create_issue"
     # Runner wire fields: install computes the first fire time and records
     # the installing actor; nothing has run yet.
     assert body["pod"] is None
@@ -168,3 +167,19 @@ def test_list_ordered_newest_first(org):
     assert [row["scheduler_slug"] for row in rows] == ["second", "first"]
     for row in rows:
         assert set(row.keys()) == BINDING_KEYS
+
+
+def test_stale_outcome_mode_is_ignored(org):
+    # PDASHOSS01-281: the field is gone from the response, and a client
+    # that still sends it (valid, invalid or null) gets a normal write.
+    sched = _scheduler(org, slug="stale-mode")
+    r = _install(org, sched["id"], outcome_mode="garbage")
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert "outcome_mode" not in body
+    assert set(body.keys()) == BINDING_KEYS
+    detail = f"{bind_list(org)}{body['id']}/"
+    for value in ("apply_fix", "garbage", None):
+        patched = org.request("PATCH", detail, "admin", json={"outcome_mode": value})
+        assert patched.status_code == 200, patched.text
+        assert "outcome_mode" not in patched.json()
