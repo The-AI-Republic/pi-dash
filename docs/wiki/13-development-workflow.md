@@ -46,10 +46,10 @@ The Django backend in `apps/api/` is frozen — no behaviour change, no new test
 
 See [14 — Testing](./14-testing.md) for the full test layout.
 
-## Rust runner (`runner/`) + desktop/daemon wire types (`pidash-ipc/`)
+## Rust runner (`runner/`) + desktop/daemon wire types (`opendash-ipc/`)
 
 ```bash
-# From the repo root (runner/ + pidash-ipc/ are in the root Cargo workspace):
+# From the repo root (runner/ + opendash-ipc/ are in the root Cargo workspace):
 cargo build -p pidash             # debug build
 cargo test -p pidash              # unit + integration tests (add a filter when you can)
 cargo clippy -p pidash --all-targets -- -D warnings   # lint — treat warnings as errors

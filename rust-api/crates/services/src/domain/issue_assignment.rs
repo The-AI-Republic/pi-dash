@@ -917,7 +917,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
         .dev_machine
         .as_ref()
         .and_then(|j| j.dm_engine_credential_expires_at);
-    let dm_sign_in = crate::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+    let dm_sign_in = crate::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
         &dm_stored_sign_in,
         dm_expires_at,
         Utc::now(),

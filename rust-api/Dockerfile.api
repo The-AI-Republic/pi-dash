@@ -54,7 +54,7 @@ COPY --from=builder /tmp/pidash-api /usr/local/bin/pidash-api
 # No apps/api files ship in the runtime image (NEWPIDASH-377): the instance
 # version is embedded from rust-api/package.json, and the worker seeds from
 # its embedded catalog when SEED_DIR is unset.
-# Entrypoints only (never the pidash-api/ sources beside them)
+# Entrypoints only (never the opendash-api/ sources beside them)
 COPY rust-api/bin/docker-entrypoint-*.sh ./bin/
 
 RUN mkdir -p /code/pi_dash/logs

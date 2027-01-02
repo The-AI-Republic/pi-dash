@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-// These wire enums moved to the shared `pidash-ipc` crate (PDASHOSS01-158);
+// These wire enums moved to the shared `opendash-ipc` crate (PDASHOSS01-158);
 // re-exported here so every `cloud::protocol::{RunnerStatus, ApprovalKind,
 // ApprovalDecision}` call site is unchanged.
 pub use opendash_ipc::dto::{ApprovalDecision, ApprovalKind, ApprovalMode, RunnerStatus};

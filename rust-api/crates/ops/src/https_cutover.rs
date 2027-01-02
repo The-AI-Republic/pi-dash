@@ -265,7 +265,7 @@ pub async fn run_https_cutover(
     for machine_id in machine_ids {
         let mut tx = pool.begin().await?;
         let (revoked, effects) =
-            opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+            opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
                 &TxConn::new(&mut tx),
                 machine_id,
                 ENGINE_REVOKE_REASON,

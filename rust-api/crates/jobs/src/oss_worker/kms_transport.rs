@@ -29,7 +29,7 @@
 //! The trait methods are synchronous while the HTTP below is async: the
 //! call runs through `block_in_place` + `block_on`, which is safe on the
 //! binaries' multi-thread runtimes (`Builder::new_multi_thread`, as in
-//! `rust-api/bin/pidash-api/src/main.rs`) and keeps the sync contract
+//! `rust-api/bin/opendash-api/src/main.rs`) and keeps the sync contract
 //! intact. Unit tests pin the SigV4 canonical request against the AWS
 //! `get-vanilla` test-suite vector instead of the network.
 //!

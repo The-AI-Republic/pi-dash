@@ -31,11 +31,11 @@ use uuid::Uuid;
 
 use crate::runner_enroll::dispatch_rules::{on_pidash_agent_pause_changed, PauseEffects};
 
-use super::pidash_agent_credential::{
+use super::opendash_agent_credential::{
     has_live_pidash_agent_credential, is_legacy_desktop, utc, SIGN_IN_STATE_EXPIRED,
     SIGN_IN_STATE_REVOKED, SIGN_IN_STATE_SIGNED_OUT,
 };
-use super::pidash_agent_credential::{PAUSE_ENGINE_DISABLED, PAUSE_ENGINE_SIGN_IN_REQUIRED};
+use super::opendash_agent_credential::{PAUSE_ENGINE_DISABLED, PAUSE_ENGINE_SIGN_IN_REQUIRED};
 
 /// `DevMachine.engine_auto_pause_reason` value: not auto-paused.
 pub const PAUSE_NONE: &str = "";

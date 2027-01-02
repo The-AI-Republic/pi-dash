@@ -541,16 +541,17 @@ pub async fn issue_pidash_agent_credential(
     // (`set_engine_auto_pause_reason(machine, NONE)` in Django, no keep /
     // only_from: it clears whatever the row holds).
     let pause_effects = if machine.engine_auto_pause_reason == PAUSE_ENGINE_SIGN_IN_REQUIRED {
-        let (_changed, effects) = crate::domain::pidash_agent_state::set_engine_auto_pause_reason(
-            db,
-            machine_id,
-            PAUSE_NONE,
-            &[],
-            None,
-            now,
-        )
-        .await
-        .map_err(|error| IssueError::Database(error.into_sqlx()))?;
+        let (_changed, effects) =
+            crate::domain::opendash_agent_state::set_engine_auto_pause_reason(
+                db,
+                machine_id,
+                PAUSE_NONE,
+                &[],
+                None,
+                now,
+            )
+            .await
+            .map_err(|error| IssueError::Database(error.into_sqlx()))?;
         effects
     } else {
         PauseEffects::default()
@@ -628,16 +629,17 @@ pub async fn revoke_pidash_agent_credential(
         && machine.revoked_at.is_none()
         && machine.engine_auto_pause_reason.is_empty()
     {
-        let (_changed, effects) = crate::domain::pidash_agent_state::set_engine_auto_pause_reason(
-            db,
-            machine_id,
-            PAUSE_ENGINE_SIGN_IN_REQUIRED,
-            &[],
-            None,
-            now,
-        )
-        .await
-        .map_err(|error| RevokeError::Database(error.into_sqlx()))?;
+        let (_changed, effects) =
+            crate::domain::opendash_agent_state::set_engine_auto_pause_reason(
+                db,
+                machine_id,
+                PAUSE_ENGINE_SIGN_IN_REQUIRED,
+                &[],
+                None,
+                now,
+            )
+            .await
+            .map_err(|error| RevokeError::Database(error.into_sqlx()))?;
         pause_effects = effects;
     }
     tracing::info!(

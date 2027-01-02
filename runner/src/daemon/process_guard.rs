@@ -7,7 +7,7 @@
 //! plus `ps -A -o pgid` group scan, same contract as Linux (verified on
 //! native macOS CI). Windows Job Object is pending: every verify is
 //! uncertain -> fail closed (the runner crate forbids unsafe_code, so
-//! the Job helper needs a pidash-ipc FFI carve-out; tracked separately).
+//! the Job helper needs a opendash-ipc FFI carve-out; tracked separately).
 //! Unknown teardown never silently releases a slot.
 //!
 //! Guard scope records + stopped receipts; uncertain teardown blocks admission,

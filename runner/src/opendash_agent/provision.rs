@@ -256,7 +256,7 @@ mod tests {
     use super::*;
     use crate::config::schema::{CliSection, Config, DaemonConfig, PidashAgentCredential};
     use crate::ipc::protocol::EngineSignInState;
-    use crate::pidash_agent::test_server::{self, Handler};
+    use crate::opendash_agent::test_server::{self, Handler};
     use std::sync::Arc;
 
     fn paths(root: &std::path::Path) -> Paths {

@@ -285,7 +285,7 @@ impl MachineControl {
     /// Cache the engine pause fields a welcome frame carries, if any.
     fn note_welcome(&self, welcome: &serde_json::Value) {
         if let Ok(payload) =
-            serde_json::from_value::<crate::pidash_agent::api::MachinePayload>(welcome.clone())
+            serde_json::from_value::<crate::opendash_agent::api::MachinePayload>(welcome.clone())
         {
             self.spawn_ctx.engine.note_machine_payload(&payload);
         }
@@ -428,7 +428,9 @@ impl MachineControl {
         }
         if is_engine {
             // Same checks as `EngineRunnerAdd`, before the server is called.
-            crate::pidash_agent::provision::ensure_engine_can_run(&self.spawn_ctx.engine.status())?;
+            crate::opendash_agent::provision::ensure_engine_can_run(
+                &self.spawn_ctx.engine.status(),
+            )?;
         }
         // The per-computer runner limit fails before anything is registered
         // (design §5): a cloud row created first and rolled back on the
@@ -456,7 +458,7 @@ impl MachineControl {
                 // The server names engine runners (design §5 "Naming").
                 name: (!is_engine && !cmd.name.is_empty()).then_some(cmd.name.as_str()),
                 pod: (!cmd.pod.is_empty()).then_some(cmd.pod.as_str()),
-                agent_kind: is_engine.then_some(crate::pidash_agent::api::ENGINE_AGENT_KIND),
+                agent_kind: is_engine.then_some(crate::opendash_agent::api::ENGINE_AGENT_KIND),
             },
         )
         .await
@@ -560,7 +562,7 @@ fn create_working_dir(
     } else {
         resp.project_identifier.as_str()
     };
-    crate::pidash_agent::workdir::allocate_engine_folder(paths, workspace, project).map(Some)
+    crate::opendash_agent::workdir::allocate_engine_folder(paths, workspace, project).map(Some)
 }
 
 /// The engine runner this computer already has for `workspace`/`project`.
@@ -1150,7 +1152,7 @@ mod tests {
     #[tokio::test]
     async fn engine_runners_created_by_machine_control_get_a_task_root_folder() {
         use crate::config::schema::{Config, DaemonConfig, PidashAgentCredential};
-        use crate::pidash_agent::test_server::{self, Handler};
+        use crate::opendash_agent::test_server::{self, Handler};
         let handler: Handler = Arc::new(|req| {
             if req.path == "/api/v1/runner/runners/" {
                 let body = req.json();
@@ -1213,7 +1215,7 @@ mod tests {
         let binary = tmp.path().join("engine/0.153.4/pidash-agent-engine");
         std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
         std::fs::write(&binary, "engine fixture").unwrap();
-        ctx.engine = crate::pidash_agent::manager::PidashAgentManager::new(
+        ctx.engine = crate::opendash_agent::manager::PidashAgentManager::new(
             Some(&server.url),
             paths.clone(),
             tokens,
@@ -1405,7 +1407,7 @@ mod tests {
 
     #[tokio::test]
     async fn machine_control_switches_dev_machine_id_and_reconnects_on_409_merged() {
-        use crate::pidash_agent::test_server::{self, Handler};
+        use crate::opendash_agent::test_server::{self, Handler};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 

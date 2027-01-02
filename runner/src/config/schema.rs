@@ -837,7 +837,7 @@ impl AgentKind {
             AgentKind::Antigravity => "agy",
             // Muse Code ships as the `muse` CLI; the runner drives `muse exec`.
             AgentKind::MuseCode => "muse",
-            AgentKind::PidashAgent => crate::pidash_agent::ENGINE_BINARY_NAME,
+            AgentKind::PidashAgent => crate::opendash_agent::ENGINE_BINARY_NAME,
         }
     }
 

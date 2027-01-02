@@ -882,7 +882,7 @@ pub async fn dev_machine_revoke(
     // The engine credential goes with the machine (`:207`, #2910):
     // revoking the machine signs the engine out with it.
     let revoke_effects =
-        match opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+        match opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
             &opendash_db::orm_tx::TxConn::new(&mut tx),
             machine_id,
             "machine_removed",
@@ -1321,7 +1321,7 @@ async fn serialize_machine(
             None => (machine.revoked_at, machine.updated_at),
         };
         let fallback_state =
-            opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+            opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at,
                 Utc::now(),
@@ -1362,7 +1362,7 @@ async fn serialize_machine(
         .to_json();
     };
     let sign_in_state =
-        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
             &row.engine_sign_in_state,
             row.engine_credential_expires_at,
             Utc::now(),
@@ -1613,7 +1613,7 @@ impl RunnerRender {
         let dev_machine = match self.dev_machine_detail.as_ref() {
             Some(detail) => {
                 dev_mini_state =
-                    opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                         &detail.engine_sign_in_state,
                         detail.engine_credential_expires_at,
                         now,

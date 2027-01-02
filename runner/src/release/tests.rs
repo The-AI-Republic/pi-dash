@@ -65,7 +65,7 @@ pub(crate) fn write_line_archive(
         fs::write(engine.join("LICENSE"), b"license").unwrap();
         fs::write(engine.join("NOTICE"), b"notice").unwrap();
         if payload.agent_helpers {
-            for helper in crate::pidash_agent::install::helper_names(false, true) {
+            for helper in crate::opendash_agent::install::helper_names(false, true) {
                 fs::write(engine.join(helper), b"helper").unwrap();
             }
         }
@@ -287,7 +287,7 @@ async fn an_archive_that_does_not_match_its_signed_digest_is_refused() {
     good_release(tmp.path());
     let archive = tmp
         .path()
-        .join(crate::pidash_agent::install::archive_name(TARGET));
+        .join(crate::opendash_agent::install::archive_name(TARGET));
     let mut bytes = fs::read(&archive).unwrap();
     bytes.push(0);
     fs::write(&archive, bytes).unwrap();
@@ -313,7 +313,7 @@ async fn a_symlinked_archive_is_refused() {
     {
         let archive = tmp
             .path()
-            .join(crate::pidash_agent::install::archive_name(TARGET));
+            .join(crate::opendash_agent::install::archive_name(TARGET));
         let real = tmp.path().join("real.tar.xz");
         fs::rename(&archive, &real).unwrap();
         std::os::unix::fs::symlink(&real, &archive).unwrap();
@@ -380,7 +380,7 @@ fn check_file_wants_the_signed_digest_and_size() {
     good_release(tmp.path());
     let blob = fs::read(tmp.path().join(MANIFEST_NAME)).unwrap();
     let manifest = parse_manifest(&blob, &tag_for(VERSION), repository()).unwrap();
-    let name = crate::pidash_agent::install::archive_name(TARGET);
+    let name = crate::opendash_agent::install::archive_name(TARGET);
     manifest.check_file(&name, &tmp.path().join(&name)).unwrap();
     assert!(
         manifest

@@ -56,7 +56,7 @@ export const ACTIVE_PACKAGE_JSON = [
 
 // Workspace roots and standalone crates whose packages must declare the
 // project license, directly or through `license.workspace = true`.
-export const CARGO_ROOTS = ["runner", "pidash-ipc", "desktop/src-tauri"];
+export const CARGO_ROOTS = ["runner", "opendash-ipc", "desktop/src-tauri"];
 
 // Text NOTICE must contain. Each entry is [what it proves, pattern].
 export const NOTICE_REQUIREMENTS = [

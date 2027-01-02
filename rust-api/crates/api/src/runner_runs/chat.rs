@@ -895,7 +895,7 @@ pub async fn fetch_runner_detail(
                     expires_at,
                 )) => {
                     let derived =
-                        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                             &stored_state,
                             expires_at,
                             Utc::now(),

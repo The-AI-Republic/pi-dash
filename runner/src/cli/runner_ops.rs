@@ -328,7 +328,7 @@ pub struct SignIn<'a> {
     pub as_default: bool,
     pub force: bool,
     pub engine: Option<(
-        &'a crate::pidash_agent::api::IssuedPidashAgentCredential,
+        &'a crate::opendash_agent::api::IssuedPidashAgentCredential,
         crate::config::schema::EngineSignInState,
     )>,
     pub email: Option<&'a str>,
@@ -660,7 +660,7 @@ pub fn clear_cli_token(paths: &Paths, event: Option<&AuthEventDraft>) -> Result<
 /// `[auth] credentials_store` says.
 pub fn store_engine_credential(
     paths: &Paths,
-    credential: Option<&crate::pidash_agent::api::IssuedPidashAgentCredential>,
+    credential: Option<&crate::opendash_agent::api::IssuedPidashAgentCredential>,
     state: crate::config::schema::EngineSignInState,
 ) -> Result<Config> {
     file::mutate_config(paths, |cfg| {
@@ -970,7 +970,7 @@ pub async fn apply_enroll_response(
         Err(e) => return Err(e.context("persisting [[runner]] block under config lock")),
     };
     // A runner added again is no longer one the user removed locally.
-    crate::pidash_agent::tombstones::forget(paths, runner_id);
+    crate::opendash_agent::tombstones::forget(paths, runner_id);
     let new_runner = cfg_after
         .runners
         .iter()
@@ -1752,7 +1752,7 @@ mod tests {
     fn a_sign_in_stores_credentials_account_and_event_in_one_write() {
         let tmp = tempdir().unwrap();
         let paths = paths_for(tmp.path());
-        let credential = crate::pidash_agent::api::IssuedPidashAgentCredential {
+        let credential = crate::opendash_agent::api::IssuedPidashAgentCredential {
             token: "ec_new".into(),
             expires_at: None,
         };

@@ -725,7 +725,7 @@ mod tests {
     /// runner) and write nothing, so no unguarded sha file is ever stored.
     #[tokio::test]
     async fn get_to_file_blames_the_server_deploy_when_sha_is_absent() {
-        let handler: crate::pidash_agent::test_server::Handler = std::sync::Arc::new(|req| {
+        let handler: crate::opendash_agent::test_server::Handler = std::sync::Arc::new(|req| {
             if req.path.ends_with("/work-items/ENG-7/") {
                 return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
             }
@@ -735,7 +735,7 @@ mod tests {
                 r#"{"body":"hello","updated_at":"2026-01-01T00:00:00Z"}"#.to_string(),
             )
         });
-        let server = crate::pidash_agent::test_server::start(handler).await;
+        let server = crate::opendash_agent::test_server::start(handler).await;
         let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
             api_url: server.url.clone(),
             workspace_slug: "ws".to_string(),
@@ -764,7 +764,7 @@ mod tests {
 
         let uploaded: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
         let uploaded_cb = uploaded.clone();
-        let handler: crate::pidash_agent::test_server::Handler = Arc::new(move |req| {
+        let handler: crate::opendash_agent::test_server::Handler = Arc::new(move |req| {
             if req.path.ends_with("/work-items/ENG-7/") {
                 return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
             }
@@ -783,7 +783,7 @@ mod tests {
                 .to_string(),
             )
         });
-        let server = crate::pidash_agent::test_server::start(handler).await;
+        let server = crate::opendash_agent::test_server::start(handler).await;
         let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
             api_url: server.url.clone(),
             workspace_slug: "ws".to_string(),
@@ -910,7 +910,7 @@ mod tests {
 
     #[tokio::test]
     async fn get_to_file_default_copies_legacy_folder_first() {
-        let handler: crate::pidash_agent::test_server::Handler = std::sync::Arc::new(|req| {
+        let handler: crate::opendash_agent::test_server::Handler = std::sync::Arc::new(|req| {
             if req.path.ends_with("/work-items/ENG-7/") {
                 return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
             }
@@ -920,7 +920,7 @@ mod tests {
                     .to_string(),
             )
         });
-        let server = crate::pidash_agent::test_server::start(handler).await;
+        let server = crate::opendash_agent::test_server::start(handler).await;
         let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
             api_url: server.url.clone(),
             workspace_slug: "ws".to_string(),
@@ -967,7 +967,7 @@ mod tests {
 
         let uploaded: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
         let uploaded_cb = uploaded.clone();
-        let handler: crate::pidash_agent::test_server::Handler = Arc::new(move |req| {
+        let handler: crate::opendash_agent::test_server::Handler = Arc::new(move |req| {
             if req.path.ends_with("/work-items/ENG-7/") {
                 return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
             }
@@ -985,7 +985,7 @@ mod tests {
                 .to_string(),
             )
         });
-        let server = crate::pidash_agent::test_server::start(handler).await;
+        let server = crate::opendash_agent::test_server::start(handler).await;
         let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
             api_url: server.url.clone(),
             workspace_slug: "ws".to_string(),
@@ -1047,7 +1047,7 @@ mod tests {
 
         let uploaded: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let uploaded_cb = uploaded.clone();
-        let handler: crate::pidash_agent::test_server::Handler = Arc::new(move |req| {
+        let handler: crate::opendash_agent::test_server::Handler = Arc::new(move |req| {
             if req.path.ends_with("/work-items/ENG-7/") {
                 return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
             }
@@ -1063,7 +1063,7 @@ mod tests {
                 .to_string(),
             )
         });
-        let server = crate::pidash_agent::test_server::start(handler).await;
+        let server = crate::opendash_agent::test_server::start(handler).await;
         let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
             api_url: server.url.clone(),
             workspace_slug: "ws".to_string(),

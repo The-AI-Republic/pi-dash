@@ -45,7 +45,7 @@ pub(crate) async fn sign_out_engine(paths: &Paths, local_only: bool) -> Result<b
             .find(|t| t.starts_with("mt_"));
         match machine_token {
             Some(mt) if !cfg.daemon.cloud_url.is_empty() => {
-                let api = crate::pidash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
+                let api = crate::opendash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
                 if let Err(e) = api.revoke_credential(&mt).await {
                     // Still forget it locally, so the user is not stuck.
                     tracing::warn!("revoking the engine credential failed: {e}");
@@ -321,7 +321,7 @@ mod tests {
 
     #[tokio::test]
     async fn signing_out_the_last_workspace_records_signed_out() {
-        use crate::pidash_agent::test_server;
+        use crate::opendash_agent::test_server;
         let server = test_server::start(std::sync::Arc::new(|_| (200, "{}".into()))).await;
         let tmp = tempfile::tempdir().unwrap();
         let p = paths(tmp.path());
@@ -351,7 +351,7 @@ mod tests {
 
     #[tokio::test]
     async fn signing_out_one_of_two_workspaces_records_no_event() {
-        use crate::pidash_agent::test_server;
+        use crate::opendash_agent::test_server;
         let server = test_server::start(std::sync::Arc::new(|_| (200, "{}".into()))).await;
         let tmp = tempfile::tempdir().unwrap();
         let p = paths(tmp.path());
@@ -460,7 +460,7 @@ mod tests {
 
     #[tokio::test]
     async fn signing_out_the_last_workspace_signs_the_engine_out_first() {
-        use crate::pidash_agent::test_server;
+        use crate::opendash_agent::test_server;
         let server = test_server::start(std::sync::Arc::new(|_| (200, "{}".into()))).await;
         let tmp = tempfile::tempdir().unwrap();
         let p = paths(tmp.path());
@@ -479,7 +479,7 @@ mod tests {
         let reqs = server.requests.lock().unwrap().clone();
         let engine_revoke = reqs
             .iter()
-            .position(|r| r.path == crate::pidash_agent::api::CREDENTIAL_REVOKE_PATH)
+            .position(|r| r.path == crate::opendash_agent::api::CREDENTIAL_REVOKE_PATH)
             .expect("the engine credential was revoked");
         let token_revoke = reqs
             .iter()
@@ -497,7 +497,7 @@ mod tests {
 
     #[tokio::test]
     async fn signing_out_one_of_two_workspaces_leaves_the_engine_signed_in() {
-        use crate::pidash_agent::test_server;
+        use crate::opendash_agent::test_server;
         let server = test_server::start(std::sync::Arc::new(|_| (200, "{}".into()))).await;
         let tmp = tempfile::tempdir().unwrap();
         let p = paths(tmp.path());
@@ -524,7 +524,7 @@ mod tests {
 
         assert!(
             server
-                .requests_to(crate::pidash_agent::api::CREDENTIAL_REVOKE_PATH)
+                .requests_to(crate::opendash_agent::api::CREDENTIAL_REVOKE_PATH)
                 .is_empty()
         );
         let cli = file::load_config(&p).unwrap().cli.unwrap();
@@ -575,7 +575,7 @@ mod tests {
     async fn a_broken_machine_token_item_is_revoked_before_it_is_forgotten() {
         use crate::config::schema::CredentialsStoreMode;
         use crate::config::secrets::{self, ITEM_WORKSPACE_PREFIX, MemoryKeyring};
-        use crate::pidash_agent::test_server;
+        use crate::opendash_agent::test_server;
         for workspace in [Some("beta"), None] {
             let server = test_server::start(std::sync::Arc::new(|_| (200, "{}".into()))).await;
             let tmp = tempfile::tempdir().unwrap();

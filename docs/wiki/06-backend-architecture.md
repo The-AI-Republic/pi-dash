@@ -15,7 +15,7 @@ rust-api/
 ├── crates/jobs/                ← Postgres queue, worker loop, scheduler, seed loader
 ├── crates/storage/             ← server-side S3 PUT/DELETE + avatar mapping
 ├── crates/sdk/                 ← pidash-sdk: the only surface the cloud overlay may use
-├── bin/pidash-api/             ← the binary: serve + worker + ops modes
+├── bin/opendash-api/             ← the binary: serve + worker + ops modes
 ├── contract-tests/             ← pytest suites run against the Rust binary (Django is the oracle)
 └── fixtures/                   ← recorded Python behaviour
 ```

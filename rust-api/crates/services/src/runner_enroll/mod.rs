@@ -30,7 +30,7 @@ pub mod fire;
 pub mod machine_controls;
 pub mod machine_identity;
 pub mod machine_merge;
-pub mod pidash_agent_naming;
+pub mod opendash_agent_naming;
 pub mod pod_naming;
 pub mod purge;
 pub mod queries;

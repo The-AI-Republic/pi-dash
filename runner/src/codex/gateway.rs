@@ -9,7 +9,7 @@
 //!
 //! The local-chat `ChatFailed.code` mapping lives here too, so the runner's
 //! per-session lane (`crate::ipc::chat`) and the shared engine server
-//! (`crate::pidash_agent::chat_server`) classify gateway answers identically.
+//! (`crate::opendash_agent::chat_server`) classify gateway answers identically.
 
 /// Split the engine's `unexpected status 402 Payment Required: <text>, url:
 /// <endpoint>, request id: <id>` into the status and the gateway's text.

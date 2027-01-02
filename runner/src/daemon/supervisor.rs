@@ -30,13 +30,13 @@ use crate::daemon::state::{AgentHealthReport, DaemonShutdownTrigger, StateHandle
 use crate::daemon::workspace_tokens::WorkspaceTokens;
 use crate::history::index::{RunSummary, RunsIndex};
 use crate::history::jsonl::{HistoryEntry, HistoryWriter};
-use crate::ipc::pidash_agent_chat::PidashAgentChatProfile;
+use crate::ipc::opendash_agent_chat::PidashAgentChatProfile;
 use crate::ipc::protocol::{
     AuthEventAccountInfo, AuthEventInfo, AuthState, CurrentRunSummary, HelloAccount, HelloInfo,
     HelloWorkspace, IPC_VERSION, Response, RunnerChanges, version_lt,
 };
 use crate::ipc::server::IpcServer;
-use crate::pidash_agent::chat_server::{
+use crate::opendash_agent::chat_server::{
     ApprovalOutcome, ApprovalRequest as SharedApprovalRequest, SendSpec, TurnSink, TurnTerminal,
     WarmSpec,
 };
@@ -205,11 +205,11 @@ impl Supervisor {
         // cloud-driven `create_runner` hot-add path.
         // The machine's Open Dash Agent (design §4.3): credential, profile,
         // in-memory model token and machine-level state.
-        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+        let engine = crate::opendash_agent::manager::PidashAgentManager::new(
             transport.as_ref().map(|t| t.cloud_url()),
             paths.clone(),
             tokens.clone(),
-            crate::pidash_agent::locate::resolved().map(|e| e.binary.clone()),
+            crate::opendash_agent::locate::resolved().map(|e| e.binary.clone()),
         );
         let engine_handle = transport.as_ref().map(|_| {
             let engine = engine.clone();
@@ -242,9 +242,9 @@ impl Supervisor {
         // `<data_dir>/engine/chat`, next to `engine/workdirs` and outside
         // every task folder. Owner-only; a pre-existing dir keeps its mode
         // (as with the other daemon-owned dirs in `Paths::ensure`).
-        if let Err(e) =
-            create_dir_all_private(&crate::pidash_agent::codex_config::engine_chat_dir(&paths))
-        {
+        if let Err(e) = create_dir_all_private(
+            &crate::opendash_agent::codex_config::engine_chat_dir(&paths),
+        ) {
             tracing::warn!(
                 error = %e,
                 "could not create the engine chat folder; cloud engine chat will fail closed until it exists"
@@ -254,20 +254,22 @@ impl Supervisor {
         // (NEWPIDASH-333): readiness follows the engine manager through a
         // weak handle, so the profile never keeps the manager alive.
         let engine_weak = std::sync::Arc::downgrade(&engine);
-        let chat_availability: crate::pidash_agent::chat_server::AvailabilitySource =
+        let chat_availability: crate::opendash_agent::chat_server::AvailabilitySource =
             std::sync::Arc::new(move || {
                 engine_weak
                     .upgrade()
                     .map(|engine| engine.chat_availability())
-                    .unwrap_or(crate::pidash_agent::chat_server::ChatAvailability {
+                    .unwrap_or(crate::opendash_agent::chat_server::ChatAvailability {
                         can_run: false,
-                        code: crate::pidash_agent::chat_server::ENGINE_START_FAILED.to_string(),
+                        code: crate::opendash_agent::chat_server::ENGINE_START_FAILED.to_string(),
                     })
             });
-        let local_chat = Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
-            config.daemon.dev_machine_id,
-            chat_availability,
-        ));
+        let local_chat = Arc::new(
+            crate::ipc::opendash_agent_chat::PidashAgentChatProfile::new(
+                config.daemon.dev_machine_id,
+                chat_availability,
+            ),
+        );
         // Lifecycle hooks: sign-out/pause stops the shared child, a model
         // profile change restarts it once idle.
         engine.set_chat_lifecycle(local_chat.server_lifecycle());
@@ -417,7 +419,7 @@ impl Supervisor {
             let ctx = spawn_ctx.clone();
             let shutdown = state.shutdown_notified();
             Some(tokio::spawn(async move {
-                crate::daemon::pidash_agent_reconcile::run(ctx, shutdown).await
+                crate::daemon::opendash_agent_reconcile::run(ctx, shutdown).await
             }))
         };
 
@@ -564,9 +566,9 @@ async fn build_runner_instance(
 #[derive(Clone)]
 pub(crate) struct RunnerSpawnCtx {
     /// The machine's Open Dash Agent (PIDESKAPP-121).
-    pub(crate) engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
+    pub(crate) engine: Arc<crate::opendash_agent::manager::PidashAgentManager>,
     /// The machine-level engine profile local chat runs on (design §12.1).
-    pub(crate) local_chat: Arc<crate::ipc::pidash_agent_chat::PidashAgentChatProfile>,
+    pub(crate) local_chat: Arc<crate::ipc::opendash_agent_chat::PidashAgentChatProfile>,
     transport: Option<SharedHttpTransport>,
     /// Workspace → dev-machine token (design §4.9). Replaces the single
     /// `shared_machine_token`; shared with the machine control session.
@@ -1432,7 +1434,7 @@ fn agent_binary_for(config: &crate::config::schema::RunnerConfig) -> &str {
         crate::config::schema::AgentKind::Antigravity => &config.antigravity.binary,
         crate::config::schema::AgentKind::MuseCode => &config.muse_code.binary,
         crate::config::schema::AgentKind::PidashAgent => {
-            crate::pidash_agent::agent::binary_display()
+            crate::opendash_agent::agent::binary_display()
         }
     }
 }
@@ -2541,7 +2543,7 @@ struct RunnerLoop {
     local_chat_active: Arc<std::sync::atomic::AtomicBool>,
     /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Threaded into each `AssignWorker`.
-    engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
+    engine: Arc<crate::opendash_agent::manager::PidashAgentManager>,
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     /// True when the queue store is blocked (fail closed, no execution).
@@ -2906,7 +2908,7 @@ impl RunnerLoop {
     /// dir). The cloud session carries no folder — selection is deferred —
     /// so the incoming `cwd` is ignored.
     async fn resolve_engine_chat_workspace(&self) -> Result<std::path::PathBuf> {
-        let dir = crate::pidash_agent::codex_config::engine_chat_dir(&self.paths);
+        let dir = crate::opendash_agent::codex_config::engine_chat_dir(&self.paths);
         create_dir_all_private(&dir)?;
         let Some(dir_str) = dir.to_str() else {
             anyhow::bail!("engine chat folder is not valid UTF-8: {}", dir.display());
@@ -2918,7 +2920,7 @@ impl RunnerLoop {
             .values()
             .map(|inst| (inst.name.clone(), inst.config.workspace.working_dir.clone()))
             .collect();
-        crate::ipc::pidash_agent_chat::resolve_engine_chat_folder(Some(dir_str), &runner_dirs)
+        crate::ipc::opendash_agent_chat::resolve_engine_chat_folder(Some(dir_str), &runner_dirs)
     }
 
     /// Handle one `ChatUserMessage` for an engine runner: warm-if-needed,
@@ -5520,7 +5522,7 @@ struct AssignWorker {
     /// The machine's Open Dash Agent, for the current profile lane the
     /// free-quota classifier is tied to. Read live per event, so a profile
     /// refresh mid-run still gates correctly.
-    engine: Arc<crate::pidash_agent::manager::PidashAgentManager>,
+    engine: Arc<crate::opendash_agent::manager::PidashAgentManager>,
     /// Machine FIFO coordinator (NEWPIDASH-241). None only in tests.
     coordinator: Option<Arc<crate::daemon::run_queue::Coordinator>>,
     queue_blocked: bool,
@@ -6018,12 +6020,12 @@ impl AssignWorker {
             {
                 Outcome::Done { status_label } => break status_label,
                 Outcome::Retry { code } => {
-                    if attempt >= crate::pidash_agent::free_quota::MAX_RETRIES {
+                    if attempt >= crate::opendash_agent::free_quota::MAX_RETRIES {
                         // The backoff budget is spent: fail with a clear
                         // message instead of failing on the first busy notice.
-                        let detail = crate::pidash_agent::free_quota::retry_exhausted_detail(
+                        let detail = crate::opendash_agent::free_quota::retry_exhausted_detail(
                             code,
-                            crate::pidash_agent::free_quota::MAX_RETRIES,
+                            crate::opendash_agent::free_quota::MAX_RETRIES,
                         );
                         let enriched = self.build_failure_detail(&detail, &bridge).await;
                         hist.append(&HistoryEntry::Footer {
@@ -6046,7 +6048,7 @@ impl AssignWorker {
                         break "failed".to_string();
                     }
                     attempt += 1;
-                    let delay = crate::pidash_agent::free_quota::backoff(attempt);
+                    let delay = crate::opendash_agent::free_quota::backoff(attempt);
                     tracing::info!(%run_id, %code, attempt, ?delay, "free-quota backoff: retrying the turn");
                     tokio::select! {
                         _ = self.cancel.cancelled() => break "cancelled".to_string(),
@@ -6487,20 +6489,20 @@ impl AssignWorker {
                     crate::codex::gateway::gateway_will_retry_notice(&method, &params)
                 {
                     let mut base: Option<String> = None;
-                    match crate::pidash_agent::free_quota::classify(
+                    match crate::opendash_agent::free_quota::classify(
                         &self.engine_lane(),
                         status,
                         &text,
                     ) {
                         // OpenHub free-lane stop codes: the run fails with
                         // the code's clear reason, keeping resets_at.
-                        Some(crate::pidash_agent::free_quota::Disposition::Stop(reason)) => {
+                        Some(crate::opendash_agent::free_quota::Disposition::Stop(reason)) => {
                             base = Some(reason);
                         }
                         // Free-lane retry codes: stop the engine's futile
                         // rapid retry, back off, and restart the turn. The
                         // run itself never fails on these notices.
-                        Some(crate::pidash_agent::free_quota::Disposition::Retry { code }) => {
+                        Some(crate::opendash_agent::free_quota::Disposition::Retry { code }) => {
                             bridge.interrupt().await.ok();
                             run_events.flush_before_lifecycle(&self.out).await;
                             hist.append(&HistoryEntry::Lifecycle {
@@ -6770,7 +6772,7 @@ impl AssignWorker {
                 // existing cleaning.
                 let disposition = crate::codex::gateway::gateway_status_text(&raw_base).and_then(
                     |(status, text)| {
-                        crate::pidash_agent::free_quota::classify(
+                        crate::opendash_agent::free_quota::classify(
                             &self.engine_lane(),
                             status,
                             &text,
@@ -6778,8 +6780,8 @@ impl AssignWorker {
                     },
                 );
                 let base = match disposition {
-                    Some(crate::pidash_agent::free_quota::Disposition::Stop(reason)) => reason,
-                    Some(crate::pidash_agent::free_quota::Disposition::Retry { code }) => {
+                    Some(crate::opendash_agent::free_quota::Disposition::Stop(reason)) => reason,
+                    Some(crate::opendash_agent::free_quota::Disposition::Retry { code }) => {
                         run_events.flush_before_lifecycle(&self.out).await;
                         hist.append(&HistoryEntry::Lifecycle {
                             ts: Utc::now(),
@@ -7233,7 +7235,7 @@ mod tests {
         daemon: DaemonConfig,
         insts: &[&RunnerInstance],
     ) -> RunnerSpawnCtx {
-        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+        let engine = crate::opendash_agent::manager::PidashAgentManager::new(
             transport.as_ref().map(|t| t.cloud_url()),
             paths.clone(),
             tokens.clone(),
@@ -7242,18 +7244,20 @@ mod tests {
         // Test contexts read readiness from their manager, as production
         // does; tests that need the engine override the profile afterwards.
         let engine_weak = std::sync::Arc::downgrade(&engine);
-        let local_chat = Arc::new(crate::ipc::pidash_agent_chat::PidashAgentChatProfile::new(
-            daemon.dev_machine_id,
-            std::sync::Arc::new(move || {
-                engine_weak
-                    .upgrade()
-                    .map(|engine| engine.chat_availability())
-                    .unwrap_or(crate::pidash_agent::chat_server::ChatAvailability {
-                        can_run: false,
-                        code: "offline".to_string(),
-                    })
-            }),
-        ));
+        let local_chat = Arc::new(
+            crate::ipc::opendash_agent_chat::PidashAgentChatProfile::new(
+                daemon.dev_machine_id,
+                std::sync::Arc::new(move || {
+                    engine_weak
+                        .upgrade()
+                        .map(|engine| engine.chat_availability())
+                        .unwrap_or(crate::opendash_agent::chat_server::ChatAvailability {
+                            can_run: false,
+                            code: "offline".to_string(),
+                        })
+                }),
+            ),
+        );
         let initial_dev_machine_id = daemon.dev_machine_id;
         RunnerSpawnCtx {
             engine,
@@ -8205,7 +8209,7 @@ mod tests {
                 runner_paths,
                 daemon_paths: paths,
                 runner_config: config.clone(),
-                engine: crate::pidash_agent::manager::PidashAgentManager::new(
+                engine: crate::opendash_agent::manager::PidashAgentManager::new(
                     None,
                     engine_paths,
                     WorkspaceTokens::default(),
@@ -8391,7 +8395,7 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess_sample","
             runner_paths,
             daemon_paths: paths,
             runner_config: config.clone(),
-            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+            engine: crate::opendash_agent::manager::PidashAgentManager::new(
                 None,
                 engine_paths,
                 WorkspaceTokens::default(),
@@ -8826,7 +8830,7 @@ done
         } else {
             (None, None)
         };
-        let engine = crate::pidash_agent::manager::PidashAgentManager::new(
+        let engine = crate::opendash_agent::manager::PidashAgentManager::new(
             None,
             paths.clone(),
             crate::daemon::workspace_tokens::WorkspaceTokens::default(),
@@ -9804,7 +9808,7 @@ done
             approvals: ApprovalRouter::new(),
             out: RunnerOut::new(config.runner_id, out_tx),
             cancel: tokio_util::sync::CancellationToken::new(),
-            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+            engine: crate::opendash_agent::manager::PidashAgentManager::new(
                 None,
                 paths.clone(),
                 WorkspaceTokens::default(),
@@ -9870,7 +9874,7 @@ done
             approvals: ApprovalRouter::new(),
             out: RunnerOut::new(config.runner_id, out_tx),
             cancel: tokio_util::sync::CancellationToken::new(),
-            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+            engine: crate::opendash_agent::manager::PidashAgentManager::new(
                 None,
                 paths.clone(),
                 WorkspaceTokens::default(),
@@ -9933,7 +9937,7 @@ done
             approvals: ApprovalRouter::new(),
             out: RunnerOut::new(config.runner_id, out_tx),
             cancel: tokio_util::sync::CancellationToken::new(),
-            engine: crate::pidash_agent::manager::PidashAgentManager::new(
+            engine: crate::opendash_agent::manager::PidashAgentManager::new(
                 None,
                 paths.clone(),
                 WorkspaceTokens::default(),
@@ -10231,7 +10235,7 @@ done
         use crate::codex::app_server::AppServer;
         use crate::codex::bridge::Bridge;
         use crate::config::schema::CliSection;
-        use crate::pidash_agent::test_server;
+        use crate::opendash_agent::test_server;
         use tokio::process::Command;
 
         let tmp = tempfile::tempdir().unwrap();
@@ -10244,7 +10248,7 @@ done
         runner_paths.ensure().unwrap();
 
         let engine = match lane {
-            None => crate::pidash_agent::manager::PidashAgentManager::new(
+            None => crate::opendash_agent::manager::PidashAgentManager::new(
                 None,
                 paths_for(tmp.path()),
                 WorkspaceTokens::default(),
@@ -10253,7 +10257,7 @@ done
             Some(lane) => {
                 let lane = lane.to_string();
                 let handler: test_server::Handler = Arc::new(move |req| {
-                    if req.path == crate::pidash_agent::api::PROFILE_PATH {
+                    if req.path == crate::opendash_agent::api::PROFILE_PATH {
                         (
                             200,
                             serde_json::json!({
@@ -10273,7 +10277,7 @@ done
                     workspace_slug: Some("acme".into()),
                     ..Default::default()
                 };
-                let manager = crate::pidash_agent::manager::PidashAgentManager::new(
+                let manager = crate::opendash_agent::manager::PidashAgentManager::new(
                     Some(&server.url),
                     paths_for(tmp.path()),
                     WorkspaceTokens::from_cli(Some(&cli)),

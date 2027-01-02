@@ -27,7 +27,7 @@ pub mod history;
 pub mod ipc;
 pub mod muse_code;
 pub mod openclaw;
-pub mod pidash_agent;
+pub mod opendash_agent;
 pub mod release;
 pub mod sample;
 pub mod service;

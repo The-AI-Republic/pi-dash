@@ -13,7 +13,7 @@ pub mod doctor;
 mod install;
 pub mod issue;
 pub mod managed;
-pub mod pidash_agent_cmd;
+pub mod opendash_agent_cmd;
 // `pub` so the CLI contract tests can drive the label subcommands directly.
 pub mod label;
 // `pub` so the CLI contract tests can drive `member list` directly.
@@ -416,7 +416,7 @@ pub enum Command {
     /// The Open Dash Agent engine shipped with this release (`engine install`
     /// / `path` / `status` / `pause` / `resume`). Installed next to pidash,
     /// never on PATH.
-    Engine(pidash_agent_cmd::PidashAgentArgs),
+    Engine(opendash_agent_cmd::PidashAgentArgs),
 
     /// Deregister with the cloud and delete local credentials.
     Remove(remove::Args),
@@ -480,7 +480,7 @@ pub enum Command {
     /// Internal: verbs the Open Dash Agent runs (its model-token auth
     /// helper). Not a user-facing verb.
     #[command(name = "__engine", hide = true)]
-    EngineHelper(pidash_agent_cmd::PidashAgentHelperArgs),
+    EngineHelper(opendash_agent_cmd::PidashAgentHelperArgs),
 }
 
 pub async fn run(cli: Cli) -> Result<()> {
@@ -558,7 +558,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Tui(args) => tui::run(args, &paths).await,
         Command::Doctor(args) => doctor::run(args, &paths).await,
         Command::Update(args) => update::run(args, &paths).await,
-        Command::Engine(args) => pidash_agent_cmd::run(args, &paths).await,
+        Command::Engine(args) => opendash_agent_cmd::run(args, &paths).await,
         Command::Remove(args) => remove::run(args, &paths).await,
         Command::Ai(args) => ai::run(args, &paths).await,
         Command::Issue(args) => run_crud(issue::run(args, &paths).await),
@@ -574,7 +574,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::RunCmd(args) => run_crud(run_cmd::run(args, &paths).await),
         Command::Run(args) => run::run(args, &paths, is_standard_install).await,
         Command::Managed(args) => managed::run(args, &paths).await,
-        Command::EngineHelper(args) => pidash_agent_cmd::run_helper(args, &paths).await,
+        Command::EngineHelper(args) => opendash_agent_cmd::run_helper(args, &paths).await,
     }
 }
 

@@ -637,7 +637,7 @@ pub struct ValidateInstance<'a> {
 /// kernel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExecutorPolicy<'a> {
-    /// `MANAGED_RUNNER_ENABLED` for [`pidash_agent_availability`](crate::run_creation::pidash_agent_availability::pidash_agent_availability).
+    /// `MANAGED_RUNNER_ENABLED` for [`pidash_agent_availability`](crate::run_creation::opendash_agent_availability::pidash_agent_availability).
     pub managed: &'a PidashAgentSettings,
     /// `request.user` flags (`None` = anonymous / absent request).
     pub viewer: Option<&'a UserFlags>,

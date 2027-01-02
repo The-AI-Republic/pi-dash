@@ -323,7 +323,7 @@ pub struct CliInfo {
     pub update_hint: Option<String>,
     /// The install's release line (`opendash` or `pidash`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<crate::pidash_cli::Line>,
+    pub line: Option<crate::opendash_cli::Line>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -498,7 +498,7 @@ pub fn cli_update_offer(cli: Option<&Path>) -> (bool, Option<String>) {
             Some(format!(
                 "Open Dash is installed in {}, which this app cannot update. Update it the way it was installed (for example `{} update`, or a new installer).",
                 dir.display(),
-                crate::pidash_cli::command_of(cli)
+                crate::opendash_cli::command_of(cli)
             )),
         );
     }
@@ -523,11 +523,11 @@ fn dir_writable(dir: &Path) -> bool {
 /// The installed CLI and whether the app, carrying `bundled`, can update
 /// it: the same decision `setup::daemon_update_cli` makes on the click.
 fn cli_info(bundled: Option<PathBuf>) -> CliInfo {
-    let status = crate::pidash_cli::detect_pidash_cli_sync();
+    let status = crate::opendash_cli::detect_pidash_cli_sync();
     let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
     if updatable
         && status.installed
-        && let Err(blocked) = crate::pidash_cli::check_update(&status, bundled.as_deref())
+        && let Err(blocked) = crate::opendash_cli::check_update(&status, bundled.as_deref())
     {
         updatable = false;
         // "Nothing to update" is not a reason to show the user.
@@ -561,7 +561,7 @@ pub async fn daemon_discover<R: tauri::Runtime>(
     app_identity: AppIdentity,
 ) -> Result<Discovery, String> {
     let probe = probe_hello(&socket()?).await;
-    let bundled = crate::pidash_cli::bundled_cli(&app);
+    let bundled = crate::opendash_cli::bundled_cli(&app);
     let cli = tauri::async_runtime::spawn_blocking(move || cli_info(bundled))
         .await
         .map_err(|e| format!("detecting the CLI: {e}"))?;

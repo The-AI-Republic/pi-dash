@@ -343,7 +343,7 @@ pub struct StagedRelease {
     pub version: String,
     pub tag: String,
     /// Where the archive was unpacked; holds `engine/` (see
-    /// `crate::pidash_agent::install::install_from_extracted`).
+    /// `crate::opendash_agent::install::install_from_extracted`).
     pub extracted: PathBuf,
     /// The line it was fetched for.
     pub line: Line,
@@ -474,17 +474,18 @@ async fn stage_verified(
         tokio::fs::remove_dir_all(&extracted).await?;
     }
     tokio::fs::create_dir_all(&extracted).await?;
-    crate::pidash_agent::install::extract(&archive, &extracted).await?;
+    crate::opendash_agent::install::extract(&archive, &extracted).await?;
 
     let windows = target.contains("windows");
     let linux = target.contains("linux");
-    let agent_versions = crate::pidash_agent::install::payload_versions(&extracted, windows, linux)
-        .with_context(|| {
-            format!("{tag}'s Open Dash Agent payload is not usable; nothing was installed")
-        })?
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
+    let agent_versions =
+        crate::opendash_agent::install::payload_versions(&extracted, windows, linux)
+            .with_context(|| {
+                format!("{tag}'s Open Dash Agent payload is not usable; nothing was installed")
+            })?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
     let mut commands = Vec::new();
     for (index, name) in line_bin_names(line, windows).iter().enumerate() {
         match find_command(&extracted, name)

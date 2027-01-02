@@ -76,7 +76,7 @@ use opendash_db::entity::{
 use opendash_db::redis::client_from_settings;
 use opendash_db::v1_cli_auth::queries::runner_lookup;
 use opendash_jobs::runner_enroll::{fire_revoke_bundle, revoke, RevokeCtx, RevokeScope};
-use opendash_services::domain::pidash_agent_credential;
+use opendash_services::domain::opendash_agent_credential;
 use opendash_services::runner_enroll::purge;
 use opendash_services::runner_enroll::queries::manage_reads;
 use opendash_services::runner_enroll::serializers::shapes;
@@ -746,7 +746,7 @@ pub async fn list_runners(
                 // through `current_pidash_agent_sign_in_state`, never emitted raw
                 // (the `runner_enroll::manage` precedent).
                 let engine_sign_in_state =
-                    pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_agent_credential::current_pidash_agent_sign_in_state(
                         row.dm_engine_sign_in_state.as_deref().unwrap_or(""),
                         row.dm_engine_credential_expires_at,
                         Utc::now(),

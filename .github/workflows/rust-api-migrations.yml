@@ -13,7 +13,7 @@ on:
     paths:
       - "rust-api/crates/migration/**"
       - "rust-api/bin/docker-entrypoint-*.sh"
-      - "rust-api/bin/pidash-api/**"
+      - "rust-api/bin/opendash-api/**"
       - "rust-api/contract-tests/migrations/**"
       - "rust-api/contract-tests/ops/test_image.py"
       - "apps/api/pi_dash/**/migrations/**"
@@ -23,7 +23,7 @@ on:
     paths:
       - "rust-api/crates/migration/**"
       - "rust-api/bin/docker-entrypoint-*.sh"
-      - "rust-api/bin/pidash-api/**"
+      - "rust-api/bin/opendash-api/**"
       - "rust-api/contract-tests/migrations/**"
       - "rust-api/contract-tests/ops/test_image.py"
       - "apps/api/pi_dash/**/migrations/**"

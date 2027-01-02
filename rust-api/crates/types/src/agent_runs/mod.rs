@@ -15,9 +15,9 @@
 
 #[allow(clippy::module_inception)]
 pub mod executor;
-pub mod pidash_agent;
+pub mod opendash_agent;
 pub use executor::{
     get_default_agent_executor, normalize_executor_write, AgentExecutorKind, DEPRECATED_EXECUTORS,
     MACHINE_EXECUTORS,
 };
-pub use pidash_agent::{PidashAgentReason, PidashAgentUnavailable};
+pub use opendash_agent::{PidashAgentReason, PidashAgentUnavailable};

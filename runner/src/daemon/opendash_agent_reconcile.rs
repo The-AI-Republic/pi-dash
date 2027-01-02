@@ -13,7 +13,7 @@
 //!   re-added, with a folder allocated as in design §10;
 //!   A row the user removed on this computer only (`runner remove
 //!   --local-only`, or offline) is tombstoned and not re-added
-//!   ([`crate::pidash_agent::tombstones`]);
+//!   ([`crate::opendash_agent::tombstones`]);
 //! - the machine's engine pause state is cached for `Hello` and
 //!   `pidash engine status`.
 //!
@@ -33,7 +33,7 @@ use crate::cli::runner_ops::{ApplyEnrollOptions, apply_enroll_response};
 use crate::cloud::http::EnrollResponse;
 use crate::config::schema::{AgentKind, MAX_RUNNERS_PER_DAEMON};
 use crate::daemon::supervisor::RunnerSpawnCtx;
-use crate::pidash_agent::api::MachineRunnerRow;
+use crate::opendash_agent::api::MachineRunnerRow;
 
 /// How often the daemon reconciles (design §5).
 pub const RECONCILE_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -127,7 +127,7 @@ impl RunnerSpawnCtx {
         // With no workspace read at all there is no view to prune from.
         let complete = complete && any_read;
         if let Err(e) =
-            crate::pidash_agent::tombstones::prune(&self.paths, &read_workspaces, complete, &live)
+            crate::opendash_agent::tombstones::prune(&self.paths, &read_workspaces, complete, &live)
         {
             tracing::warn!("pruning engine runner tombstones failed: {e:#}");
         }
@@ -151,7 +151,7 @@ impl RunnerSpawnCtx {
         // tombstone before it strips the block, so a block missing from
         // this config always has its tombstone in this read, even when
         // the removal landed during the machine GET.
-        let tombstones = crate::pidash_agent::tombstones::load(&self.paths);
+        let tombstones = crate::opendash_agent::tombstones::load(&self.paths);
         for row in rows.iter().filter(|r| r.is_engine()) {
             let block = cfg.runners.iter().find(|b| b.runner_id == row.id);
             match block {
@@ -229,7 +229,7 @@ impl RunnerSpawnCtx {
         if cfg.runners.len() >= MAX_RUNNERS_PER_DAEMON {
             anyhow::bail!("this computer already hosts {MAX_RUNNERS_PER_DAEMON} runners");
         }
-        let working_dir = crate::pidash_agent::workdir::allocate_engine_folder(
+        let working_dir = crate::opendash_agent::workdir::allocate_engine_folder(
             &self.paths,
             &ws,
             &row.project_identifier,
@@ -279,17 +279,17 @@ impl RunnerSpawnCtx {
     /// old version is still in use or failed to go, so the next tick tries
     /// again.
     pub(crate) fn cleanup_old_engine_versions(&self) -> bool {
-        let Some(engine) = crate::pidash_agent::locate::resolved() else {
+        let Some(engine) = crate::opendash_agent::locate::resolved() else {
             return true;
         };
         let busy = self.running_instances().iter().any(|i| {
             i.state.rx_in_flight.borrow().is_some()
                 || i.chat_active.load(std::sync::atomic::Ordering::SeqCst)
         });
-        match crate::pidash_agent::cleanup::cleanup_after_start(
+        match crate::opendash_agent::cleanup::cleanup_after_start(
             engine,
             busy,
-            crate::pidash_agent::cleanup::dir_in_use_by_a_process,
+            crate::opendash_agent::cleanup::dir_in_use_by_a_process,
         ) {
             None => !busy,
             Some(Ok(out)) => {
@@ -320,7 +320,7 @@ mod tests {
         WorkspaceSection,
     };
     use crate::daemon::workspace_tokens::WorkspaceTokens;
-    use crate::pidash_agent::test_server::{self, Handler};
+    use crate::opendash_agent::test_server::{self, Handler};
     use crate::util::paths::Paths;
 
     fn paths(root: &std::path::Path) -> Paths {
@@ -393,7 +393,7 @@ mod tests {
             },
             &[],
         );
-        ctx.engine = crate::pidash_agent::manager::PidashAgentManager::new(
+        ctx.engine = crate::opendash_agent::manager::PidashAgentManager::new(
             Some(url),
             paths.clone(),
             tokens,
@@ -452,7 +452,7 @@ mod tests {
             ],
         })
         .to_string();
-        let path = crate::pidash_agent::api::dev_machine_path(machine_id);
+        let path = crate::opendash_agent::api::dev_machine_path(machine_id);
         let handler: Handler = Arc::new(move |req| {
             if req.path == path && req.method == "GET" {
                 assert_eq!(req.bearer(), Some("mt_acme"));
@@ -520,7 +520,7 @@ mod tests {
         let live = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let row = serde_json::json!({"id": block.runner_id, "name": block.name,
             "workspace_slug": "acme", "project_identifier": "WEB", "agent_kind": "engine"});
-        let path = crate::pidash_agent::api::dev_machine_path(machine_id);
+        let path = crate::opendash_agent::api::dev_machine_path(machine_id);
         let live_h = live.clone();
         let handler: Handler = Arc::new(move |req| {
             if req.path == path && req.method == "GET" {
@@ -555,7 +555,7 @@ mod tests {
                 .runners
                 .is_empty()
         );
-        assert!(crate::pidash_agent::tombstones::load(&paths).contains(&block.runner_id));
+        assert!(crate::opendash_agent::tombstones::load(&paths).contains(&block.runner_id));
 
         let ctx = ctx(&paths, &server.url, machine_id);
         // The live row is not re-added while the tombstone stands.
@@ -569,12 +569,12 @@ mod tests {
                 .runners
                 .is_empty()
         );
-        assert!(crate::pidash_agent::tombstones::load(&paths).contains(&block.runner_id));
+        assert!(crate::opendash_agent::tombstones::load(&paths).contains(&block.runner_id));
 
         // Once the server no longer lists the row as live, the tombstone goes.
         live.store(false, std::sync::atomic::Ordering::SeqCst);
         ctx.reconcile_engine_runners().await;
-        assert!(crate::pidash_agent::tombstones::load(&paths).is_empty());
+        assert!(crate::opendash_agent::tombstones::load(&paths).is_empty());
     }
 
     /// `remove --local-only` on workspace beta's runner, then `auth logout
@@ -591,7 +591,7 @@ mod tests {
         block.workspace_slug = Some("beta".into());
         let row = serde_json::json!({"id": block.runner_id, "name": block.name,
             "workspace_slug": "beta", "project_identifier": "WEB", "agent_kind": "engine"});
-        let path = crate::pidash_agent::api::dev_machine_path(machine_id);
+        let path = crate::opendash_agent::api::dev_machine_path(machine_id);
         let handler: Handler = Arc::new(move |req| {
             if req.path != path || req.method != "GET" {
                 return (404, String::new());
@@ -621,7 +621,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(crate::pidash_agent::tombstones::load(&paths).contains(&block.runner_id));
+        assert!(crate::opendash_agent::tombstones::load(&paths).contains(&block.runner_id));
 
         // Signed out of beta: only acme is read, beta's tombstone stays.
         let acme_only = ctx_signed_in(&paths, &server.url, machine_id, cli());
@@ -629,7 +629,7 @@ mod tests {
             acme_only.reconcile_engine_runners().await,
             ReconcileReport::default()
         );
-        assert!(crate::pidash_agent::tombstones::load(&paths).contains(&block.runner_id));
+        assert!(crate::opendash_agent::tombstones::load(&paths).contains(&block.runner_id));
 
         // Signed in to beta again: its live row is still not re-added.
         let signed_in = ctx_signed_in(&paths, &server.url, machine_id, both);
@@ -643,7 +643,7 @@ mod tests {
                 .runners
                 .is_empty()
         );
-        assert!(crate::pidash_agent::tombstones::load(&paths).contains(&block.runner_id));
+        assert!(crate::opendash_agent::tombstones::load(&paths).contains(&block.runner_id));
     }
 
     /// A `remove --local-only` that lands while reconcile waits on the
@@ -658,7 +658,7 @@ mod tests {
         let block = engine_block("builtin-h-acme-web", "WEB", tmp.path().join("tasks/web"));
         let row = serde_json::json!({"id": block.runner_id, "name": block.name,
             "workspace_slug": "acme", "project_identifier": "WEB", "agent_kind": "engine"});
-        let path = crate::pidash_agent::api::dev_machine_path(machine_id);
+        let path = crate::opendash_agent::api::dev_machine_path(machine_id);
         let removed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (paths_h, removed_h, id) = (paths.clone(), removed.clone(), block.runner_id);
         let handler: Handler = Arc::new(move |req| {
@@ -667,7 +667,7 @@ mod tests {
             }
             // What `runner remove --local-only` does: tombstone, then strip.
             if !removed_h.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                crate::pidash_agent::tombstones::add(&paths_h, id, Some("acme")).unwrap();
+                crate::opendash_agent::tombstones::add(&paths_h, id, Some("acme")).unwrap();
                 crate::config::file::mutate_config(&paths_h, |c| {
                     c.runners.retain(|r| r.runner_id != id);
                     Ok(())
@@ -694,7 +694,7 @@ mod tests {
                 .runners
                 .is_empty()
         );
-        assert!(crate::pidash_agent::tombstones::load(&paths).contains(&block.runner_id));
+        assert!(crate::opendash_agent::tombstones::load(&paths).contains(&block.runner_id));
     }
 
     #[tokio::test]
@@ -704,7 +704,7 @@ mod tests {
         paths.ensure().unwrap();
         seed(&paths, "http://127.0.0.1:9", vec![]);
         let id = Uuid::new_v4();
-        crate::pidash_agent::tombstones::add(&paths, id, Some("acme")).unwrap();
+        crate::opendash_agent::tombstones::add(&paths, id, Some("acme")).unwrap();
         let resp = EnrollResponse {
             runner_id: id,
             runner_name: "builtin-h-acme-web".into(),
@@ -735,7 +735,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(crate::pidash_agent::tombstones::load(&paths).is_empty());
+        assert!(crate::opendash_agent::tombstones::load(&paths).is_empty());
     }
 
     #[tokio::test]
