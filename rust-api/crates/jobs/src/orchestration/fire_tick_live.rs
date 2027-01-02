@@ -23,7 +23,7 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings};
 use opendash_db::entity::agent_run;
 use opendash_db::orchestration::runs::ACTIVE_STATUSES;
 use opendash_db::orm_tx::into_sqlx;
@@ -50,7 +50,7 @@ use crate::tasks_ticker::fire_tick::{FireTickSeam, ProjectTickCols};
 /// is passed in from the claim read (live, never cached).
 pub struct LiveFireTickSeam {
     pool: PgPool,
-    managed: PidashAgentSettings,
+    managed: OpenDashAgentSettings,
     redis: Option<redis::Client>,
     runner: RunnerSettings,
     assistant_seam: Arc<dyn AssistantModelSeam>,
@@ -59,7 +59,7 @@ pub struct LiveFireTickSeam {
 impl LiveFireTickSeam {
     pub fn new(
         pool: PgPool,
-        managed: PidashAgentSettings,
+        managed: OpenDashAgentSettings,
         redis: Option<redis::Client>,
         runner: RunnerSettings,
         assistant_seam: Arc<dyn AssistantModelSeam>,
@@ -230,7 +230,7 @@ mod tests {
         let settings = opendash_db::config::Settings::test_defaults();
         LiveFireTickSeam::new(
             pool,
-            settings.pidash_agent,
+            settings.opendash_agent,
             None,
             settings.runner,
             Arc::new(DefaultSeam),

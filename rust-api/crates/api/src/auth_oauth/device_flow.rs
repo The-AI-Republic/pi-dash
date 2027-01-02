@@ -959,7 +959,7 @@ async fn post_approve(
             // Interactive or no machine passes; otherwise check silent.
             if !interactive {
                 let state =
-                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                         &machine.engine_sign_in_state,
                         machine.engine_credential_expires_at.as_ref().map(
                             |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -990,7 +990,7 @@ async fn post_approve(
                 machine_state = Some(state);
             } else {
                 machine_state = Some(
-                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                         &machine.engine_sign_in_state,
                         machine.engine_credential_expires_at.as_ref().map(
                             |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1275,7 +1275,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         // Silent grant with !silent_issue_allowed => 409.
         let db_conn = opendash_db::pool::sea_orm_connection(&pool);
         if !row_interactive {
-            let state = opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+            let state = opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
@@ -1310,7 +1310,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 Err(response) => return response,
             };
         if !available {
-            let state = opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+            let state = opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
@@ -1332,7 +1332,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         // Issue engine credential (silent = !interactive).
         let secret = state.settings().secret_key.clone();
         let issued =
-            opendash_services::domain::opendash_agent_credential::issue_pidash_agent_credential(
+            opendash_services::domain::opendash_agent_credential::issue_opendash_agent_credential(
                 &db_conn,
                 secret.as_bytes(),
                 user_id,
@@ -1357,7 +1357,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 };
                 let state = fresh
                     .map(|m| {
-                        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                        opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                             &m.engine_sign_in_state,
                             m.engine_credential_expires_at.as_ref().map(
                                 |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1416,7 +1416,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 .await
                 .unwrap_or(None);
             m.map(|m| {
-                opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                     &m.engine_sign_in_state,
                     m.engine_credential_expires_at.as_ref().map(
                         |dt: &sea_orm::prelude::DateTimeWithTimeZone| {

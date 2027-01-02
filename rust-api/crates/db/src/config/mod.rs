@@ -29,8 +29,8 @@ pub use registry::{
 };
 pub use settings::{
     is_valid_region_name, AssistantSettings, DatabaseSettings, LoopSettings, NoOverlay,
-    PidashAgentSettings, Profile, RedisSettings, ReplicaSettings, RunnerSettings, SessionSettings,
-    Settings, SettingsOverlay, StorageSettings, UrlSettings,
+    OpenDashAgentSettings, Profile, RedisSettings, ReplicaSettings, RunnerSettings,
+    SessionSettings, Settings, SettingsOverlay, StorageSettings, UrlSettings,
 };
 pub use value::ConfigValue;
 

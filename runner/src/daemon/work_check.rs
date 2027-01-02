@@ -56,7 +56,7 @@ impl ToolVisibility {
             // Codex `item/started`, Claude `tool_use` blocks, cursor-agent and
             // Muse `tool_call/*`, ACP `session/update/tool_call`.
             AgentKind::Codex
-            | AgentKind::PidashAgent
+            | AgentKind::OpenDashAgent
             | AgentKind::ClaudeCode
             | AgentKind::CursorAgent
             | AgentKind::OpenClaw

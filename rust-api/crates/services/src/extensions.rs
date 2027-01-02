@@ -61,7 +61,7 @@ pub mod reason {
 /// overlay knows it (NEWPIDASH-247); CE never fills it, so the engine falls
 /// back to its built-in catalog (if any) for known models.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PidashAgentProfile {
+pub struct OpenDashAgentProfile {
     pub available: bool,
     pub lane: String,
     pub base_url: String,
@@ -182,15 +182,15 @@ pub trait AssistantModelSeam: Send + Sync + std::fmt::Debug {
     /// Describe the model endpoint the Open Dash Agent may call. CE has
     /// exactly one lane, BYOK, which the desktop does not serve — so this
     /// is always unavailable; only the reason differs.
-    fn pidash_agent_profile(
+    fn opendash_agent_profile(
         &self,
         user_id: Uuid,
         has_api_key: bool,
-    ) -> SeamFuture<'_, PidashAgentProfile> {
+    ) -> SeamFuture<'_, OpenDashAgentProfile> {
         let _ = user_id;
         Box::pin(async move {
-            let profile = crate::assistant::seams::pidash_agent_profile_for_user(has_api_key);
-            PidashAgentProfile {
+            let profile = crate::assistant::seams::opendash_agent_profile_for_user(has_api_key);
+            OpenDashAgentProfile {
                 available: profile.available,
                 lane: profile.lane,
                 base_url: profile.base_url,
@@ -210,7 +210,7 @@ pub trait AssistantModelSeam: Send + Sync + std::fmt::Debug {
     /// served here, never a secret. CE has no OpenHub apps: always `None`.
     /// The overlay answers `Some` whenever its apps release flag is on; the
     /// user's own OpenHub identity decides which apps the gateway exposes.
-    fn pidash_agent_apps_mcp_url(&self, user_id: Uuid) -> SeamFuture<'_, Option<String>> {
+    fn opendash_agent_apps_mcp_url(&self, user_id: Uuid) -> SeamFuture<'_, Option<String>> {
         let _ = user_id;
         Box::pin(async { None })
     }
@@ -221,13 +221,13 @@ pub trait AssistantModelSeam: Send + Sync + std::fmt::Debug {
     /// user's own short-lived gateway credential here, answering
     /// [`CredentialError::Classified`] (its `_classify_credential_error`
     /// outcome) when the gateway fetch fails.
-    fn pidash_agent_credential(
+    fn opendash_agent_credential(
         &self,
         user_id: Uuid,
     ) -> SeamFuture<'_, Result<(String, String), CredentialError>> {
         let _ = user_id;
         Box::pin(async move {
-            crate::assistant::seams::pidash_agent_credential_for_user().map_err(|unavailable| {
+            crate::assistant::seams::opendash_agent_credential_for_user().map_err(|unavailable| {
                 CredentialError::Unavailable(CredentialUnavailable {
                     reason: unavailable.code,
                     message: unavailable.detail,
@@ -369,14 +369,14 @@ mod tests {
     #[tokio::test]
     async fn ce_desktop_profile_is_never_available() {
         let seam = TestSeam;
-        let with_key = seam.pidash_agent_profile(user(), true).await;
+        let with_key = seam.opendash_agent_profile(user(), true).await;
         assert!(!with_key.available);
         assert_eq!(with_key.lane, "byok");
         assert_eq!(with_key.base_url, "");
         assert_eq!(with_key.model, "");
         assert_eq!(with_key.reason_code, reason::BYOK_UNSUPPORTED);
         assert_eq!(reason::BYOK_UNSUPPORTED, "byok_not_supported_on_desktop");
-        let without_key = seam.pidash_agent_profile(user(), false).await;
+        let without_key = seam.opendash_agent_profile(user(), false).await;
         assert!(!without_key.available);
         assert!(without_key.lane.is_empty());
         assert_eq!(without_key.reason_code, reason::LLM_CONFIG_MISSING);
@@ -388,7 +388,7 @@ mod tests {
     #[tokio::test]
     async fn ce_hands_out_no_desktop_credential() {
         let error = TestSeam
-            .pidash_agent_credential(user())
+            .opendash_agent_credential(user())
             .await
             .expect_err("CE has no desktop lane");
         let CredentialError::Unavailable(unavailable) = &error else {
@@ -475,14 +475,14 @@ mod tests {
             Box::pin(async move { true })
         }
 
-        fn pidash_agent_profile(
+        fn opendash_agent_profile(
             &self,
             user_id: Uuid,
             has_api_key: bool,
-        ) -> SeamFuture<'_, PidashAgentProfile> {
+        ) -> SeamFuture<'_, OpenDashAgentProfile> {
             let _ = (user_id, has_api_key);
             Box::pin(async move {
-                PidashAgentProfile {
+                OpenDashAgentProfile {
                     available: true,
                     lane: "openhub".to_string(),
                     base_url: "https://gateway.example.com".to_string(),
@@ -494,7 +494,7 @@ mod tests {
             })
         }
 
-        fn pidash_agent_credential(
+        fn opendash_agent_credential(
             &self,
             user_id: Uuid,
         ) -> SeamFuture<'_, Result<(String, String), CredentialError>> {
@@ -521,7 +521,7 @@ mod tests {
         let seam = OpenHubLikeSeam;
         // Keyless yet usable: the gateway lane, not BYOK.
         assert!(seam.has_usable_llm_config(user(), false).await);
-        let profile = seam.pidash_agent_profile(user(), false).await;
+        let profile = seam.opendash_agent_profile(user(), false).await;
         assert!(profile.available);
         assert_eq!(profile.lane, "openhub");
         assert_eq!(profile.base_url, "https://gateway.example.com");
@@ -532,7 +532,7 @@ mod tests {
             "https://gateway.example.com/account/credits"
         );
         let (token, expires_at) = seam
-            .pidash_agent_credential(user())
+            .opendash_agent_credential(user())
             .await
             .expect("gateway credential");
         assert_eq!(token, "gateway-token");

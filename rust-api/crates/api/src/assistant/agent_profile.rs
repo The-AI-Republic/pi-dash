@@ -34,7 +34,7 @@ use opendash_db::redis::client_from_settings;
 use opendash_services::extensions::CredentialError;
 
 use crate::desktop_gate::header_value;
-use crate::desktop_gate::PidashAgentDesktopCredential;
+use crate::desktop_gate::OpenDashAgentDesktopCredential;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
@@ -175,9 +175,9 @@ async fn get_profile(
     };
     let profile = state
         .assistant_seam()
-        .pidash_agent_profile(actor.id, has_key)
+        .opendash_agent_profile(actor.id, has_key)
         .await;
-    let enabled = state.settings().pidash_agent.enabled;
+    let enabled = state.settings().opendash_agent.enabled;
     // The instance switch is part of "can I run here", so it folds in
     // here rather than making the client combine two flags and risk
     // showing an available engine on a disabled instance.
@@ -222,7 +222,7 @@ async fn get_profile(
             "top_up_url": profile.top_up_url,
             "available": available,
             "reason_code": reason_code,
-            "graceful_stop_seconds": state.settings().pidash_agent.graceful_stop_secs,
+            "graceful_stop_seconds": state.settings().opendash_agent.graceful_stop_secs,
         }),
     )
 }
@@ -258,7 +258,7 @@ async fn post_token(
     }
     let result = state
         .assistant_seam()
-        .pidash_agent_credential(actor.id)
+        .opendash_agent_credential(actor.id)
         .await;
     // Legacy desktop machines take the token outcome (§9, #2910): a
     // profile refusal pauses `profile_unavailable`, a wallet failure
@@ -349,7 +349,7 @@ async fn post_token(
 
 /// Whether the request passes the installed desktop gate: the caller
 /// extracts the session dict plus the raw auth headers into a
-/// [`PidashAgentDesktopCredential`] and the state's gate decides
+/// [`OpenDashAgentDesktopCredential`] and the state's gate decides
 /// ([`AppState::is_desktop_request`]). The CE gate reads only the
 /// session marker (a missing snapshot is not a desktop); the overlay's
 /// gate reads only the headers, so it answers even without a session —
@@ -360,7 +360,7 @@ pub fn is_desktop_from_extension(
     state: &AppState,
 ) -> bool {
     let session = extension.as_ref().map(|handle| handle.snapshot().to_json());
-    let credential = PidashAgentDesktopCredential {
+    let credential = OpenDashAgentDesktopCredential {
         session: session.as_ref(),
         authorization: header_value(headers, axum::http::header::AUTHORIZATION),
         cookie: header_value(headers, axum::http::header::COOKIE),
@@ -408,7 +408,7 @@ impl IfEmpty for String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop_gate::PidashAgentDesktopRequestGate;
+    use crate::desktop_gate::OpenDashAgentDesktopRequestGate;
     use serde_json::Value;
 
     /// An overlay-shaped gate: answers from the presented credential
@@ -416,8 +416,8 @@ mod tests {
     /// dict — including with no session at all.
     struct TokenDesktopGate;
 
-    impl PidashAgentDesktopRequestGate for TokenDesktopGate {
-        fn is_desktop(&self, credential: &PidashAgentDesktopCredential) -> bool {
+    impl OpenDashAgentDesktopRequestGate for TokenDesktopGate {
+        fn is_desktop(&self, credential: &OpenDashAgentDesktopCredential) -> bool {
             matches!(
                 credential.authorization,
                 Some(header) if header == "Bearer desktop-token"
@@ -556,7 +556,7 @@ mod live_tests {
 
     use super::*;
     use opendash_services::extensions::{
-        AssistantModelSeam, CredentialError, PidashAgentProfile, SeamFuture, TitleError,
+        AssistantModelSeam, CredentialError, OpenDashAgentProfile, SeamFuture, TitleError,
         TitleRequest,
     };
     use serde_json::Value;
@@ -566,14 +566,14 @@ mod live_tests {
     struct GatewaySeam;
 
     impl AssistantModelSeam for GatewaySeam {
-        fn pidash_agent_profile(
+        fn opendash_agent_profile(
             &self,
             user_id: uuid::Uuid,
             has_api_key: bool,
-        ) -> SeamFuture<'_, PidashAgentProfile> {
+        ) -> SeamFuture<'_, OpenDashAgentProfile> {
             let _ = (user_id, has_api_key);
             Box::pin(async move {
-                PidashAgentProfile {
+                OpenDashAgentProfile {
                     available: true,
                     lane: "openhub".to_owned(),
                     base_url: "https://gateway.example.com".to_owned(),
@@ -585,7 +585,7 @@ mod live_tests {
             })
         }
 
-        fn pidash_agent_credential(
+        fn opendash_agent_credential(
             &self,
             user_id: uuid::Uuid,
         ) -> SeamFuture<'_, Result<(String, String), CredentialError>> {
@@ -617,7 +617,7 @@ mod live_tests {
     }
 
     impl AssistantModelSeam for ClassifiedSeam {
-        fn pidash_agent_credential(
+        fn opendash_agent_credential(
             &self,
             user_id: uuid::Uuid,
         ) -> SeamFuture<'_, Result<(String, String), CredentialError>> {
@@ -649,7 +649,7 @@ mod live_tests {
         let mut settings = opendash_db::config::Settings::test_defaults();
         // The operator switch stays in the profile verdict, so the tests
         // run with it on and read the seam's own values through.
-        settings.pidash_agent.enabled = true;
+        settings.opendash_agent.enabled = true;
         let mut state = AppState::with_settings("test", settings).with_pools(pools);
         if let Some(seam) = seam {
             state = state.with_assistant_seam(seam);

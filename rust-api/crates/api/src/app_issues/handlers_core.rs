@@ -137,12 +137,12 @@ use opendash_services::domain::transition::IssueTransitionHook;
 use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
 use opendash_services::orchestration::clock::ProjectClockPolicy;
 use opendash_services::read;
-use opendash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
+use opendash_services::run_creation::executor_policy::{opendash_agent_is_enabled, UserFlags};
 use opendash_services::run_creation::opendash_agent_availability::{
-    pidash_agent_availability, pidash_agent_probe, LlmProfile, PidashAgentProbe,
+    opendash_agent_availability, opendash_agent_probe, LlmProfile, OpenDashAgentProbe,
     HEARTBEAT_GRACE_SECS,
 };
-use opendash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
+use opendash_types::agent_runs::{AgentExecutorKind, OpenDashAgentReason};
 use opendash_types::orchestration::StateRef;
 use opendash_types::WorkspaceId;
 
@@ -2438,9 +2438,9 @@ pub(crate) async fn enrolled_runner(
     project_id: &Uuid,
     workspace_id: &Uuid,
 ) -> Result<bool, DbErr> {
-    let hit = pidash_agent_probe(
+    let hit = opendash_agent_probe(
         &orm(pool),
-        PidashAgentProbe::Enrolled,
+        OpenDashAgentProbe::Enrolled,
         *user_id,
         *project_id,
         *workspace_id,
@@ -2456,9 +2456,9 @@ pub(crate) async fn online_runner(
     workspace_id: &Uuid,
 ) -> Result<bool, DbErr> {
     let bound = Utc::now() - chrono::Duration::seconds(HEARTBEAT_GRACE_SECS);
-    let hit = pidash_agent_probe(
+    let hit = opendash_agent_probe(
         &orm(pool),
-        PidashAgentProbe::Online(bound),
+        OpenDashAgentProbe::Online(bound),
         *user_id,
         *project_id,
         *workspace_id,
@@ -2474,9 +2474,9 @@ pub(crate) async fn paused_runner(
     project_id: &Uuid,
     workspace_id: &Uuid,
 ) -> Result<bool, DbErr> {
-    let hit = pidash_agent_probe(
+    let hit = opendash_agent_probe(
         &orm(pool),
-        PidashAgentProbe::Paused,
+        OpenDashAgentProbe::Paused,
         *user_id,
         *project_id,
         *workspace_id,
@@ -2697,7 +2697,7 @@ async fn run_validate(
     let mut fetched_project: Option<ResolvedProject> = None;
     let mut llm_profile = LlmProfile {
         available: false,
-        reason_code: PidashAgentReason::LLM_CONFIG_MISSING.to_owned(),
+        reason_code: OpenDashAgentReason::LLM_CONFIG_MISSING.to_owned(),
     };
     let mut enrolled_exists = false;
     let mut online_exists = false;
@@ -2715,7 +2715,7 @@ async fn run_validate(
                     // P1 (agent naming convention): a `cloud_agent` write
                     // on this non-pod path is normalized, not gated on
                     // CLOUD_AGENT_ENABLED — it must not block the run.
-                    if kind == AgentExecutorKind::PidashAgent {
+                    if kind == AgentExecutorKind::OpenDashAgent {
                         let project = match instance {
                             Some(row) => Some(row.resolved_project()),
                             None => match project_id {
@@ -2739,7 +2739,7 @@ async fn run_validate(
                                 // usable profile (never in CE — the
                                 // profile is always unavailable — but
                                 // the structure mirrors the policy).
-                                if pidash_agent_is_enabled(&state.settings().pidash_agent)
+                                if opendash_agent_is_enabled(&state.settings().opendash_agent)
                                     && viewer.is_active
                                     && !viewer.is_bot
                                 {
@@ -2749,9 +2749,9 @@ async fn run_validate(
                                     llm_profile = LlmProfile {
                                         available: false,
                                         reason_code: if keyed {
-                                            PidashAgentReason::BYOK_UNSUPPORTED.to_owned()
+                                            OpenDashAgentReason::BYOK_UNSUPPORTED.to_owned()
                                         } else {
-                                            PidashAgentReason::LLM_CONFIG_MISSING.to_owned()
+                                            OpenDashAgentReason::LLM_CONFIG_MISSING.to_owned()
                                         },
                                     };
                                     if llm_profile.available {
@@ -2788,8 +2788,8 @@ async fn run_validate(
                                         }
                                     }
                                 }
-                                let verdict = pidash_agent_availability(
-                                    &state.settings().pidash_agent,
+                                let verdict = opendash_agent_availability(
+                                    &state.settings().opendash_agent,
                                     Some(&viewer),
                                     || llm_profile.clone(),
                                     enrolled_exists,
@@ -2798,7 +2798,7 @@ async fn run_validate(
                                 );
                                 if !verdict.available
                                     && verdict.reason_code
-                                        != PidashAgentReason::NO_RUNNER_FOR_PROJECT
+                                        != OpenDashAgentReason::NO_RUNNER_FOR_PROJECT
                                 {
                                     executor_returns = true;
                                 }
@@ -2914,7 +2914,7 @@ async fn run_validate(
         None => None,
     };
     let policy = ExecutorPolicy {
-        managed: &state.settings().pidash_agent,
+        managed: &state.settings().opendash_agent,
         viewer: Some(&viewer),
     };
     let probes = ValidateProbes {

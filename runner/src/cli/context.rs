@@ -201,7 +201,7 @@ fn write_project_context_file(
     // Best-effort: exclude both `.opendash/` and `.pidash/` from git BEFORE
     // creating or copying `.opendash/` so agents can't commit the new folder by
     // accident, without touching the tracked `.gitignore`.
-    if let Err(err) = exclude_pidash_from_git(workspace_dir) {
+    if let Err(err) = exclude_agent_state_from_git(workspace_dir) {
         tracing::debug!(error = %err, "could not add .opendash/ and .pidash/ to git exclude");
     }
     let work_dir = work_folder::ensure_work_folder(workspace_dir).map_err(|e| {
@@ -673,7 +673,7 @@ fn yaml_string(value: &str) -> String {
 /// Reused by the daemon's run setup (NEWPIDASH-320 §6.1, OPENDASH-518): called
 /// before `.opendash/` is created or copied so every run's scratch dir stays
 /// uncommitted.
-pub(crate) fn exclude_pidash_from_git(workspace_dir: &Path) -> std::io::Result<()> {
+pub(crate) fn exclude_agent_state_from_git(workspace_dir: &Path) -> std::io::Result<()> {
     let Some(git_dir) = resolve_git_dir(workspace_dir) else {
         return Ok(());
     };
@@ -1117,8 +1117,8 @@ mod tests {
         fs::create_dir_all(tmp.path().join(".git/info")).unwrap();
         fs::write(tmp.path().join(".git/info/exclude"), ".pidash/\n").unwrap();
 
-        exclude_pidash_from_git(tmp.path()).unwrap();
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
 
         let exclude = fs::read_to_string(tmp.path().join(".git/info/exclude")).unwrap();
         assert_eq!(
@@ -1139,7 +1139,7 @@ mod tests {
             .expect("run git init");
         assert!(init.success(), "git init failed");
 
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
         fs::create_dir_all(tmp.path().join(".opendash")).unwrap();
         fs::create_dir_all(tmp.path().join(".pidash")).unwrap();
         fs::write(tmp.path().join(".opendash/workpad.md"), "new").unwrap();
@@ -1180,7 +1180,7 @@ mod tests {
         )
         .unwrap();
 
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
 
         let exclude = fs::read_to_string(real_git.join("info/exclude")).unwrap();
         assert!(exclude.contains(".opendash/"));
@@ -1227,7 +1227,7 @@ mod tests {
             ],
         );
 
-        exclude_pidash_from_git(&wt).unwrap();
+        exclude_agent_state_from_git(&wt).unwrap();
         fs::create_dir_all(wt.join(".opendash")).unwrap();
         fs::create_dir_all(wt.join(".pidash")).unwrap();
         fs::write(wt.join(".opendash/workpad.md"), "new").unwrap();
@@ -1245,7 +1245,7 @@ mod tests {
     fn exclude_is_noop_when_not_a_git_repo() {
         let tmp = tempfile::tempdir().unwrap();
         // No `.git` at all — must not error and must not create anything.
-        exclude_pidash_from_git(tmp.path()).unwrap();
+        exclude_agent_state_from_git(tmp.path()).unwrap();
         assert!(!tmp.path().join(".git").exists());
     }
 }

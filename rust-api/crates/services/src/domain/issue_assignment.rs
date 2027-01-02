@@ -843,7 +843,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
         self, DevMachineMiniRow, LiveStateRow, PodMiniRow, RunnerRow,
     };
 
-    let is_pidash_agent = row.runner.provisioning
+    let is_opendash_agent = row.runner.provisioning
         == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let dispatch_paused = row.runner.paused_at.is_some();
     // machine display: dev_machine display_name or host_label or name
@@ -868,7 +868,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
         }
     };
     let engine_paused = match &row.dev_machine {
-        Some(join) if is_pidash_agent => {
+        Some(join) if is_opendash_agent => {
             join.dm_engine_paused_by_owner.unwrap_or(false)
                 || !join
                     .dm_engine_auto_pause_reason
@@ -917,7 +917,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
         .dev_machine
         .as_ref()
         .and_then(|j| j.dm_engine_credential_expires_at);
-    let dm_sign_in = crate::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+    let dm_sign_in = crate::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
         &dm_stored_sign_in,
         dm_expires_at,
         Utc::now(),
@@ -1007,7 +1007,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
         name: &row.runner.name,
         status: &row.runner.status,
         host_label: &row.runner.host_label,
-        is_pidash_agent,
+        is_opendash_agent,
         engine_paused,
         dispatch_paused,
         machine_display_name: &machine_display,
@@ -1061,9 +1061,9 @@ pub async fn runner_may_take_run(
 ) -> Result<bool, sea_orm::DbErr> {
     let owner = runner_row.owner_id;
     let created_by_owner = created_by_id == Some(owner);
-    let is_pidash_agent = runner_row.provisioning
+    let is_opendash_agent = runner_row.provisioning
         == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
-    let team_runs = if is_pidash_agent {
+    let team_runs = if is_opendash_agent {
         match runner_row.dev_machine_id {
             Some(machine_id) => dev_machine::Entity::find_by_id(machine_id)
                 .one(db)
@@ -1090,7 +1090,7 @@ pub async fn runner_may_take_run(
     // authored by the owner. Callers that know the binding pass it through
     // [`runner_may_take_binding`]; this entry has no binding facts.
     Ok(auth_runner_may_take(
-        is_pidash_agent,
+        is_opendash_agent,
         team_runs,
         created_by_owner,
         human,
@@ -1153,7 +1153,7 @@ pub async fn locality_runner_for(
             return Ok(None);
         }
     }
-    let is_pidash_agent = candidate.provisioning
+    let is_opendash_agent = candidate.provisioning
         == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let machine = match candidate.dev_machine_id {
         Some(machine_id) => dev_machine::Entity::find_by_id(machine_id).one(db).await?,
@@ -1164,10 +1164,10 @@ pub async fn locality_runner_for(
         .as_ref()
         .map(|m| m.engine_paused_by_owner || !m.engine_auto_pause_reason.is_empty())
         .unwrap_or(false);
-    if !auth_locality_pin_allowed(true, is_pidash_agent, pod_member, engine_paused) {
+    if !auth_locality_pin_allowed(true, is_opendash_agent, pod_member, engine_paused) {
         return Ok(None);
     }
-    if is_pidash_agent {
+    if is_opendash_agent {
         let human = HUMAN_TRIGGERS.contains(&trigger);
         if !runner_may_take_run(db, &candidate, creator_id, human, issue).await? {
             return Ok(None);

@@ -564,7 +564,7 @@ mod tests {
             MACHINE_EXECUTORS,
             [
                 AgentExecutorKind::LocalRunner,
-                AgentExecutorKind::PidashAgent
+                AgentExecutorKind::OpenDashAgent
             ]
         );
         let some_id = Some(uuid::Uuid::nil());

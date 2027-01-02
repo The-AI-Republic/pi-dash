@@ -123,7 +123,7 @@ impl DaemonPaths {
     /// The daemon's engine home for `account`:
     /// `<daemon data>/engine/<account>/codex-home` (design §5), keyed like
     /// the runner's `engine::codex_config::account_dir_name`.
-    pub fn pidash_agent_home(&self, account: Option<&str>) -> PathBuf {
+    pub fn opendash_agent_home(&self, account: Option<&str>) -> PathBuf {
         self.data_dir
             .join("engine")
             .join(account_dir_name(account))
@@ -523,7 +523,7 @@ fn dir_writable(dir: &Path) -> bool {
 /// The installed CLI and whether the app, carrying `bundled`, can update
 /// it: the same decision `setup::daemon_update_cli` makes on the click.
 fn cli_info(bundled: Option<PathBuf>) -> CliInfo {
-    let status = crate::opendash_cli::detect_pidash_cli_sync();
+    let status = crate::opendash_cli::detect_opendash_cli_sync();
     let (mut updatable, mut update_hint) = cli_update_offer(status.path.as_deref());
     if updatable
         && status.installed
@@ -1133,7 +1133,7 @@ mod tests {
             runtime_dir: "/r".into(),
         };
         assert_eq!(
-            paths.pidash_agent_home(Some("u-1")),
+            paths.opendash_agent_home(Some("u-1")),
             PathBuf::from("/d/engine/u-1/codex-home")
         );
         assert_eq!(paths.socket(), PathBuf::from("/r/opendash.sock"));

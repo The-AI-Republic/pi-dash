@@ -20,8 +20,8 @@
 // Windows only (see main.rs) — macOS keeps `Cmd+=`.
 
 (() => {
-  if (window.__PIDASH_ZOOM_FIX__) return;
-  window.__PIDASH_ZOOM_FIX__ = true;
+  if (window.__OPENDASH_ZOOM_FIX__) return;
+  window.__OPENDASH_ZOOM_FIX__ = true;
   document.addEventListener(
     "keydown",
     (e) => {

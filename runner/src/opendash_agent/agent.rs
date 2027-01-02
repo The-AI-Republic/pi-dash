@@ -19,20 +19,20 @@ use crate::config::schema::{AgentKind, RunnerConfig};
 
 /// Launch context the engine manager publishes for this daemon process.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PidashAgentLaunch {
+pub struct OpenDashAgentLaunch {
     /// The account's `CODEX_HOME`, holding a written `config.toml`.
     pub codex_home: PathBuf,
 }
 
-static LAUNCH: RwLock<Option<PidashAgentLaunch>> = RwLock::new(None);
+static LAUNCH: RwLock<Option<OpenDashAgentLaunch>> = RwLock::new(None);
 
 /// Publish (or, with `None`, withdraw) the launch context. Set by the
 /// engine manager whenever it writes the engine config.
-pub fn set_launch(launch: Option<PidashAgentLaunch>) {
+pub fn set_launch(launch: Option<OpenDashAgentLaunch>) {
     *LAUNCH.write().expect("engine launch lock poisoned") = launch;
 }
 
-pub fn launch() -> Option<PidashAgentLaunch> {
+pub fn launch() -> Option<OpenDashAgentLaunch> {
     LAUNCH.read().expect("engine launch lock poisoned").clone()
 }
 
@@ -64,7 +64,7 @@ pub fn engine_runner_config(
 }
 
 /// Directory of the running `pidash`, for the agent's `PATH`.
-fn pidash_dir() -> Option<PathBuf> {
+fn cli_bin_dir() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -72,7 +72,7 @@ fn pidash_dir() -> Option<PathBuf> {
 
 /// The settings an engine runner spawns with, or why it cannot start.
 pub fn prepare(runner: &RunnerConfig) -> anyhow::Result<RunnerConfig> {
-    debug_assert_eq!(runner.agent.kind, AgentKind::PidashAgent);
+    debug_assert_eq!(runner.agent.kind, AgentKind::OpenDashAgent);
     let engine = super::locate::resolved().ok_or_else(|| {
         anyhow::anyhow!(
             "{}: the Open Dash Agent is not installed yet; finish desktop setup or run `opendash engine install`; the daemon will detect it automatically",
@@ -89,7 +89,7 @@ pub fn prepare(runner: &RunnerConfig) -> anyhow::Result<RunnerConfig> {
         runner,
         &engine.binary,
         &launch.codex_home,
-        pidash_dir(),
+        cli_bin_dir(),
     ))
 }
 
@@ -110,7 +110,7 @@ mod tests {
                 working_dir: PathBuf::from("/tasks/acme/WEB"),
             },
             agent: AgentSection {
-                kind: AgentKind::PidashAgent,
+                kind: AgentKind::OpenDashAgent,
             },
             codex: Default::default(),
             claude_code: Default::default(),
@@ -135,7 +135,7 @@ mod tests {
         );
         assert_eq!(out.codex.codex_home.as_deref(), Some(home.as_path()));
         assert!(out.codex.model_token_file.is_none());
-        assert_eq!(out.agent.kind, AgentKind::PidashAgent);
+        assert_eq!(out.agent.kind, AgentKind::OpenDashAgent);
         // The agent environment exports this CODEX_HOME, never ~/.codex.
         let env = crate::agent::agent_env_for_config(&out);
         assert_eq!(env.codex_home.as_deref(), Some(home.as_path()));
@@ -157,13 +157,13 @@ mod tests {
             kind = "engine"
         "#;
         let r: RunnerConfig = toml::from_str(toml_text).unwrap();
-        assert_eq!(r.agent.kind, AgentKind::PidashAgent);
+        assert_eq!(r.agent.kind, AgentKind::OpenDashAgent);
         let back = toml::to_string(&r).unwrap();
         assert!(back.contains("kind = \"engine\""), "{back}");
         assert!(!back.contains("codex_home"), "{back}");
         assert_eq!(
             <AgentKind as clap::ValueEnum>::from_str("engine", false).unwrap(),
-            AgentKind::PidashAgent
+            AgentKind::OpenDashAgent
         );
     }
 }

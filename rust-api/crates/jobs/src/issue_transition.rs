@@ -39,7 +39,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings};
 use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
 use opendash_db::tx::Transaction;
 use opendash_services::domain::activity::TaskEnqueueHook;
@@ -808,7 +808,7 @@ impl WorkerTransitionHook {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         pool: PgPool,
-        managed: PidashAgentSettings,
+        managed: OpenDashAgentSettings,
         redis: Option<redis::Client>,
         runner: RunnerSettings,
         assistant_seam: Arc<dyn AssistantModelSeam>,

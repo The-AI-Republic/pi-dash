@@ -44,7 +44,7 @@ use opendash_db::assistant::models::has_secret;
 use opendash_db::entity::{assistant_user_llm_config, issues, projects};
 use opendash_db::orm_tx::into_sqlx;
 use opendash_db::pool::sea_orm_connection;
-use opendash_services::assistant::seams::pidash_agent_profile_for_user;
+use opendash_services::assistant::seams::opendash_agent_profile_for_user;
 use opendash_services::extensions::AssistantModelSeam;
 use opendash_services::orchestration::dispatch::{
     DispatchError, PodRunnerMatcher, LIVE_ASSIGNEE_CANDIDATES_SQL,
@@ -251,7 +251,7 @@ pub(crate) fn profile_fn(
         let key = uid
             .and_then(|uid| presence.get(&uid).copied())
             .unwrap_or(false);
-        let profile = pidash_agent_profile_for_user(key);
+        let profile = opendash_agent_profile_for_user(key);
         LlmProfile {
             available: profile.available,
             reason_code: profile.reason_code,

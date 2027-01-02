@@ -21,11 +21,11 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use opendash_db::config::PidashAgentSettings;
+use opendash_db::config::OpenDashAgentSettings;
 use opendash_db::entity::agent_run;
 use opendash_db::orm_tx::into_sqlx;
 use opendash_db::pool::sea_orm_connection;
-use opendash_types::agent_runs::PidashAgentReason;
+use opendash_types::agent_runs::OpenDashAgentReason;
 
 use crate::queue::{JobRow, NewJob};
 use crate::task_message::TaskMessage;
@@ -92,7 +92,7 @@ pub fn expire_updates() -> Map<String, Value> {
     Map::from_iter([
         (
             "error_code".to_owned(),
-            Value::String(PidashAgentReason::NOT_CONNECTED.to_owned()),
+            Value::String(OpenDashAgentReason::NOT_CONNECTED.to_owned()),
         ),
         (
             "error".to_owned(),
@@ -466,7 +466,7 @@ fn finalize_set(
 pub async fn drive_expire_waiting_runs<S: ExecuteSeams>(
     seams: &S,
     pool: &PgPool,
-    managed: &PidashAgentSettings,
+    managed: &OpenDashAgentSettings,
     now: DateTime<Utc>,
 ) -> Result<usize, RunError> {
     let cutoff = expire_cutoff(now, managed.queued_max_age_secs);
@@ -499,7 +499,7 @@ pub async fn drive_expire_waiting_runs<S: ExecuteSeams>(
 pub fn register_waiting_expiry_tasks<S: ExecuteSeams + 'static>(
     registry: &mut Registry,
     pool: PgPool,
-    managed: PidashAgentSettings,
+    managed: OpenDashAgentSettings,
     seams: Arc<S>,
 ) {
     registry.register(
@@ -580,7 +580,7 @@ mod tests {
         let updates = expire_updates();
         assert_eq!(
             updates["error_code"],
-            json!(PidashAgentReason::NOT_CONNECTED)
+            json!(OpenDashAgentReason::NOT_CONNECTED)
         );
         assert_eq!(updates["error"], json!(DETAIL_NEVER_CAME_ONLINE));
     }

@@ -47,7 +47,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use opendash_db::agent_runs::status::AgentRunStatus;
-use opendash_db::config::PidashAgentSettings;
+use opendash_db::config::OpenDashAgentSettings;
 use opendash_db::entity::{
     agent_run, dev_machine, git_code_review_links, git_repositories, git_repository_bindings,
     issue_agent_ticker, issue_assignees, issue_comments, issue_labels, issue_relations, issues,
@@ -85,7 +85,7 @@ use opendash_compat::datetime::render_isoformat;
 /// family; the `cloud` drain argument died with the cloud drain.)
 pub struct StoreDeps<H, P> {
     /// Managed settings (the `managed_runner_enabled` kill switch).
-    pub managed: PidashAgentSettings,
+    pub managed: OpenDashAgentSettings,
     /// `has_usable_llm_config(user)` (`agent_execution.py:78-80`).
     pub has_usable_llm_config: H,
     /// `managed_llm_profile(user)` (`managed_runner/policy.py:27-36`).
@@ -100,7 +100,7 @@ pub struct StoreDeps<H, P> {
 pub struct LiveCreationStore<'c, H, P> {
     tx: Transaction<'c>,
     pool: &'c PgPool,
-    managed: PidashAgentSettings,
+    managed: OpenDashAgentSettings,
     has_usable_llm_config: H,
     llm_profile: P,
     dispatches: Vec<Uuid>,
@@ -160,7 +160,7 @@ impl<'c, H, P> LiveCreationStore<'c, H, P> {
 
     /// The operator kill switch (`pidash_agent_is_enabled`, L3).
     pub(crate) fn dispatch_managed_runner_enabled(&self) -> bool {
-        opendash_services::run_creation::pidash_agent_is_enabled(&self.managed)
+        opendash_services::run_creation::opendash_agent_is_enabled(&self.managed)
     }
 
     /// Record an entries driver's rollback request
@@ -999,7 +999,7 @@ where
 fn map_execution_fields(fields: crate::run_dispatch::ExecutionFields) -> ServiceExecutionFields {
     let pinned_runner_entry = match fields.executor_kind {
         AgentExecutorKind::RetiredCloudRun => Some(None),
-        AgentExecutorKind::PidashAgent => Some(fields.pinned_runner_id),
+        AgentExecutorKind::OpenDashAgent => Some(fields.pinned_runner_id),
         AgentExecutorKind::LocalRunner => None,
     };
     ServiceExecutionFields {
@@ -2248,7 +2248,7 @@ mod tests {
         // Managed carries the pick.
         let pin = Uuid::new_v4();
         let managed = crate::run_dispatch::ExecutionFields {
-            executor_kind: AgentExecutorKind::PidashAgent,
+            executor_kind: AgentExecutorKind::OpenDashAgent,
             pinned_runner_id: Some(pin),
             ..base
         };
@@ -2315,8 +2315,8 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    fn django_managed_settings() -> PidashAgentSettings {
-        PidashAgentSettings {
+    fn django_managed_settings() -> OpenDashAgentSettings {
+        OpenDashAgentSettings {
             enabled: false,
             queued_max_age_secs: 43200,
             graceful_stop_secs: 30,

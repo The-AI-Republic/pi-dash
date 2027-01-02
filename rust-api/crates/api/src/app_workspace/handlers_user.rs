@@ -3172,7 +3172,7 @@ pub async fn me_deactivate(
     // #2910): every machine of the user loses its live credential.
     {
         let sea = opendash_db::pool::sea_orm_connection(pool);
-        match opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credentials_for_user(
+        match opendash_services::domain::opendash_agent_credential::revoke_opendash_agent_credentials_for_user(
             &sea, actor.id, now,
         )
         .await

@@ -6,7 +6,7 @@
 //! | `POST /api/v1/auth/device/start/` | none | `{"scope": "engine"}` (engine-only grant) | as for a normal grant |
 //! | `POST /api/v1/auth/device/token/` (engine grant) | `Authorization: Bearer <mt_>` | `{"device_code"}` | `{"engine_credential": {"token": "ec_…", "expires_at"}, "engine_sign_in_state"}` |
 //! | `POST /api/v1/auth/device/token/`, `POST /api/v1/auth/machine-token/` (normal sign-in) | as today | as today | may also carry `engine_credential` (and `engine_sign_in_state`) |
-//! | `GET /api/v1/runner/engine/profile/` | `Authorization: Bearer <mt_>` | — | [`PidashAgentProfile`] |
+//! | `GET /api/v1/runner/engine/profile/` | `Authorization: Bearer <mt_>` | — | [`OpenDashAgentProfile`] |
 //! | `POST /api/v1/runner/engine/model-token/` | `Authorization: Bearer <ec_>` | `{}` | [`ModelTokenResponse`]; errors `{"reason_code", "detail"?}` |
 //! | `POST /api/v1/runner/engine/credential/revoke/` | `Authorization: Bearer <mt_>` | `{}` | 2xx (401 = already gone) |
 //! | `GET /api/v1/runner/dev-machines/<id>/` | `Authorization: Bearer <mt_>` | — | [`MachinePayload`]: the pause state and this machine's runner rows in the token's workspace (revoked rows included) |
@@ -56,7 +56,7 @@ pub mod reason {
 
 /// The engine credential as the server issues it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IssuedPidashAgentCredential {
+pub struct IssuedOpenDashAgentCredential {
     pub token: String,
     #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
@@ -87,8 +87,8 @@ where
 
 /// Body of a redeemed engine-only grant.
 #[derive(Debug, Clone, Deserialize)]
-pub struct PidashAgentGrantResponse {
-    pub engine_credential: IssuedPidashAgentCredential,
+pub struct OpenDashAgentGrantResponse {
+    pub engine_credential: IssuedOpenDashAgentCredential,
     #[serde(default, deserialize_with = "lenient_sign_in_state")]
     pub engine_sign_in_state: Option<EngineSignInState>,
 }
@@ -96,7 +96,7 @@ pub struct PidashAgentGrantResponse {
 /// One poll of an engine-only grant (RFC 8628).
 #[derive(Debug)]
 pub enum GrantPoll {
-    Granted(PidashAgentGrantResponse),
+    Granted(OpenDashAgentGrantResponse),
     /// `authorization_pending`: not approved yet.
     Pending,
     /// `slow_down`: not approved yet, and poll 5 s less often.
@@ -105,7 +105,7 @@ pub enum GrantPoll {
 
 /// `GET /api/v1/runner/engine/profile/`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PidashAgentProfile {
+pub struct OpenDashAgentProfile {
     pub available: bool,
     #[serde(default)]
     pub lane: String,
@@ -158,9 +158,9 @@ pub struct MachinePayload {
 
 impl MachinePayload {
     /// The pause state, when the body carries it.
-    pub fn pause(&self) -> Option<PidashAgentPause> {
+    pub fn pause(&self) -> Option<OpenDashAgentPause> {
         let paused_by_owner = self.engine_paused_by_owner?;
-        Some(PidashAgentPause {
+        Some(OpenDashAgentPause {
             paused_by_owner,
             auto_pause_reason: self
                 .engine_auto_pause_reason
@@ -173,7 +173,7 @@ impl MachinePayload {
 /// The machine's engine pause state (design §8): the owner's switch and the
 /// server's automatic reason, kept apart.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PidashAgentPause {
+pub struct OpenDashAgentPause {
     pub paused_by_owner: bool,
     pub auto_pause_reason: Option<String>,
 }
@@ -213,7 +213,7 @@ impl MachineRunnerRow {
 
 /// An engine call the server refused.
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
-pub enum PidashAgentApiError {
+pub enum OpenDashAgentApiError {
     /// The server answered with a reason code.
     #[error("{reason_code} (HTTP {status}){}", detail.as_deref().map(|d| format!(": {d}")).unwrap_or_default())]
     Refused {
@@ -226,7 +226,7 @@ pub enum PidashAgentApiError {
     Other(String),
 }
 
-impl PidashAgentApiError {
+impl OpenDashAgentApiError {
     pub(crate) fn is_workspace_auth_failure(&self) -> bool {
         matches!(self, Self::Refused { status: 401 | 403, reason_code, .. } if workspace_auth_code(reason_code))
     }
@@ -259,9 +259,9 @@ struct ErrorBody {
     detail: Option<String>,
 }
 
-/// Map a non-2xx answer to an [`PidashAgentApiError`]. A 401 without a code is
+/// Map a non-2xx answer to an [`OpenDashAgentApiError`]. A 401 without a code is
 /// an engine credential the server no longer accepts.
-fn refused(status: StatusCode, body: &str) -> PidashAgentApiError {
+fn refused(status: StatusCode, body: &str) -> OpenDashAgentApiError {
     let parsed: Option<ErrorBody> = serde_json::from_str(body).ok();
     let (code, detail) = match parsed {
         Some(b) => (
@@ -282,7 +282,7 @@ fn refused(status: StatusCode, body: &str) -> PidashAgentApiError {
             format!("http_{}", status.as_u16())
         }
     });
-    PidashAgentApiError::Refused {
+    OpenDashAgentApiError::Refused {
         status: status.as_u16(),
         reason_code,
         detail,
@@ -291,12 +291,12 @@ fn refused(status: StatusCode, body: &str) -> PidashAgentApiError {
 
 /// HTTP client for the engine endpoints.
 #[derive(Clone)]
-pub struct PidashAgentApi {
+pub struct OpenDashAgentApi {
     http: reqwest::Client,
     cloud_url: String,
 }
 
-impl PidashAgentApi {
+impl OpenDashAgentApi {
     pub fn new(cloud_url: &str) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
@@ -313,19 +313,19 @@ impl PidashAgentApi {
 
     async fn json<T: for<'de> Deserialize<'de>>(
         resp: reqwest::Response,
-    ) -> Result<T, PidashAgentApiError> {
+    ) -> Result<T, OpenDashAgentApiError> {
         let status = resp.status();
         let body = resp
             .text()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         if !status.is_success() {
             return Err(refused(status, &body));
         }
-        serde_json::from_str(&body).map_err(|e| PidashAgentApiError::Other(unparsable(&e)))
+        serde_json::from_str(&body).map_err(|e| OpenDashAgentApiError::Other(unparsable(&e)))
     }
 
-    async fn empty(resp: reqwest::Response) -> Result<(), PidashAgentApiError> {
+    async fn empty(resp: reqwest::Response) -> Result<(), OpenDashAgentApiError> {
         let status = resp.status();
         if status.is_success() {
             return Ok(());
@@ -338,14 +338,14 @@ impl PidashAgentApi {
     pub async fn profile(
         &self,
         machine_token: &str,
-    ) -> Result<PidashAgentProfile, PidashAgentApiError> {
+    ) -> Result<OpenDashAgentProfile, OpenDashAgentApiError> {
         let resp = self
             .http
             .get(self.url(PROFILE_PATH))
             .bearer_auth(machine_token)
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         Self::json(resp).await
     }
 
@@ -353,7 +353,7 @@ impl PidashAgentApi {
     pub async fn model_token(
         &self,
         engine_credential: &str,
-    ) -> Result<ModelTokenResponse, PidashAgentApiError> {
+    ) -> Result<ModelTokenResponse, OpenDashAgentApiError> {
         let resp = self
             .http
             .post(self.url(MODEL_TOKEN_PATH))
@@ -361,13 +361,16 @@ impl PidashAgentApi {
             .json(&serde_json::json!({}))
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         Self::json(resp).await
     }
 
     /// Revoke this machine's engine credential (a full logout does this
     /// first). A 401 means there was nothing left to revoke.
-    pub async fn revoke_credential(&self, machine_token: &str) -> Result<(), PidashAgentApiError> {
+    pub async fn revoke_credential(
+        &self,
+        machine_token: &str,
+    ) -> Result<(), OpenDashAgentApiError> {
         let resp = self
             .http
             .post(self.url(CREDENTIAL_REVOKE_PATH))
@@ -375,7 +378,7 @@ impl PidashAgentApi {
             .json(&serde_json::json!({}))
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         if resp.status() == StatusCode::UNAUTHORIZED {
             return Ok(());
         }
@@ -390,7 +393,7 @@ impl PidashAgentApi {
         machine_token: &str,
         dev_machine_id: Uuid,
         paused: bool,
-    ) -> Result<MachinePayload, PidashAgentApiError> {
+    ) -> Result<MachinePayload, OpenDashAgentApiError> {
         let resp = self
             .http
             .patch(self.url(&dev_machine_path(dev_machine_id)))
@@ -398,7 +401,7 @@ impl PidashAgentApi {
             .json(&serde_json::json!({ "engine_paused_by_owner": paused }))
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         if !status.is_success() {
@@ -416,26 +419,26 @@ impl PidashAgentApi {
         &self,
         machine_token: &str,
         dev_machine_id: Uuid,
-    ) -> Result<MachinePayload, PidashAgentApiError> {
+    ) -> Result<MachinePayload, OpenDashAgentApiError> {
         let resp = self
             .http
             .get(self.url(&dev_machine_path(dev_machine_id)))
             .bearer_auth(machine_token)
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         Self::json(resp).await
     }
 
     /// Start an engine-only device grant.
-    pub async fn start_engine_grant(&self) -> Result<serde_json::Value, PidashAgentApiError> {
+    pub async fn start_engine_grant(&self) -> Result<serde_json::Value, OpenDashAgentApiError> {
         let resp = self
             .http
             .post(self.url(DEVICE_START_PATH))
             .json(&serde_json::json!({ "scope": ENGINE_GRANT_SCOPE }))
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         Self::json(resp).await
     }
 
@@ -446,7 +449,7 @@ impl PidashAgentApi {
         &self,
         device_code: &str,
         machine_token: &str,
-    ) -> Result<GrantPoll, PidashAgentApiError> {
+    ) -> Result<GrantPoll, OpenDashAgentApiError> {
         let resp = self
             .http
             .post(self.url(DEVICE_TOKEN_PATH))
@@ -454,16 +457,16 @@ impl PidashAgentApi {
             .json(&serde_json::json!({ "device_code": device_code }))
             .send()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         let status = resp.status();
         let body = resp
             .text()
             .await
-            .map_err(|e| PidashAgentApiError::Other(e.to_string()))?;
+            .map_err(|e| OpenDashAgentApiError::Other(e.to_string()))?;
         if status.is_success() {
             return serde_json::from_str(&body)
                 .map(GrantPoll::Granted)
-                .map_err(|e| PidashAgentApiError::Other(unparsable(&e)));
+                .map_err(|e| OpenDashAgentApiError::Other(unparsable(&e)));
         }
         let err = refused(status, &body);
         match err.reason_code() {
@@ -480,22 +483,22 @@ mod tests {
 
     #[test]
     fn unparsable_bodies_are_not_quoted_and_unknown_states_are_tolerated() {
-        let e = serde_json::from_str::<PidashAgentGrantResponse>(
+        let e = serde_json::from_str::<OpenDashAgentGrantResponse>(
             r#"{"engine_credential": {"token": 42, "secret": "ec_do_not_print"}}"#,
         )
         .unwrap_err();
         let msg = unparsable(&e);
         assert!(!msg.contains("ec_do_not_print"), "{msg}");
         let e =
-            serde_json::from_str::<PidashAgentGrantResponse>(r#"{"engine_credential": "ec_x"}"#)
+            serde_json::from_str::<OpenDashAgentGrantResponse>(r#"{"engine_credential": "ec_x"}"#)
                 .unwrap_err();
         assert!(!unparsable(&e).contains("ec_x"));
 
-        let p: PidashAgentProfile =
+        let p: OpenDashAgentProfile =
             serde_json::from_str(r#"{"available": true, "engine_sign_in_state": "something_new"}"#)
                 .unwrap();
         assert_eq!(p.engine_sign_in_state, None);
-        let p: PidashAgentProfile =
+        let p: OpenDashAgentProfile =
             serde_json::from_str(r#"{"available": true, "engine_sign_in_state": null}"#).unwrap();
         assert_eq!(p.engine_sign_in_state, None);
     }
@@ -532,7 +535,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             p.pause(),
-            Some(PidashAgentPause {
+            Some(OpenDashAgentPause {
                 paused_by_owner: false,
                 auto_pause_reason: Some(reason::WALLET_EMPTY.into())
             })
@@ -553,15 +556,47 @@ mod tests {
 
     #[test]
     fn profile_parses_the_documented_shape() {
-        let p: PidashAgentProfile = serde_json::from_str(
+        let p: OpenDashAgentProfile = serde_json::from_str(
             r#"{"available":true,"lane":"openhub","base_url":"https://gw/v1","model":"gpt-5.5",
                 "reason_code":"","engine_sign_in_state":"active"}"#,
         )
         .unwrap();
         assert!(p.available);
         assert_eq!(p.engine_sign_in_state, Some(EngineSignInState::Active));
-        let p: PidashAgentProfile =
+        let p: OpenDashAgentProfile =
             serde_json::from_str(r#"{"available":false,"reason_code":"engine_disabled"}"#).unwrap();
         assert_eq!(p.reason_code, reason::ENGINE_DISABLED);
+    }
+
+    #[test]
+    fn renamed_opendash_agent_api_types_keep_wire_shape() {
+        let issued = IssuedOpenDashAgentCredential {
+            token: "ec_wire_1".into(),
+            expires_at: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&issued).unwrap(),
+            serde_json::json!({
+                "token": "ec_wire_1",
+                "expires_at": null,
+            })
+        );
+        let profile = OpenDashAgentProfile {
+            available: true,
+            lane: "openhub".into(),
+            base_url: "https://gw/v1".into(),
+            model: "gpt-5.5".into(),
+            reason_code: String::new(),
+            engine_sign_in_state: Some(EngineSignInState::Active),
+            context_window: None,
+            apps_mcp_url: String::new(),
+        };
+        let v = serde_json::to_value(&profile).unwrap();
+        assert_eq!(v["available"], true);
+        assert_eq!(v["lane"], "openhub");
+        assert_eq!(v["base_url"], "https://gw/v1");
+        assert_eq!(v["model"], "gpt-5.5");
+        assert_eq!(v["reason_code"], "");
+        assert_eq!(v["engine_sign_in_state"], "active");
     }
 }

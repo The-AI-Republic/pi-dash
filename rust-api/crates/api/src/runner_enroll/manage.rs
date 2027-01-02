@@ -458,7 +458,7 @@ fn pod_dispatch_value(value: Option<&JVal>) -> Option<String> {
 
 /// Whether a runner is an Open Dash Agent runner (`provisioning` check,
 /// `Runner.is_pidash_agent`, `models.py` #2903).
-fn is_pidash_agent_runner(executor: &RunnerOwned) -> bool {
+fn is_opendash_agent_runner(executor: &RunnerOwned) -> bool {
     executor.provisioning == "desktop_bundled"
 }
 
@@ -973,7 +973,7 @@ impl DevMachineRender {
 fn render_machine(machine: &DevMachineOwned) -> Result<String, Response> {
     let now = Utc::now();
     let sign_in_state =
-        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
             &machine.engine_sign_in_state,
             machine.engine_credential_expires_at,
             now,
@@ -1087,7 +1087,7 @@ impl RunnerRender {
         let dev_machine = match self.dev_machine_detail.as_ref() {
             Some(detail) => {
                 dev_mini_state =
-                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                         &detail.engine_sign_in_state,
                         detail.engine_credential_expires_at,
                         now,
@@ -1129,7 +1129,7 @@ impl RunnerRender {
             name: &self.name,
             status: &self.status,
             host_label: &self.host_label,
-            is_pidash_agent: self.is_engine,
+            is_opendash_agent: self.is_engine,
             engine_paused: self.engine_paused,
             dispatch_paused: self.dispatch_paused,
             machine_display_name: &self.machine_display_name,
@@ -1674,7 +1674,7 @@ pub async fn dev_machine_patch(
             };
             let now = Utc::now();
             let sign_in_state =
-                opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                     &updated.model.engine_sign_in_state,
                     updated
                         .model
@@ -2058,7 +2058,7 @@ pub async fn runner_patch(
         // inside it. Engines keep their own sentence (`runners.py` #2903).
         // This runs after the workspace check and before the busy guard.
         if target.project_id != hit.row.pod_project_id {
-            return bad_request(if is_pidash_agent_runner(&runner) {
+            return bad_request(if is_opendash_agent_runner(&runner) {
                 ENGINE_PROJECT_FIXED_BODY
             } else {
                 RUNNER_PROJECT_FIXED_BODY
@@ -2112,7 +2112,7 @@ pub async fn runner_patch(
         let mut drain_runner = false;
         let mut drain_pods: Vec<Uuid> = Vec::new();
         if dispatch_changed {
-            if new_dispatch.as_deref() == Some("pinned_only") && is_pidash_agent_runner(&runner) {
+            if new_dispatch.as_deref() == Some("pinned_only") && is_opendash_agent_runner(&runner) {
                 match opendash_services::runner_enroll::dispatch_rules::release_locality_pins(
                     &TxConn::new(&mut tx),
                     &[runner.id],
@@ -2168,7 +2168,7 @@ pub async fn runner_patch(
             }
             let mut drain_runner = false;
             let mut drain_pods: Vec<Uuid> = Vec::new();
-            if new_dispatch.as_deref() == Some("pinned_only") && is_pidash_agent_runner(&runner) {
+            if new_dispatch.as_deref() == Some("pinned_only") && is_opendash_agent_runner(&runner) {
                 match opendash_services::runner_enroll::dispatch_rules::release_locality_pins(
                     &TxConn::new(&mut tx),
                     &[runner.id],

@@ -31,7 +31,9 @@ use std::time::Duration;
 
 use crate::cli::runner_ops;
 use crate::config::file;
-use crate::opendash_agent::api::{EngineSignInState, IssuedPidashAgentCredential, PidashAgentApi};
+use crate::opendash_agent::api::{
+    EngineSignInState, IssuedOpenDashAgentCredential, OpenDashAgentApi,
+};
 use crate::util::paths::Paths;
 
 #[derive(Debug, ClapArgs)]
@@ -103,7 +105,7 @@ struct TokenSuccess {
     /// Issued with the daemon credential when the instance can serve the
     /// Open Dash Agent (design §4.3).
     #[serde(default)]
-    engine_credential: Option<IssuedPidashAgentCredential>,
+    engine_credential: Option<IssuedOpenDashAgentCredential>,
     #[serde(
         default,
         deserialize_with = "crate::opendash_agent::api::lenient_sign_in_state"
@@ -128,7 +130,7 @@ struct MachineTokenResponse {
     /// The engine credential, when the server issues it with the machine
     /// token rather than with the device token.
     #[serde(default)]
-    engine_credential: Option<IssuedPidashAgentCredential>,
+    engine_credential: Option<IssuedOpenDashAgentCredential>,
     #[serde(
         default,
         deserialize_with = "crate::opendash_agent::api::lenient_sign_in_state"
@@ -523,7 +525,7 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
                 "this computer holds no daemon credential; run `opendash auth login` first (it signs in the engine too)"
             )
         })?;
-    let api = PidashAgentApi::new(&cloud_url)?;
+    let api = OpenDashAgentApi::new(&cloud_url)?;
     let (device_code, interval, expires_in) = if args.device_code_stdin {
         (read_device_code(std::io::stdin().lock())?, 1, 300)
     } else {
@@ -566,12 +568,12 @@ async fn engine_login(args: &Args, paths: &Paths) -> Result<()> {
 /// Redeem an engine-only grant until the user approves it, with the
 /// machine token that binds the credential to this computer.
 pub(crate) async fn poll_engine_grant(
-    api: &PidashAgentApi,
+    api: &OpenDashAgentApi,
     device_code: &str,
     machine_token: &str,
     interval: Duration,
     within: Duration,
-) -> Result<crate::opendash_agent::api::PidashAgentGrantResponse> {
+) -> Result<crate::opendash_agent::api::OpenDashAgentGrantResponse> {
     use crate::opendash_agent::api::GrantPoll;
     let deadline = std::time::Instant::now() + within;
     let mut interval = interval;
@@ -1174,7 +1176,7 @@ mod tests {
             )
         });
         let server = test_server::start(handler).await;
-        let api = PidashAgentApi::new(&server.url).unwrap();
+        let api = OpenDashAgentApi::new(&server.url).unwrap();
         let granted = poll_engine_grant(
             &api,
             "DEV-1",
@@ -1210,7 +1212,7 @@ mod tests {
         // A denied grant is an error, not a credential.
         let denied: Handler = Arc::new(|_| (400, r#"{"error":"access_denied"}"#.into()));
         let server = test_server::start(denied).await;
-        let api = PidashAgentApi::new(&server.url).unwrap();
+        let api = OpenDashAgentApi::new(&server.url).unwrap();
         let err = poll_engine_grant(
             &api,
             "DEV-1",

@@ -445,7 +445,7 @@ pub fn runs_usable_by_runner_predicate(
     visibility: i32,
     owner_id: Uuid,
     run_alias: &str,
-    is_pidash_agent: bool,
+    is_opendash_agent: bool,
     team_runs: bool,
 ) -> Option<Condition> {
     if visibility != opendash_auth::permissions::runner::VISIBILITY_PRIVATE {
@@ -454,7 +454,7 @@ pub fn runs_usable_by_runner_predicate(
     let issue = runner_visible_issue_exists(owner_id, run_alias);
     let sched = runner_visible_scheduler_exists(owner_id, run_alias);
     let triggerer = issue_triggerer_admitted(run_alias);
-    if is_pidash_agent && !team_runs {
+    if is_opendash_agent && !team_runs {
         let triggers: Vec<SimpleExpr> = opendash_types::runner_runs::enums::HUMAN_TRIGGERS
             .iter()
             .map(|trigger| trigger.value().into())
@@ -1024,7 +1024,7 @@ mod tests {
     /// NEWPIDASH-261 meant to exclude stay excluded.
     #[tokio::test]
     #[ignore = "needs a scratch Postgres via DATABASE_URL"]
-    async fn live_pidash_agent_owner_click_on_own_issue_default_policy() {
+    async fn live_opendash_agent_owner_click_on_own_issue_default_policy() {
         use sea_query::PostgresQueryBuilder;
         let url = std::env::var("DATABASE_URL").expect("export DATABASE_URL");
         let pool = sqlx::postgres::PgPoolOptions::new()

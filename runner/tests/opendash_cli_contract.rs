@@ -1244,7 +1244,7 @@ const TRUNCATED_LIST_ENVELOPE: &str = r#"{"grouped_by":null,"sub_grouped_by":nul
 async fn issue_list_truncation_notes_on_stderr_with_clean_stdout() {
     let fake = start_fake(Box::new(|_req| CannedResponse::ok(TRUNCATED_LIST_ENVELOPE))).await;
 
-    let out = run_pidash(&fake, &["issue", "list", "--project", "ENG"], "").await;
+    let out = run_opendash(&fake, &["issue", "list", "--project", "ENG"], "").await;
 
     assert_eq!(out.code, Some(0), "stderr: {}", out.stderr);
     assert_eq!(
@@ -1269,7 +1269,7 @@ async fn issue_list_final_page_prints_nothing_on_stderr() {
     }))
     .await;
 
-    let out = run_pidash(&fake, &["issue", "list", "--project", "ENG"], "").await;
+    let out = run_opendash(&fake, &["issue", "list", "--project", "ENG"], "").await;
 
     assert_eq!(out.code, Some(0), "stderr: {}", out.stderr);
     assert_eq!(out.stderr, "");
@@ -1281,7 +1281,7 @@ async fn issue_list_envelope_without_next_page_results_stays_silent() {
     // the note must not fire on guesswork.
     let fake = start_fake(Box::new(|_req| CannedResponse::ok(LIST_ENVELOPE))).await;
 
-    let out = run_pidash(&fake, &["issue", "list", "--project", "ENG"], "").await;
+    let out = run_opendash(&fake, &["issue", "list", "--project", "ENG"], "").await;
 
     assert_eq!(out.code, Some(0), "stderr: {}", out.stderr);
     assert_eq!(out.stderr, "");
@@ -1291,7 +1291,7 @@ async fn issue_list_envelope_without_next_page_results_stays_silent() {
 async fn page_list_truncation_notes_on_stderr_too() {
     let fake = start_fake(Box::new(|_req| CannedResponse::ok(TRUNCATED_LIST_ENVELOPE))).await;
 
-    let out = run_pidash(&fake, &["page", "list", "--project", "ENG"], "").await;
+    let out = run_opendash(&fake, &["page", "list", "--project", "ENG"], "").await;
 
     assert_eq!(out.code, Some(0), "stderr: {}", out.stderr);
     assert_eq!(
@@ -1891,7 +1891,7 @@ struct BinOutput {
     stderr: String,
 }
 
-async fn run_pidash(fake: &Fake, args: &[&str], stdin: &str) -> BinOutput {
+async fn run_opendash(fake: &Fake, args: &[&str], stdin: &str) -> BinOutput {
     let config_dir = tempfile::tempdir().unwrap();
     let api_url = format!("http://{}", fake.addr);
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
@@ -1941,7 +1941,7 @@ async fn run_pidash(fake: &Fake, args: &[&str], stdin: &str) -> BinOutput {
 async fn page_create_body_file_dash_reads_stdin() {
     let fake = start_fake(Box::new(|_req| created(PAGE_DETAIL))).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "page",
@@ -1972,7 +1972,7 @@ async fn page_create_body_file_dash_reads_stdin() {
 async fn page_body_and_body_file_conflict_at_the_cli() {
     let fake = start_fake(Box::new(|_req| created(PAGE_DETAIL))).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "page",
@@ -2003,7 +2003,7 @@ async fn page_body_and_body_file_conflict_at_the_cli() {
 async fn page_update_without_fields_exits_2_without_a_request() {
     let fake = start_fake(Box::new(|_req| CannedResponse::ok(PAGE_DETAIL))).await;
 
-    let out = run_pidash(&fake, &["page", "update", PAGE_ID, "--project", "ENG"], "").await;
+    let out = run_opendash(&fake, &["page", "update", PAGE_ID, "--project", "ENG"], "").await;
 
     assert_eq!(out.code, Some(EXIT_INVALID), "stderr: {}", out.stderr);
     assert!(out.stderr.contains("nothing to update"));
@@ -2014,7 +2014,7 @@ async fn page_update_without_fields_exits_2_without_a_request() {
 async fn page_update_non_uuid_page_id_exits_2_without_a_request() {
     let fake = start_fake(Box::new(|_req| CannedResponse::ok(PAGE_DETAIL))).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "page",
@@ -2126,7 +2126,7 @@ async fn issue_create_description_file_sends_the_file_as_markdown() {
     let path = dir.path().join("body.md");
     std::fs::write(&path, LONG_BODY).unwrap();
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2159,7 +2159,7 @@ async fn issue_create_description_file_sends_the_file_as_markdown() {
 async fn issue_create_description_file_dash_reads_stdin() {
     let fake = start_fake(issue_create_handler()).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2187,7 +2187,7 @@ async fn issue_create_description_file_dash_reads_stdin() {
 async fn issue_create_inline_description_is_sent_as_markdown() {
     let fake = start_fake(issue_create_handler()).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2221,7 +2221,7 @@ async fn issue_create_inline_description_is_sent_as_markdown() {
 async fn issue_create_prints_identifier_sequence_id_and_url() {
     let fake = start_fake(issue_create_handler()).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "create", "--project", "eng", "--title", "X"],
         "",
@@ -2241,7 +2241,7 @@ async fn issue_create_prints_identifier_sequence_id_and_url() {
 async fn issue_create_output_id_prints_only_the_identifier() {
     let fake = start_fake(issue_create_handler()).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2271,7 +2271,7 @@ async fn issue_create_accepts_an_uppercase_project_uuid() {
     let fake = start_fake(issue_create_handler()).await;
     let upper = ISSUE_PROJECT_ID.to_uppercase();
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2295,7 +2295,7 @@ async fn issue_create_accepts_an_uppercase_project_uuid() {
 async fn issue_create_unknown_project_exits_not_found() {
     let fake = start_fake(issue_create_handler()).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "create", "--project", "NOPE", "--title", "X"],
         "",
@@ -2313,7 +2313,7 @@ async fn issue_create_unknown_project_exits_not_found() {
 async fn issue_create_does_not_need_project_read_access() {
     let fake = start_fake(issue_create_fake(ISSUE_CREATED, forbidden())).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2348,7 +2348,7 @@ async fn issue_create_identifier_agrees_with_the_created_url() {
     ))
     .await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2378,7 +2378,7 @@ async fn issue_create_without_url_reads_the_project_after_creating() {
     ))
     .await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "create", "--project", "eng", "--title", "X"],
         "",
@@ -2416,7 +2416,7 @@ async fn issue_create_without_url_reads_the_project_after_creating() {
 #[tokio::test]
 async fn issue_create_without_url_or_project_read_still_reports_the_created_item() {
     let fake = start_fake(issue_create_fake(ISSUE_CREATED_NO_URL, forbidden())).await;
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "create", "--project", "ENG", "--title", "X"],
         "",
@@ -2429,7 +2429,7 @@ async fn issue_create_without_url_or_project_read_still_reports_the_created_item
     assert!(printed.get("identifier").is_none());
 
     let fake = start_fake(issue_create_fake(ISSUE_CREATED_NO_URL, forbidden())).await;
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2472,7 +2472,7 @@ async fn issue_create_server_error_with_output_id_exits_server_not_committed() {
         CannedResponse::ok(ISSUE_PROJECTS)
     }))
     .await;
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2498,7 +2498,7 @@ async fn issue_patch_description_file_sends_the_file_as_markdown() {
     let path = dir.path().join("body.md");
     std::fs::write(&path, LONG_BODY).unwrap();
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &[
             "issue",
@@ -2536,7 +2536,7 @@ async fn issue_patch_same_state_prints_state_unchanged_note() {
     );
     let fake = start_fake(Box::new(move |_req| CannedResponse::ok(detail.clone()))).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "patch", "ENG-1", "--state", SAME_STATE],
         "",
@@ -2570,7 +2570,7 @@ async fn issue_patch_real_state_change_prints_no_note() {
     );
     let fake = start_fake(Box::new(move |_req| CannedResponse::ok(detail.clone()))).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "patch", "ENG-1", "--state", SAME_STATE],
         "",
@@ -2586,7 +2586,7 @@ async fn issue_patch_real_state_change_prints_no_note() {
 async fn issue_patch_description_file_dash_reads_stdin() {
     let fake = start_fake(issue_patch_handler()).await;
 
-    let out = run_pidash(
+    let out = run_opendash(
         &fake,
         &["issue", "patch", "ENG-1", "--description-file", "-"],
         "- [x] piped\n",
@@ -2627,7 +2627,7 @@ async fn issue_description_and_description_file_conflict_at_the_cli() {
         ][..],
     ] {
         let fake = start_fake(Box::new(|_req| created(ISSUE_DETAIL))).await;
-        let out = run_pidash(&fake, args, "body").await;
+        let out = run_opendash(&fake, args, "body").await;
 
         assert_ne!(out.code, Some(0), "{args:?}");
         assert!(
@@ -2683,7 +2683,7 @@ async fn issue_empty_description_file_or_stdin_exits_2_without_a_request() {
         ),
     ] {
         let fake = start_fake(issue_patch_handler()).await;
-        let out = run_pidash(&fake, &args, stdin).await;
+        let out = run_opendash(&fake, &args, stdin).await;
 
         assert_eq!(
             out.code,

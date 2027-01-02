@@ -1918,7 +1918,7 @@ mod tests {
             crate::domain::tokens::clear_token_dev_machines(&conn, m2_id)
                 .await
                 .unwrap();
-            crate::runner_enroll::delete::delete_machine_pidash_agent_credentials(&conn, m2_id)
+            crate::runner_enroll::delete::delete_machine_opendash_agent_credentials(&conn, m2_id)
                 .await
                 .unwrap();
             crate::runner_enroll::delete::delete_machine_row(&conn, m2_id)

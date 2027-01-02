@@ -20,7 +20,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::RUNNER_VERSION;
-use crate::config::schema::PidashAgentSection;
+use crate::config::schema::OpenDashAgentSection;
 
 /// Whether this executable is the one a cargo-dist install receipt is for.
 fn is_updater_managed() -> bool {
@@ -47,7 +47,7 @@ fn retry_delay(attempt: u32) -> Duration {
 /// Install the engine of this release if the install is updater-managed,
 /// then resolve it so this daemon can use it without a restart. Retries with
 /// backoff until the engine resolves.
-pub async fn install_missing(config: PidashAgentSection) {
+pub async fn install_missing(config: OpenDashAgentSection) {
     let managed = tokio::task::spawn_blocking(is_updater_managed)
         .await
         .unwrap_or(false);

@@ -28,7 +28,7 @@ use crate::util::paths::Paths;
 
 /// What to turn the engine on for.
 #[derive(Debug, Clone)]
-pub struct AddPidashAgentRunner {
+pub struct AddOpenDashAgentRunner {
     pub workspace: String,
     pub project: String,
     pub working_dir: Option<PathBuf>,
@@ -67,7 +67,7 @@ pub fn ensure_engine_can_run(status: &EngineStatusInfo) -> Result<()> {
 /// daemon hot-adds the returned block, the CLI starts the service.
 pub async fn add_engine_runner(
     paths: &Paths,
-    req: &AddPidashAgentRunner,
+    req: &AddOpenDashAgentRunner,
     status: &EngineStatusInfo,
 ) -> Result<(RunnerConfig, EngineRunnerInfo)> {
     let workspace = req.workspace.trim();
@@ -91,7 +91,7 @@ pub async fn add_engine_runner(
     }
     // One engine runner per machine and project (design §5).
     if let Some(existing) = cfg.runners.iter().find(|r| {
-        r.agent.kind == AgentKind::PidashAgent
+        r.agent.kind == AgentKind::OpenDashAgent
             && r.workspace_slug.as_deref() == Some(workspace)
             && r.project_slug
                 .as_deref()
@@ -177,7 +177,7 @@ pub async fn add_engine_runner(
             &cloud_url,
             ApplyEnrollOptions {
                 working_dir: Some(working_dir.clone()),
-                agent_kind: AgentKind::PidashAgent,
+                agent_kind: AgentKind::OpenDashAgent,
                 model: None,
                 reasoning_effort: None,
             },
@@ -235,7 +235,7 @@ pub async fn status_without_daemon(paths: &Paths) -> Result<EngineStatusInfo> {
         .into_iter()
         .next()
         .map(|(_, t)| t);
-    let manager = super::manager::PidashAgentManager::new(
+    let manager = super::manager::OpenDashAgentManager::new(
         Some(&cfg.daemon.cloud_url),
         paths.clone(),
         tokens,
@@ -254,7 +254,7 @@ pub async fn status_without_daemon(paths: &Paths) -> Result<EngineStatusInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::schema::{CliSection, Config, DaemonConfig, PidashAgentCredential};
+    use crate::config::schema::{CliSection, Config, DaemonConfig, OpenDashAgentCredential};
     use crate::ipc::protocol::EngineSignInState;
     use crate::opendash_agent::test_server::{self, Handler};
     use std::sync::Arc;
@@ -295,7 +295,7 @@ mod tests {
             cli: Some(CliSection {
                 token: Some("mt_acme".into()),
                 workspace_slug: Some("acme".into()),
-                engine_credential: Some(PidashAgentCredential {
+                engine_credential: Some(OpenDashAgentCredential {
                     token: "ec_x".into(),
                     expires_at: None,
                 }),
@@ -344,13 +344,13 @@ mod tests {
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
 
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: None,
         };
         let (runner, info) = add_engine_runner(&paths, &req, &available()).await.unwrap();
-        assert_eq!(runner.agent.kind, AgentKind::PidashAgent);
+        assert_eq!(runner.agent.kind, AgentKind::OpenDashAgent);
         assert_eq!(
             info.working_dir,
             paths.data_dir.join("engine/workdirs/acme/WEB")
@@ -386,7 +386,7 @@ mod tests {
         .unwrap();
         let (_, info) = add_engine_runner(
             &paths,
-            &AddPidashAgentRunner {
+            &AddOpenDashAgentRunner {
                 workspace: "acme".into(),
                 project: "API".into(),
                 working_dir: None,
@@ -406,7 +406,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: None,
@@ -426,7 +426,7 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("engine_disabled"), "{err}");
         // An unsigned-in workspace.
-        let other = AddPidashAgentRunner {
+        let other = AddOpenDashAgentRunner {
             workspace: "beta".into(),
             ..req.clone()
         };
@@ -443,7 +443,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: None,
@@ -463,7 +463,7 @@ mod tests {
         let engines: Vec<_> = cfg
             .runners
             .iter()
-            .filter(|r| r.agent.kind == AgentKind::PidashAgent)
+            .filter(|r| r.agent.kind == AgentKind::OpenDashAgent)
             .collect();
         assert_eq!(engines.len(), 1);
         assert_eq!(engines[0].runner_id, a.0.runner_id);
@@ -507,7 +507,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: None,
@@ -592,7 +592,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: Some(uncreatable_dir(tmp.path())),
@@ -611,7 +611,7 @@ mod tests {
             let tmp = tempfile::tempdir().unwrap();
             let paths = paths(tmp.path());
             seed(&paths, &server.url);
-            let req = AddPidashAgentRunner {
+            let req = AddOpenDashAgentRunner {
                 workspace: "acme".into(),
                 project: "WEB".into(),
                 working_dir: Some(uncreatable_dir(tmp.path())),
@@ -635,7 +635,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
-        let ok = AddPidashAgentRunner {
+        let ok = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: None,
@@ -648,7 +648,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let failing = AddPidashAgentRunner {
+        let failing = AddOpenDashAgentRunner {
             working_dir: Some(uncreatable_dir(tmp.path())),
             ..ok
         };
@@ -666,7 +666,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths(tmp.path());
         seed(&paths, &server.url);
-        let req = AddPidashAgentRunner {
+        let req = AddOpenDashAgentRunner {
             workspace: "acme".into(),
             project: "WEB".into(),
             working_dir: None,

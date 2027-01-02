@@ -165,10 +165,10 @@ opendash_sdk::assistant::now_stamp
 opendash_sdk::assistant::ok_false
 opendash_sdk::assistant::ok_false_detail
 opendash_sdk::assistant::ok_true
+opendash_sdk::assistant::opendash_agent_credential_for_user
 opendash_sdk::assistant::parse_blob
 opendash_sdk::assistant::parse_body
 opendash_sdk::assistant::parse_retry_details
-opendash_sdk::assistant::pidash_agent_credential_for_user
 opendash_sdk::assistant::pool_of
 opendash_sdk::assistant::probe_provider
 opendash_sdk::assistant::prune_turn_deltas
@@ -351,7 +351,7 @@ opendash_sdk::db::INSTANCE_FIRST_SQL
 opendash_sdk::db::IssueAgentTicker
 opendash_sdk::db::MongoSink
 opendash_sdk::db::NoOverlay
-opendash_sdk::db::PidashAgentSettings
+opendash_sdk::db::OpenDashAgentSettings
 opendash_sdk::db::Pools
 opendash_sdk::db::Profile
 opendash_sdk::db::RedisHandle
@@ -864,9 +864,9 @@ opendash_sdk::state::AppState
 opendash_sdk::state::AssistantModelSeam
 opendash_sdk::state::CredentialError
 opendash_sdk::state::CredentialUnavailable
-opendash_sdk::state::PidashAgentDesktopCredential
-opendash_sdk::state::PidashAgentDesktopRequestGate
-opendash_sdk::state::PidashAgentProfile
+opendash_sdk::state::OpenDashAgentDesktopCredential
+opendash_sdk::state::OpenDashAgentDesktopRequestGate
+opendash_sdk::state::OpenDashAgentProfile
 opendash_sdk::state::SeamFuture
 opendash_sdk::state::TitleError
 opendash_sdk::state::TitleRequest

@@ -14,8 +14,8 @@
 // left alone. Loaded on Linux only (see main.rs).
 
 (() => {
-  if (window.__PIDASH_LINUX_EDIT_FIX__) return;
-  window.__PIDASH_LINUX_EDIT_FIX__ = true;
+  if (window.__OPENDASH_LINUX_EDIT_FIX__) return;
+  window.__OPENDASH_LINUX_EDIT_FIX__ = true;
   document.addEventListener(
     "keydown",
     (e) => {

@@ -1764,7 +1764,7 @@ enum ManagedPaused {
 /// Managed-runner EXISTS (`ENROLLED_MANAGED_RUNNERS_EXISTS_SQL` /
 /// `ONLINE_MANAGED_RUNNER_SQL` / `ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL`):
 /// a desktop-bundled runner owned by the caller on the project's pod.
-async fn pidash_agent_exists(
+async fn opendash_agent_exists(
     db: &sea_orm::DatabaseConnection,
     paused: ManagedPaused,
     online: bool,
@@ -1874,7 +1874,7 @@ async fn executor_options(
         local_runner_available_exists, local_runner_exists,
     };
     use opendash_services::run_creation::opendash_agent_availability::{
-        pidash_agent_availability, HEARTBEAT_GRACE_SECS,
+        opendash_agent_availability, HEARTBEAT_GRACE_SECS,
     };
     // `agent_execution.py:112-121`: the unpaused leg always runs; the
     // online-incl-paused leg runs only when nothing is available (the
@@ -1906,7 +1906,7 @@ async fn executor_options(
                 .await;
             let seam_profile = state
                 .assistant_seam()
-                .pidash_agent_profile(*user_id, user.llm_has_key)
+                .opendash_agent_profile(*user_id, user.llm_has_key)
                 .await;
             (
                 Some(&user.flags),
@@ -1928,11 +1928,11 @@ async fn executor_options(
     };
     let managed = match viewer {
         Some((user_id, _))
-            if opendash_services::run_creation::executor_policy::pidash_agent_is_enabled(
-                &settings.pidash_agent,
+            if opendash_services::run_creation::executor_policy::opendash_agent_is_enabled(
+                &settings.opendash_agent,
             ) =>
         {
-            let enrolled = pidash_agent_exists(
+            let enrolled = opendash_agent_exists(
                 &sea_db,
                 ManagedPaused::Any,
                 false,
@@ -1945,7 +1945,7 @@ async fn executor_options(
             // `HEARTBEAT_GRACE` (`runner/services/matcher.py:44`): online
             // while the last heartbeat is within 90 seconds.
             let cutoff = Utc::now() - chrono::Duration::seconds(HEARTBEAT_GRACE_SECS);
-            let online = pidash_agent_exists(
+            let online = opendash_agent_exists(
                 &sea_db,
                 ManagedPaused::NotPaused,
                 true,
@@ -1959,7 +1959,7 @@ async fn executor_options(
             // only when a runner is enrolled but none is online.
             let mut paused = false;
             if enrolled && !online {
-                paused = pidash_agent_exists(
+                paused = opendash_agent_exists(
                     &sea_db,
                     ManagedPaused::Paused,
                     false,
@@ -1970,8 +1970,8 @@ async fn executor_options(
                 )
                 .await?;
             }
-            pidash_agent_availability(
-                &settings.pidash_agent,
+            opendash_agent_availability(
+                &settings.opendash_agent,
                 flags,
                 || llm_profile,
                 enrolled,
@@ -1979,8 +1979,8 @@ async fn executor_options(
                 paused,
             )
         }
-        _ => pidash_agent_availability(
-            &settings.pidash_agent,
+        _ => opendash_agent_availability(
+            &settings.opendash_agent,
             flags,
             || llm_profile,
             false,
@@ -8007,7 +8007,7 @@ mod live_tests {
 
     use super::*;
     use opendash_services::extensions::{
-        AssistantModelSeam, PidashAgentProfile, SeamFuture, TitleError, TitleRequest,
+        AssistantModelSeam, OpenDashAgentProfile, SeamFuture, TitleError, TitleRequest,
     };
     use opendash_services::run_creation::executor_policy::UserFlags;
 
@@ -8026,14 +8026,14 @@ mod live_tests {
             Box::pin(async move { true })
         }
 
-        fn pidash_agent_profile(
+        fn opendash_agent_profile(
             &self,
             user_id: uuid::Uuid,
             has_api_key: bool,
-        ) -> SeamFuture<'_, PidashAgentProfile> {
+        ) -> SeamFuture<'_, OpenDashAgentProfile> {
             let _ = (user_id, has_api_key);
             Box::pin(async move {
-                PidashAgentProfile {
+                OpenDashAgentProfile {
                     available: true,
                     lane: "openhub".to_owned(),
                     base_url: "https://gateway.example.com".to_owned(),
@@ -8072,7 +8072,7 @@ mod live_tests {
 
     fn live_state(seam: Option<Arc<dyn AssistantModelSeam>>) -> AppState {
         let mut settings = opendash_db::config::Settings::test_defaults();
-        settings.pidash_agent.enabled = true;
+        settings.opendash_agent.enabled = true;
         let mut state = AppState::with_settings("test", settings);
         if let Some(seam) = seam {
             state = state.with_assistant_seam(seam);

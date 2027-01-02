@@ -33,7 +33,7 @@ use uuid::Uuid;
 use opendash_db::entity::dev_machine;
 use opendash_db::redis::client_from_settings;
 use opendash_services::domain::opendash_agent_credential::{
-    authenticate_pidash_agent_credential, is_legacy_desktop, pidash_agent_profile_for_user,
+    authenticate_opendash_agent_credential, is_legacy_desktop, opendash_agent_profile_for_user,
     AuthError,
 };
 use opendash_services::domain::opendash_agent_state::{
@@ -220,13 +220,13 @@ async fn llm_has_key(sea: &impl sea_orm::ConnectionTrait, user_id: Uuid) -> Resu
 pub(crate) async fn account_agent_profile(
     state: &AppState,
     user_id: Uuid,
-) -> Result<opendash_services::extensions::PidashAgentProfile, Response> {
+) -> Result<opendash_services::extensions::OpenDashAgentProfile, Response> {
     let pool = pool_of(state)?;
     let sea = opendash_db::pool::sea_orm_connection(pool);
     let has_key = llm_has_key(&sea, user_id).await?;
     Ok(state
         .assistant_seam()
-        .pidash_agent_profile(user_id, has_key)
+        .opendash_agent_profile(user_id, has_key)
         .await)
 }
 
@@ -238,7 +238,7 @@ pub(crate) async fn device_grant_availability(
     state: &AppState,
     user_id: Uuid,
 ) -> Result<(bool, &'static str), Response> {
-    let enabled = state.settings().pidash_agent.enabled;
+    let enabled = state.settings().opendash_agent.enabled;
     if !enabled {
         return Ok((
             false,
@@ -269,8 +269,8 @@ async fn device_grant_availability_from_seam(
             opendash_services::domain::opendash_agent_credential::PAUSE_ENGINE_DISABLED,
         );
     }
-    let profile = seam.pidash_agent_profile(user_id, has_key).await;
-    pidash_agent_profile_for_user(enabled, &profile)
+    let profile = seam.opendash_agent_profile(user_id, has_key).await;
+    opendash_agent_profile_for_user(enabled, &profile)
 }
 
 /// The model-token throttle identity: the credential's hash bucket when
@@ -385,7 +385,7 @@ pub async fn engine_model_token(
     let sea = opendash_db::pool::sea_orm_connection(pool);
     let raw = bearer.unwrap_or_default();
     let credential =
-        match authenticate_pidash_agent_credential(&sea, secret.as_bytes(), raw, now).await {
+        match authenticate_opendash_agent_credential(&sea, secret.as_bytes(), raw, now).await {
             Ok(credential) => credential,
             Err(AuthError::Database(_)) => return server_error(),
             Err(AuthError::Credential(error)) => {
@@ -432,16 +432,16 @@ pub async fn engine_model_token(
             }
         };
 
-    let managed_enabled = state.settings().pidash_agent.enabled;
+    let managed_enabled = state.settings().opendash_agent.enabled;
     let has_key = match llm_has_key(&sea, credential.user_id).await {
         Ok(has_key) => has_key,
         Err(response) => return response,
     };
     let profile = state
         .assistant_seam()
-        .pidash_agent_profile(credential.user_id, has_key)
+        .opendash_agent_profile(credential.user_id, has_key)
         .await;
-    let (available, pause_reason) = pidash_agent_profile_for_user(managed_enabled, &profile);
+    let (available, pause_reason) = opendash_agent_profile_for_user(managed_enabled, &profile);
     if !available {
         // The profile endpoint's to report: the seam's reason code for
         // a profile failure, else the instance switch's own words.
@@ -464,7 +464,7 @@ pub async fn engine_model_token(
 
     match state
         .assistant_seam()
-        .pidash_agent_credential(credential.user_id)
+        .opendash_agent_credential(credential.user_id)
         .await
     {
         Ok((token, expires_at)) => {
@@ -564,10 +564,10 @@ pub async fn engine_profile(State(state): State<AppState>, headers: HeaderMap) -
     };
     let profile = state
         .assistant_seam()
-        .pidash_agent_profile(machine.owner_id, has_key)
+        .opendash_agent_profile(machine.owner_id, has_key)
         .await;
     let (available, pause_reason) =
-        pidash_agent_profile_for_user(state.settings().pidash_agent.enabled, &profile);
+        opendash_agent_profile_for_user(state.settings().opendash_agent.enabled, &profile);
     if !is_legacy_desktop(&machine.provisioning) {
         match apply_profile_outcome(&sea, machine_id, pause_reason, now).await {
             Ok((_changed, effects)) => {
@@ -632,7 +632,7 @@ pub async fn engine_profile(State(state): State<AppState>, headers: HeaderMap) -
     let apps_mcp_url = if available {
         state
             .assistant_seam()
-            .pidash_agent_apps_mcp_url(machine.owner_id)
+            .opendash_agent_apps_mcp_url(machine.owner_id)
             .await
             .unwrap_or_default()
     } else {
@@ -679,7 +679,7 @@ pub async fn engine_credential_revoke(
     // Idempotent: revoking a signed-out machine is a no-op that still
     // answers the payload.
     let (revoked, revoke_effects) =
-        match opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
+        match opendash_services::domain::opendash_agent_credential::revoke_opendash_agent_credential(
             &sea,
             machine_id,
             "signed_out",
@@ -761,19 +761,19 @@ mod tests {
             Box::pin(async { Err(opendash_services::extensions::TitleError::ServerError) })
         }
 
-        fn pidash_agent_profile(
+        fn opendash_agent_profile(
             &self,
             user: Uuid,
             has_key: bool,
         ) -> opendash_services::extensions::SeamFuture<
             '_,
-            opendash_services::extensions::PidashAgentProfile,
+            opendash_services::extensions::OpenDashAgentProfile,
         > {
             assert_eq!(user, self.user);
             assert!(!has_key, "cloud device grants do not require a BYOK key");
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Box::pin(async move {
-                opendash_services::extensions::PidashAgentProfile {
+                opendash_services::extensions::OpenDashAgentProfile {
                     available: self.available,
                     lane: "openhub".into(),
                     base_url: "https://gateway.example.test/v1".into(),
