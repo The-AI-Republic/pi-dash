@@ -29,8 +29,17 @@ pub fn scan_text_assets(dir: &std::path::Path, expected: &str, saw_expected: &mu
     }
 }
 
+/// Resolve the server origin from `OPENDASH_URL`, falling back to legacy
+/// `PI_DASH_URL`. Empty and whitespace-only values count as unset.
+pub fn resolve_server_url(opendash: Option<String>, legacy: Option<String>) -> Option<String> {
+    fn non_empty_trimmed(value: Option<String>) -> Option<String> {
+        value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    }
+    non_empty_trimmed(opendash).or_else(|| non_empty_trimmed(legacy))
+}
+
 /// Resolve the web origin the SPA was baked with, preferring
-/// `VITE_WEB_BASE_URL` over `PI_DASH_URL`.
+/// `VITE_WEB_BASE_URL` over `OPENDASH_URL` / `PI_DASH_URL`.
 ///
 /// Empty and whitespace-only values count as unset — matching
 /// `dev-prep.sh` (`${VAR:-...}`) and `main.rs`'s trim-filter for
@@ -444,5 +453,32 @@ mod tests {
         );
         assert_eq!(resolve_web_base(None, Some(String::new())), "");
         assert_eq!(resolve_web_base(Some(String::new()), None), "");
+    }
+
+    #[test]
+    fn server_url_seam_prefers_opendash_with_legacy_fallback() {
+        assert_eq!(
+            resolve_server_url(Some("https://opendash.example".to_owned()), None),
+            Some("https://opendash.example".to_owned())
+        );
+        assert_eq!(
+            resolve_server_url(None, Some("https://pidash.example".to_owned())),
+            Some("https://pidash.example".to_owned())
+        );
+        assert_eq!(
+            resolve_server_url(
+                Some("https://opendash.example".to_owned()),
+                Some("https://pidash.example".to_owned())
+            ),
+            Some("https://opendash.example".to_owned())
+        );
+        assert_eq!(resolve_server_url(None, None), None);
+        assert_eq!(
+            resolve_server_url(
+                Some("  ".to_owned()),
+                Some("https://pidash.example".to_owned())
+            ),
+            Some("https://pidash.example".to_owned())
+        );
     }
 }

@@ -4,9 +4,12 @@
 
 mod dist_guard;
 
-use dist_guard::{check_dist_bundle, check_login_handoff, resolve_web_base, scan_text_assets};
+use dist_guard::{
+    check_dist_bundle, check_login_handoff, resolve_server_url, resolve_web_base, scan_text_assets,
+};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=OPENDASH_URL");
     println!("cargo:rerun-if-env-changed=PI_DASH_URL");
     println!("cargo:rerun-if-env-changed=VITE_API_BASE_URL");
     println!("cargo:rerun-if-env-changed=VITE_WEB_BASE_URL");
@@ -25,10 +28,20 @@ fn main() {
     // recompile when the embedded flag flips.
     println!("cargo:rerun-if-changed=dist/index.html");
 
-    if let Ok(url) = std::env::var("PI_DASH_URL")
-        && url::Url::parse(&url).is_err()
-    {
-        panic!("PI_DASH_URL is set but is not a valid absolute URL: {url}");
+    let resolved_server_url = resolve_server_url(
+        std::env::var("OPENDASH_URL").ok(),
+        std::env::var("PI_DASH_URL").ok(),
+    );
+    if let Some(ref url) = resolved_server_url {
+        if url::Url::parse(url).is_err() {
+            panic!("OPENDASH_URL / PI_DASH_URL is set but is not a valid absolute URL: {url}");
+        }
+        println!("cargo:rustc-env=OPENDASH_SERVER_URL={url}");
+    } else if std::env::var("PROFILE").as_deref() == Ok("release") {
+        panic!(
+            "OPENDASH_URL (or legacy PI_DASH_URL) must be set when building in release mode \
+             (the workflow sets it; for local release builds, export it manually)"
+        );
     }
 
     // main.rs reads this with option_env! and hands it to the native API
@@ -134,12 +147,15 @@ fn validate_baked_web_base(dist: &std::path::Path) {
     // when the SPA was baked.
     let expected = resolve_web_base(
         std::env::var("VITE_WEB_BASE_URL").ok(),
-        std::env::var("PI_DASH_URL").ok(),
+        resolve_server_url(
+            std::env::var("OPENDASH_URL").ok(),
+            std::env::var("PI_DASH_URL").ok(),
+        ),
     );
     if expected.trim().is_empty() {
         panic!(
-            "Release build but neither VITE_WEB_BASE_URL nor PI_DASH_URL is set. The bundled \
-             desktop SPA could expose its Tauri origin in copied links."
+            "Release build but neither VITE_WEB_BASE_URL nor OPENDASH_URL / PI_DASH_URL is set. \
+             The bundled desktop SPA could expose its Tauri origin in copied links."
         );
     }
 
