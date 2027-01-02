@@ -71,6 +71,8 @@ export function errorKindLabel(kind: string): string {
 
 const ERROR_SOURCE_TONES: Readonly<Record<RunErrorDiagnostic["source"], BadgeTone>> = {
   agent: "warning",
+  opendash_runner: "accent",
+  opendash_cloud: "accent",
   pidash_runner: "accent",
   pidash_cloud: "accent",
   unknown: "neutral",

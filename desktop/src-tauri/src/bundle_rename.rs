@@ -13,7 +13,7 @@
 //! app reads its resources through the path it was started from.
 //!
 //! Nothing outside the bundle points into it: the CLI is copied out of the
-//! bundle on set-up and the daemon runs that copy (see `pidash_cli`).
+//! bundle on set-up and the daemon runs that copy (see `opendash_cli`).
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 

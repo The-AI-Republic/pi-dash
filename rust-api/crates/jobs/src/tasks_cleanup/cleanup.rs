@@ -90,7 +90,7 @@ mod tests {
         assert_eq!(names.len(), 5);
         for name in &names {
             assert!(
-                name.starts_with("pi_dash.bgtasks.cleanup_task."),
+                name.starts_with("open_dash.bgtasks.cleanup_task."),
                 "unexpected task name {name}"
             );
             assert!(registry.get(name).is_none());
@@ -113,7 +113,7 @@ mod tests {
             );
         }
         assert_eq!(
-            crate::worker::route_for(&registry, "pi_dash.bgtasks.cleanup_task.nope"),
+            crate::worker::route_for(&registry, "open_dash.bgtasks.cleanup_task.nope"),
             crate::worker::Route::Unknown
         );
     }

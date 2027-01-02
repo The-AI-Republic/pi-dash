@@ -71,3 +71,28 @@ export {
 export { toApiTransport } from "./transport.js";
 export { isWebAddress } from "./urls.js";
 export { createIndexedDbStore, createLocalStorageStore, createMemoryStore, createPersistentStore } from "./storage.js";
+export {
+  BUILTIN_CHAT_ID,
+  canonicalBuiltinRunnerId,
+  clearEphemeralStorageItem,
+  CLI_INSTALL_LOG_EVENT,
+  DESKTOP_STORAGE_NAMESPACE,
+  INDEXED_DB_NAME,
+  isBuiltinChatId,
+  LEGACY_BUILTIN_CHAT_ID,
+  LEGACY_CLI_INSTALL_LOG_EVENT,
+  LEGACY_DESKTOP_STORAGE_NAMESPACE,
+  LEGACY_INDEXED_DB_NAME,
+  LEGACY_STORAGE_KEY_PREFIX,
+  LEGACY_WEB_STORAGE_NAMESPACE,
+  legacyNamespaceFor,
+  legacyStorageKey,
+  readStorageItem,
+  removeStorageItem,
+  STORAGE_KEY_PREFIX,
+  storageKey,
+  translateLegacyDbKey,
+  WEB_STORAGE_NAMESPACE,
+  writeStorageItem,
+} from "./storageKeys.js";
+export type { SeamStorage } from "./storageKeys.js";

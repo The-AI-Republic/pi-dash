@@ -17,7 +17,7 @@ pub mod systemd {
         None
     }
 }
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub mod windows;
 
 /// Reject paths containing characters that would break the systemd unit /
@@ -110,6 +110,74 @@ where
     }
     write().await?;
     Ok(true)
+}
+
+/// Which of the two service names (Open Dash vs legacy Pi Dash) exist on this
+/// machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ServicePresence {
+    pub(crate) current: bool,
+    pub(crate) legacy: bool,
+}
+
+/// Decision for migrating a background service from the legacy Pi Dash name to
+/// the Open Dash name (OPENDASH-500). Shared across systemd, launchd and
+/// Windows so all three backends obey the exact same state machine:
+///
+/// - neither exists -> no-op (fresh machine)
+/// - only new exists -> no-op (already migrated; re-running the installer is safe)
+/// - only legacy exists -> write the new unit, stop & remove legacy, start new
+/// - both exist (interrupted install) -> keep the new unit, stop & remove legacy
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MigrationAction {
+    NoOpNotInstalled,
+    NoOpAlreadyMigrated,
+    ReplaceLegacy,
+    KeepNewRemoveLegacy,
+}
+
+pub(crate) fn plan_migration(presence: ServicePresence) -> MigrationAction {
+    match (presence.current, presence.legacy) {
+        (false, false) => MigrationAction::NoOpNotInstalled,
+        (true, false) => MigrationAction::NoOpAlreadyMigrated,
+        (false, true) => MigrationAction::ReplaceLegacy,
+        (true, true) => MigrationAction::KeepNewRemoveLegacy,
+    }
+}
+
+/// Outcome of [`Service::migrate_legacy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceMigration {
+    /// Neither service was installed; nothing changed.
+    NotInstalled,
+    /// Only the Open Dash service existed; nothing changed.
+    AlreadyMigrated,
+    /// The legacy Pi Dash service was replaced with the Open Dash service.
+    Migrated { started: bool },
+    /// Both services existed (an interrupted install); kept the Open Dash
+    /// service and removed the legacy Pi Dash service.
+    CleanedUpLegacy { started: bool },
+}
+
+/// Outcome of [`Service::handoff_if_launched_under_legacy`], run early in
+/// `pidash __run` for standard non-isolated daemons so an in-place upgrade
+/// from 0.1.39 (`pidash update --restart` or auto-update + reboot) moves off
+/// the legacy service onto the Open Dash service without running two daemons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandoffOutcome {
+    /// Proceed into `daemon::run()` as normal.
+    ContinueRunning,
+    /// This process was launched under the legacy Pi Dash service and has
+    /// handed off to the Open Dash service; exit 0 cleanly without entering
+    /// `daemon::run()`.
+    HandedOff,
+}
+
+/// Identity of the service unit that launched the current daemon process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServiceIdentity {
+    Current,
+    Legacy,
 }
 
 pub enum Service {
@@ -217,6 +285,50 @@ impl Service {
         }
     }
 
+    /// Migrate an existing legacy Pi Dash service to the Open Dash service, if
+    /// present. No-op when neither service exists or when only the Open Dash
+    /// service exists. When both exist (an interrupted install), keeps the
+    /// Open Dash service and removes the legacy one.
+    pub async fn migrate_legacy(
+        &self,
+        paths: &Paths,
+        should_start_if_stopped: bool,
+    ) -> Result<ServiceMigration> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Service::Systemd => systemd::migrate_legacy(paths, should_start_if_stopped).await,
+            #[cfg(target_os = "macos")]
+            Service::Launchd => launchd::migrate_legacy(paths, should_start_if_stopped).await,
+            #[cfg(windows)]
+            Service::WindowsTask => windows::migrate_legacy(paths, should_start_if_stopped).await,
+        }
+    }
+
+    /// Called early in `pidash __run` (standard non-isolated installs only,
+    /// before opening IPC or cloud connections): if the OS started this binary
+    /// under the legacy Pi Dash service (for example after 0.1.39 ran
+    /// `pidash update --restart` or auto-updated before a reboot), replace the
+    /// legacy service with the Open Dash service, start the Open Dash service,
+    /// and return [`HandoffOutcome::HandedOff`] so this process exits cleanly
+    /// and only one daemon runs.
+    pub async fn handoff_if_launched_under_legacy(
+        &self,
+        paths: &Paths,
+        service_unit_arg: Option<&str>,
+    ) -> HandoffOutcome {
+        let _ = service_unit_arg;
+        match self {
+            #[cfg(target_os = "linux")]
+            Service::Systemd => systemd::handoff_if_launched_under_legacy(paths).await,
+            #[cfg(target_os = "macos")]
+            Service::Launchd => launchd::handoff_if_launched_under_legacy(paths).await,
+            #[cfg(windows)]
+            Service::WindowsTask => {
+                windows::handoff_if_launched_under_legacy(paths, service_unit_arg).await
+            }
+        }
+    }
+
     pub async fn uninstall(&self, paths: &Paths) -> Result<()> {
         match self {
             #[cfg(target_os = "linux")]
@@ -309,7 +421,7 @@ mod tests {
     #[tokio::test]
     async fn absent_helper_does_not_rewrite_existing_unit() {
         let dir = tempfile::tempdir().unwrap();
-        let unit = dir.path().join("pidash.service");
+        let unit = dir.path().join("opendash.service");
         std::fs::write(&unit, "[Unit]\n").unwrap();
         let writes = AtomicUsize::new(0);
 
@@ -330,7 +442,7 @@ mod tests {
     #[tokio::test]
     async fn absent_helper_rewrites_missing_unit() {
         let dir = tempfile::tempdir().unwrap();
-        let unit = dir.path().join("pidash.service");
+        let unit = dir.path().join("opendash.service");
         let writes = AtomicUsize::new(0);
 
         let rewrote = rewrite_unit_if_absent(&unit, || async {
@@ -350,7 +462,7 @@ mod tests {
     #[tokio::test]
     async fn absent_helper_propagates_write_failure() {
         let dir = tempfile::tempdir().unwrap();
-        let unit = dir.path().join("pidash.service");
+        let unit = dir.path().join("opendash.service");
 
         let err = rewrite_unit_if_absent(&unit, || async {
             anyhow::bail!("permission denied");
@@ -359,5 +471,37 @@ mod tests {
         .unwrap_err();
 
         assert!(err.to_string().contains("permission denied"));
+    }
+
+    #[test]
+    fn migration_plan_covers_all_four_states() {
+        assert_eq!(
+            plan_migration(ServicePresence {
+                current: false,
+                legacy: false,
+            }),
+            MigrationAction::NoOpNotInstalled
+        );
+        assert_eq!(
+            plan_migration(ServicePresence {
+                current: true,
+                legacy: false,
+            }),
+            MigrationAction::NoOpAlreadyMigrated
+        );
+        assert_eq!(
+            plan_migration(ServicePresence {
+                current: false,
+                legacy: true,
+            }),
+            MigrationAction::ReplaceLegacy
+        );
+        assert_eq!(
+            plan_migration(ServicePresence {
+                current: true,
+                legacy: true,
+            }),
+            MigrationAction::KeepNewRemoveLegacy
+        );
     }
 }

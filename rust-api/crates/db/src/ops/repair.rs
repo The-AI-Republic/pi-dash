@@ -87,11 +87,11 @@ pub const COPY_BATCH_SIZE: i64 = 500;
 /// Celery task enqueued by `sync_issue_version`
 /// (`bgtasks/issue_version_sync.py:234-235`, `@shared_task` default name).
 pub const TASK_SCHEDULE_ISSUE_VERSION: &str =
-    "pi_dash.bgtasks.issue_version_sync.schedule_issue_version";
+    "open_dash.bgtasks.issue_version_sync.schedule_issue_version";
 /// Celery task enqueued by `sync_issue_description_version`
 /// (`bgtasks/issue_description_version_sync.py:123-124`).
 pub const TASK_SCHEDULE_ISSUE_DESCRIPTION_VERSION: &str =
-    "pi_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version";
+    "open_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version";
 
 /// `TypeError` text of `None + index + 1` when a project has duplicate
 /// issues but no `IssueSequence` rows (`fix_duplicate_sequences.py:80`,

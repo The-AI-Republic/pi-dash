@@ -52,7 +52,8 @@ pub const HANDOFF_AUTH_REDEEM_PATH: &str = "/auth/desktop-handoff/redeem/";
 const CSRF_COOKIE_NAME: &str = "csrftoken";
 const CSRF_COOKIE_MAX_AGE: i64 = 31_449_600;
 const LOGIN_BACKEND: &str = "django.contrib.auth.backends.ModelBackend";
-const DESKTOP_SESSION_KEY: &str = "pidash_client";
+const DESKTOP_SESSION_KEY: &str =
+    opendash_auth::permissions::desktop::DESKTOP_SESSION_KEY_OPEN_DASH;
 const DESKTOP_CLIENT_VALUE: &str = "desktop";
 
 /// An owned POST path: the write serves from Rust, every other method

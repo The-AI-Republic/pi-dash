@@ -18,9 +18,15 @@ pub struct Args {
     /// Run without opening the cloud WS (local-only mode for debugging).
     #[arg(long)]
     pub offline: bool,
+
+    /// Internal: set by the Open Dash Windows scheduled task so `__run` can
+    /// tell it was launched under the Open Dash task rather than the legacy
+    /// Pi Dash task.
+    #[arg(long, hide = true)]
+    pub service_unit: Option<String>,
 }
 
-pub async fn run(args: Args, paths: &Paths) -> Result<()> {
+pub async fn run(args: Args, paths: &Paths, is_standard_install: bool) -> Result<()> {
     let config_path = paths.config_path();
     if !config_path.exists() {
         anyhow::bail!(
@@ -34,6 +40,19 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     config
         .validate()
         .context("config.toml failed validation; refusing to start the daemon")?;
+
+    // If a pre-OPENDASH-500 updater (e.g. 0.1.39 `pidash update --restart` or
+    // auto-update + reboot) started this binary under the legacy Pi Dash
+    // service, hand off to the Open Dash service BEFORE opening IPC or cloud
+    // connections so only one daemon runs on this machine.
+    if !args.offline && is_standard_install {
+        let outcome = crate::service::detect()
+            .handoff_if_launched_under_legacy(paths, args.service_unit.as_deref())
+            .await;
+        if outcome == crate::service::HandoffOutcome::HandedOff {
+            return Ok(());
+        }
+    }
 
     // Zero runners is only a hard error when the daemon would have
     // nothing at all to do. With a shared machine token AND a
@@ -144,7 +163,10 @@ mod tests {
 
     #[test]
     fn shared_machine_token_skips_legacy_runner_credentials_preflight() {
-        let args = Args { offline: false };
+        let args = Args {
+            offline: false,
+            service_unit: None,
+        };
         assert!(!requires_runner_credentials(
             &args,
             &config_with_cli_token(Some("mt_shared"))
@@ -153,7 +175,10 @@ mod tests {
 
     #[test]
     fn non_machine_token_keeps_legacy_runner_credentials_preflight() {
-        let args = Args { offline: false };
+        let args = Args {
+            offline: false,
+            service_unit: None,
+        };
         assert!(requires_runner_credentials(
             &args,
             &config_with_cli_token(Some("pi_dash_api_user"))

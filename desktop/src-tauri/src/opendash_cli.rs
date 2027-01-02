@@ -30,7 +30,7 @@
 //!     app's bundled `pidash` into `$HOME/.local/bin`
 //!     (`%USERPROFILE%\.local\bin` on Windows, where the runner's own
 //!     installer puts it) and streams progress back to the webview as
-//!     ``pidash-install-log`` events.
+//!     ``opendash-install-log`` events.
 //!
 //! Security posture: the app installs only the `pidash` it shipped with.
 //! It never downloads an installer: a build with no bundled copy refuses
@@ -40,7 +40,7 @@
 //! surface raw shell execution.
 //!
 //! UI rendering contract: the install log lines emitted on
-//! `pidash-install-log` events MUST be rendered as **plain text only** by
+//! `opendash-install-log` events MUST be rendered as **plain text only** by
 //! the UI — never via ``innerHTML`` / ``dangerouslySetInnerHTML`` / a
 //! markdown component / any path that interprets HTML. The Rust side
 //! does not sanitize. If the CLI's output is ever compromised, a
@@ -70,6 +70,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
+
+/// Native event name for CLI install and setup log lines streamed to the webview.
+pub(crate) const CLI_INSTALL_LOG_EVENT: &str = "opendash-install-log";
 
 /// Build a `Command` that never opens a console window on Windows.
 ///
@@ -843,7 +846,7 @@ fn install_from_bundle<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String
         home.as_deref(),
         local_app_data.as_deref(),
         |line| {
-            let _ = app.emit("pidash-install-log", serde_json::json!({ "line": line }));
+            let _ = app.emit(CLI_INSTALL_LOG_EVENT, serde_json::json!({ "line": line }));
         },
     )
 }
@@ -882,7 +885,7 @@ pub(crate) fn install_bundled(
 /// (`pidash auth login --device-code-stdin`), which finishes exactly as an
 /// interactive login would.
 ///
-/// Output is streamed to the webview as `pidash-install-log`, the same channel
+/// Output is streamed to the webview as `opendash-install-log`, the same channel
 /// the installer uses.
 #[tauri::command]
 pub async fn pidash_cli_login<R: Runtime>(
@@ -1152,7 +1155,7 @@ pub(crate) fn spawn_piped(
 }
 
 /// Run `program` and stream its output to the webview as
-/// `pidash-install-log` events. Used for the installer and for every `pidash`
+/// `opendash-install-log` events. Used for the installer and for every `pidash`
 /// command the set-up runs.
 pub(crate) fn run_streaming<R: Runtime>(
     app: &AppHandle<R>,
@@ -1179,7 +1182,7 @@ pub(crate) fn run_streaming<R: Runtime>(
     let stdout_thread = std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             let _ = app_stdout.emit(
-                "pidash-install-log",
+                CLI_INSTALL_LOG_EVENT,
                 InstallLogLine {
                     stream: "stdout",
                     line,
@@ -1197,7 +1200,7 @@ pub(crate) fn run_streaming<R: Runtime>(
                 reason = Some(text);
             }
             let _ = app_stderr.emit(
-                "pidash-install-log",
+                CLI_INSTALL_LOG_EVENT,
                 InstallLogLine {
                     stream: "stderr",
                     line,

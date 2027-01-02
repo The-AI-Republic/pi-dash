@@ -69,14 +69,14 @@ pub const UNUPLOADED_ASSET_DELETE_DAYS_DEFAULT_STR: &str = "7";
 
 /// Celery task name for the sweep (`file_asset_task.py:20-21`).
 pub const TASK_DELETE_UNUPLOADED_FILE_ASSET: &str =
-    "pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset";
+    "open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset";
 
 /// Celery task name for the metadata publishers (`storage_metadata_task.py:14`).
 ///
 /// The body lives in D-09 (`tasks_cleanup::assets::TASK_GET_METADATA`, same
 /// string); this const names what the three v2 publishers enqueue.
 pub const TASK_GET_ASSET_OBJECT_METADATA: &str =
-    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
+    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
 
 /// Port of `int(os.environ.get("UNUPLOADED_ASSET_DELETE_DAYS", "7"))`
 /// (`file_asset_task.py:24`).
@@ -185,7 +185,7 @@ mod tests {
         // is pinned here instead of imported.)
         assert_eq!(
             TASK_GET_ASSET_OBJECT_METADATA,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         // Every site enqueues exactly {"asset_id": "<str>"} — byte for byte.
         for (publisher, id) in publishers.iter().zip([
@@ -208,7 +208,7 @@ mod tests {
     fn sweep_task_name_matches_beat_and_delay() {
         assert_eq!(
             TASK_DELETE_UNUPLOADED_FILE_ASSET,
-            "pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset"
+            "open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset"
         );
     }
 }

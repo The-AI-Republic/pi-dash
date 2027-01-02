@@ -3464,7 +3464,7 @@ async fn get_saved_analytic(
 /// `@shared_task` path (`analytic_plot_export.py:349-350`). Rust owns the
 /// body (PIDASHCONV-1106), so the endpoint only publishes the row and the
 /// Rust worker runs it (no broker hand-off).
-const ANALYTIC_EXPORT_TASK: &str = "pi_dash.bgtasks.analytic_plot_export.analytic_export_task";
+const ANALYTIC_EXPORT_TASK: &str = "open_dash.bgtasks.analytic_plot_export.analytic_export_task";
 
 /// Best-effort deferred publish (the space-intake / views-search
 /// precedent): without the queue the response still stands.
@@ -4355,7 +4355,7 @@ mod tests {
         }
         assert_eq!(
             ANALYTIC_EXPORT_TASK,
-            "pi_dash.bgtasks.analytic_plot_export.analytic_export_task"
+            "open_dash.bgtasks.analytic_plot_export.analytic_export_task"
         );
     }
 

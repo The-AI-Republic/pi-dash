@@ -167,7 +167,7 @@ pub const VALID_DETAIL_BODY: &str = r#"{"error":"Please provide valid detail"}"#
 pub const LINK_DUP_BODY: &str = r#"{"error":"URL already exists for this Issue"}"#;
 /// The related-objects sweep enqueued by `SoftDeleteModel.delete()`
 /// (`db/mixins.py:72-78` over `bgtasks/deletion_task.py:18`).
-pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
+pub const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 /// Handler failure with its exact status + body.
 #[derive(Debug, PartialEq, Eq)]
@@ -4876,7 +4876,7 @@ mod tests {
         assert_eq!(kwargs.len(), 1);
         assert_eq!(
             SOFT_DELETE_TASK,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
     }
 

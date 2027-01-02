@@ -234,7 +234,7 @@ const SKIP_DISPATCH_HEADER: &str = "x-pi-dash-skip-immediate-dispatch";
 /// The same header under the Open Dash name; either is accepted.
 const SKIP_DISPATCH_HEADER_OPEN_DASH: &str = "x-open-dash-skip-immediate-dispatch";
 
-const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+const RECENT_VISITED_TASK: &str = "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 /// `now()` truncated to microseconds: Postgres `timestamptz` keeps micros,
 /// and two successive `now()` calls must not drift on the sub-micro tail.
 fn utc_now_micros() -> DateTime<Utc> {

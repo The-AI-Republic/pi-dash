@@ -17,6 +17,7 @@ import {
   formatTickBudget,
   formatTokenCount,
   isActiveRunStatus,
+  parseRelativeResetMs,
   runStatusView,
   selectAbortableRun,
   selectAgentTicker,
@@ -364,6 +365,88 @@ describe("runStatusView", () => {
     expect(bare.detail).toContain("did not finish");
   });
 
+  // OPENDASH-524: a quota failure reads plainly, with who ran out and when
+  // the limit resets.
+  function quotaRun(resetsAt: string | null, overrides: Partial<AgentRunSummary> = {}): AgentRunSummary {
+    return runFixture({
+      status: "failed",
+      ended_at: "2026-05-01T11:00:00Z",
+      error: 'Provider quota limit: Antigravity on runner "runner-1"',
+      error_diagnostic: {
+        source: "agent",
+        source_label: "Antigravity",
+        kind: "agent_quota",
+        summary: 'Provider quota limit: Antigravity on runner "runner-1"',
+        action: "Wait for the reset.",
+        failure_reason: "agent_error.provider_quota_limit",
+        quota: {
+          provider: "Antigravity",
+          runner_name: "runner-1",
+          resets_at: resetsAt,
+          provider_message: "Individual quota reached.",
+        },
+      },
+      ...overrides,
+    });
+  }
+
+  it("shows a quota failure with a relative reset as a countdown from the failure", () => {
+    // Failed at 11:00; "in 94h38m9s" resets 2026-05-05T09:38:09Z, 93h39m (3d 21h) from NOW.
+    const view = runStatusView(quotaRun("in 94h38m9s"), null, 1, NOW);
+    expect(view).toMatchObject({ title: "Agent out of quota", badge: "Out of quota", tone: "warning", icon: "alert" });
+    expect(view.detail).toBe("Antigravity on runner runner-1 · resets in 3d 21h");
+  });
+
+  it("shows a quota failure with an absolute or worded reset", () => {
+    const iso = runStatusView(quotaRun("2026-05-01T14:00:00+00:00"), null, 1, NOW);
+    expect(iso.detail).toBe("Antigravity on runner runner-1 · resets in 2h");
+    const worded = runStatusView(quotaRun("Dec 13, 2am (UTC)"), null, 1, NOW);
+    expect(worded.detail).toBe("Antigravity on runner runner-1 · resets Dec 13, 2am (UTC)");
+    const passed = runStatusView(quotaRun("in 30m"), null, 1, NOW);
+    expect(passed.detail).toBe("Antigravity on runner runner-1 · the limit has reset");
+  });
+
+  it("shows a quota failure without a reset time", () => {
+    const view = runStatusView(quotaRun(null), null, 1, NOW);
+    expect(view.title).toBe("Agent out of quota");
+    expect(view.detail).toBe("Antigravity on runner runner-1 · reset time not reported");
+  });
+
+  it("names the runner alone when the provider is unknown", () => {
+    const run = quotaRun(null);
+    const diagnostic = run.error_diagnostic!;
+    const view = runStatusView(
+      {
+        ...run,
+        error_diagnostic: { ...diagnostic, source_label: "Agent", quota: { ...diagnostic.quota!, provider: null } },
+      },
+      null,
+      1,
+      NOW
+    );
+    expect(view.detail).toBe("Runner runner-1 · reset time not reported");
+  });
+
+  it("reads a quota failure from an older cloud that sends only the kind", () => {
+    const view = runStatusView(
+      runFixture({
+        status: "failed",
+        error_diagnostic: {
+          source: "agent",
+          source_label: "Claude",
+          kind: "agent_quota",
+          summary: "usage limit reached",
+          action: "wait",
+        },
+      }),
+      null,
+      1,
+      NOW
+    );
+    expect(view.title).toBe("Agent out of quota");
+    expect(view.detail).toBe("Claude on runner runner-1 · reset time not reported");
+  });
+
   it("covers cancelled with and without an end stamp", () => {
     const ended = runStatusView(runFixture({ status: "cancelled", ended_at: "2026-05-01T11:00:00Z" }), null, 1, NOW);
     expect(ended).toMatchObject({ title: "Agent run cancelled", badge: "Cancelled" });
@@ -378,6 +461,46 @@ describe("runStatusView", () => {
     expect(text.detail).toBe("no capacity");
     const bare = runStatusView(runFixture({ status: "refused" }), null, 1, NOW);
     expect(bare.detail).toContain("declined");
+  });
+
+  // OPENDASH-524: a run that completed without one tool call warns
+  // instead of reading "Done"; the status itself stays completed.
+  it("warns when a completed run did no work, with the agent's last message", () => {
+    const view = runStatusView(
+      runFixture({
+        status: "completed",
+        done_payload: {
+          conclusion: "end_turn",
+          no_tool_calls: true,
+          last_agent_message: "Sorry, your plan's limit is used up.",
+        },
+      }),
+      tickerFixture(),
+      2,
+      NOW
+    );
+    expect(view).toMatchObject({
+      title: "Agent stopped without doing any work",
+      badge: "No work done",
+      tone: "warning",
+      icon: "alert",
+    });
+    expect(view.detail).toBe("Sorry, your plan's limit is used up.");
+    const silent = runStatusView(
+      runFixture({ status: "completed", done_payload: { no_tool_calls: true } }),
+      null,
+      1,
+      NOW
+    );
+    expect(silent.title).toBe("Agent stopped without doing any work");
+    expect(silent.detail).toBe("The agent ended its run without using any tools.");
+  });
+
+  it("keeps Done for a normal finished run", () => {
+    for (const done_payload of [{ conclusion: "end_turn" }, { no_tool_calls: false }, null]) {
+      const view = runStatusView(runFixture({ status: "completed", done_payload }), null, 1, NOW);
+      expect(view).toMatchObject({ title: "Agent run finished", badge: "Done", tone: "success" });
+    }
   });
 
   it("covers completed with a ticking clock, a quiet clock, and a stop", () => {
@@ -443,6 +566,22 @@ describe("runStatusView", () => {
     const view = runStatusView(runFixture({ status: "failed", error: `x${"y".repeat(200)}` }), null, 1, NOW);
     expect(view.detail?.length).toBe(140);
     expect(view.detail?.endsWith("...")).toBe(true);
+  });
+});
+
+describe("parseRelativeResetMs", () => {
+  it("reads compact and worded relative resets", () => {
+    expect(parseRelativeResetMs("in 97h55m28s")).toBe(((97 * 60 + 55) * 60 + 28) * 1_000);
+    expect(parseRelativeResetMs("in 56m46s")).toBe((56 * 60 + 46) * 1_000);
+    expect(parseRelativeResetMs("46s")).toBe(46_000);
+    expect(parseRelativeResetMs("in 4 days 2 hours")).toBe((4 * 24 + 2) * 3_600_000);
+    expect(parseRelativeResetMs("in 3 hours and 15 minutes")).toBe(195 * 60_000);
+  });
+
+  it("rejects anything else", () => {
+    for (const text of ["Dec 13, 2am (UTC)", "soon", "in 3 months", "2026-05-01T00:00:00Z", ""]) {
+      expect(parseRelativeResetMs(text)).toBeNull();
+    }
   });
 });
 

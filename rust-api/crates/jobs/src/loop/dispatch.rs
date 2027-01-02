@@ -686,7 +686,7 @@ pub fn target_id_from_job(job: &JobRow) -> Result<Uuid, String> {
 fn assert_fire_contract() {
     assert_eq!(
         FIRE_LOOP_TARGET_TASK,
-        "pi_dash.bgtasks.loop.fire_loop_target"
+        "open_dash.bgtasks.loop.fire_loop_target"
     );
     assert_eq!(RUN_ASSISTANT_TURN_TASK, "assistant.run_turn");
     assert_eq!(SkipReason::TurnActive.as_str(), "turn_active");

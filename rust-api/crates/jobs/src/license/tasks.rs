@@ -51,7 +51,7 @@ use opendash_db::pool::sea_orm_connection;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 /// Celery wire name, exactly as the beat schedule and `.delay()` call it.
-pub const TASK_NAME: &str = "pi_dash.license.bgtasks.tracer.instance_traces";
+pub const TASK_NAME: &str = "open_dash.license.bgtasks.tracer.instance_traces";
 
 /// `instance_details` attribute order, `tracer.py:45-74`.
 pub const INSTANCE_DETAILS_ATTRS: [&str; 21] = [
@@ -768,7 +768,10 @@ mod tests {
 
     #[test]
     fn wire_name_matches_beat_and_delay_call() {
-        assert_eq!(TASK_NAME, "pi_dash.license.bgtasks.tracer.instance_traces");
+        assert_eq!(
+            TASK_NAME,
+            "open_dash.license.bgtasks.tracer.instance_traces"
+        );
     }
 
     #[test]

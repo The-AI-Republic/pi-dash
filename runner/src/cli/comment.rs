@@ -37,11 +37,11 @@ pub struct CommentBodyArgs {
 #[derive(Debug, Args)]
 pub struct CommentSpeakerArgs {
     /// Mark the comment as spoken by an AI agent with this display name.
-    /// Defaults to `PIDASH_AGENT_NAME` inside an agent run.
+    /// Defaults to `OPENDASH_AGENT_NAME` inside an agent run.
     #[arg(long = "as-agent", value_name = "NAME")]
     as_agent: Option<String>,
     /// Open Dash agent run UUID that produced this comment. Defaults to
-    /// `PIDASH_RUN_ID` inside an agent run.
+    /// `OPENDASH_RUN_ID` inside an agent run.
     #[arg(long = "agent-run-id", value_name = "UUID")]
     agent_run_id: Option<String>,
 }
@@ -67,7 +67,7 @@ pub enum CommentCommand {
     /// List comments on a work item.
     List {
         /// Work item identifier, e.g. `ENG-42`. Defaults to
-        /// `PIDASH_ISSUE_IDENTIFIER`.
+        /// `OPENDASH_ISSUE_IDENTIFIER`.
         identifier: Option<String>,
         /// Only print comments created after this RFC 3339 timestamp.
         /// Prints an empty list when there are none.
@@ -77,7 +77,7 @@ pub enum CommentCommand {
     /// Post a new comment on a work item.
     Add {
         /// Work item identifier, e.g. `ENG-42`. Defaults to
-        /// `PIDASH_ISSUE_IDENTIFIER`.
+        /// `OPENDASH_ISSUE_IDENTIFIER`.
         identifier: Option<String>,
         #[command(flatten)]
         comment_body: CommentBodyArgs,
@@ -155,7 +155,7 @@ pub async fn run(args: CommentArgs, paths: &crate::util::paths::Paths) -> i32 {
     }
 }
 
-/// Resolve the target issue, defaulting to `PIDASH_ISSUE_IDENTIFIER`.
+/// Resolve the target issue, defaulting to `OPENDASH_ISSUE_IDENTIFIER`.
 fn resolve_target<'a>(
     explicit: Option<&'a str>,
     from_env: Option<&'a str>,
@@ -163,7 +163,7 @@ fn resolve_target<'a>(
     explicit.or(from_env).ok_or_else(|| {
         CliError::new(
             EXIT_INVALID,
-            "comment requires an issue identifier or PIDASH_ISSUE_IDENTIFIER",
+            "comment requires an issue identifier or OPENDASH_ISSUE_IDENTIFIER",
         )
     })
 }

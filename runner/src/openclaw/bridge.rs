@@ -38,6 +38,7 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
+use crate::acp::agent_message::{self, LatestAgentMessage};
 use crate::agent::{
     AgentProcessHandle, BridgeEvent, ENGINE_STARTUP_TIMEOUT, ExitRelay, ExitSnapshot, RunPayload,
     STDERR_RING_LINES, StderrBuffer, StderrRing, StderrSnapshot,
@@ -155,6 +156,7 @@ impl Bridge {
             model: self.model.clone(),
             terminal: false,
             seq: 0,
+            latest_message: LatestAgentMessage::default(),
         })
     }
 
@@ -288,6 +290,9 @@ pub struct BridgeCursor {
     /// JSON-RPC error). Suppresses any trailing frames acpx might emit after.
     terminal: bool,
     pub seq: u64,
+    /// The agent's latest message, read on a successful stop for an
+    /// out-of-quota notice (OPENDASH-524, shared with the ACP bridge).
+    latest_message: LatestAgentMessage,
 }
 
 impl BridgeCursor {
@@ -302,6 +307,7 @@ impl BridgeCursor {
                 // Label `session/update` frames with their `sessionUpdate`
                 // discriminator so history shows the kind without re-parsing.
                 let label = if method == "session/update" {
+                    self.latest_message.observe(&params);
                     match AcpMessage::session_update_kind(&params) {
                         Some(kind) => format!("session/update/{kind}"),
                         None => method,
@@ -327,6 +333,14 @@ impl BridgeCursor {
                                 run_id: self.run_id,
                                 reason,
                                 detail: Some(format!("openclaw stopReason: {stop_reason}")),
+                            }]
+                        } else if let Some((reason, detail)) =
+                            agent_message::quota_failure("openclaw", &self.latest_message)
+                        {
+                            vec![BridgeEvent::Failed {
+                                run_id: self.run_id,
+                                reason,
+                                detail: Some(detail),
                             }]
                         } else {
                             let done_payload = serde_json::json!({
@@ -374,7 +388,9 @@ impl BridgeCursor {
 /// `AgentCrash` (PDASHOSS01-183): `cancelled` (interrupted) and `refusal`
 /// (the model declined — current clouds record it as REFUSED). Everything
 /// else (`end_turn`, `max_tokens`, `max_turn_requests`) is a natural end
-/// and maps to `Completed` with the reason recorded as the conclusion.
+/// and maps to `Completed` with the reason recorded as the conclusion,
+/// unless the agent's latest message is an out-of-quota notice
+/// ([`agent_message::quota_failure`]).
 fn failure_stop_reason(stop_reason: &str) -> Option<FailureReason> {
     match stop_reason {
         "cancelled" => Some(FailureReason::Cancelled),
@@ -436,6 +452,7 @@ mod tests {
             model: None,
             terminal: false,
             seq: 0,
+            latest_message: LatestAgentMessage::default(),
         }
     }
 
@@ -508,6 +525,58 @@ mod tests {
             }
             other => panic!("expected Failed, got {other:?}"),
         }
+    }
+
+    fn chunk(message_id: &str, text: &str) -> AcpMessage {
+        AcpMessage::Method {
+            method: "session/update".into(),
+            params: serde_json::json!({
+                "sessionId": "s1",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": message_id,
+                    "content": {"type": "text", "text": text},
+                },
+            }),
+        }
+    }
+
+    /// OPENDASH-524: the OpenClaw bridge runs the shared quota-notice check
+    /// (`crate::acp::agent_message`) on a successful stop, like the ACP
+    /// bridge.
+    #[test]
+    fn quota_notice_then_end_turn_fails_through_the_shared_helper() {
+        let mut c = cursor();
+        c.translate(chunk("m1", "Looking at the repo first."));
+        c.translate(chunk(
+            "m2",
+            "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h9m4s.\n",
+        ));
+        let out = c.translate(msg(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#));
+        match &out[0] {
+            BridgeEvent::Failed { reason, detail, .. } => {
+                assert!(matches!(reason, FailureReason::AgentCrash));
+                let detail = detail.as_deref().unwrap_or_default();
+                assert!(detail.starts_with("openclaw: "), "got: {detail}");
+                assert!(
+                    detail.contains("Individual quota reached.")
+                        && detail.contains("Resets in 2h9m4s."),
+                    "got: {detail}"
+                );
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ordinary_final_message_still_completes() {
+        let mut c = cursor();
+        c.translate(chunk(
+            "m1",
+            "I added handling for when the quota is reached.",
+        ));
+        let out = c.translate(msg(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#));
+        assert!(matches!(out[0], BridgeEvent::Completed { .. }));
     }
 
     #[test]
