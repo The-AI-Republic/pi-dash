@@ -30,7 +30,7 @@
 //! Translation notes:
 //!
 //! * Django settings arrive as the already-ported central structs
-//!   (`opendash_db::config::{CloudAgentSettings, PidashAgentSettings}`); no
+//!   (`opendash_db::config::{CloudAgentSettings, OpenDashAgentSettings}`); no
 //!   parallel settings struct is defined. The kill-switch getters stay as named
 //!   functions so call sites keep one switch point instead of reaching into fields.
 //! * Limits are `i64`, the central-`Settings` precedent for env-parsed ints.

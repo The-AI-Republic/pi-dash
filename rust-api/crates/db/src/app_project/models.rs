@@ -315,7 +315,7 @@ pub mod project {
 
     /// `AgentExecutorKind` values
     /// (`core/agent_execution.py:7-16`, ported as-is). P6: the
-    /// `ManagedRunner` variant is `PidashAgent` (stored value stays
+    /// `ManagedRunner` variant is `OpenDashAgent` (stored value stays
     /// `managed_runner` per section 8).
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AgentExecutorKind {
