@@ -59,21 +59,27 @@ export function DesktopUpdateControlView({ state }: DesktopUpdateControlViewProp
             : updateReadyHint(update.version, update.currentVersion, update.notes)
         }
       >
-        <IconButton
-          label={name}
-          variant="secondary"
-          size="small"
-          aria-describedby={currentVersionId}
-          disabled={busy}
-          aria-busy={busy || undefined}
-          onClick={install}
-        >
-          {busy ? (
-            <Spinner size="small" label={updateInstallingHint(update.version)} />
-          ) : (
-            <ArrowUpCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-          )}
-        </IconButton>
+        {/* The tooltip anchors to this wrapper, not the button: a disabled
+            button is not a hover target, so pointing the trigger at the
+            button would make "Installing …" unreachable for the whole
+            download (PIDESKAPP-67). */}
+        <span className="inline-flex">
+          <IconButton
+            label={name}
+            variant="secondary"
+            size="small"
+            aria-describedby={currentVersionId}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={install}
+          >
+            {busy ? (
+              <Spinner size="small" label={updateInstallingHint(update.version)} />
+            ) : (
+              <ArrowUpCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </IconButton>
+        </span>
       </Tooltip>
       {/* Both versions stay on the accessible surface even where the
           sidebar is too narrow to print them. */}
