@@ -6,6 +6,7 @@
 
 pub mod archive;
 pub mod delete;
+pub mod list;
 pub mod remove_issue;
 pub mod unarchive;
 
