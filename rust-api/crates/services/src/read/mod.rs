@@ -14,6 +14,7 @@
 //! module carries this root API item for item).
 
 pub mod comment;
+pub mod cycle;
 pub mod identity;
 pub mod issue;
 pub mod issue_decoded_list;
