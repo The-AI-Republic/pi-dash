@@ -48,6 +48,7 @@ use crate::codex::schema::{
     ApprovalResponseParams, ClientInfo, InitializeParams, ThreadResumeParams, ThreadStartParams,
     TurnInputItem, TurnInterruptParams, TurnStartParams,
 };
+use crate::util::containment::{self, RunGroup};
 
 /// O5: at most this many running turns across every session of the shared
 /// server. Open, idle sessions do not count. A send beyond the cap fails
@@ -63,6 +64,13 @@ pub const CHAT_THREAD_IDLE_UNSUBSCRIBE: Duration = Duration::from_secs(30 * 60);
 /// Backoff after a failed start or crash: `1s, 2s, 4s, …` capped here.
 const RESTART_BACKOFF_INITIAL: Duration = Duration::from_secs(1);
 const RESTART_BACKOFF_MAX: Duration = Duration::from_secs(30);
+
+/// Upper bound [`EngineChatServer::shutdown`] waits for the background task
+/// to stop the engine and empty its containment unit: the engine's own 5s
+/// stop grace plus one containment grace ([`containment::CLEANUP_GRACE`]).
+/// Past it the daemon proceeds to the shutdown barrier, which keeps waiting
+/// for the same cleanup — the ack is the fast path, the barrier the backstop.
+const SHUTDOWN_ACK_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// `ChatFailed.code` when a send arrives while five turns already run.
 pub const ENGINE_BUSY: &str = "engine_busy";
@@ -340,8 +348,12 @@ enum ConnCmd {
     Start {
         reply: oneshot::Sender<Result<()>>,
     },
-    /// Kill the child now, fail pending RPCs, drop subscriptions.
-    StopServer,
+    /// Kill the child now, empty its containment unit, fail pending RPCs,
+    /// drop subscriptions. `ack` (daemon shutdown only) is sent once the
+    /// teardown has run, so shutdown can wait for the tree to be gone.
+    StopServer {
+        ack: Option<oneshot::Sender<()>>,
+    },
     Rpc {
         id: u64,
         method: &'static str,
@@ -483,25 +495,44 @@ impl EngineChatServer {
             }
             state.up = false;
             drop(state);
-            let _ = self.inner.cmd_tx.try_send(ConnCmd::StopServer);
+            let _ = self
+                .inner
+                .cmd_tx
+                .try_send(ConnCmd::StopServer { ack: None });
         }
     }
 
     /// Stop the child, failing running turns with `code`. Idempotent.
     pub fn stop(&self, code: &str) {
-        {
-            let mut state = self.inner.state.lock().expect("chat server state poisoned");
-            state.stopped_code = Some(code.to_string());
-            state.pending_restart = false;
-            state.up = false;
-        }
-        let _ = self.inner.cmd_tx.try_send(ConnCmd::StopServer);
+        self.mark_stopping(code);
+        let _ = self
+            .inner
+            .cmd_tx
+            .try_send(ConnCmd::StopServer { ack: None });
     }
 
-    /// The daemon is shutting down: same as `stop`, with a best-effort wait
-    /// for the child to exit.
+    fn mark_stopping(&self, code: &str) {
+        let mut state = self.inner.state.lock().expect("chat server state poisoned");
+        state.stopped_code = Some(code.to_string());
+        state.pending_restart = false;
+        state.up = false;
+    }
+
+    /// The daemon is shutting down: stop the child like [`stop`], then wait
+    /// (bounded) for the background task to run the teardown — engine stop
+    /// plus containment-unit emptying — before returning. Without the wait
+    /// the daemon exited while the engine was still stopping, so only the
+    /// direct child ever died and tool children survived it (PIDESKAPP-31).
+    /// Past [`SHUTDOWN_ACK_TIMEOUT`] the daemon proceeds to the shutdown
+    /// barrier, which keeps waiting for the same counted cleanup.
     pub async fn shutdown(&self) {
-        self.stop(DAEMON_STOPPING);
+        self.mark_stopping(DAEMON_STOPPING);
+        let (tx, rx) = oneshot::channel();
+        let _ = self
+            .inner
+            .cmd_tx
+            .try_send(ConnCmd::StopServer { ack: Some(tx) });
+        let _ = tokio::time::timeout(SHUTDOWN_ACK_TIMEOUT, rx).await;
     }
 
     /// The model profile changed (O4): restart now when no turn runs,
@@ -532,7 +563,10 @@ impl EngineChatServer {
             state.failed_attempts = 0;
             state.backoff_until = None;
         }
-        let _ = self.inner.cmd_tx.try_send(ConnCmd::StopServer);
+        let _ = self
+            .inner
+            .cmd_tx
+            .try_send(ConnCmd::StopServer { ack: None });
     }
 }
 
@@ -583,6 +617,11 @@ async fn connection_task(
     // The exit watch is tracked apart from the child so the two `select!`
     // stream arms never borrow the child at once (one mutable, one not).
     let mut exit_rx: Option<tokio::sync::watch::Receiver<Option<ExitSnapshot>>> = None;
+    // Per-engine containment unit (PIDESKAPP-31): the engine's whole tree —
+    // tool shells, builds, MCP servers — dies with the daemon, not just the
+    // direct child. Created before each spawn so agents join the anchored
+    // group at spawn; the cgroup backend moves the pid after spawn.
+    let mut guard: Option<RunGroup> = None;
     loop {
         tokio::select! {
             biased;
@@ -592,6 +631,9 @@ async fn connection_task(
                     if let Some(server) = child.take() {
                         let _ = server.shutdown(Duration::from_secs(5)).await;
                     }
+                    if let Some(unit) = guard.take() {
+                        containment::cleanup_counted(unit).await;
+                    }
                     return;
                 };
                 match cmd {
@@ -600,9 +642,26 @@ async fn connection_task(
                             let _ = reply.send(Ok(()));
                             continue;
                         }
-                        let result = start_child(&inner.spawn).await;
+                        let mut fresh_guard =
+                            containment::create_run_group(Uuid::new_v4());
+                        let result = crate::util::shell::CHAT_PROCESS_GROUP
+                            .scope(fresh_guard.agent_pgid(), start_child(&inner.spawn))
+                            .await;
                         match result {
                             Ok((server, early)) => {
+                                // Cgroup backend: the group exists now that
+                                // the pid is known. Process-group backend:
+                                // the spawn already joined the anchored
+                                // group via the task-local above (the
+                                // fallback when no anchor exists leads a
+                                // group of its own and is never signalled).
+                                fresh_guard.move_pid(server.process_handle().pid);
+                                if let Some(mut previous) = guard.replace(fresh_guard) {
+                                    // Unreachable: every path that clears
+                                    // the child clears the guard. Stand the
+                                    // orphan down without signalling.
+                                    previous.mark_cleaned();
+                                }
                                 child = Some(server);
                                 exit_rx = child.as_ref().map(|s| s.process_handle().exit_rx);
                                 let _ = reply.send(Ok(()));
@@ -611,16 +670,28 @@ async fn connection_task(
                                 }
                             }
                             Err(e) => {
+                                // Nothing was spawned into the unit: stand
+                                // the fallback down (reaps the anchor).
+                                fresh_guard.mark_cleaned();
                                 let _ = reply.send(Err(e));
                             }
                         }
                     }
-                    ConnCmd::StopServer => {
+                    ConnCmd::StopServer { ack } => {
                         if let Some(server) = child.take() {
                             let _ = server.shutdown(Duration::from_secs(5)).await;
                         }
+                        // Empty the engine's tree (counted for the shutdown
+                        // barrier) before failing the turns: tool children
+                        // outlive the direct child's kill otherwise.
+                        if let Some(unit) = guard.take() {
+                            containment::cleanup_counted(unit).await;
+                        }
                         exit_rx = None;
                         fail_all(&shared, "shared engine server stopped").await;
+                        if let Some(ack) = ack {
+                            let _ = ack.send(());
+                        }
                     }
                     ConnCmd::Rpc { id, method, params, reply } => {
                         let Some(server) = child.as_mut() else {
@@ -650,14 +721,14 @@ async fn connection_task(
                             if let Some(reply) = reply {
                                 let _ = reply.send(Err(e));
                             }
-                            connection_lost(&mut child, &mut exit_rx, &shared, &inner).await;
+                            connection_lost(&mut child, &mut guard, &mut exit_rx, &shared, &inner).await;
                         }
                     }
                     ConnCmd::SendRaw { line } => {
                         if let Some(server) = child.as_mut()
                             && let Err(_) = server.send_raw(&line).await
                         {
-                            connection_lost(&mut child, &mut exit_rx, &shared, &inner).await;
+                            connection_lost(&mut child, &mut guard, &mut exit_rx, &shared, &inner).await;
                         }
                     }
                     ConnCmd::Subscribe { thread_id, tx } => {
@@ -673,7 +744,7 @@ async fn connection_task(
             } => {
                 let Some(frame) = frame else {
                     // stdout closed: the child is gone.
-                    connection_lost(&mut child, &mut exit_rx, &shared, &inner).await;
+                    connection_lost(&mut child, &mut guard, &mut exit_rx, &shared, &inner).await;
                     continue;
                 };
                 route_frame(&shared, frame).await;
@@ -686,7 +757,7 @@ async fn connection_task(
                     None => std::future::pending::<()>().await,
                 }
             } => {
-                connection_lost(&mut child, &mut exit_rx, &shared, &inner).await;
+                connection_lost(&mut child, &mut guard, &mut exit_rx, &shared, &inner).await;
             }
         }
     }
@@ -759,6 +830,7 @@ async fn fail_all(shared: &Arc<Mutex<ConnShared>>, detail: &str) {
 /// their thread ids and resume on the next warm/send.
 async fn connection_lost(
     child: &mut Option<AppServer>,
+    guard: &mut Option<RunGroup>,
     exit_rx: &mut Option<tokio::sync::watch::Receiver<Option<ExitSnapshot>>>,
     shared: &Arc<Mutex<ConnShared>>,
     inner: &Arc<Inner>,
@@ -777,6 +849,10 @@ async fn connection_lost(
         // closed by the engine's exit, so this returns promptly.
         if let Some(server) = child.take() {
             let _ = server.shutdown(Duration::from_secs(1)).await;
+        }
+        // The engine died without a stop: its tool children may still run.
+        if let Some(unit) = guard.take() {
+            containment::cleanup_counted(unit).await;
         }
     }
     fail_all(shared, "shared engine server stopped").await;
