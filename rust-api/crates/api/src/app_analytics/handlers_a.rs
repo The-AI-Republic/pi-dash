@@ -2810,7 +2810,7 @@ mod tests {
         let message = soft_delete_message("analyticview", &pk);
         assert_eq!(
             message.task,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
         assert_eq!(
             message.args,

@@ -20,7 +20,7 @@
 //!   with `engine_busy` and no queue (O5).
 //!
 //! AgentRun never uses this component: every run keeps its own engine
-//! process, `PIDASH_RUN_ID` and containment.
+//! process, `OPENDASH_RUN_ID` and containment.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

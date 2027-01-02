@@ -65,7 +65,7 @@
 //! The PATCH metadata publish (`get_asset_object_metadata.delay(asset_id=…)`,
 //! `v2.py:177,386`) enqueues through the Postgres-backed queue in Celery
 //! protocol v2 under
-//! `pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata` with
+//! `open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata` with
 //! kwargs `{"asset_id": "<str>"}` (the v2 keyword form — not the space
 //! positional form). Best-effort: a failed enqueue warns and the response
 //! stands (the D-32 `app_intake` pattern; the proxy contract tests never
@@ -561,7 +561,7 @@ fn parse_asset_id(raw: &str) -> Result<Uuid, Response> {
 /// spelled here so this module never depends on the services tasks unit
 /// beyond the predicate).
 pub const TASK_GET_ASSET_OBJECT_METADATA: &str =
-    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
+    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
 
 /// `get_asset_object_metadata.delay(asset_id=str(asset_id))`
 /// (`v2.py:177,386`): empty args, exactly `{"asset_id": "<str>"}` kwargs.
@@ -2709,7 +2709,7 @@ mod tests {
     fn metadata_task_name_and_kwargs_shape() {
         assert_eq!(
             TASK_GET_ASSET_OBJECT_METADATA,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         assert_eq!(
             TASK_GET_ASSET_OBJECT_METADATA,

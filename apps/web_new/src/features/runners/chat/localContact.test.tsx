@@ -95,7 +95,7 @@ describe("useOpenDashAgentContact", () => {
     const { result } = setup();
     await waitFor(() => expect(result.current[0]?.unavailableReason).toBeNull());
     expect(result.current).toEqual([
-      { id: "pidash-builtin", name: PIDASH_AGENT_NAME, label: LOCAL_CONTACT_LABEL, unavailableReason: null },
+      { id: "opendash-builtin", name: PIDASH_AGENT_NAME, label: LOCAL_CONTACT_LABEL, unavailableReason: null },
     ]);
   });
 

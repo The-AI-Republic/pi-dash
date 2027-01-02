@@ -1229,7 +1229,7 @@ mod tests {
     fn task_name_matches_celery_wire() {
         assert_eq!(
             ANALYTIC_EXPORT_TASK,
-            "pi_dash.bgtasks.analytic_plot_export.analytic_export_task"
+            "open_dash.bgtasks.analytic_plot_export.analytic_export_task"
         );
         assert_eq!(ANALYTIC_EXPORT_SUBJECT, "Your Export is ready");
     }

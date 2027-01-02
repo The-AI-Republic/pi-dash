@@ -374,6 +374,8 @@ fn agent_text_rules() -> &'static [(RunFailureReason, Regex)] {
                     + concat!(
                         r"|insufficient[ _](?:credit|quota|funds|balance)|exceeded your current quota",
                         r"|credit balance|out of (?:usage )?credits|quota exceeded",
+                        // OPENDASH-524: Antigravity's "Individual quota reached."
+                        r"|quota reached",
                         r"|(?:hit|reached|exceeded) (?:your |the )?usage limit|usage limit (?:reached|exceeded|hit)",
                         r"|billing (?:details|limit|issue|required)|payment required",
                         r"|\b(?:5-hour|weekly|monthly) limit\b|hard limit reached",
@@ -743,5 +745,34 @@ mod tests {
         assert_eq!(failure_streak_from_rows([("failed", "timeout")], reason), 0);
         assert_eq!(failure_streak_from_rows(std::iter::empty(), reason), 0);
         assert_eq!(failure_streak_from_rows([("queued", reason)], reason), 0);
+    }
+
+    /// OPENDASH-524: Antigravity's out-of-quota notice, as the runner now
+    /// reports it (`agent_crash` with the notice as detail), is a provider
+    /// quota limit — not the "please upgrade your …" unsupported-version
+    /// rule it used to fall into.
+    #[test]
+    fn antigravity_quota_reached_notice_is_a_provider_quota_limit() {
+        let notice = "antigravity: ⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 94h38m9s.";
+        assert_eq!(
+            classify(notice, "agent_crash", ""),
+            RunFailureReason::AgentProviderQuota
+        );
+        assert!(matches_quota_text("Individual quota reached."));
+        // The runner appends local context under the notice; still quota.
+        let enriched = format!("{notice}\n\nError trace:\n- stderr: (none)");
+        assert_eq!(
+            classify(&enriched, "agent_crash", ""),
+            RunFailureReason::AgentProviderQuota
+        );
+        // Existing wording keeps classifying the same.
+        assert_eq!(
+            classify("quota exceeded for this month", "agent_crash", ""),
+            RunFailureReason::AgentProviderQuota
+        );
+        assert_eq!(
+            classify("please upgrade to version 2", "agent_crash", ""),
+            RunFailureReason::AgentUnsupportedVersion
+        );
     }
 }

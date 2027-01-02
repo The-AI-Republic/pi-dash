@@ -4295,7 +4295,7 @@ mod tests {
             let message = soft_delete_message(model, &pk);
             assert_eq!(
                 message.task,
-                "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+                "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
             );
             assert_eq!(
                 message.args,
@@ -4600,15 +4600,15 @@ mod tests {
         assert_eq!(MODULE_MODEL_NAME, "module");
         assert_eq!(
             tasks::MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             tasks::ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             tasks::RECENT_VISITED_TASK,
-            "pi_dash.bgtasks.recent_visited_task.recent_visited_task"
+            "open_dash.bgtasks.recent_visited_task.recent_visited_task"
         );
     }
 

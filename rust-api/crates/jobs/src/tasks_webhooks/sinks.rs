@@ -56,10 +56,10 @@ use opendash_services::tasks_webhooks::{is_role_event, preprocess_data_propertie
 
 use crate::worker::{Handler, Registry, Verdict};
 
-/// `pi_dash.bgtasks.logger_task.process_logs` (bare `@shared_task`).
-pub const PROCESS_LOGS_TASK: &str = "pi_dash.bgtasks.logger_task.process_logs";
-/// `pi_dash.bgtasks.event_tracking_task.track_event` (bare `@shared_task`).
-pub const TRACK_EVENT_TASK: &str = "pi_dash.bgtasks.event_tracking_task.track_event";
+/// `open_dash.bgtasks.logger_task.process_logs` (bare `@shared_task`).
+pub const PROCESS_LOGS_TASK: &str = "open_dash.bgtasks.logger_task.process_logs";
+/// `open_dash.bgtasks.event_tracking_task.track_event` (bare `@shared_task`).
+pub const TRACK_EVENT_TASK: &str = "open_dash.bgtasks.event_tracking_task.track_event";
 
 /// Mongo collection for external API activity logs
 /// (`logger_task.py:33`; note the sibling `webhook_logs` collection used
@@ -747,11 +747,11 @@ mod tests {
     fn task_names_match_python_registration() {
         assert_eq!(
             PROCESS_LOGS_TASK,
-            "pi_dash.bgtasks.logger_task.process_logs"
+            "open_dash.bgtasks.logger_task.process_logs"
         );
         assert_eq!(
             TRACK_EVENT_TASK,
-            "pi_dash.bgtasks.event_tracking_task.track_event"
+            "open_dash.bgtasks.event_tracking_task.track_event"
         );
         assert_ne!(PROCESS_LOGS_TASK, TRACK_EVENT_TASK);
     }
@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(route_for(&registry, PROCESS_LOGS_TASK), Route::Local);
         assert_eq!(route_for(&registry, TRACK_EVENT_TASK), Route::Local);
         assert_eq!(
-            route_for(&registry, "pi_dash.bgtasks.logger_task.nope"),
+            route_for(&registry, "open_dash.bgtasks.logger_task.nope"),
             Route::Unknown
         );
     }

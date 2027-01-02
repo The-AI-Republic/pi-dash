@@ -190,9 +190,9 @@ pub const GOOGLE_CLIENT_SECRET_KEY: &str = "GOOGLE_CLIENT_SECRET";
 /// (`bgtasks/user_activation_email_task.py:23`; also pinned at
 /// `services/src/auth_session/tasks.rs:92-93`).
 pub const USER_ACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_activation_email_task.user_activation_email";
+    "open_dash.bgtasks.user_activation_email_task.user_activation_email";
 /// `track_event.delay` wire name (`bgtasks/event_tracking_task.py:61-62`).
-pub const TRACK_EVENT_TASK: &str = "pi_dash.bgtasks.event_tracking_task.track_event";
+pub const TRACK_EVENT_TASK: &str = "open_dash.bgtasks.event_tracking_task.track_event";
 /// `track_event` event for a joined workspace
 /// (`utils/analytics_events.py`, `USER_JOINED_WORKSPACE`).
 pub const USER_JOINED_WORKSPACE_EVENT: &str = "user_joined_workspace";
@@ -3728,7 +3728,7 @@ mod tests {
         assert_eq!(jobs.len(), 1, "one soft-delete enqueue, {jobs:?}");
         assert_eq!(
             jobs[0].0,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
         assert_eq!(
             jobs[0].1,

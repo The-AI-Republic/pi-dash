@@ -77,14 +77,14 @@ use serde_json::{Map, Value};
 use sha2::Sha256;
 
 /// Celery wire name for `recent_visited_task` (bare `@shared_task`).
-pub const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+pub const RECENT_VISITED_TASK: &str = "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 /// Re-export of the canonical [`crate::domain::activity::MODEL_ACTIVITY_TASK`].
 pub use crate::domain::activity::MODEL_ACTIVITY_TASK;
 /// Celery wire name for `webhook_activity` (bare `@shared_task`).
-pub const WEBHOOK_ACTIVITY_TASK: &str = "pi_dash.bgtasks.webhook_task.webhook_activity";
+pub const WEBHOOK_ACTIVITY_TASK: &str = "open_dash.bgtasks.webhook_task.webhook_activity";
 /// Celery wire name for `project_add_user_email` (bare `@shared_task`).
 pub const PROJECT_ADD_USER_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email";
+    "open_dash.bgtasks.project_add_user_email_task.project_add_user_email";
 /// Re-export of the canonical [`crate::domain::activity::ISSUE_ACTIVITY_TASK`].
 pub use crate::domain::activity::ISSUE_ACTIVITY_TASK;
 
@@ -733,23 +733,23 @@ mod tests {
     fn wire_names_are_bare_shared_task_paths() {
         assert_eq!(
             RECENT_VISITED_TASK,
-            "pi_dash.bgtasks.recent_visited_task.recent_visited_task"
+            "open_dash.bgtasks.recent_visited_task.recent_visited_task"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             WEBHOOK_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.webhook_activity"
+            "open_dash.bgtasks.webhook_task.webhook_activity"
         );
         assert_eq!(
             PROJECT_ADD_USER_EMAIL_TASK,
-            "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email"
+            "open_dash.bgtasks.project_add_user_email_task.project_add_user_email"
         );
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
     }
 

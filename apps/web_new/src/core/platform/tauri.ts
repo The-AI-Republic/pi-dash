@@ -9,6 +9,7 @@
 
 import { desktopShareUrl } from "./shareUrl.js";
 import { createPersistentStore } from "./storage.js";
+import { CLI_INSTALL_LOG_EVENT, DESKTOP_STORAGE_NAMESPACE, LEGACY_CLI_INSTALL_LOG_EVENT } from "./storageKeys.js";
 import { isWebAddress } from "./urls.js";
 import type {
   AboutApi,
@@ -860,7 +861,7 @@ function toCliStatus(raw: NativeCliStatus | null | undefined): CliStatus {
 }
 
 /** Event the native installer streams its output lines on. */
-export const CLI_INSTALL_LOG_EVENT = "pidash-install-log";
+export { CLI_INSTALL_LOG_EVENT };
 
 /** One install at a time: the native command refuses a racing second call. */
 let installInFlight = false;
@@ -879,28 +880,33 @@ const desktopCliSetup: CliSetupApi = {
   },
   onInstallLog: (callback) => {
     // The shell exposes the event bus as __TAURI__.event (Tauri 2); without
-    // it there is nothing to subscribe to.
+    // it there is nothing to subscribe to. Listen on both the Open Dash event
+    // and the legacy Pi Dash event until P6 step 3 removes the legacy name.
     const events = tauriWindow()?.__TAURI__?.event;
     if (!events) return () => undefined;
     let cancelled = false;
-    let stop: Unsubscribe | undefined;
-    void events
-      .listen<{ line?: unknown }>(CLI_INSTALL_LOG_EVENT, (event) => {
-        if (cancelled) return;
-        if (typeof event.payload?.line === "string") callback({ line: event.payload.line });
-      })
-      .then(
-        (unlisten) => {
-          if (cancelled) void unlisten();
-          else stop = unlisten;
-        },
-        // An older shell without the event still installs; it just shows no
-        // progress lines, so the subscription stays a no-op.
-        () => undefined
-      );
+    const stops: Unsubscribe[] = [];
+    const subscribe = (eventName: string): void => {
+      void events
+        .listen<{ line?: unknown }>(eventName, (event) => {
+          if (cancelled) return;
+          if (typeof event.payload?.line === "string") callback({ line: event.payload.line });
+        })
+        .then(
+          (unlisten) => {
+            if (cancelled) void unlisten();
+            else stops.push(unlisten);
+          },
+          // An older shell without the event still installs; it just shows no
+          // progress lines, so the subscription stays a no-op.
+          () => undefined
+        );
+    };
+    subscribe(CLI_INSTALL_LOG_EVENT);
+    subscribe(LEGACY_CLI_INSTALL_LOG_EVENT);
     return () => {
       cancelled = true;
-      stop?.();
+      for (const stop of stops.splice(0)) stop();
     };
   },
   boundCloud: async () => (await invokeNative<string | null>("daemon_bound_cloud")) ?? null,
@@ -1022,7 +1028,7 @@ export const platform: Platform = {
     );
   },
   shareableUrl: (path) => desktopShareUrl(path),
-  storage: createPersistentStore("pidash.desktop"),
+  storage: createPersistentStore(DESKTOP_STORAGE_NAMESPACE),
   onFocusChange: trackFocus,
   window: desktopWindow,
   deepLinks: desktopDeepLinks,

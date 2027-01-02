@@ -2579,7 +2579,7 @@ mod part2_tests {
         );
         assert_eq!(
             message.task,
-            "pi_dash.bgtasks.email_notification_task.send_email_notification"
+            "open_dash.bgtasks.email_notification_task.send_email_notification"
         );
         assert!(message.args.is_empty());
         let keys: Vec<&str> = message.kwargs.keys().map(String::as_str).collect();
@@ -3352,7 +3352,7 @@ mod part2_tests {
         let message = send_delay_message(&call);
         assert_eq!(
             message.task,
-            "pi_dash.bgtasks.email_notification_task.send_email_notification"
+            "open_dash.bgtasks.email_notification_task.send_email_notification"
         );
         let keys: Vec<&str> = message.kwargs.keys().map(String::as_str).collect();
         assert_eq!(

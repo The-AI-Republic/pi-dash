@@ -70,7 +70,7 @@ import { desktopChatSessions, desktopEmit, desktopInvocations, installDesktopMoc
 import { appendedTurns, invocationCount, sessionToSendInto } from "../../helpers/desktop-chat";
 
 /** Synthetic chat id the desktop build serves over local IPC. */
-const BUILTIN_CHAT_ID = "pidash-builtin";
+const BUILTIN_CHAT_ID = "opendash-builtin";
 
 let deskSerial = 0;
 
@@ -455,7 +455,11 @@ test(
           .toEqual(expect.arrayContaining(["second session turn"]));
         expect(await driver.desktopRuntimeApprovalModeVisible()).toBe(false);
         const keys = await driver.desktopRuntimeStorageKeys();
-        expect(keys.local.filter((key) => key.startsWith("pidash:chat-approval-mode:"))).toEqual([]);
+        expect(
+          keys.local.filter(
+            (key) => key.startsWith("opendash:chat-approval-mode:") || key.startsWith("pidash:chat-approval-mode:")
+          )
+        ).toEqual([]);
       });
     } finally {
       await serverDesktopRuntimeCleanupRunner(runner.id);
@@ -1121,7 +1125,7 @@ async function desk007Positive(driver: ParityDriver, seed: ParitySeedFacts): Pro
     await mode.selectOption("workspace");
     await expect.poll(() => mode.inputValue()).toBe("workspace");
     const keys = await driver.desktopRuntimeStorageKeys();
-    expect(keys.local).toContain(`pidash:chat-approval-mode:${BUILTIN_CHAT_ID}`);
+    expect(keys.local).toContain(`opendash:chat-approval-mode:${BUILTIN_CHAT_ID}`);
     await driver.page.reload();
     await expect
       .poll(() => driver.page.getByRole("combobox", { name: "Approval mode" }).inputValue(), RUNTIME_POLL)

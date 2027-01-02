@@ -11,7 +11,7 @@
 //!    lives in `lifecycle`) passes only when its subcommand path resolves.
 //! 2. No render mentions `--handoff-file` (the stage hand-off was removed;
 //!    `.ai_design/unified_workpad/design.md` U2).
-//! 3. Every `PIDASH_*` variable a render promises is set by `apply_run_env`
+//! 3. Every `OPENDASH_*` variable a render promises is set by `apply_run_env`
 //!    for that kind (observed through `login_shell_command`, i.e. what the
 //!    agent process actually receives).
 //! 4. The never-run sentence agrees with the generated classification: no
@@ -709,28 +709,32 @@ fn section_references_match_rendered_headings() {
     }
 }
 
-/// `PIDASH_*` names a render promises, per kind.
+/// Environment variable suffixes a render promises (`OPENDASH_<SUFFIX>` or,
+/// in legacy rendered fixtures, `PIDASH_<SUFFIX>`), normalized to `OPENDASH_*`,
+/// per kind.
 fn promised_env_vars(kind: &str, text: &str) -> BTreeMap<String, ()> {
     let mut vars = BTreeMap::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("PIDASH_") {
-        let tail = &rest[start + "PIDASH_".len()..];
-        let len = tail
-            .char_indices()
-            .take_while(|(_, ch)| ch.is_ascii_uppercase() || ch.is_ascii_digit() || *ch == '_')
-            .map(|(i, _)| i)
-            .last()
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        if len > 0 {
-            vars.insert(format!("PIDASH_{}", &tail[..len]), ());
+    for prefix in ["OPENDASH_", "PIDASH_"] {
+        let mut rest = text;
+        while let Some(start) = rest.find(prefix) {
+            let tail = &rest[start + prefix.len()..];
+            let len = tail
+                .char_indices()
+                .take_while(|(_, ch)| ch.is_ascii_uppercase() || ch.is_ascii_digit() || *ch == '_')
+                .map(|(i, _)| i)
+                .last()
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            if len > 0 {
+                vars.insert(format!("OPENDASH_{}", &tail[..len]), ());
+            }
+            rest = &tail[len.min(tail.len())..];
         }
-        rest = &tail[len.min(tail.len())..];
     }
     // The scheduler prompt names no issue, so it must not promise one.
     if kind == "scheduler" {
         assert!(
-            !vars.contains_key("PIDASH_ISSUE_IDENTIFIER"),
+            !vars.contains_key("OPENDASH_ISSUE_IDENTIFIER"),
             "scheduler promises an issue identifier"
         );
     }
@@ -757,7 +761,7 @@ async fn promised_env_vars_are_set_for_the_kind() {
         let vars = promised_env_vars(kind, &text);
         assert!(
             !vars.is_empty(),
-            "{kind}/{stem}: prompt promises no PIDASH_* var"
+            "{kind}/{stem}: prompt promises no OPENDASH_* var"
         );
         RUN_ENV
             .scope(env.clone(), async {
@@ -779,34 +783,34 @@ async fn promised_env_vars_are_set_for_the_kind() {
                     );
                 }
                 assert_eq!(
-                    applied.get("PIDASH_RUN_ID").map(String::as_str),
+                    applied.get("OPENDASH_RUN_ID").map(String::as_str),
                     Some(env.run_id.to_string()).as_deref(),
-                    "{kind}/{stem}: PIDASH_RUN_ID"
+                    "{kind}/{stem}: OPENDASH_RUN_ID"
                 );
                 if issue_run {
                     assert_eq!(
-                        applied.get("PIDASH_ISSUE_IDENTIFIER").map(String::as_str),
+                        applied.get("OPENDASH_ISSUE_IDENTIFIER").map(String::as_str),
                         Some("SAMPLE-1"),
-                        "{kind}/{stem}: PIDASH_ISSUE_IDENTIFIER"
+                        "{kind}/{stem}: OPENDASH_ISSUE_IDENTIFIER"
                     );
                 } else {
                     assert!(
-                        !applied.contains_key("PIDASH_ISSUE_IDENTIFIER"),
-                        "{kind}/{stem}: scheduler run must not set PIDASH_ISSUE_IDENTIFIER"
+                        !applied.contains_key("OPENDASH_ISSUE_IDENTIFIER"),
+                        "{kind}/{stem}: scheduler run must not set OPENDASH_ISSUE_IDENTIFIER"
                     );
                 }
                 assert_eq!(
-                    applied.get("PIDASH_PROJECT").map(String::as_str),
+                    applied.get("OPENDASH_PROJECT").map(String::as_str),
                     Some("SAMPLE"),
-                    "{kind}/{stem}: PIDASH_PROJECT"
+                    "{kind}/{stem}: OPENDASH_PROJECT"
                 );
                 // Attribution defaults (`comment add`, `run finish`) read
                 // the agent name: A exports it for issue and scheduler
                 // runs alike, and the prompt relies on it.
                 assert_eq!(
-                    applied.get("PIDASH_AGENT_NAME").map(String::as_str),
+                    applied.get("OPENDASH_AGENT_NAME").map(String::as_str),
                     Some("Sample Agent (sample-model)"),
-                    "{kind}/{stem}: PIDASH_AGENT_NAME"
+                    "{kind}/{stem}: OPENDASH_AGENT_NAME"
                 );
             })
             .await;

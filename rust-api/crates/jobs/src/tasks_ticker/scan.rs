@@ -44,16 +44,16 @@ use crate::Error;
 
 /// Celery task name of the agent-ticker scanner
 /// (`agent_ticker.py:42`, `@shared_task(name=...)`).
-pub const SCAN_DUE_TICKERS_TASK: &str = "pi_dash.bgtasks.agent_ticker.scan_due_tickers";
+pub const SCAN_DUE_TICKERS_TASK: &str = "open_dash.bgtasks.agent_ticker.scan_due_tickers";
 /// Celery task name fanned out per due ticker (`agent_ticker.py:73`,
 /// `fire_tick.delay(str(ticker_id))`).
-pub const FIRE_TICK_TASK: &str = "pi_dash.bgtasks.agent_ticker.fire_tick";
+pub const FIRE_TICK_TASK: &str = "open_dash.bgtasks.agent_ticker.fire_tick";
 /// Celery task name of the scheduler scanner
 /// (`scheduler.py:110`, `@shared_task(name=...)`).
-pub const SCAN_DUE_BINDINGS_TASK: &str = "pi_dash.bgtasks.scheduler.scan_due_bindings";
+pub const SCAN_DUE_BINDINGS_TASK: &str = "open_dash.bgtasks.scheduler.scan_due_bindings";
 /// Celery task name fanned out per due binding (`scheduler.py:131`,
 /// `fire_scheduler_binding.delay(str(binding_id))`).
-pub const FIRE_SCHEDULER_BINDING_TASK: &str = "pi_dash.bgtasks.scheduler.fire_scheduler_binding";
+pub const FIRE_SCHEDULER_BINDING_TASK: &str = "open_dash.bgtasks.scheduler.fire_scheduler_binding";
 
 /// Every Celery task name this domain owns. The two scan names get local
 /// handlers in [`register_scanners`]; the two fire names stay Python-owned
@@ -633,7 +633,7 @@ mod tests {
         let names: Vec<&str> = entries.iter().map(|e| e.name).collect();
         assert!(!names.contains(&"scan-due-loop-targets"));
         let tasks: Vec<&str> = entries.iter().map(|e| e.task).collect();
-        assert!(!tasks.contains(&"pi_dash.bgtasks.loop.scan_due_targets"));
+        assert!(!tasks.contains(&"open_dash.bgtasks.loop.scan_due_targets"));
         // The loop entry exists in the full schedule (D-03's), just not ours.
         assert!(
             default_schedule()
@@ -664,10 +664,10 @@ mod tests {
             assert_eq!(message.args, vec![json!(id.to_string())]);
             assert!(message.kwargs.is_empty());
         }
-        assert_eq!(FIRE_TICK_TASK, "pi_dash.bgtasks.agent_ticker.fire_tick");
+        assert_eq!(FIRE_TICK_TASK, "open_dash.bgtasks.agent_ticker.fire_tick");
         assert_eq!(
             FIRE_SCHEDULER_BINDING_TASK,
-            "pi_dash.bgtasks.scheduler.fire_scheduler_binding"
+            "open_dash.bgtasks.scheduler.fire_scheduler_binding"
         );
     }
 

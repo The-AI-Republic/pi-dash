@@ -351,13 +351,26 @@ describe("local transport", () => {
     const h = harness({
       listSessions: vi.fn(async () => [
         record({ id: "keep", project: BUILTIN_CHAT_ID }),
+        record({ id: "keep-legacy", project: "pidash-builtin" }),
         record({ id: "other-runner", project: "r-2" }),
         record({ id: "other-workspace", workspace: "ws-2" }),
       ]),
     });
     const rows = await complete(transportFor(h)).listChatSessions("ws-id", BUILTIN_CHAT_ID);
-    expect(rows?.map((row) => row.id)).toEqual(["keep"]);
+    expect(rows?.map((row) => row.id)).toEqual(["keep", "keep-legacy"]);
+    expect(rows?.map((row) => row.runner)).toEqual([BUILTIN_CHAT_ID, BUILTIN_CHAT_ID]);
     expect(h.api.listSessions).toHaveBeenCalledWith("u-1");
+  });
+
+  it("recognizes legacy pidash-builtin sessions and routes them through the Open Dash Agent", async () => {
+    const h = harness({ getSession: vi.fn(async () => record({ id: "s-legacy", project: "pidash-builtin" })) });
+    const transport = complete(transportFor(h));
+    expect(transport.ownsRunner("pidash-builtin")).toBe(true);
+    await expect(transport.ownsChatSession("s-legacy")).resolves.toBe(true);
+    await expect(transport.chatRunner("pidash-builtin")).resolves.toMatchObject({ id: BUILTIN_CHAT_ID });
+    await expect(transport.listChatMessages("s-legacy")).resolves.toHaveLength(1);
+    await expect(transport.chatWorkingDir("ws-id", "pidash-builtin")).resolves.toBe("/repo");
+    expect(h.api.workingDir).toHaveBeenCalledWith("u-1", "ws-id", BUILTIN_CHAT_ID);
   });
 
   it("declines a server runner's history and a conversation for one", async () => {

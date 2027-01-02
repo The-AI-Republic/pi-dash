@@ -2569,7 +2569,7 @@ mod tests {
         assert!(CYCLE_ISSUE_PATH.contains("cycle-issues/{issue_id}/"));
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
     }
 

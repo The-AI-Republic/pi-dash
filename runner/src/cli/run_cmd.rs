@@ -99,11 +99,11 @@ pub struct FinishArgs {
     #[arg(long)]
     pub note: Option<String>,
     /// Name shown as the comment's speaker (`Codex`, `Claude Code`, …).
-    /// Defaults to `PIDASH_AGENT_NAME` inside an agent run, else to
+    /// Defaults to `OPENDASH_AGENT_NAME` inside an agent run, else to
     /// `AI Agent` on the server.
     #[arg(long)]
     pub as_agent: Option<String>,
-    /// Override the run id. Defaults to `PIDASH_RUN_ID`.
+    /// Override the run id. Defaults to `OPENDASH_RUN_ID`.
     #[arg(long)]
     pub run_id: Option<String>,
 }
@@ -157,7 +157,7 @@ pub struct YieldArgs {
     /// schedule.
     #[arg(long)]
     pub stop_ticking: bool,
-    /// Override the run id. Defaults to `PIDASH_RUN_ID`, which the daemon
+    /// Override the run id. Defaults to `OPENDASH_RUN_ID`, which the daemon
     /// sets on the agent process; only scripted use should need this.
     #[arg(long)]
     pub run_id: Option<String>,
@@ -440,7 +440,7 @@ pub fn resolve_run_id<'a>(
         .ok_or_else(|| {
             CliError::new(
                 EXIT_INVALID,
-                "this command needs a run id: pass --run-id or run inside an agent run (PIDASH_RUN_ID)",
+                "this command needs a run id: pass --run-id or run inside an agent run (OPENDASH_RUN_ID)",
             )
         })
 }

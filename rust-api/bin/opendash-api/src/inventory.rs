@@ -1234,169 +1234,169 @@ pub const TASKS: &[TaskRow] = &[
         name: "managed_runner.expire_waiting_runs",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.agent_ticker.fire_tick",
+        name: "open_dash.bgtasks.agent_ticker.fire_tick",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.agent_ticker.scan_due_tickers",
+        name: "open_dash.bgtasks.agent_ticker.scan_due_tickers",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.analytic_plot_export.analytic_export_task",
+        name: "open_dash.bgtasks.analytic_plot_export.analytic_export_task",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.cleanup_task.delete_api_logs",
+        name: "open_dash.bgtasks.cleanup_task.delete_api_logs",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.cleanup_task.delete_email_notification_logs",
+        name: "open_dash.bgtasks.cleanup_task.delete_email_notification_logs",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.cleanup_task.delete_issue_description_versions",
+        name: "open_dash.bgtasks.cleanup_task.delete_issue_description_versions",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.cleanup_task.delete_page_versions",
+        name: "open_dash.bgtasks.cleanup_task.delete_page_versions",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.cleanup_task.delete_webhook_logs",
+        name: "open_dash.bgtasks.cleanup_task.delete_webhook_logs",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets",
+        name: "open_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.deletion_task.hard_delete",
+        name: "open_dash.bgtasks.deletion_task.hard_delete",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+        name: "open_dash.bgtasks.deletion_task.soft_delete_related_objects",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.dummy_data_task.create_dummy_data",
+        name: "open_dash.bgtasks.dummy_data_task.create_dummy_data",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.email_notification_task.send_email_notification",
+        name: "open_dash.bgtasks.email_notification_task.send_email_notification",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.email_notification_task.stack_email_notification",
+        name: "open_dash.bgtasks.email_notification_task.stack_email_notification",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.event_tracking_task.track_event",
+        name: "open_dash.bgtasks.event_tracking_task.track_event",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.export_task.issue_export_task",
+        name: "open_dash.bgtasks.export_task.issue_export_task",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link",
+        name: "open_dash.bgtasks.exporter_expired_task.delete_old_s3_link",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset",
+        name: "open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.forgot_password_task.forgot_password",
+        name: "open_dash.bgtasks.forgot_password_task.forgot_password",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.git_sync_task.post_completion_comment",
+        name: "open_dash.bgtasks.git_sync_task.post_completion_comment",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.git_sync_task.sync_all_bindings",
+        name: "open_dash.bgtasks.git_sync_task.sync_all_bindings",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.git_sync_task.sync_one_binding",
+        name: "open_dash.bgtasks.git_sync_task.sync_one_binding",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_activities_task.issue_activity",
+        name: "open_dash.bgtasks.issue_activities_task.issue_activity",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_automation_task.archive_and_close_old_issues",
+        name: "open_dash.bgtasks.issue_automation_task.archive_and_close_old_issues",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version",
+        name: "open_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_description_version_sync.sync_issue_description_version",
+        name: "open_dash.bgtasks.issue_description_version_sync.sync_issue_description_version",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task",
+        name: "open_dash.bgtasks.issue_description_version_task.issue_description_version_task",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_version_sync.issue_task",
+        name: "open_dash.bgtasks.issue_version_sync.issue_task",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_version_sync.schedule_issue_version",
+        name: "open_dash.bgtasks.issue_version_sync.schedule_issue_version",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.issue_version_sync.sync_issue_version",
+        name: "open_dash.bgtasks.issue_version_sync.sync_issue_version",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.logger_task.process_logs",
+        name: "open_dash.bgtasks.logger_task.process_logs",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.loop.fire_loop_target",
+        name: "open_dash.bgtasks.loop.fire_loop_target",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.loop.scan_due_targets",
+        name: "open_dash.bgtasks.loop.scan_due_targets",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.magic_link_code_task.magic_link",
+        name: "open_dash.bgtasks.magic_link_code_task.magic_link",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.notification_task.notifications",
+        name: "open_dash.bgtasks.notification_task.notifications",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.page_transaction_task.page_transaction",
+        name: "open_dash.bgtasks.page_transaction_task.page_transaction",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.page_version_task.track_page_version",
+        name: "open_dash.bgtasks.page_version_task.track_page_version",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email",
+        name: "open_dash.bgtasks.project_add_user_email_task.project_add_user_email",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.project_invitation_task.project_invitation",
+        name: "open_dash.bgtasks.project_invitation_task.project_invitation",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.recent_visited_task.recent_visited_task",
+        name: "open_dash.bgtasks.recent_visited_task.recent_visited_task",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.scheduler.fire_scheduler_binding",
+        name: "open_dash.bgtasks.scheduler.fire_scheduler_binding",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.scheduler.scan_due_bindings",
+        name: "open_dash.bgtasks.scheduler.scan_due_bindings",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata",
+        name: "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.user_activation_email_task.user_activation_email",
+        name: "open_dash.bgtasks.user_activation_email_task.user_activation_email",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email",
+        name: "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation",
+        name: "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code",
+        name: "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.webhook_task.model_activity",
+        name: "open_dash.bgtasks.webhook_task.model_activity",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email",
+        name: "open_dash.bgtasks.webhook_task.send_webhook_deactivation_email",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.webhook_task.webhook_activity",
+        name: "open_dash.bgtasks.webhook_task.webhook_activity",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.webhook_task.webhook_send_task",
+        name: "open_dash.bgtasks.webhook_task.webhook_send_task",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title",
+        name: "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation",
+        name: "open_dash.bgtasks.workspace_invitation_task.workspace_invitation",
     },
     TaskRow {
-        name: "pi_dash.bgtasks.workspace_seed_task.workspace_seed",
+        name: "open_dash.bgtasks.workspace_seed_task.workspace_seed",
     },
     TaskRow {
-        name: "pi_dash.license.bgtasks.tracer.instance_traces",
+        name: "open_dash.license.bgtasks.tracer.instance_traces",
     },
     TaskRow {
         name: "runner.apply_agent_run_terminal_effects",
@@ -2134,11 +2134,11 @@ mod tests {
     /// (`bgtasks/github_sync_task.py`, `github_signals.py`) until
     /// PDASHOSS01-359, so a parity port could plausibly bring one back.
     /// `git_sync_task.*` replaces them.
-    const RETIRED_GITHUB_SYNC_PREFIX: &str = "pi_dash.bgtasks.github_sync_task.";
+    const RETIRED_GITHUB_SYNC_PREFIX: &str = "open_dash.bgtasks.github_sync_task.";
     const RETIRED_GITHUB_SYNC_TASKS: [&str; 3] = [
-        "pi_dash.bgtasks.github_sync_task.post_completion_comment",
-        "pi_dash.bgtasks.github_sync_task.sync_all_repos",
-        "pi_dash.bgtasks.github_sync_task.sync_one_repo",
+        "open_dash.bgtasks.github_sync_task.post_completion_comment",
+        "open_dash.bgtasks.github_sync_task.sync_all_repos",
+        "open_dash.bgtasks.github_sync_task.sync_one_repo",
     ];
 
     /// No table row may sit in the retired module (by prefix, so a renamed
@@ -2171,7 +2171,7 @@ mod tests {
     fn retired_github_sync_guard_rejects_any_table_name_in_the_module() {
         let mut table: std::collections::BTreeSet<&str> =
             TASKS.iter().map(|row| row.name).collect();
-        table.insert("pi_dash.bgtasks.github_sync_task.sync_one_repo_v2");
+        table.insert("open_dash.bgtasks.github_sync_task.sync_one_repo_v2");
         assert_github_sync_task_retired(&table, |_| false);
     }
 
@@ -2180,7 +2180,7 @@ mod tests {
     fn retired_github_sync_guard_rejects_a_registry_owner() {
         let table: std::collections::BTreeSet<&str> = TASKS.iter().map(|row| row.name).collect();
         assert_github_sync_task_retired(&table, |name| {
-            name == "pi_dash.bgtasks.github_sync_task.sync_all_repos"
+            name == "open_dash.bgtasks.github_sync_task.sync_all_repos"
         });
     }
 
@@ -2188,7 +2188,7 @@ mod tests {
     #[test]
     fn retired_github_sync_guard_accepts_the_current_table() {
         let table: std::collections::BTreeSet<&str> = TASKS.iter().map(|row| row.name).collect();
-        assert!(table.contains("pi_dash.bgtasks.git_sync_task.sync_one_binding"));
+        assert!(table.contains("open_dash.bgtasks.git_sync_task.sync_one_binding"));
         assert_github_sync_task_retired(&table, |_| false);
     }
 
@@ -2211,7 +2211,7 @@ mod tests {
         let every_minute = find("scan-due-agent-tickers");
         assert_eq!(
             every_minute.get("task").and_then(|v| v.as_str()).unwrap(),
-            "pi_dash.bgtasks.agent_ticker.scan_due_tickers"
+            "open_dash.bgtasks.agent_ticker.scan_due_tickers"
         );
         let cadence = every_minute.get("cadence").unwrap();
         assert_eq!(

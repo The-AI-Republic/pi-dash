@@ -2,7 +2,7 @@
 //!
 //! Ports `apps/api/pi_dash/runner/views/metrics.py:1-105`
 //! (`GET /api/v1/runner/metrics/`, [`metrics`]): six point-in-time
-//! gauges plus the `pi_dash_runs_failed_by_reason{reason}` family
+//! gauges plus the `open_dash_runs_failed_by_reason{reason}` family
 //! (PDASHOSS01-183) rendered by hand in Prometheus text format. AllowAny with no
 //! auth classes — the handler never touches the session — and the
 //! response bypasses JSON rendering (`text/plain; version=0.0.4`).
@@ -90,7 +90,7 @@ pub fn failed_by_reason_counts_sql() -> String {
 }
 
 /// SeaORM twin of [`failed_by_reason_counts_sql`]: the `(reason, count)`
-/// rows the `pi_dash_runs_failed_by_reason` gauge renders.
+/// rows the `open_dash_runs_failed_by_reason` gauge renders.
 pub fn failed_by_reason_counts_select(
 ) -> sea_orm::Selector<sea_orm::SelectGetableTuple<(String, i64)>> {
     use orm::agent_run::{Column, Entity};
@@ -144,37 +144,37 @@ pub fn metrics_body(
         .collect();
     [
         gauge(
-            "pi_dash_runner_online",
+            "open_dash_runner_online",
             "Runners online and accepting work (excludes paused).",
             online,
         ),
         gauge(
-            "pi_dash_runner_busy",
+            "open_dash_runner_busy",
             "Runners currently executing a run.",
             busy,
         ),
         gauge(
-            "pi_dash_runner_offline",
+            "open_dash_runner_offline",
             "Runners that have dropped their heartbeat (excludes revoked).",
             offline,
         ),
         gauge(
-            "pi_dash_runner_paused",
+            "open_dash_runner_paused",
             "Non-revoked runners paused by an operator, in any connectivity state.",
             paused,
         ),
         gauge(
-            "pi_dash_runs_active",
+            "open_dash_runs_active",
             "AgentRuns in an in-flight status.",
             active_runs,
         ),
         gauge(
-            "pi_dash_approvals_pending",
+            "open_dash_approvals_pending",
             "ApprovalRequests waiting for a decision.",
             pending_approvals,
         ),
         labeled_gauge(
-            "pi_dash_runs_failed_by_reason",
+            "open_dash_runs_failed_by_reason",
             "FAILED AgentRuns per canonical failure_reason.",
             &reason_rows,
         ),
@@ -290,10 +290,10 @@ mod tests {
         ];
         let body = metrics_body(0, 0, 0, 0, 0, 0, &rows);
         assert!(body.ends_with(
-            "# HELP pi_dash_runs_failed_by_reason FAILED AgentRuns per canonical failure_reason.\n\
-             # TYPE pi_dash_runs_failed_by_reason gauge\n\
-             pi_dash_runs_failed_by_reason{reason=\"agent_error.provider_network\"} 4\n\
-             pi_dash_runs_failed_by_reason{reason=\"timeout\"} 1\n"
+            "# HELP open_dash_runs_failed_by_reason FAILED AgentRuns per canonical failure_reason.\n\
+             # TYPE open_dash_runs_failed_by_reason gauge\n\
+             open_dash_runs_failed_by_reason{reason=\"agent_error.provider_network\"} 4\n\
+             open_dash_runs_failed_by_reason{reason=\"timeout\"} 1\n"
         ));
         assert_eq!(
             labeled_gauge("g", "h", &[("reason", "a\"b\\c", 1)]),

@@ -147,17 +147,17 @@ use serde_json::{Map, Value};
 /// also pinned by the jobs crate at
 /// `jobs/src/tasks_cleanup/workspace_seed.rs` — same string, pinned by
 /// value on both sides).
-pub const WORKSPACE_SEED_TASK: &str = "pi_dash.bgtasks.workspace_seed_task.workspace_seed";
+pub const WORKSPACE_SEED_TASK: &str = "open_dash.bgtasks.workspace_seed_task.workspace_seed";
 
 /// Celery wire name for `track_event` (bare `@shared_task` default; also
 /// pinned at `api/src/auth_oauth/oauth_google.rs` — same string).
-pub const TRACK_EVENT_TASK: &str = "pi_dash.bgtasks.event_tracking_task.track_event";
+pub const TRACK_EVENT_TASK: &str = "open_dash.bgtasks.event_tracking_task.track_event";
 
 /// Celery wire name for `workspace_invitation` (bare `@shared_task`
 /// default; also pinned by the jobs crate at
 /// `jobs/src/tasks_mail/membership_mail.rs` — same string).
 pub const WORKSPACE_INVITATION_TASK: &str =
-    "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation";
+    "open_dash.bgtasks.workspace_invitation_task.workspace_invitation";
 
 /// Re-export of the canonical [`crate::domain::activity::ISSUE_ACTIVITY_TASK`]
 /// (the D-28 owners re-export the same const, so the pin is by
@@ -168,17 +168,17 @@ pub use crate::domain::activity::ISSUE_ACTIVITY_TASK;
 /// default; also pinned by the jobs crate at
 /// `jobs/src/tasks_mail/membership_mail.rs` — same string).
 pub const USER_DEACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email";
+    "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email";
 
 /// Celery wire name for `send_email_update_magic_code` (bare default;
 /// also pinned by the jobs crate at `jobs/src/tasks_mail/auth_mail.rs`).
 pub const SEND_EMAIL_UPDATE_MAGIC_CODE_TASK: &str =
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code";
+    "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code";
 
 /// Celery wire name for `send_email_update_confirmation` (bare default;
 /// also pinned by the jobs crate at `jobs/src/tasks_mail/auth_mail.rs`).
 pub const SEND_EMAIL_UPDATE_CONFIRMATION_TASK: &str =
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation";
+    "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation";
 
 /// `event_name` values (`utils/analytics_events.py:5-8`).
 pub const WORKSPACE_CREATED: &str = "workspace_created";
@@ -980,31 +980,31 @@ mod tests {
     fn task_names_match_the_python_celery_names() {
         assert_eq!(
             WORKSPACE_SEED_TASK,
-            "pi_dash.bgtasks.workspace_seed_task.workspace_seed"
+            "open_dash.bgtasks.workspace_seed_task.workspace_seed"
         );
         assert_eq!(
             TRACK_EVENT_TASK,
-            "pi_dash.bgtasks.event_tracking_task.track_event"
+            "open_dash.bgtasks.event_tracking_task.track_event"
         );
         assert_eq!(
             WORKSPACE_INVITATION_TASK,
-            "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation"
+            "open_dash.bgtasks.workspace_invitation_task.workspace_invitation"
         );
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             USER_DEACTIVATION_EMAIL_TASK,
-            "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email"
+            "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email"
         );
         assert_eq!(
             SEND_EMAIL_UPDATE_MAGIC_CODE_TASK,
-            "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code"
+            "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code"
         );
         assert_eq!(
             SEND_EMAIL_UPDATE_CONFIRMATION_TASK,
-            "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation"
+            "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation"
         );
         // `ISSUE_ACTIVITY_TASK` is the shared domain const now (the D-28
         // owners re-export the same one — asserted by the literal pin

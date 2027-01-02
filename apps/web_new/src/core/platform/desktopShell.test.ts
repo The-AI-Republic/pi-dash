@@ -666,14 +666,16 @@ describe("desktop CLI tool bindings", () => {
     const lines: string[] = [];
     const stop = tauri.platform.cliSetup!.onInstallLog((progress) => lines.push(progress.line));
     await Promise.resolve();
-    handlers.get("pidash-install-log")?.({ payload: { line: "Installing" } });
-    handlers.get("pidash-install-log")?.({ payload: { line: "Installed" } });
-    handlers.get("pidash-install-log")?.({ payload: { line: 42 } });
-    expect(lines).toEqual(["Installing", "Installed"]);
+    handlers.get("opendash-install-log")?.({ payload: { line: "Installing" } });
+    handlers.get("pidash-install-log")?.({ payload: { line: "Legacy line" } });
+    handlers.get("opendash-install-log")?.({ payload: { line: "Installed" } });
+    handlers.get("opendash-install-log")?.({ payload: { line: 42 } });
+    expect(lines).toEqual(["Installing", "Legacy line", "Installed"]);
     stop();
-    handlers.get("pidash-install-log")?.({ payload: { line: "late" } });
-    expect(lines).toEqual(["Installing", "Installed"]);
-    expect(unlisten).toBe(1);
+    handlers.get("opendash-install-log")?.({ payload: { line: "late" } });
+    handlers.get("pidash-install-log")?.({ payload: { line: "late legacy" } });
+    expect(lines).toEqual(["Installing", "Legacy line", "Installed"]);
+    expect(unlisten).toBe(2);
   });
 
   it("does not subscribe on a shell without the event bus", () => {

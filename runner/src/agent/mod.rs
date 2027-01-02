@@ -451,8 +451,8 @@ pub struct RunPayload {
 ///
 /// Empty for a user-enrolled runner, so its agent inherits the operator's
 /// environment exactly as it always has. A managed runner instead gets its own
-/// `CODEX_HOME`, the bundled CLI on `PATH`, `PIDASH_CONFIG_DIR` /
-/// `PIDASH_DATA_DIR` pointing at the app's own tree (so the agent's `pidash
+/// `CODEX_HOME`, the bundled CLI on `PATH`, `OPENDASH_CONFIG_DIR` /
+/// `OPENDASH_DATA_DIR` pointing at the app's own tree (so the agent's `pidash
 /// issue|comment|workpad` calls authenticate with the managed `[cli].token`
 /// rather than a raw token in the environment), and a credential file read
 /// once per spawn.
@@ -472,10 +472,10 @@ pub fn agent_env_for_config(runner: &RunnerConfig) -> crate::util::shell::AgentE
         // forwards anything and the agent keeps resolving config the way it
         // always has, including from the default XDG location.
         config_dir: managed
-            .then(|| std::env::var_os("PIDASH_CONFIG_DIR").map(std::path::PathBuf::from))
+            .then(|| std::env::var_os("OPENDASH_CONFIG_DIR").map(std::path::PathBuf::from))
             .flatten(),
         data_dir: managed
-            .then(|| std::env::var_os("PIDASH_DATA_DIR").map(std::path::PathBuf::from))
+            .then(|| std::env::var_os("OPENDASH_DATA_DIR").map(std::path::PathBuf::from))
             .flatten(),
         model_token_file: runner.codex.model_token_file.clone(),
     }

@@ -31,7 +31,7 @@ export interface DesktopMockConfig {
   installFails?: boolean;
   /** detect_opendash_cli answer. Default: missing tool. */
   cli?: { installed: boolean; path: string | null; version: string | null };
-  /** Lines the mocked installer streams on pidash-install-log. */
+  /** Lines the mocked installer streams on opendash-install-log. */
   installLogLines?: string[];
   /** Frames chat_send emits after the send resolves. Default: a completed echo turn. */
   chatScript?: Array<Record<string, unknown>>;
@@ -444,7 +444,7 @@ export async function installDesktopMock(page: Page, config: DesktopMockConfig =
           if (store.installInFlight) throw new Error("mocked install already running");
           store.installInFlight = true;
           try {
-            for (const line of store.config.installLogLines) emit("pidash-install-log", { line });
+            for (const line of store.config.installLogLines) emit("opendash-install-log", { line });
             store.config.cli = { installed: true, path: "/mock/bin/pidash", version: "0.0.0-mock" };
             return null;
           } finally {

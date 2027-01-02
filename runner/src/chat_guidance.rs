@@ -92,6 +92,8 @@ pub fn render_chat_guidance_for(body: &str, rendered_at: &str) -> Result<String,
     env.set_undefined_behavior(minijinja::UndefinedBehavior::Strict);
     let ctx = serde_json::json!({
         "cli": CHAT_CLI,
+        "env_prefix": "OPENDASH_",
+        "work_dir": crate::util::work_folder::WORK_FOLDER_NAME,
         "run": {
             "kind": "chat",
             "rendered_at": rendered_at,
@@ -176,6 +178,7 @@ mod tests {
         for kept in [
             "## Open Dash CLI (`pidash`)",
             "already authenticated **as this runner's owner**",
+            "OPENDASH_*",
             "Every command prints one JSON document",
             "Run `pidash docs <topic>`",
             "### Other commands",
@@ -189,6 +192,8 @@ mod tests {
             assert!(body.contains(kept), "chat carries {kept:?}");
         }
         for dropped in [
+            "OPENDASH_ISSUE_IDENTIFIER",
+            "OPENDASH_RUN_ID",
             "PIDASH_ISSUE_IDENTIFIER",
             "PIDASH_RUN_ID",
             "plus this run's id",
@@ -202,9 +207,13 @@ mod tests {
         ] {
             assert!(!body.contains(dropped), "chat drops {dropped:?}");
         }
-        // Chat names the CLI `pidash` (see [`CHAT_CLI`]).
+        // Chat names the CLI `pidash` (see [`CHAT_CLI`]), the env prefix
+        // `OPENDASH_`, and `.opendash/` on this runner.
         assert!(!body.contains("{{ cli }}"));
-        assert!(!body.contains("opendash"));
+        assert!(!body.contains("{{ env_prefix }}"));
+        assert!(!body.contains("{{ work_dir }}"));
+        assert!(!body.contains("`opendash"));
+        assert!(body.contains("`.opendash/`"));
         assert!(
             body.len() <= 6_000,
             "chat guidance stays lean ({} bytes)",

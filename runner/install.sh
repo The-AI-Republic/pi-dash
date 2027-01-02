@@ -50,15 +50,15 @@
 # Self-hosted Open Dash: name your server, and sign-in goes there:
 #   curl --proto '=https' --tlsv1.2 -LsSf \
 #     https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v<version>/install.sh \
-#     | PIDASH_URL=https://pidash.example.com sh
+#     | OPENDASH_URL=https://pidash.example.com sh
 #
-# The wrapper never picks a server itself. With PIDASH_URL it passes exactly
-# that address to `pidash auth login --url`; without it, `pidash auth login`
+# The wrapper never picks a server itself. With OPENDASH_URL it passes exactly
+# that address to `opendash auth login --url`; without it, `opendash auth login`
 # keeps a server this computer is already bound to, and otherwise says which
 # one it is about to use. A computer bound to a different server is refused
-# by `pidash auth login` (the wrapper never adds `--force`).
+# by `opendash auth login` (the wrapper never adds `--force`).
 #
-# Test seam: PIDASH_RELEASE_DOWNLOAD_URL overrides where releases are
+# Test seam: OPENDASH_RELEASE_DOWNLOAD_URL overrides where releases are
 # downloaded from (a mirror; `<base>/<tag>/<asset>`), over https or from a
 # local directory (file://); plain http is still refused. The stamped digests
 # and the signature check still apply. See runner/tests/install_sh_test.sh.
@@ -72,12 +72,13 @@ RELEASE_TAG='@PIDASH_RELEASE_TAG@'
 LINE='@PIDASH_LINE@'
 RELEASES="https://github.com/The-AI-Republic/pi-dash/releases/download"
 CURL_PROTO='=https'
-if [ -n "${PIDASH_RELEASE_DOWNLOAD_URL:-}" ]; then
-  RELEASES="$PIDASH_RELEASE_DOWNLOAD_URL"
+RELEASES_OVERRIDE="${OPENDASH_RELEASE_DOWNLOAD_URL:-${PIDASH_RELEASE_DOWNLOAD_URL:-}}"
+if [ -n "$RELEASES_OVERRIDE" ]; then
+  RELEASES="$RELEASES_OVERRIDE"
   CURL_PROTO='=https,file'
 fi
 RELEASE_URL="${RELEASES%/}/$RELEASE_TAG"
-SERVER_URL="${PIDASH_URL:-}"
+SERVER_URL="${OPENDASH_URL:-${PIDASH_URL:-}}"
 
 fail() {
   echo "" >&2
@@ -381,6 +382,13 @@ if [ -n "$TAKEOVER" ]; then
     echo "Warning: opendash now runs the service, but $TAKEOVER_ASIDE could not be removed; delete it by hand." >&2
   fi
   rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pidash/pidash-receipt.json" "$HOME/.config/pidash/pidash-receipt.json"
+else
+  # If an earlier release installed the legacy Pi Dash background service,
+  # stop and remove it and write/start the Open Dash service in one step.
+  # No-op on a fresh machine or when only the Open Dash service exists.
+  if ! "$RUNNER_BIN" install --migrate-legacy; then
+    echo "Warning: could not migrate the legacy runner service; run \`$LINE install\` to finish." >&2
+  fi
 fi
 
 # The downloads are no longer needed, and `exec` below skips the EXIT trap.

@@ -65,10 +65,10 @@ use opendash_db::r#loop::queries;
 
 /// Celery task name of the loop scanner
 /// (`bgtasks/loop.py:148`, `@shared_task(name=...)`).
-pub const SCAN_DUE_TARGETS_TASK: &str = "pi_dash.bgtasks.loop.scan_due_targets";
+pub const SCAN_DUE_TARGETS_TASK: &str = "open_dash.bgtasks.loop.scan_due_targets";
 /// Celery task name fanned out per eligible due target
 /// (`bgtasks/loop.py:168`, `fire_loop_target.delay(str(target_id))`).
-pub const FIRE_LOOP_TARGET_TASK: &str = "pi_dash.bgtasks.loop.fire_loop_target";
+pub const FIRE_LOOP_TARGET_TASK: &str = "open_dash.bgtasks.loop.fire_loop_target";
 
 /// Every Celery task name this module owns. The scan name gets a local
 /// handler in [`register_scanner`]; the fire name stays Python-owned (see
@@ -945,11 +945,11 @@ mod tests {
         assert!(message.kwargs.is_empty());
         assert_eq!(
             FIRE_LOOP_TARGET_TASK,
-            "pi_dash.bgtasks.loop.fire_loop_target"
+            "open_dash.bgtasks.loop.fire_loop_target"
         );
         assert_eq!(
             SCAN_DUE_TARGETS_TASK,
-            "pi_dash.bgtasks.loop.scan_due_targets"
+            "open_dash.bgtasks.loop.scan_due_targets"
         );
     }
 

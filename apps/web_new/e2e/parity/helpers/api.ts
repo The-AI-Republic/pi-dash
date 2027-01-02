@@ -14114,7 +14114,7 @@ export async function serverDeskSigninSessionHasDesktopMarker(sessionCookie: str
       `from pi_dash.db.models.session import Session\n` +
       `row = Session.objects.filter(session_key=${JSON.stringify(key)}).first()\n` +
       `data = row.get_decoded() if row is not None else {}\n` +
-      `print("PARITY_DESK_SIGNIN:" + json.dumps({"desktop": data.get("pidash_client") == "desktop"}))\n`
+      `print("PARITY_DESK_SIGNIN:" + json.dumps({"desktop": data.get("opendash_client") == "desktop" or data.get("pidash_client") == "desktop"}))\n`
   );
   const line = /^PARITY_DESK_SIGNIN:(.+)$/m.exec(out)?.[1]?.trim() ?? "";
   if (line === "") throw new Error("[parity] desktop-marker probe produced no row.");

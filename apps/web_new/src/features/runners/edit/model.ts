@@ -189,6 +189,7 @@ export function reconfigureErrorText(reason: string | undefined): string {
       return "This runner is revoked.";
     case "no_dev_machine":
       return "This runner was enrolled without a dev machine, so Open Dash cannot reach it to change its settings.";
+    case "opendash_agent_not_editable":
     case "pidash_agent_not_editable":
       return "The Open Dash Agent's settings come from Open Dash.";
     case "invalid_reasoning_effort":

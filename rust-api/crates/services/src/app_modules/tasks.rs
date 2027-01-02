@@ -116,7 +116,7 @@ pub use crate::domain::activity::ISSUE_ACTIVITY_TASK;
 pub use crate::domain::activity::MODEL_ACTIVITY_TASK;
 
 /// Celery wire name for `recent_visited_task` (bare `@shared_task` default).
-pub const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+pub const RECENT_VISITED_TASK: &str = "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 
 /// `model_name` for both D-28 `model_activity` sites
 /// (`base.py:340,709`).
@@ -615,15 +615,15 @@ mod tests {
     fn task_names_match_the_python_celery_names() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             RECENT_VISITED_TASK,
-            "pi_dash.bgtasks.recent_visited_task.recent_visited_task"
+            "open_dash.bgtasks.recent_visited_task.recent_visited_task"
         );
         // Same strings the D-19/D-33 owners pin (by value — this crate
         // cannot import pidash-jobs, so the literals must stay identical).

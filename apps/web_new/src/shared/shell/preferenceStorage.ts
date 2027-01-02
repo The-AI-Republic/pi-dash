@@ -5,7 +5,8 @@
 // from parity/specs/shell.md §5). Density, docking, collapse and peek
 // survive reload through the browser profile; private modes and missing
 // DOM storage fall back to a process-local map so the stores never throw.
-// Keys are namespaced pidash:* so the old and new apps never share them
+// Keys are namespaced opendash:* (copying legacy pidash:* keys on load via
+// core/platform/storageKeys.ts) so the old and new apps never share them
 // while both run on one origin during migration. Persistence is a tiny
 // load/store pair instead of the zustand middleware: these stores are the
 // only persisted state in the initial-JS chain, and the middleware would
@@ -13,6 +14,8 @@
 // caller defaults instead of throwing. Server-backed preferences live in
 // ./preferences.js; this module stays dependency-free so the initial shell
 // chain can import it without dragging mutations in.
+
+import { readStorageItem, removeStorageItem, writeStorageItem } from "../../core/platform/storageKeys.js";
 
 /** The storage surface preferences need: a subset of web Storage. */
 export interface PreferenceStorage {
@@ -58,7 +61,7 @@ export function preferenceStorage(): PreferenceStorage {
  */
 export function loadPreference<T>(key: string, fallback: T, isValid: (value: unknown) => value is T): T {
   try {
-    const raw = preferenceStorage().getItem(key);
+    const raw = readStorageItem(preferenceStorage(), key);
     if (raw === null) return fallback;
     const parsed: unknown = JSON.parse(raw);
     return isValid(parsed) ? parsed : fallback;
@@ -70,7 +73,7 @@ export function loadPreference<T>(key: string, fallback: T, isValid: (value: unk
 /** Write a JSON preference; storage failures are swallowed by design. */
 export function storePreference(key: string, value: unknown): void {
   try {
-    preferenceStorage().setItem(key, JSON.stringify(value));
+    writeStorageItem(preferenceStorage(), key, JSON.stringify(value));
   } catch {
     // Private modes and quota errors keep the in-memory state usable.
   }
@@ -79,7 +82,7 @@ export function storePreference(key: string, value: unknown): void {
 /** Drop a JSON preference; storage failures are swallowed by design. */
 export function removePreference(key: string): void {
   try {
-    preferenceStorage().removeItem(key);
+    removeStorageItem(preferenceStorage(), key);
   } catch {
     // Missing storage leaves nothing to clear.
   }
