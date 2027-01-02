@@ -75,10 +75,9 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, NaiveDate, Utc};
-use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait, QueryFilter, QuerySelect,
-    QueryTrait, RelationTrait,
+    RelationTrait,
 };
 use serde_json::{Map, Value};
 use sqlx::Row;
@@ -90,7 +89,10 @@ use pidash_auth::permissions::allow::AllowFacts;
 use pidash_auth::permissions::ROLE_ADMIN;
 use pidash_compat::response::json_response;
 pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::entity::{cycles, project_members, projects, workspace_members, workspaces};
+use pidash_db::entity::{project_members, projects, workspace_members, workspaces};
+use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+use pidash_services::operations::authz::ProjectRef;
+use pidash_services::operations::cycle::{archive as cycle_archive, unarchive as cycle_unarchive};
 use pidash_types::WorkspaceId;
 
 #[derive(Debug, FromQueryResult)]
@@ -103,10 +105,15 @@ struct RoleRow {
     role: i16,
 }
 
-#[derive(Debug, FromQueryResult)]
-#[allow(dead_code)]
-struct EndDateRow {
-    end_date: Option<DateTime<Utc>>,
+/// Build the operation actor for this session-authenticated web request.
+fn operation_actor(resolved: &crate::license::Actor) -> OpActor {
+    OpActor {
+        user_id: resolved.id,
+        timezone: Some(resolved.timezone.name().to_owned()),
+        credential: Credential::Session,
+        surface: Surface::Web,
+        run: None,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1656,45 +1663,6 @@ async fn archived_retrieve(
     Ok(json_response(StatusCode::OK, out))
 }
 
-/// `timezone.now()` truncated to microseconds: Postgres `timestamptz`
-/// stores micros, and Python datetimes carry micros at most — the
-/// response renders the assigned value, so nanos would leak a
-/// 9-digit fraction Python never emits.
-fn utc_now_micros() -> DateTime<Utc> {
-    let now = Utc::now();
-    let micros = now.timestamp() * 1_000_000 + i64::from(now.timestamp_subsec_micros());
-    DateTime::from_timestamp(
-        micros.div_euclid(1_000_000),
-        (micros.rem_euclid(1_000_000) as u32) * 1000,
-    )
-    .expect("now")
-}
-
-/// `Cycle.objects.get(pk, project_id, workspace__slug)` (`archive.py:588`,
-/// `:608`): the soft-deletion manager, no archived predicates. A miss
-/// raises `DoesNotExist` → the `ObjectDoesNotExist` 404.
-async fn fetch_cycle_for_write(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    project_id: &uuid::Uuid,
-    cycle_id: &uuid::Uuid,
-) -> Result<Option<DateTime<Utc>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = cycles::Entity::find()
-        .join(JoinType::InnerJoin, cycles::Relation::Workspaces.def())
-        .filter(cycles::Column::Id.eq(*cycle_id))
-        .filter(cycles::Column::ProjectId.eq(*project_id))
-        .filter(workspaces::Column::Slug.eq(slug))
-        .filter(cycles::Column::DeletedAt.is_null())
-        .select_only()
-        .column(cycles::Column::EndDate)
-        .into_model::<EndDateRow>()
-        .one(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    row.map(|r| r.end_date).ok_or(Denial::NotFound)
-}
-
 /// `POST cycles/<cycle_id>/archive/` (`archive.py:586-604`).
 #[allow(clippy::result_large_err)]
 async fn archive_post(
@@ -1709,50 +1677,28 @@ async fn archive_post(
         _ => return Ok(crate::edge::proxy(State(state), req).await),
     };
     let resolved = actor(&state, extension).await?;
-    let pool = pool_of(&state)?.clone();
-    let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
-    let member = membership(&pool, &slug, &project_id, &resolved.id).await?;
-    check_gate("POST", PATH_ARCHIVE, &slug, &member)?;
-    let end_date = fetch_cycle_for_write(&pool, &slug, &project_id, &cycle_id).await?;
-    // Q2: `None >= now` raises `TypeError` → generic 500, not the guard.
-    let end_date = end_date.ok_or(Denial::ServerError)?;
-    let now = utc_now_micros();
-    if end_date >= now {
-        return Err(Denial::ArchiveRefused);
-    }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
-    cycles::Entity::update_many()
-        .col_expr(cycles::Column::ArchivedAt, Expr::value(Some(now_tz)))
-        .col_expr(cycles::Column::UpdatedAt, Expr::value(now_tz))
-        .col_expr(cycles::Column::UpdatedById, Expr::value(Some(resolved.id)))
-        .filter(cycles::Column::Id.eq(cycle_id))
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    // The soft-deletion manager's queryset `delete()` (`db/mixins.py:48-53`):
-    // `UPDATE deleted_at`, not a hard delete.
-    use pidash_db::entity::{user_favorites, workspaces as ws_table};
-    let workspace_id_sub = ws_table::Entity::find()
-        .filter(ws_table::Column::Slug.eq(slug.as_str()))
-        .select_only()
-        .column(ws_table::Column::Id)
-        .into_query();
-    user_favorites::Entity::update_many()
-        .col_expr(user_favorites::Column::DeletedAt, Expr::value(Some(now_tz)))
-        .filter(user_favorites::Column::WorkspaceId.in_subquery(workspace_id_sub))
-        .filter(user_favorites::Column::EntityType.eq("cycle"))
-        .filter(user_favorites::Column::EntityIdentifier.eq(Some(cycle_id)))
-        .filter(user_favorites::Column::ProjectId.eq(project_id))
-        .filter(user_favorites::Column::DeletedAt.is_null())
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let op_actor = operation_actor(&resolved);
+    let grant = match cycle_archive::open(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+        cycle_id,
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let outcome = match cycle_archive::apply(&deps, grant).await {
+        Ok(outcome) => outcome,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
     Ok(json_response(
         StatusCode::OK,
         format!(
             "{{\"archived_at\":{}}}",
-            json_string(&render_python_datetime(&now))
+            json_string(&render_python_datetime(&outcome.archived_at))
         ),
     ))
 }
@@ -1772,27 +1718,23 @@ async fn unarchive_delete(
         _ => return Ok(crate::edge::proxy(State(state), req).await),
     };
     let resolved = actor(&state, extension).await?;
-    let pool = pool_of(&state)?.clone();
-    let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
-    let member = membership(&pool, &slug, &project_id, &resolved.id).await?;
-    check_gate("DELETE", PATH_ARCHIVE, &slug, &member)?;
-    // The `.get()` still runs (and 404s when missing) before the save.
-    fetch_cycle_for_write(&pool, &slug, &project_id, &cycle_id).await?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    let now = utc_now_micros();
-    let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
-    cycles::Entity::update_many()
-        .col_expr(
-            cycles::Column::ArchivedAt,
-            Expr::value(None::<sea_orm::prelude::DateTimeWithTimeZone>),
-        )
-        .col_expr(cycles::Column::UpdatedAt, Expr::value(now_tz))
-        .col_expr(cycles::Column::UpdatedById, Expr::value(Some(resolved.id)))
-        .filter(cycles::Column::Id.eq(cycle_id))
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    Ok(json_response(StatusCode::NO_CONTENT, String::new()))
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let op_actor = operation_actor(&resolved);
+    let grant = match cycle_unarchive::open(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+        cycle_id,
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    match cycle_unarchive::apply(&deps, grant).await {
+        Ok(_) => Ok(json_response(StatusCode::NO_CONTENT, String::new())),
+        Err(error) => Ok(crate::surface::web::render_error(error)),
+    }
 }
 
 #[cfg(test)]
@@ -1800,6 +1742,8 @@ mod tests {
     use super::*;
     use chrono::{TimeZone, Timelike};
     use pidash_auth::permissions::{ROLE_GUEST, ROLE_MEMBER};
+    use pidash_db::entity::cycles;
+    use sea_orm::QueryTrait;
 
     fn utc(
         year: i32,

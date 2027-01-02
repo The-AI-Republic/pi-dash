@@ -15,7 +15,7 @@ crates/api/src/app_assets/handlers_v2_user_workspace.rs | R1_DB | 23
 crates/api/src/app_assets/handlers_v2_user_workspace.rs | R2_DOMAIN | 8
 crates/api/src/app_assets/handlers_v2_user_workspace.rs | R4_OUTSIDE | 5
 crates/api/src/app_cycles/handlers_analytics.rs | R1_DB | 7
-crates/api/src/app_cycles/handlers_archive.rs | R1_DB | 22
+crates/api/src/app_cycles/handlers_archive.rs | R1_DB | 14
 crates/api/src/app_cycles/handlers_cycle_issues.rs | R1_DB | 19
 crates/api/src/app_cycles/handlers_cycle_issues.rs | R2_DOMAIN | 1
 crates/api/src/app_cycles/handlers_cycle_issues.rs | R4_OUTSIDE | 4

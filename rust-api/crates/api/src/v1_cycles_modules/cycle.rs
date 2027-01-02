@@ -6068,6 +6068,34 @@ pub async fn remove_cycle_issue_inner(
 // Archive / unarchive
 // ---------------------------------------------------------------------------
 
+/// Map an operation error onto the v1 wire denial for the archive paths.
+fn archive_op_denial(error: pidash_services::operations::error::OpError) -> Denial {
+    use pidash_services::operations::error::{Entity as ErrorEntity, OpError, RuleViolation};
+    match error {
+        OpError::Unauthenticated => Denial::Unauthorized,
+        OpError::Forbidden(_) => Denial::Forbidden,
+        OpError::NotFound(ErrorEntity::Project) => Denial::ProjectNotFound,
+        OpError::NotFound(_) => Denial::NotFound,
+        OpError::Rule(RuleViolation::Custom(message)) => Denial::BadError(message),
+        _ => Denial::ServerError,
+    }
+}
+
+/// The operation actor for this v1 request.
+fn archive_op_actor(
+    actor: &Actor,
+    headers: &HeaderMap,
+) -> pidash_services::operations::actor::Actor {
+    use pidash_services::operations::actor::{Actor as OpActor, Surface};
+    OpActor {
+        user_id: actor.id,
+        timezone: actor.timezone.clone(),
+        credential: crate::surface::v1::credential_from_headers(headers),
+        surface: Surface::V1,
+        run: None,
+    }
+}
+
 /// `POST .../cycles/<pk>/archive/` (`views/cycle.py:765-792`): plain
 /// `.get` → completed check (a null `end_date` raises `TypeError` → the
 /// generic 500, ported) → stamp `archived_at` (+ the `save()` stamps) →
@@ -6079,59 +6107,25 @@ pub async fn archive_cycle_inner(
     project_raw: &str,
     pk: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::cycle::archive as cycle_archive;
+
     let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "POST",
-        PATH_CYCLE_ARCHIVE,
-    )
-    .await?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = archive_op_actor(&pre.actor, headers);
+    let grant =
+        cycle_archive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+            .await
+            .map_err(archive_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    let row = cycle_get(&pre.pool, slug, &project_id, pk, "cycle-archive-get").await?;
-    let Some(row) = row else {
-        return Err(Denial::NotFound);
-    };
-    // `if cycle.end_date >= timezone.now():` — a null `end_date` raises
-    // `TypeError` (None >= datetime), which `handle_exception` does not
-    // catch → the generic 500 (`views/cycle.py:770`).
-    let Some(end_date) = row.end_date else {
-        return Err(Denial::ServerError);
-    };
-    if end_date >= micros_now() {
-        return Err(Denial::BadError(
-            "Only completed cycles can be archived".to_owned(),
-        ));
-    }
-    // `archived_at = now()` then `save()` (whose `auto_now` samples again)
-    // plus the CRUM `updated_by`.
-    let archived_at = micros_now();
-    let updated_at = micros_now();
-    stamp_cycle(
-        &pre.pool,
-        pk,
-        cycles::Column::ArchivedAt,
-        Some(archived_at),
-        updated_at,
-        &pre.actor.id,
-        "cycle-archive-stamp",
-    )
-    .await?;
-    soft_delete_cycle_favorites(
-        &pre.pool,
-        pk,
-        &project_id,
-        Some(slug),
-        "cycle-archive-favorites",
-    )
-    .await?;
+    let grant = cycle_archive::open_with_authz(&deps, grant, *pk)
+        .await
+        .map_err(archive_op_denial)?;
+    cycle_archive::apply(&deps, grant)
+        .await
+        .map_err(archive_op_denial)?;
     Ok(no_content())
 }
 
@@ -6146,37 +6140,25 @@ pub async fn unarchive_cycle_inner(
     project_raw: &str,
     pk: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::cycle::unarchive as cycle_unarchive;
+
     let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "DELETE",
-        PATH_CYCLE_UNARCHIVE,
-    )
-    .await?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = archive_op_actor(&pre.actor, headers);
+    let grant =
+        cycle_unarchive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+            .await
+            .map_err(archive_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    let row = cycle_get(&pre.pool, slug, &project_id, pk, "cycle-unarchive-get").await?;
-    if row.is_none() {
-        return Err(Denial::NotFound);
-    }
-    let now = micros_now();
-    stamp_cycle(
-        &pre.pool,
-        pk,
-        cycles::Column::ArchivedAt,
-        None,
-        now,
-        &pre.actor.id,
-        "cycle-unarchive-stamp",
-    )
-    .await?;
+    let grant = cycle_unarchive::open_with_authz(&deps, grant, *pk)
+        .await
+        .map_err(archive_op_denial)?;
+    cycle_unarchive::apply(&deps, grant)
+        .await
+        .map_err(archive_op_denial)?;
     Ok(no_content())
 }
 
