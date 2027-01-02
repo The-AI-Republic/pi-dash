@@ -763,6 +763,9 @@ pidash_sdk::read::base_host
 pidash_sdk::read::build_dispatch_wait
 pidash_sdk::read::comment_is_synced
 pidash_sdk::read::comment_url
+pidash_sdk::read::count_comment_list
+pidash_sdk::read::count_pr_link_list
+pidash_sdk::read::count_search_issues
 pidash_sdk::read::decode_issue
 pidash_sdk::read::dedicated_refusal_body
 pidash_sdk::read::dedicated_refusal_body_by_id
