@@ -12,7 +12,14 @@
 import * as z from "zod/mini";
 import { nullableDateTime, nullableUuid, uuid } from "./fields.js";
 
-export const RUN_ERROR_SOURCES = ["agent", "pidash_runner", "pidash_cloud", "unknown"] as const;
+export const RUN_ERROR_SOURCES = [
+  "agent",
+  "opendash_runner",
+  "opendash_cloud",
+  "pidash_runner",
+  "pidash_cloud",
+  "unknown",
+] as const;
 export type RunErrorSource = (typeof RUN_ERROR_SOURCES)[number];
 
 /**

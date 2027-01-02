@@ -29,12 +29,12 @@ def test_daemon_metrics_shape_and_content_type(settings, anon_client):
     assert response.headers["content-type"] == "text/plain; version=0.0.4"
     body = response.text
     for gauge in (
-        "pi_dash_runner_online",
-        "pi_dash_runner_busy",
-        "pi_dash_runner_offline",
-        "pi_dash_runner_paused",
-        "pi_dash_runs_active",
-        "pi_dash_approvals_pending",
+        "open_dash_runner_online",
+        "open_dash_runner_busy",
+        "open_dash_runner_offline",
+        "open_dash_runner_paused",
+        "open_dash_runs_active",
+        "open_dash_approvals_pending",
     ):
         assert f"# HELP {gauge} " in body
         assert f"# TYPE {gauge} gauge\n" in body
@@ -61,13 +61,13 @@ def test_daemon_metrics_counts_reflect_seeded_state(seeder, daemon_world, anon_c
     assert response.headers["allow"] == "GET, HEAD, OPTIONS"
     values = {}
     for line in response.text.splitlines():
-        if line.startswith("pi_dash_") and not line.startswith("#"):
+        if line.startswith("open_dash_") and not line.startswith("#"):
             name, value = line.split(" ")
             values[name] = int(value)
-    assert values["pi_dash_runner_online"] == 1
-    assert values["pi_dash_runner_busy"] == 1
-    assert values["pi_dash_runner_offline"] == 0
-    assert values["pi_dash_runs_active"] == 1
+    assert values["open_dash_runner_online"] == 1
+    assert values["open_dash_runner_busy"] == 1
+    assert values["open_dash_runner_offline"] == 0
+    assert values["open_dash_runs_active"] == 1
 
 
 def test_daemon_metrics_paused_excluded_from_online(seeder, daemon_world, anon_client):
@@ -93,12 +93,12 @@ def test_daemon_metrics_paused_excluded_from_online(seeder, daemon_world, anon_c
     assert response.status_code == 200
     values = {}
     for line in response.text.splitlines():
-        if line.startswith("pi_dash_") and not line.startswith("#"):
+        if line.startswith("open_dash_") and not line.startswith("#"):
             name, value = line.split(" ")
             values[name] = int(value)
-    assert values["pi_dash_runner_online"] == 1
-    assert values["pi_dash_runner_busy"] == 1
-    assert values["pi_dash_runner_paused"] == 2
+    assert values["open_dash_runner_online"] == 1
+    assert values["open_dash_runner_busy"] == 1
+    assert values["open_dash_runner_paused"] == 2
 
 
 def test_daemon_health_no_auth_header_sent(settings):

@@ -12,10 +12,11 @@
 //! session store is "not desktop" — the broad `except` in Python fails
 //! closed here too.
 
-/// Session key CE uses to remember a desktop session.
+/// Legacy session key kept for reading sessions created before P6 step 2.
 pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
-/// The same key under the Open Dash name. Readers accept both (rename
-/// design P6); sessions are still written with [`DESKTOP_SESSION_KEY`].
+/// Current session key under the Open Dash name. New desktop sessions write
+/// this key; readers accept both [`DESKTOP_SESSION_KEY_OPEN_DASH`] and
+/// [`DESKTOP_SESSION_KEY`] (rename design §5 P6).
 pub const DESKTOP_SESSION_KEY_OPEN_DASH: &str = "opendash_client";
 
 /// The stored desktop marker of a session's data, under either key. The
