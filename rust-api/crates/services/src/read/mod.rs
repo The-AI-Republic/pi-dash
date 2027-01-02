@@ -26,6 +26,7 @@ pub mod issue_ordering;
 pub mod issue_update;
 pub mod issues;
 pub mod module;
+pub mod module_issue;
 pub mod pr_links;
 pub mod project;
 pub mod projects;

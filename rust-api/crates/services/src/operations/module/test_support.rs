@@ -1,7 +1,7 @@
 //! Module fixtures for the module operation tests, on top of the shared
 //! live-db helpers.
 
-use pidash_db::entity::modules;
+use pidash_db::entity::{module_issues, modules};
 use sea_orm::EntityTrait;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -45,4 +45,35 @@ pub(crate) async fn fetch_module(deps: &Deps, id: Uuid) -> modules::Model {
         .await
         .expect("query module")
         .expect("module row")
+}
+
+pub(crate) async fn seed_module_issue(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    module_id: Uuid,
+    issue_id: Uuid,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO module_issues (id, created_at, updated_at, issue_id, module_id, project_id, \
+         workspace_id) VALUES ($1, now(), now(), $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(issue_id)
+    .bind(module_id)
+    .bind(project_id)
+    .bind(workspace_id)
+    .execute(pool)
+    .await
+    .expect("seed module issue");
+    id
+}
+
+pub(crate) async fn fetch_module_issue(deps: &Deps, id: Uuid) -> module_issues::Model {
+    module_issues::Entity::find_by_id(id)
+        .one(deps.orm())
+        .await
+        .expect("query module issue")
+        .expect("module issue row")
 }

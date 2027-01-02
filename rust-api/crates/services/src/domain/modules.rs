@@ -8,7 +8,7 @@ use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use pidash_db::entity::{modules, user_favorites};
+use pidash_db::entity::{module_issues, modules, user_favorites};
 
 use super::ctx::WriteCtx;
 use super::error::DomainError;
@@ -63,6 +63,46 @@ pub async fn set_module_archive(
             .filter(user_favorites::Column::DeletedAt.is_null())
             .exec(&db)
             .await?;
+    }
+    Ok(())
+}
+
+/// Soft-delete one live module-issue bridge with the standard delete stamps:
+/// `deleted_at` and `updated_at` take the operation time and
+/// `updated_by_id` the acting user. A bridge that is already gone raises a
+/// not-found domain error.
+pub async fn soft_delete_module_issue(
+    ctx: &WriteCtx,
+    txn: &mut WriteTxn,
+    bridge_id: Uuid,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    deleted_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+) -> Result<(), DomainError> {
+    let db = txn.connection();
+    let deleted_stamp: sea_orm::prelude::DateTimeWithTimeZone = deleted_at.into();
+    let updated_stamp: sea_orm::prelude::DateTimeWithTimeZone = updated_at.into();
+    let result = module_issues::Entity::update_many()
+        .col_expr(
+            module_issues::Column::DeletedAt,
+            Expr::value(Some(deleted_stamp)),
+        )
+        .col_expr(module_issues::Column::UpdatedAt, Expr::value(updated_stamp))
+        .col_expr(
+            module_issues::Column::UpdatedById,
+            Expr::value(Some(ctx.actor.user_id)),
+        )
+        .filter(module_issues::Column::Id.eq(bridge_id))
+        .filter(module_issues::Column::WorkspaceId.eq(workspace_id))
+        .filter(module_issues::Column::ProjectId.eq(project_id))
+        .filter(module_issues::Column::DeletedAt.is_null())
+        .exec(&db)
+        .await?;
+    if result.rows_affected == 0 {
+        return Err(DomainError::Db(sea_orm::DbErr::RecordNotFound(
+            "module_issues".to_owned(),
+        )));
     }
     Ok(())
 }
