@@ -97,7 +97,9 @@ export function GroupHeader({
     <div
       data-testid="list-group-header"
       className={cn(
-        "group/list-header flex min-h-9 items-center gap-(--space-2) border-b border-(--border) px-(--space-3)",
+        // Sticky within the list scroll container: each header sits in its
+        // own <section>, so the next header pushes this one out on arrival.
+        "group/list-header sticky top-0 z-10 flex min-h-9 items-center gap-(--space-2) border-b border-(--border) px-(--space-3)",
         collapsed ? "bg-(--surface)" : "bg-(--bg)"
       )}
       onClick={(event) => {

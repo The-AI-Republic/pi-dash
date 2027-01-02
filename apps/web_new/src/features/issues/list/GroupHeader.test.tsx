@@ -37,6 +37,12 @@ describe("GroupHeader", () => {
     expect(props.onToggle).toHaveBeenCalledTimes(1);
   });
 
+  it("stays pinned at the top of the scroll container", () => {
+    setup();
+    const header = screen.getByTestId("list-group-header");
+    expect(header).toHaveClass("sticky", "top-0", "z-10");
+  });
+
   it("toggles from the keyboard", async () => {
     const user = userEvent.setup();
     const props = setup();
