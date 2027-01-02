@@ -7,6 +7,9 @@
 // (merge into this machine, then re-create the moved engine runners on the
 // daemon), and that declining is remembered.
 
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@open-dash/api-client", async (importOriginal) => {
@@ -31,14 +34,17 @@ import {
 import type { AgentRuntimeApi, DaemonDiscovery, DaemonLocalRunner } from "../../../core/platform/index.js";
 import {
   declineReplace,
+  dismissReplacePrompt,
   errorText,
   findReplacePrompt,
   offerReplace,
   registerReplacePrompt,
   replaceMachine,
+  resetReplaceSession,
   type ReplaceCandidate,
   type ReplaceDeps,
 } from "./desktop-replace.js";
+import { ReplaceMachineDialog } from "./ReplaceMachineDialog.js";
 
 const THIS_MACHINE = "machine-new";
 const CLOUD = "https://pidash.test";
@@ -90,10 +96,11 @@ function fakeWorld(
     moved?: string[];
     serverRunners?: Record<string, Record<string, unknown>[]>;
     local?: DaemonLocalRunner[];
+    dismissed?: string[];
   } = {}
 ) {
   let discovery = options.discovery === undefined ? compatible() : options.discovery;
-  let dismissed: string[] = [];
+  let dismissed: string[] = [...(options.dismissed ?? [])];
   const log: string[] = [];
   vi.mocked(listReplaceCandidates).mockResolvedValue({ candidates: options.candidates ?? [] } as never);
   vi.mocked(listWorkspaces).mockResolvedValue([
@@ -161,7 +168,9 @@ function fakeWorld(
 }
 
 afterEach(() => {
+  cleanup();
   vi.clearAllMocks();
+  resetReplaceSession();
   registerReplacePrompt(null);
 });
 
@@ -312,6 +321,55 @@ describe("replace-machine prompt", () => {
     await expect(offerReplace("u-1", fakeWorld({ candidates: [candidate("old-1")] }).deps)).resolves.toBe(true);
     expect(shown).toEqual([{ account: "u-1", prompt: { machineId: THIS_MACHINE, candidate: candidate("old-1") } }]);
     registerReplacePrompt(null);
+  });
+
+  it("dismissing without choosing hides only that machine pair, until the session ends", async () => {
+    const world = fakeWorld({ candidates: [candidate("old-1"), candidate("old-2")] });
+    const shown: unknown[] = [];
+    registerReplacePrompt((p) => shown.push(p));
+    await expect(offerReplace("u-1", world.deps)).resolves.toBe(true);
+    dismissReplacePrompt("u-1", { machineId: THIS_MACHINE, candidate: candidate("old-1") });
+    // Navigating or reloading runs the offer again: the dismissed pair is skipped
+    // and the next candidate is offered instead.
+    await expect(offerReplace("u-1", world.deps)).resolves.toBe(true);
+    expect(shown).toHaveLength(2);
+    dismissReplacePrompt("u-1", { machineId: THIS_MACHINE, candidate: candidate("old-2") });
+    await expect(offerReplace("u-1", world.deps)).resolves.toBe(false);
+    // A fresh app session asks again.
+    resetReplaceSession();
+    await expect(findReplacePrompt("u-1", world.deps)).resolves.toEqual({
+      machineId: THIS_MACHINE,
+      candidate: candidate("old-1"),
+    });
+  });
+
+  it("declining stays answered after a reload", async () => {
+    const first = fakeWorld({ candidates: [candidate("old-1")] });
+    const prompt = await findReplacePrompt("u-1", first.deps);
+    await declineReplace("u-1", prompt!, first.deps);
+    resetReplaceSession();
+    // A reloaded app reads the persisted dismissal back from the host.
+    const reloaded = fakeWorld({ candidates: [candidate("old-1")], dismissed: first.dismissed() });
+    await expect(findReplacePrompt("u-1", reloaded.deps)).resolves.toBeNull();
+  });
+
+  it("closing the dialog without choosing keeps it closed after navigating", async () => {
+    const user = userEvent.setup();
+    const world = fakeWorld({ candidates: [candidate("old-1")] });
+    const view = render(createElement(ReplaceMachineDialog));
+    await act(async () => {
+      await offerReplace("u-1", world.deps);
+    });
+    expect(await screen.findByText(/Is this rich-laptop/)).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText(/Is this rich-laptop/)).toBeNull();
+    // Navigating remounts the prompt host and runs the offer again.
+    view.unmount();
+    render(createElement(ReplaceMachineDialog));
+    await act(async () => {
+      await offerReplace("u-1", world.deps);
+    });
+    expect(screen.queryByText(/Is this rich-laptop/)).toBeNull();
   });
 
   it("turns the merge endpoint's error codes into plain text", () => {

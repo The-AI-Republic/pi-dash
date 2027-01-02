@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Listener = (p: { account: string; prompt: unknown } | null) => void;
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   listener: null as Listener | null,
   replace: vi.fn(),
   decline: vi.fn(),
+  dismiss: vi.fn(),
   setOpen: vi.fn(),
 }));
 
@@ -32,6 +34,7 @@ vi.mock("./desktop-replace.js", () => ({
   },
   replaceMachine: mocks.replace,
   declineReplace: mocks.decline,
+  dismissReplacePrompt: mocks.dismiss,
   setReplacePromptOpen: mocks.setOpen,
   errorText: (e: unknown) => {
     const code = (e as { body?: { error?: string } })?.body?.error;
@@ -103,6 +106,26 @@ describe("replace-machine dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replace it" }));
     await screen.findByText("Replacing it did not finish: That computer is still connected to Open Dash.");
     expect(screen.getByRole("button", { name: "Replace it" })).toBeTruthy();
+  });
+
+  it("Escape closes without choosing and remembers the dismissal for the session", async () => {
+    const user = userEvent.setup();
+    render(<ReplaceMachineDialog />);
+    await open();
+    await user.keyboard("{Escape}");
+    expect(mocks.dismiss).toHaveBeenCalledWith("u-1", PROMPT);
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.decline).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Is this rich-laptop/)).toBeNull();
+  });
+
+  it("the close button also remembers the dismissal", async () => {
+    const user = userEvent.setup();
+    render(<ReplaceMachineDialog />);
+    await open();
+    await user.click(screen.getByRole("button", { name: "Close dialog" }));
+    expect(mocks.dismiss).toHaveBeenCalledWith("u-1", PROMPT);
+    expect(screen.queryByText(/Is this rich-laptop/)).toBeNull();
   });
 
   it("No, keep it declines for this account and closes", async () => {

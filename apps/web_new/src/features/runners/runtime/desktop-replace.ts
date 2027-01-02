@@ -56,6 +56,67 @@ export interface ReplacePrompt {
   candidate: ReplaceCandidate;
 }
 
+// --- Dismissing without choosing (this session only) ------------------------
+//
+// Escape or the close button chooses neither option: the app stops asking
+// about that pair until it restarts. sessionStorage keeps it across the full
+// page loads some links still cause; an in-memory set covers hosts without
+// usable storage. "No, keep it" is persisted instead (dismissNotices).
+
+const SESSION_DISMISS_PREFIX = "pidash.replace-dismissed:";
+
+function sessionDismissKey(account: string, machineId: string, candidateId: string): string {
+  return `${SESSION_DISMISS_PREFIX}${account}:${machineId}:${candidateId}`;
+}
+
+function replaceSessionStorage(): Storage | null {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const closedThisSession = new Set<string>();
+
+function dismissedThisSession(account: string, machineId: string, candidateId: string): boolean {
+  const key = sessionDismissKey(account, machineId, candidateId);
+  if (closedThisSession.has(key)) return true;
+  try {
+    return replaceSessionStorage()?.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remember that the user closed the prompt without choosing: this session only. */
+export function dismissReplacePrompt(account: string, prompt: ReplacePrompt): void {
+  const key = sessionDismissKey(account, prompt.machineId, prompt.candidate.id);
+  closedThisSession.add(key);
+  try {
+    replaceSessionStorage()?.setItem(key, "1");
+  } catch {
+    // Restricted storage keeps the in-memory marker for this run.
+  }
+}
+
+/** Tests only: forget this session's dismissals. */
+export function resetReplaceSession(): void {
+  closedThisSession.clear();
+  try {
+    const storage = replaceSessionStorage();
+    if (!storage) return;
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(SESSION_DISMISS_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 /**
  * The machine to ask about, or `null`: none, the daemon is not the app's, or
  * every candidate was already declined. Never throws.
@@ -73,7 +134,11 @@ async function lookupReplacePrompt(account: string, deps: ReplaceDeps): Promise<
   const { dismissed } = await loadNotices(account, deps.runtime);
   // The server orders them most recently seen first.
   const candidate = (candidates ?? []).find(
-    (c) => c.id !== machineId && c.provisioning !== "desktop_bundled" && !dismissed.includes(replaceKey(c.id))
+    (c) =>
+      c.id !== machineId &&
+      c.provisioning !== "desktop_bundled" &&
+      !dismissed.includes(replaceKey(c.id)) &&
+      !dismissedThisSession(account, machineId, c.id)
   );
   return candidate ? { machineId, candidate } : null;
 }
@@ -211,6 +276,7 @@ export async function declineReplace(
   deps: Pick<ReplaceDeps, "runtime">
 ): Promise<void> {
   await dismissNotices(account, [replaceKey(prompt.candidate.id)], deps.runtime);
+  dismissReplacePrompt(account, prompt);
 }
 
 // --- The prompt's mount point -----------------------------------------------

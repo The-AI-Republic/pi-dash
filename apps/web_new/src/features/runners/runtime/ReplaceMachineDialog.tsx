@@ -3,8 +3,9 @@
 // See the LICENSE file for details.
 // "Is this <label>, last seen <date>? Replace it" (design §4.10), shown when
 // Pi Dash on this computer signed in as a new machine and the user has an
-// offline one with the same hostname. Closing without choosing decides
-// nothing: the app asks again on its next launch.
+// offline one with the same hostname. Closing without choosing leaves the
+// old machine alone and is remembered for the rest of the session; "No, keep
+// it" is remembered permanently (desktop-replace).
 
 import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
@@ -13,6 +14,7 @@ import { getAppClient } from "../../../core/api/client.js";
 import { platform } from "../../../core/platform/index.js";
 import {
   declineReplace,
+  dismissReplacePrompt,
   errorText,
   registerReplacePrompt,
   replaceMachine,
@@ -61,7 +63,9 @@ export function ReplaceMachineDialog(): React.ReactElement {
   React.useEffect(() => () => setReplacePromptOpen(false), []);
 
   const close = (): void => {
-    if (!busy) setState(null);
+    if (busy || !state) return;
+    dismissReplacePrompt(state.account, state.prompt);
+    setState(null);
   };
 
   const run = async (action: () => Promise<void>): Promise<void> => {
@@ -119,7 +123,7 @@ export function ReplaceMachineDialog(): React.ReactElement {
       }}
       actions={
         outcome ? (
-          <Button onClick={() => setState(null)}>Close</Button>
+          <Button onClick={close}>Close</Button>
         ) : (
           <>
             <Button variant="ghost" onClick={decline} disabled={busy}>
