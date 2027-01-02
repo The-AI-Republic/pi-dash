@@ -5,13 +5,13 @@
 use chrono::{DateTime, Utc};
 use sea_orm::sea_query::LockType;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, QueryFilter, QuerySelect,
-    QueryTrait,
+    ColumnTrait, ConnectionTrait, EntityTrait, FromQueryResult, QueryFilter, QueryOrder,
+    QuerySelect, QueryTrait,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::modules;
+use pidash_db::entity::{module_issues, modules};
 
 use super::{DbError, Error};
 
@@ -23,6 +23,7 @@ pub struct ModuleWriteRow {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub project_id: Uuid,
+    pub name: String,
     pub status: String,
     pub archived_at: Option<DateTime<Utc>>,
 }
@@ -38,6 +39,7 @@ fn module_write_select(
             modules::Column::Id,
             modules::Column::WorkspaceId,
             modules::Column::ProjectId,
+            modules::Column::Name,
             modules::Column::Status,
             modules::Column::ArchivedAt,
         ])
@@ -80,4 +82,30 @@ pub async fn lock_module_for_write_on<C: ConnectionTrait>(
         .one(db)
         .await
         .map_err(|error| DbError::from_orm("lock-module-write", error))?)
+}
+
+/// The live bridge issue ids of one module, newest bridge first.
+///
+/// The delete activity payload reads these before the module and its
+/// bridges are soft-deleted.
+pub async fn load_module_issue_ids(pool: &PgPool, module_id: Uuid) -> Result<Vec<Uuid>, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    load_module_issue_ids_on(&db, module_id).await
+}
+
+/// [`load_module_issue_ids`] on a caller's connection or transaction.
+pub async fn load_module_issue_ids_on<C: ConnectionTrait>(
+    db: &C,
+    module_id: Uuid,
+) -> Result<Vec<Uuid>, Error> {
+    module_issues::Entity::find()
+        .select_only()
+        .column(module_issues::Column::IssueId)
+        .filter(module_issues::Column::ModuleId.eq(module_id))
+        .filter(module_issues::Column::DeletedAt.is_null())
+        .order_by_desc(module_issues::Column::CreatedAt)
+        .into_tuple::<Uuid>()
+        .all(db)
+        .await
+        .map_err(|error| DbError::from_orm("load-module-issue-ids", error).into())
 }
