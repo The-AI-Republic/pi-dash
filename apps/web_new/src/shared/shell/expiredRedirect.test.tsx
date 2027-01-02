@@ -20,8 +20,23 @@ vi.mock("./toaster.js", () => ({
 }));
 
 import { notifyError } from "./toaster.js";
+import { createSessionMiddleware } from "../../core/session/middleware.js";
 import { useSessionStore } from "../../core/session/store.js";
 import { bouncePathname, isBounceExempt, useSessionExpiredRedirect } from "./expiredRedirect.js";
+
+function okResponse(status: number): {
+  status: number;
+  url: string;
+  headers: { get: () => null };
+  text: () => Promise<string>;
+} {
+  return {
+    status,
+    url: "https://example.test/api/users/me/",
+    headers: { get: () => null },
+    text: () => Promise.resolve(""),
+  };
+}
 
 function Probe(): React.ReactElement | null {
   useSessionExpiredRedirect();
@@ -146,6 +161,22 @@ describe("useSessionExpiredRedirect", () => {
       useSessionStore.setState({ status: "expired", returnUrl: "/acme/issues" });
     });
     expect(navigate).toHaveBeenCalledWith({ to: "/", search: { next_path: "/acme/issues" } });
+  });
+
+  it("shows no expired notice when a start-up 401 lands before the CLI hand-off signs in", async () => {
+    // First desktop launch: a start-up /me read 401s while the CLI hand-off
+    // is still in flight, then the hand-off signs the app in.
+    render(<Probe />);
+    const middleware = createSessionMiddleware();
+    await middleware({ method: "GET", url: "https://example.test/api/users/me/", headers: {} }, () =>
+      Promise.resolve(okResponse(401))
+    );
+    act(() => {
+      useSessionStore.getState().markAuthenticated();
+    });
+    expect(useSessionStore.getState().status).toBe("authenticated");
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
 

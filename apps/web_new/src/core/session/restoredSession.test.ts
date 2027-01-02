@@ -132,6 +132,7 @@ describe("restored desktop cache vs. the route gates (PIDESKAPP-194)", () => {
 
     expect(inputs).toEqual({ me, profile });
     expect(entryGate(inputs)).toBe("landing");
+    expect(useSessionStore.getState().status).toBe("authenticated");
     expect(getJson).toHaveBeenCalledWith("/api/users/me/");
     // Confirmed this process: the next gate trusts the cache again.
     getJson.mockClear();
@@ -148,6 +149,20 @@ describe("restored desktop cache vs. the route gates (PIDESKAPP-194)", () => {
 
     await expect(loadGateInputs(queryClient, client)).resolves.toEqual({ me, profile });
     expect(queryClient.getQueryData(workspaceRows)).toEqual(["previous account's issue"]);
+    // The restored user counts as signed in, so a later 401 expires it.
+    expect(useSessionStore.getState().status).toBe("authenticated");
+  });
+
+  it("keeps an expired session expired when a transient read returns the cached user", async () => {
+    const queryClient = await launchWithSavedUser();
+    useSessionStore.getState().markExpired("/acme/projects");
+    const { client } = apiClient({
+      "/api/users/me/": { status: 400 },
+      "/api/users/me/profile/": { status: 400 },
+    });
+
+    await expect(loadGateInputs(queryClient, client)).resolves.toEqual({ me, profile });
+    expect(useSessionStore.getState().status).toBe("expired");
   });
 
   it("re-reads a user cached this process once a 401 expired the session", async () => {
