@@ -8,9 +8,10 @@
 // reload restores every panel independently. Device preferences, not
 // session state: deliberately absent from the sign-out reset list, like
 // the other chrome preferences. The key scheme replaces the single
-// pidash:shell-chrome record; web_new is unshipped, so no migration.
+// shell-chrome record; legacy pidash:sidebar-panel:* records copy on load.
 import { create } from "zustand";
 
+import { storageKey } from "../../core/platform/storageKeys.js";
 import { loadPreference, storePreference } from "./preferenceStorage.js";
 
 /** Drag bounds for the sidebar width (SHELL-068). */
@@ -31,7 +32,7 @@ export interface SidebarPanelSnapshot {
 
 /** Storage key for one panel's snapshot. */
 export function sidebarPanelStorageKey(panel: string): string {
-  return `pidash:sidebar-panel:${panel}`;
+  return storageKey(`sidebar-panel:${panel}`);
 }
 
 /** Fold any width into the draggable range; foreign values rest centered. */

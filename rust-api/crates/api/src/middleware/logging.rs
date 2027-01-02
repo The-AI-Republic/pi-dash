@@ -1442,7 +1442,7 @@ mod tests {
             updated_by: Some("user-9".to_string()),
         };
         let job = record.process_logs_job();
-        assert_eq!(job.task, "pi_dash.bgtasks.logger_task.process_logs");
+        assert_eq!(job.task, "open_dash.bgtasks.logger_task.process_logs");
         assert_eq!(job.args, serde_json::Value::Array(Vec::new()));
         let kwargs = job.kwargs.as_object().expect("kwargs object");
         assert_eq!(kwargs.keys().collect::<Vec<_>>(), ["log_data", "mongo_log"]);

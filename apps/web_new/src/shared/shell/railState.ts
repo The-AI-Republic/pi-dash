@@ -7,6 +7,7 @@
 // list like the other chrome preferences.
 import { create } from "zustand";
 
+import { storageKey } from "../../core/platform/storageKeys.js";
 import { loadPreference, storePreference } from "./preferenceStorage.js";
 
 /** Rail strip density: captions under the icons, or icons alone. */
@@ -24,7 +25,7 @@ interface RailSnapshot {
   undockedByWorkspace: Record<string, boolean>;
 }
 
-const STORAGE_KEY = "pidash:rail";
+const STORAGE_KEY = storageKey("rail");
 
 function isSnapshot(value: unknown): value is RailSnapshot {
   if (typeof value !== "object" || value === null) return false;

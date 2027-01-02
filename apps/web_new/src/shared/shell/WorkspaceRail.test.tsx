@@ -119,7 +119,7 @@ describe("rail context menu", () => {
     expect(useRailState.getState().density).toBe("icons");
     expect(screen.getByTestId("workspace-rail").className).toContain("w-12");
     expect(screen.queryByRole("menu", { name: "App rail options" })).not.toBeInTheDocument();
-    expect(globalThis.localStorage.getItem("pidash:rail")).toContain('"density":"icons"');
+    expect(globalThis.localStorage.getItem("opendash:rail")).toContain('"density":"icons"');
     openMenu();
     expect(screen.getByRole("menuitemradio", { name: "Icon only" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("menuitemradio", { name: "Icon with name" })).toHaveAttribute("aria-checked", "false");

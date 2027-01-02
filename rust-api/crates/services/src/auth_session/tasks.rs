@@ -83,14 +83,14 @@ use serde_json::{Map, Value};
 
 /// Celery wire name for `magic_link` (bare `@shared_task` default; also
 /// pinned by the jobs crate at `jobs/src/tasks_mail/auth_mail.rs`).
-pub const MAGIC_LINK_TASK: &str = "pi_dash.bgtasks.magic_link_code_task.magic_link";
+pub const MAGIC_LINK_TASK: &str = "open_dash.bgtasks.magic_link_code_task.magic_link";
 /// Celery wire name for `forgot_password` (bare default; also pinned at
 /// `jobs/src/tasks_mail/auth_mail.rs`).
-pub const FORGOT_PASSWORD_TASK: &str = "pi_dash.bgtasks.forgot_password_task.forgot_password";
+pub const FORGOT_PASSWORD_TASK: &str = "open_dash.bgtasks.forgot_password_task.forgot_password";
 /// Celery wire name for `user_activation_email` (bare default; also pinned
 /// at `jobs/src/tasks_mail/membership_mail.rs`).
 pub const USER_ACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_activation_email_task.user_activation_email";
+    "open_dash.bgtasks.user_activation_email_task.user_activation_email";
 
 /// Positional arg order of `magic_link.delay(email, key, token)`
 /// (`views/app/magic.py:54`, `views/space/magic.py:50`).
@@ -408,15 +408,15 @@ mod tests {
         // and jobs/src/tasks_mail/membership_mail.rs (user_activation_email).
         assert_eq!(
             MAGIC_LINK_TASK,
-            "pi_dash.bgtasks.magic_link_code_task.magic_link"
+            "open_dash.bgtasks.magic_link_code_task.magic_link"
         );
         assert_eq!(
             FORGOT_PASSWORD_TASK,
-            "pi_dash.bgtasks.forgot_password_task.forgot_password"
+            "open_dash.bgtasks.forgot_password_task.forgot_password"
         );
         assert_eq!(
             USER_ACTIVATION_EMAIL_TASK,
-            "pi_dash.bgtasks.user_activation_email_task.user_activation_email"
+            "open_dash.bgtasks.user_activation_email_task.user_activation_email"
         );
     }
 

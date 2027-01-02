@@ -4,9 +4,9 @@
 //! (plain `@shared_task`: default ack-on-success, no `autoretry_for`,
 //! no `acks_late` — see the oracle's `test_task_options_parity`):
 //!
-//! - `pi_dash.bgtasks.deletion_task.soft_delete_related_objects` with
+//! - `open_dash.bgtasks.deletion_task.soft_delete_related_objects` with
 //!   `(app_label, model_name, instance_pk[, using])`.
-//! - `pi_dash.bgtasks.deletion_task.hard_delete` with no arguments; the
+//! - `open_dash.bgtasks.deletion_task.hard_delete` with no arguments; the
 //!   retention comes from `HARD_DELETE_AFTER_DAYS` (Django default 60).
 //!
 //! `restore_related_objects` ships with its decorator commented out, so
@@ -28,13 +28,13 @@ use pidash_types::WorkspaceId;
 
 use crate::worker::{Handler, Registry, Verdict};
 
-/// `pi_dash.bgtasks.deletion_task.soft_delete_related_objects`.
-pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
-/// `pi_dash.bgtasks.deletion_task.hard_delete`.
-pub const HARD_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.hard_delete";
+/// `open_dash.bgtasks.deletion_task.soft_delete_related_objects`.
+pub const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
+/// `open_dash.bgtasks.deletion_task.hard_delete`.
+pub const HARD_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.hard_delete";
 /// The would-be name of `restore_related_objects`: never registered
 /// (its `@shared_task` decorator is commented out upstream).
-pub const RESTORE_TASK_NAME: &str = "pi_dash.bgtasks.deletion_task.restore_related_objects";
+pub const RESTORE_TASK_NAME: &str = "open_dash.bgtasks.deletion_task.restore_related_objects";
 
 /// Django `settings.HARD_DELETE_AFTER_DAYS` default (`common.py:647`).
 pub const DEFAULT_HARD_DELETE_AFTER_DAYS: i64 = 60;
@@ -145,11 +145,11 @@ mod tests {
     fn task_names_match_python_registration() {
         assert_eq!(
             SOFT_DELETE_TASK,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
         assert_eq!(
             HARD_DELETE_TASK,
-            "pi_dash.bgtasks.deletion_task.hard_delete"
+            "open_dash.bgtasks.deletion_task.hard_delete"
         );
         assert_ne!(RESTORE_TASK_NAME, SOFT_DELETE_TASK);
         assert_ne!(RESTORE_TASK_NAME, HARD_DELETE_TASK);

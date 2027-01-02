@@ -240,6 +240,10 @@ case_good_release() {
     fail "$name: cargo-dist's installer was pointed at the release, not the verified copy"
     return
   fi
+  if ! grep -q "^$WORK/home/.local/bin/pidash install --migrate-legacy\$" "$WORK/log"; then
+    fail "$name: non-takeover install did not invoke install --migrate-legacy"
+    return
+  fi
   pass "$name"
 }
 

@@ -382,6 +382,13 @@ if [ -n "$TAKEOVER" ]; then
     echo "Warning: opendash now runs the service, but $TAKEOVER_ASIDE could not be removed; delete it by hand." >&2
   fi
   rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/pidash/pidash-receipt.json" "$HOME/.config/pidash/pidash-receipt.json"
+else
+  # If an earlier release installed the legacy Pi Dash background service,
+  # stop and remove it and write/start the Open Dash service in one step.
+  # No-op on a fresh machine or when only the Open Dash service exists.
+  if ! "$RUNNER_BIN" install --migrate-legacy; then
+    echo "Warning: could not migrate the legacy runner service; run \`$LINE install\` to finish." >&2
+  fi
 fi
 
 # The downloads are no longer needed, and `exec` below skips the EXIT trap.

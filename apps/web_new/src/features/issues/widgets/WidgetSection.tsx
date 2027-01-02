@@ -11,11 +11,12 @@ import * as React from "react";
 
 import { IconButton } from "@open-dash/kit";
 
+import { storageKey } from "../../../core/platform/storageKeys.js";
 import { loadPreference, storePreference } from "../../../shared/shell/index.js";
 
 /** Profile key for one widget's open flag. */
 export function widgetOpenKey(widget: string): string {
-  return `pidash:issue-widget-open:${widget}`;
+  return storageKey(`issue-widget-open:${widget}`);
 }
 
 /** Whether the named widget starts open; anything unreadable defaults open. */

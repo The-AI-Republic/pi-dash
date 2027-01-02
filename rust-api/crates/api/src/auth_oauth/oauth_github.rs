@@ -1408,7 +1408,7 @@ async fn enqueue_join_event(
     );
     let kwargs = call.as_object().cloned().unwrap_or_default();
     let message = pidash_jobs::TaskMessage::new(
-        "pi_dash.bgtasks.event_tracking_task.track_event",
+        "open_dash.bgtasks.event_tracking_task.track_event",
         Vec::new(),
         kwargs,
     );
@@ -2597,7 +2597,7 @@ mod tests {
         .expect("count invites");
         let activation_rows: Vec<(Value, Value)> = sqlx::query_as(
             r#"SELECT "args", "kwargs" FROM "rust_job_queue"
-               WHERE "task" = 'pi_dash.bgtasks.user_activation_email_task.user_activation_email'
+               WHERE "task" = 'open_dash.bgtasks.user_activation_email_task.user_activation_email'
                  AND ("args"::text LIKE $1 OR "kwargs"::text LIKE $1)"#,
         )
         .bind(format!("%{}%", user_id))
@@ -2606,7 +2606,7 @@ mod tests {
         .expect("read activation rows");
         let event_rows: Vec<(Value, Value)> = sqlx::query_as(
             r#"SELECT "args", "kwargs" FROM "rust_job_queue"
-               WHERE "task" = 'pi_dash.bgtasks.event_tracking_task.track_event'
+               WHERE "task" = 'open_dash.bgtasks.event_tracking_task.track_event'
                  AND ("args"::text LIKE $1 OR "kwargs"::text LIKE $1)"#,
         )
         .bind(format!("%{}%", user_id))

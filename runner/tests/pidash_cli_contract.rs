@@ -26,6 +26,7 @@ struct RecordedRequest {
     path: String,
     api_key: Option<String>,
     run_id: Option<String>,
+    legacy_run_id: Option<String>,
     body: String,
 }
 
@@ -117,15 +118,21 @@ async fn handle_conn(
 
     let mut api_key = None;
     let mut run_id = None;
+    let mut legacy_run_id = None;
     for line in lines {
         if let Some(rest) = line.strip_prefix("X-Api-Key: ") {
             api_key = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("x-api-key: ") {
             api_key = Some(rest.to_string());
-        } else if let Some(rest) = line.strip_prefix("X-Pi-Dash-Run-Id: ") {
+        } else if let Some(rest) = line.strip_prefix("X-Open-Dash-Run-Id: ") {
             run_id = Some(rest.to_string());
-        } else if let Some(rest) = line.strip_prefix("x-pi-dash-run-id: ") {
+        } else if let Some(rest) = line.strip_prefix("x-open-dash-run-id: ") {
             run_id = Some(rest.to_string());
+        } else if let Some(rest) = line
+            .strip_prefix("X-Pi-Dash-Run-Id: ")
+            .or_else(|| line.strip_prefix("x-pi-dash-run-id: "))
+        {
+            legacy_run_id = Some(rest.to_string());
         }
     }
 
@@ -134,6 +141,7 @@ async fn handle_conn(
         path,
         api_key,
         run_id,
+        legacy_run_id,
         body,
     };
     recorded.lock().unwrap().push(req.clone());
@@ -745,7 +753,7 @@ async fn http_500_maps_to_exit_server() {
 }
 
 // ---------------------------------------------------------------------------
-// Run identity: every write from inside an agent run carries X-Pi-Dash-Run-Id
+// Run identity: every write from inside an agent run carries X-Open-Dash-Run-Id
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
@@ -774,10 +782,15 @@ async fn writes_carry_the_run_id_header_reads_do_not() {
     assert_eq!(recorded.len(), 3);
     assert_eq!(recorded[0].method, "GET");
     assert_eq!(recorded[0].run_id, None, "reads are attributed to nobody");
+    assert_eq!(recorded[0].legacy_run_id, None);
     assert_eq!(recorded[1].method, "PATCH");
     assert_eq!(recorded[1].run_id.as_deref(), Some(run_id));
     assert_eq!(recorded[2].method, "POST");
     assert_eq!(recorded[2].run_id.as_deref(), Some(run_id));
+    // Until every deployed server reads the new name (the Django fallback
+    // does not), writes carry the legacy spelling too.
+    assert_eq!(recorded[1].legacy_run_id.as_deref(), Some(run_id));
+    assert_eq!(recorded[2].legacy_run_id.as_deref(), Some(run_id));
 }
 
 #[tokio::test]
@@ -796,6 +809,7 @@ async fn writes_without_a_run_id_send_no_header() {
         recorded[0].run_id, None,
         "operator use must look like a human move"
     );
+    assert_eq!(recorded[0].legacy_run_id, None);
 }
 
 #[tokio::test]

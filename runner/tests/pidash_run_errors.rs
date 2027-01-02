@@ -29,7 +29,10 @@ async fn run_errors_when_config_missing() {
     let tmp = tempdir().unwrap();
     let paths = empty_paths(tmp.path());
     ensure_dirs(&paths);
-    let args = RunArgs { offline: true };
+    let args = RunArgs {
+        offline: true,
+        service_unit: None,
+    };
     let err = pidash::cli::run_for_tests(args, &paths)
         .await
         .expect_err("__run with no config should fail");
@@ -76,7 +79,10 @@ working_dir = "/tmp/wd"
         ),
     )
     .unwrap();
-    let args = RunArgs { offline: false };
+    let args = RunArgs {
+        offline: false,
+        service_unit: None,
+    };
     let err = pidash::cli::run_for_tests(args, &paths)
         .await
         .expect_err("__run with config but no per-runner creds should fail");

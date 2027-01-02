@@ -4185,7 +4185,7 @@ mod tests {
             let message = soft_delete_message(model, &pk);
             assert_eq!(
                 message.task,
-                "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+                "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
             );
             assert_eq!(
                 message.args,
@@ -4214,7 +4214,7 @@ mod tests {
         };
         assert_eq!(
             emit.task_name(),
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         let kwargs = emit.kwargs();
         let order: Vec<&str> = kwargs.keys().map(String::as_str).collect();

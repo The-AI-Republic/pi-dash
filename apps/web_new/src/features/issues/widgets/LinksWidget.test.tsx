@@ -292,7 +292,7 @@ describe("links widget", () => {
     expect(await screen.findByText("Design doc")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Links/ }));
     expect(screen.queryByText("Design doc")).not.toBeInTheDocument();
-    expect(window.localStorage.getItem("pidash:issue-widget-open:Links")).toBe("false");
+    expect(window.localStorage.getItem("opendash:issue-widget-open:Links")).toBe("false");
     view.unmount();
   });
 });

@@ -1204,7 +1204,7 @@ async fn process_workspace_project_invitations(
             );
             let kwargs = call.as_object().cloned().unwrap_or_default();
             let message = pidash_jobs::TaskMessage::new(
-                "pi_dash.bgtasks.event_tracking_task.track_event",
+                "open_dash.bgtasks.event_tracking_task.track_event",
                 Vec::new(),
                 kwargs,
             );

@@ -45,6 +45,7 @@ use std::path::Path;
 use std::time::Duration;
 use uuid::Uuid;
 
+use crate::acp::agent_message::{self, LatestAgentMessage};
 use crate::acp::process::AcpProcess;
 use crate::acp::schema::{self, ConfigOption, ResumeSupport};
 use crate::agent::{
@@ -229,6 +230,7 @@ impl Bridge {
             model: self.model.clone(),
             terminal: false,
             seq: 0,
+            latest_message: LatestAgentMessage::default(),
         })
     }
 
@@ -560,6 +562,9 @@ pub struct BridgeCursor {
     /// seen; suppresses any trailing frames.
     terminal: bool,
     pub seq: u64,
+    /// The agent's latest message, read on a successful stop for an
+    /// out-of-quota notice (OPENDASH-524).
+    latest_message: LatestAgentMessage,
 }
 
 impl BridgeCursor {
@@ -586,6 +591,7 @@ impl BridgeCursor {
         match ev {
             AcpMessage::Method { method, params } => {
                 let label = if method == "session/update" {
+                    self.latest_message.observe(&params);
                     match AcpMessage::session_update_kind(&params) {
                         Some(kind) => format!("session/update/{kind}"),
                         None => method,
@@ -611,6 +617,18 @@ impl BridgeCursor {
                                     "{} stopReason: {stop_reason}",
                                     self.profile_label
                                 )),
+                            }]
+                        } else if let Some((reason, detail)) =
+                            agent_message::quota_failure(self.profile_label, &self.latest_message)
+                        {
+                            // Antigravity reports an exhausted quota as chat
+                            // text and a normal `end_turn`; fail the run so
+                            // the cloud classifies it as a provider quota
+                            // limit instead of recording a success.
+                            vec![BridgeEvent::Failed {
+                                run_id: self.run_id,
+                                reason,
+                                detail: Some(detail),
                             }]
                         } else {
                             let done_payload = serde_json::json!({
@@ -677,8 +695,9 @@ impl BridgeCursor {
 /// mapped to the specific `FailureReason` instead of a blanket
 /// `AgentCrash` (PDASHOSS01-183): `cancelled` (interrupted) and `refusal`
 /// (the model declined — current clouds record it as REFUSED). Everything
-/// else (`end_turn`, `max_tokens`, `max_turn_requests`) is a natural end.
-/// Mirrors the OpenClaw bridge.
+/// else (`end_turn`, `max_tokens`, `max_turn_requests`) is a natural end,
+/// unless the agent's latest message is an out-of-quota notice
+/// ([`agent_message::quota_failure`]). Mirrors the OpenClaw bridge.
 fn failure_stop_reason(stop_reason: &str) -> Option<FailureReason> {
     match stop_reason {
         "cancelled" => Some(FailureReason::Cancelled),
@@ -709,6 +728,7 @@ mod tests {
             model: None,
             terminal: false,
             seq: 0,
+            latest_message: LatestAgentMessage::default(),
         }
     }
 
@@ -1044,6 +1064,133 @@ exec cat >/dev/null
             format!("{err:#}").contains("session/new failed"),
             "non-auth failure must keep its step context, got: {err:#}"
         );
+    }
+
+    /// The exact notice `agy acp` streams when the account is out of quota
+    /// (OPENDASH-524), before answering `session/prompt` with `end_turn`.
+    const AGY_QUOTA_NOTICE: &str = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 94h38m9s.\n";
+
+    fn chunk(message_id: &str, text: &str) -> AcpMessage {
+        AcpMessage::Method {
+            method: "session/update".into(),
+            params: json!({
+                "sessionId": "s1",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": message_id,
+                    "content": {"type": "text", "text": text},
+                },
+            }),
+        }
+    }
+
+    fn end_turn() -> AcpMessage {
+        msg(r#"{"id":3,"result":{"stopReason":"end_turn"}}"#)
+    }
+
+    fn terminal_of(c: &mut BridgeCursor, frames: Vec<AcpMessage>) -> BridgeEvent {
+        for frame in frames {
+            let out = c.translate(frame);
+            assert!(
+                out.iter().all(|e| matches!(e, BridgeEvent::Raw { .. })),
+                "only the stop reason may end the turn, got {out:?}"
+            );
+        }
+        c.translate(end_turn())
+            .into_iter()
+            .next()
+            .expect("stop reason emits a terminal event")
+    }
+
+    fn assert_quota_failed(ev: &BridgeEvent) {
+        match ev {
+            BridgeEvent::Failed { reason, detail, .. } => {
+                assert!(matches!(reason, FailureReason::AgentCrash));
+                let detail = detail.as_deref().unwrap_or_default();
+                assert!(
+                    detail.contains("Individual quota reached."),
+                    "detail must carry the notice, got: {detail}"
+                );
+                assert!(
+                    detail.contains("Resets in 94h38m9s."),
+                    "detail must keep the reset time, got: {detail}"
+                );
+                assert!(
+                    detail.starts_with("test-acp: "),
+                    "detail names the agent, got: {detail}"
+                );
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn quota_notice_then_end_turn_fails() {
+        let mut c = cursor();
+        let ev = terminal_of(&mut c, vec![chunk("step-1", AGY_QUOTA_NOTICE)]);
+        assert_quota_failed(&ev);
+    }
+
+    #[test]
+    fn quota_notice_after_earlier_work_and_text_fails() {
+        let mut c = cursor();
+        let frames = vec![
+            chunk("step-0", "I'll start by reading the failing test."),
+            AcpMessage::Method {
+                method: "session/update".into(),
+                params: json!({"sessionId": "s1", "update": {
+                    "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read file"
+                }}),
+            },
+            chunk("step-1", AGY_QUOTA_NOTICE),
+        ];
+        let ev = terminal_of(&mut c, frames);
+        assert_quota_failed(&ev);
+    }
+
+    #[test]
+    fn quota_notice_after_text_in_the_same_message_fails() {
+        let mut c = cursor();
+        let text = format!("I fixed the parser and ran the tests.{AGY_QUOTA_NOTICE}");
+        let ev = terminal_of(&mut c, vec![chunk("step-3", &text)]);
+        assert_quota_failed(&ev);
+    }
+
+    #[test]
+    fn quota_notice_split_over_chunks_fails() {
+        let mut c = cursor();
+        let frames = vec![
+            chunk("step-1", "\n⚠ Individual quota rea"),
+            chunk("step-1", "ched. Please upgrade your subscription to "),
+            chunk("step-1", "increase your limits. Resets in 94h38m9s.\n"),
+        ];
+        let ev = terminal_of(&mut c, frames);
+        assert_quota_failed(&ev);
+    }
+
+    #[test]
+    fn final_message_about_quotas_still_completes() {
+        let mut c = cursor();
+        let frames = vec![chunk(
+            "step-9",
+            "I added handling for when the quota is reached, and the tests pass.",
+        )];
+        let ev = terminal_of(&mut c, frames);
+        assert!(matches!(ev, BridgeEvent::Completed { .. }), "got {ev:?}");
+    }
+
+    #[test]
+    fn notice_in_an_earlier_message_does_not_fail_a_later_finish() {
+        // The notice must end the agent's latest message: a run that hit the
+        // limit mid-way, then (e.g. after a reset) wrote a normal final
+        // message, completed.
+        let mut c = cursor();
+        let frames = vec![
+            chunk("step-1", AGY_QUOTA_NOTICE),
+            chunk("step-2", "All done: the fix is committed."),
+        ];
+        let ev = terminal_of(&mut c, frames);
+        assert!(matches!(ev, BridgeEvent::Completed { .. }), "got {ev:?}");
     }
 
     #[test]

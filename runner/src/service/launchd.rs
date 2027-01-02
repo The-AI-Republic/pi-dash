@@ -1,11 +1,19 @@
 use anyhow::{Context, Result};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::process::Command;
 
+#[cfg(target_os = "macos")]
+use super::HandoffOutcome;
+use super::{MigrationAction, ServiceIdentity, ServiceMigration, ServicePresence, plan_migration};
 use crate::util::paths::{Paths, SERVICE_ERR_LOG, SERVICE_OUT_LOG};
 
-const LABEL: &str = "so.pidash.daemon";
+const LABEL: &str = "so.opendash.daemon";
+/// Legacy launchd label from before the Open Dash rename (frozen-identifiers.md C7).
+/// Kept only in this seam so install, update, restart, uninstall and daemon handoff
+/// boot out and remove the old LaunchAgent cleanly without ever running two daemons.
+pub(crate) const LEGACY_LABEL: &str = "so.pidash.daemon";
 
 /// Upper bound on how long `stop()` will wait for `launchctl bootout` to
 /// finish tearing the daemon down before escalating to SIGKILL. 10s is
@@ -25,21 +33,30 @@ const POST_KILL_GRACE: Duration = Duration::from_millis(500);
 const START_GRACE: Duration = Duration::from_secs(30);
 const START_POLL_INTERVAL: Duration = Duration::from_millis(150);
 
-/// Write the LaunchAgent plist. Does NOT bootstrap (load) it; that's deferred
-/// to `enable_and_start` so `pidash install` can gate activation on
-/// `pidash configure` completing first.
+/// Write the LaunchAgent plist and remove any legacy Pi Dash LaunchAgent.
+/// Does NOT bootstrap (load) the new plist; that's deferred to
+/// `enable_and_start` so `opendash install` can gate activation on
+/// configuration completing first.
 pub async fn write_unit(paths: &Paths) -> Result<()> {
+    write_unit_file(paths).await?;
+    remove_legacy().await?;
+    Ok(())
+}
+
+/// Write only the Open Dash plist without touching the legacy LaunchAgent.
+async fn write_unit_file(paths: &Paths) -> Result<()> {
     let plist_path = plist_path()?;
     if let Some(parent) = plist_path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    // The alias resolves to its `pidash` sibling, so `opendash install`
-    // writes the pidash path (design §5 P2).
+    // The alias resolves to its `pidash` sibling, so `opendash install` on a
+    // `pidash`-line install writes the pidash path (design §5 P2, rev 5).
     let exe = crate::util::self_exe::self_exe();
     let exe_str = xml_escape(super::validate_path_for_unit(&exe)?);
-    let logs_dir = paths.logs_dir();
+    let logs_dir = paths.unit_logs_dir();
     let logs = xml_escape(super::validate_path_for_unit(&logs_dir)?);
-    let config = xml_escape(super::validate_path_for_unit(&paths.config_dir)?);
+    let unit_config = paths.unit_config_dir();
+    let config = xml_escape(super::validate_path_for_unit(&unit_config)?);
     // Only bake OPENDASH_DATA_DIR into the plist for a genuine override.
     // Exporting the *default* data dir made `Paths::resolve` inside the
     // daemon treat the install as isolated and move the IPC socket under
@@ -120,6 +137,26 @@ fn render_plist(
     )
 }
 
+/// Boot out and remove the legacy `so.pidash.daemon` LaunchAgent if its plist
+/// exists or it is currently loaded in launchd. No-op (returns `Ok(false)`)
+/// when neither is true.
+async fn remove_legacy() -> Result<bool> {
+    let legacy_plist = legacy_plist_path()?;
+    let file_exists = path_present(&legacy_plist);
+    let loaded = probe_loaded_pid_for(LEGACY_LABEL).await.is_some();
+    if !file_exists && !loaded {
+        return Ok(false);
+    }
+    if loaded {
+        stop_label(LEGACY_LABEL).await?;
+    }
+    if file_exists {
+        tokio::fs::remove_file(&legacy_plist).await?;
+    }
+    println!("removed legacy launchd agent {LEGACY_LABEL}");
+    Ok(true)
+}
+
 /// Load the LaunchAgent. Equivalent to `start()` now that `start` handles
 /// both the "not yet loaded" and "already loaded" cases; kept as a named
 /// entry point so the install flow reads as `write_unit` → `enable_and_start`.
@@ -128,18 +165,27 @@ pub async fn enable_and_start() -> Result<()> {
 }
 
 pub async fn uninstall(_: &Paths) -> Result<()> {
-    let uid = get_uid();
-    let target = format!("gui/{uid}/{LABEL}");
-    Command::new("launchctl")
-        .args(["bootout", &target])
-        .status()
-        .await
-        .ok();
-    let p = plist_path()?;
-    if p.exists() {
-        tokio::fs::remove_file(&p).await?;
-    }
+    uninstall_at(&launch_agents_dir()?, |label| async move {
+        let _ = stop_label(label).await;
+        Ok(())
+    })
+    .await?;
     println!("uninstalled launchd agent");
+    Ok(())
+}
+
+async fn uninstall_at<F, Fut>(dir: &Path, mut bootout: F) -> Result<()>
+where
+    F: FnMut(&'static str) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    for label in [LABEL, LEGACY_LABEL] {
+        let _ = bootout(label).await;
+        let p = dir.join(format!("{label}.plist"));
+        if path_present(&p) {
+            tokio::fs::remove_file(&p).await?;
+        }
+    }
     Ok(())
 }
 
@@ -175,6 +221,10 @@ pub async fn start() -> Result<()> {
     let domain = format!("gui/{uid}");
     let target = format!("{domain}/{LABEL}");
     let plist = plist_path()?;
+
+    // Ensure any legacy LaunchAgent is booted out and removed before loading
+    // the Open Dash one so two daemons never run concurrently.
+    remove_legacy().await.ok();
 
     // Precondition: the plist must exist before we hand its path to
     // launchctl. macOS reports "plist not found" as the opaque
@@ -279,8 +329,16 @@ fn is_fresh_pid(current: Option<i32>, pre: Option<i32>) -> bool {
 }
 
 pub async fn stop() -> Result<()> {
+    stop_label(LABEL).await?;
+    if probe_loaded_pid_for(LEGACY_LABEL).await.is_some() {
+        stop_label(LEGACY_LABEL).await?;
+    }
+    Ok(())
+}
+
+async fn stop_label(label: &str) -> Result<()> {
     let uid = get_uid();
-    let target = format!("gui/{uid}/{LABEL}");
+    let target = format!("gui/{uid}/{label}");
     let out = Command::new("launchctl")
         .args(["bootout", &target])
         .output()
@@ -320,10 +378,10 @@ pub async fn stop() -> Result<()> {
     // shutdown handler — exactly what we observed in production), escalate
     // to SIGKILL on the captured PID rather than letting `pidash restart`
     // fail with a launchctl error the operator can't act on.
-    wait_for_unload(STOP_GRACE).await
+    wait_for_unload_for(label, STOP_GRACE).await
 }
 
-/// Poll `launchctl list LABEL` until the label is gone from the user's
+/// Poll `launchctl list <label>` until the label is gone from the user's
 /// domain. If the polite window expires, ask launchctl to SIGKILL the
 /// service by label and re-check. Returns Err only if even SIGKILL
 /// couldn't dislodge the label; the caller (`stop()`) currently propagates
@@ -336,11 +394,11 @@ pub async fn stop() -> Result<()> {
 /// race + PID reuse), and we don't want to risk killing an unrelated
 /// process. `launchctl kill` resolves the target to the live process at
 /// kill time, so the race vanishes.
-async fn wait_for_unload(timeout: Duration) -> Result<()> {
+async fn wait_for_unload_for(label: &str, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     let mut last_pid: Option<i32> = None;
     loop {
-        match probe_loaded_pid().await {
+        match probe_loaded_pid_for(label).await {
             None => return Ok(()),
             Some(pid) if pid > 0 => last_pid = Some(pid),
             Some(_) => {} // listed but no PID yet — keep polling
@@ -363,18 +421,18 @@ async fn wait_for_unload(timeout: Duration) -> Result<()> {
         timeout.as_secs()
     );
 
-    let target = format!("gui/{}/{LABEL}", get_uid());
+    let target = format!("gui/{}/{label}", get_uid());
     let _ = Command::new("launchctl")
         .args(["kill", "SIGKILL", &target])
         .status()
         .await;
     tokio::time::sleep(POST_KILL_GRACE).await;
-    if probe_loaded_pid().await.is_none() {
+    if probe_loaded_pid_for(label).await.is_none() {
         return Ok(());
     }
     let elapsed = timeout + POST_KILL_GRACE;
     anyhow::bail!(
-        "service {LABEL} ({pid_label}) did not exit after bootout + SIGKILL within {}ms",
+        "service {label} ({pid_label}) did not exit after bootout + SIGKILL within {}ms",
         elapsed.as_millis()
     );
 }
@@ -383,8 +441,12 @@ async fn wait_for_unload(timeout: Duration) -> Result<()> {
 /// loaded (pid 0 if launchd hasn't assigned one yet), or `None` when
 /// launchctl exits non-zero (label not known in the user's domain).
 async fn probe_loaded_pid() -> Option<i32> {
+    probe_loaded_pid_for(LABEL).await
+}
+
+async fn probe_loaded_pid_for(label: &str) -> Option<i32> {
     let out = Command::new("launchctl")
-        .args(["list", LABEL])
+        .args(["list", label])
         .output()
         .await
         .ok()?;
@@ -622,7 +684,225 @@ pub async fn status() -> Result<String> {
         .args(["list", LABEL])
         .output()
         .await?;
+    if out.status.success() || plist_path().is_ok_and(|p| path_present(&p)) {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    }
+    if legacy_plist_path().is_ok_and(|p| path_present(&p))
+        || probe_loaded_pid_for(LEGACY_LABEL).await.is_some()
+    {
+        let legacy_out = Command::new("launchctl")
+            .args(["list", LEGACY_LABEL])
+            .output()
+            .await?;
+        return Ok(String::from_utf8_lossy(&legacy_out.stdout)
+            .trim()
+            .to_string());
+    }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Migrate a legacy `so.pidash.daemon` LaunchAgent to `so.opendash.daemon` if
+/// present. No-op when neither exists or when only `so.opendash.daemon` exists.
+#[cfg(target_os = "macos")]
+pub async fn migrate_legacy(
+    paths: &Paths,
+    should_start_if_stopped: bool,
+) -> Result<ServiceMigration> {
+    let current_exists = path_present(&plist_path()?);
+    let legacy_exists = path_present(&legacy_plist_path()?);
+    let legacy_loaded = probe_loaded_pid_for(LEGACY_LABEL).await.is_some();
+    let current_running = probe_loaded_pid_for(LABEL).await.is_some_and(|pid| pid > 0);
+    migrate_legacy_with(
+        ServicePresence {
+            current: current_exists,
+            legacy: legacy_exists || legacy_loaded,
+        },
+        current_running,
+        legacy_loaded,
+        should_start_if_stopped,
+        || write_unit_file(paths),
+        || async {
+            remove_legacy().await?;
+            Ok(())
+        },
+        enable_and_start,
+    )
+    .await
+}
+
+#[cfg(any(target_os = "macos", test))]
+async fn migrate_legacy_with<FW, FutW, FR, FutR, FS, FutS>(
+    presence: ServicePresence,
+    current_running: bool,
+    legacy_loaded: bool,
+    should_start_if_stopped: bool,
+    write_new: FW,
+    remove_old: FR,
+    start_new: FS,
+) -> Result<ServiceMigration>
+where
+    FW: FnOnce() -> FutW,
+    FutW: Future<Output = Result<()>>,
+    FR: FnOnce() -> FutR,
+    FutR: Future<Output = Result<()>>,
+    FS: FnOnce() -> FutS,
+    FutS: Future<Output = Result<()>>,
+{
+    match plan_migration(presence) {
+        MigrationAction::NoOpNotInstalled => Ok(ServiceMigration::NotInstalled),
+        MigrationAction::NoOpAlreadyMigrated => Ok(ServiceMigration::AlreadyMigrated),
+        MigrationAction::ReplaceLegacy => {
+            write_new().await?;
+            remove_old().await?;
+            let should_start = legacy_loaded || should_start_if_stopped;
+            if should_start {
+                start_new().await?;
+            }
+            Ok(ServiceMigration::Migrated {
+                started: should_start,
+            })
+        }
+        MigrationAction::KeepNewRemoveLegacy => {
+            remove_old().await?;
+            let should_start = !current_running && (legacy_loaded || should_start_if_stopped);
+            if should_start {
+                start_new().await?;
+            }
+            Ok(ServiceMigration::CleanedUpLegacy {
+                started: should_start,
+            })
+        }
+    }
+}
+
+/// Classify the launchd service identity from `XPC_SERVICE_NAME`.
+pub(crate) fn classify_xpc_service(name: Option<&str>) -> Option<ServiceIdentity> {
+    match name {
+        Some(n) if n == LABEL => Some(ServiceIdentity::Current),
+        Some(n) if n == LEGACY_LABEL => Some(ServiceIdentity::Legacy),
+        _ => None,
+    }
+}
+
+/// If this daemon was launched by the legacy `so.pidash.daemon` LaunchAgent
+/// (for example after 0.1.39 ran `pidash update --restart` or auto-updated
+/// before a reboot), hand off to `so.opendash.daemon` before opening IPC or
+/// cloud connections.
+///
+/// When launched as `so.opendash.daemon`, boot out and delete any leftover
+/// `so.pidash.daemon` (from a handoff or an interrupted install).
+#[cfg(target_os = "macos")]
+pub async fn handoff_if_launched_under_legacy(paths: &Paths) -> HandoffOutcome {
+    let xpc = std::env::var("XPC_SERVICE_NAME").ok();
+    match classify_xpc_service(xpc.as_deref()) {
+        Some(ServiceIdentity::Current) => {
+            if legacy_plist_path().is_ok_and(|p| path_present(&p))
+                || probe_loaded_pid_for(LEGACY_LABEL).await.is_some()
+            {
+                // Give a pre-OPENDASH-500 `launchd::start()` polling
+                // `launchctl list so.pidash.daemon` (every 150ms) time to see
+                // the legacy PID before we boot it out.
+                tokio::time::sleep(Duration::from_millis(350)).await;
+                if let Err(e) = remove_legacy().await {
+                    tracing::warn!(error = %e, "could not remove leftover legacy {LEGACY_LABEL}");
+                }
+            }
+            HandoffOutcome::ContinueRunning
+        }
+        Some(ServiceIdentity::Legacy) => {
+            tracing::info!("daemon started under legacy {LEGACY_LABEL}; handing off to {LABEL}");
+            let need_write = plist_path().map(|p| !path_present(&p)).unwrap_or(true);
+            if need_write && let Err(e) = write_unit_file(paths).await {
+                tracing::warn!(
+                    error = %e,
+                    "failed to write {LABEL} plist during legacy handoff; continuing under {LEGACY_LABEL}"
+                );
+                return HandoffOutcome::ContinueRunning;
+            }
+            let uid = get_uid();
+            let domain = format!("gui/{uid}");
+            let target = format!("{domain}/{LABEL}");
+            let Ok(plist) = plist_path() else {
+                return HandoffOutcome::ContinueRunning;
+            };
+            let bootstrap = Command::new("launchctl")
+                .arg("bootstrap")
+                .arg(&domain)
+                .arg(&plist)
+                .output()
+                .await;
+            let started = match bootstrap {
+                Ok(out) if out.status.success() => true,
+                Ok(out) => {
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    if is_already_loaded_error(&stderr)
+                        || probe_loaded_pid_for(LABEL).await.is_some()
+                    {
+                        Command::new("launchctl")
+                            .args(["kickstart", "-k", &target])
+                            .status()
+                            .await
+                            .is_ok_and(|s| s.success())
+                    } else {
+                        tracing::warn!(
+                            status = %out.status,
+                            stderr = %stderr.trim(),
+                            "launchctl bootstrap {LABEL} failed during legacy handoff"
+                        );
+                        false
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "launchctl bootstrap {LABEL} failed during legacy handoff");
+                    false
+                }
+            };
+            if !started {
+                return HandoffOutcome::ContinueRunning;
+            }
+            // Only remove the legacy plist after the Open Dash agent has been
+            // accepted by launchd so a bootstrap failure leaves the legacy
+            // LaunchAgent intact.
+            if let Ok(legacy_plist) = legacy_plist_path()
+                && path_present(&legacy_plist)
+            {
+                let _ = tokio::fs::remove_file(&legacy_plist).await;
+            }
+            // Wait for `so.opendash.daemon` to boot us out (SIGTERM). Do NOT
+            // enter `daemon::run()` while `so.opendash.daemon` is coming up.
+            let wait_for_term = async {
+                if let Ok(mut sig) =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                {
+                    sig.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            };
+            if tokio::time::timeout(Duration::from_secs(15), wait_for_term)
+                .await
+                .is_ok()
+            {
+                tracing::info!("legacy {LEGACY_LABEL} received SIGTERM after handoff to {LABEL}");
+                return HandoffOutcome::HandedOff;
+            }
+            if probe_loaded_pid_for(LABEL).await.is_some_and(|pid| pid > 0) {
+                // New daemon is running; boot ourselves out so KeepAlive does
+                // not respawn the legacy job.
+                let legacy_target = format!("gui/{uid}/{LEGACY_LABEL}");
+                let _ = Command::new("launchctl")
+                    .args(["bootout", &legacy_target])
+                    .status()
+                    .await;
+                return HandoffOutcome::HandedOff;
+            }
+            tracing::warn!(
+                "{LABEL} did not come up within 15s of handoff; continuing under {LEGACY_LABEL}"
+            );
+            HandoffOutcome::ContinueRunning
+        }
+        None => HandoffOutcome::ContinueRunning,
+    }
 }
 
 /// Pure path-existence check, extracted so the error message is unit-testable.
@@ -655,16 +935,34 @@ fn ensure_plist_present(plist: &Path) -> Result<()> {
 /// warning under `-D dead-code`.
 #[cfg(target_os = "macos")]
 pub(crate) async fn rewrite_unit_if_missing(paths: &Paths) -> Result<bool> {
-    super::rewrite_unit_if_absent(&plist_path()?, || write_unit(paths)).await
+    let rewrote = super::rewrite_unit_if_absent(&plist_path()?, || write_unit(paths)).await?;
+    if !rewrote {
+        remove_legacy().await.ok();
+    }
+    Ok(rewrote)
 }
 
-fn plist_path() -> Result<PathBuf> {
+fn launch_agents_dir() -> Result<PathBuf> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .context("HOME not set")?;
-    Ok(home
-        .join("Library/LaunchAgents")
-        .join(format!("{LABEL}.plist")))
+    Ok(home.join("Library/LaunchAgents"))
+}
+
+fn plist_path_for(label: &str) -> Result<PathBuf> {
+    Ok(launch_agents_dir()?.join(format!("{label}.plist")))
+}
+
+fn plist_path() -> Result<PathBuf> {
+    plist_path_for(LABEL)
+}
+
+fn legacy_plist_path() -> Result<PathBuf> {
+    plist_path_for(LEGACY_LABEL)
+}
+
+fn path_present(path: &Path) -> bool {
+    path.exists() || path.symlink_metadata().is_ok()
 }
 
 fn get_uid() -> u32 {
@@ -711,6 +1009,7 @@ mod tests {
     #[test]
     fn plist_body_includes_program_args_and_logs() {
         let body = render_plist("/bin/pidash", "/cfg", Some("/data"), "/logs", None);
+        assert!(body.contains("<key>Label</key><string>so.opendash.daemon</string>"));
         assert!(body.contains("<string>/bin/pidash</string>"));
         assert!(body.contains("<string>__run</string>"));
         assert!(body.contains("<key>OPENDASH_CONFIG_DIR</key><string>/cfg</string>"));
@@ -753,7 +1052,7 @@ mod tests {
         // Newer macOS phrasing — same wording kickstart uses for the
         // not-in-domain case; bootout has been observed to share it:
         assert!(is_not_loaded_error(
-            "Could not find service \"so.pidash.daemon\" in domain for user gui: 501"
+            "Could not find service \"so.opendash.daemon\" in domain for user gui: 501"
         ));
         // Variant seen on some releases:
         assert!(is_not_loaded_error("Service not loaded"));
@@ -799,17 +1098,17 @@ mod tests {
 
     #[test]
     fn parse_loaded_pid_extracts_pid_from_launchctl_list_output() {
-        // Exact shape of `launchctl list so.pidash.daemon` from the
+        // Exact shape of `launchctl list so.opendash.daemon` from the
         // reporter's session — the EIO repro we cut this fix from.
         let stdout = r#"{
-	"StandardOutPath" = "/Users/irichard/Library/Application Support/so.pidash.pidash/logs/runner.out.log";
+	"StandardOutPath" = "/Users/irichard/Library/Application Support/so.opendash.opendash/logs/runner.out.log";
 	"LimitLoadToSessionType" = "Aqua";
-	"StandardErrorPath" = "/Users/irichard/Library/Application Support/so.pidash.pidash/logs/runner.err.log";
-	"Label" = "so.pidash.daemon";
+	"StandardErrorPath" = "/Users/irichard/Library/Application Support/so.opendash.opendash/logs/runner.err.log";
+	"Label" = "so.opendash.daemon";
 	"OnDemand" = false;
 	"LastExitStatus" = 0;
 	"PID" = 884;
-	"Program" = "/Users/irichard/.local/bin/pidash";
+	"Program" = "/Users/irichard/.local/bin/opendash";
 };
 "#;
         assert_eq!(parse_loaded_pid(stdout), Some(884));
@@ -823,7 +1122,7 @@ mod tests {
         // as "still loaded, keep polling," which depends on parse
         // distinguishing "no PID line" from "PID = N".
         let stdout = r#"{
-	"Label" = "so.pidash.daemon";
+	"Label" = "so.opendash.daemon";
 	"OnDemand" = false;
 	"LastExitStatus" = 0;
 };
@@ -876,7 +1175,7 @@ mod tests {
         let stdout = r#"{
 	"PPID" = 1;
 	"LastExitStatus" = 0;
-	"Label" = "so.pidash.daemon";
+	"Label" = "so.opendash.daemon";
 };
 "#;
         assert_eq!(parse_loaded_pid(stdout), None);
@@ -884,14 +1183,14 @@ mod tests {
 
     #[test]
     fn parse_last_exit_status_extracts_signal_value() {
-        // Exact shape of `launchctl list so.pidash.daemon` after a
+        // Exact shape of `launchctl list so.opendash.daemon` after a
         // daemon dies from SIGKILL — the AMFI repro that motivated
         // the diagnosis path.
         let stdout = r#"{
-	"Label" = "so.pidash.daemon";
+	"Label" = "so.opendash.daemon";
 	"OnDemand" = false;
 	"LastExitStatus" = 9;
-	"Program" = "/Users/u/.local/bin/pidash";
+	"Program" = "/Users/u/.local/bin/opendash";
 };
 "#;
         assert_eq!(parse_last_exit_status(stdout), Some(9));
@@ -901,7 +1200,7 @@ mod tests {
     fn parse_last_exit_status_returns_none_when_absent() {
         // Fresh load, no prior exit yet — no LastExitStatus line at all.
         let stdout = r#"{
-	"Label" = "so.pidash.daemon";
+	"Label" = "so.opendash.daemon";
 	"OnDemand" = false;
 };
 "#;
@@ -911,7 +1210,7 @@ mod tests {
     #[test]
     fn parse_last_exit_status_handles_clean_zero() {
         let stdout = r#"{
-	"Label" = "so.pidash.daemon";
+	"Label" = "so.opendash.daemon";
 	"LastExitStatus" = 0;
 };
 "#;
@@ -1017,7 +1316,7 @@ mod tests {
         // launchctl returns for a missing plist. Use a tempdir-scoped
         // path so parallel test invocations can't collide.
         let dir = tempfile::tempdir().expect("tempdir");
-        let missing = dir.path().join("so.pidash.daemon.plist");
+        let missing = dir.path().join("so.opendash.daemon.plist");
         let err = ensure_plist_present(&missing).expect_err("missing plist must error");
         let msg = format!("{err}");
         assert!(
@@ -1036,9 +1335,122 @@ mod tests {
         // matter. tempdir-scoped so parallel runs can't race on the
         // same path.
         let dir = tempfile::tempdir().expect("tempdir");
-        let present = dir.path().join("so.pidash.daemon.plist");
+        let present = dir.path().join("so.opendash.daemon.plist");
         std::fs::write(&present, b"x").unwrap();
         assert!(ensure_plist_present(&present).is_ok());
+    }
+
+    #[test]
+    fn xpc_service_classifier_recognises_current_and_legacy_labels() {
+        assert_eq!(
+            classify_xpc_service(Some(LABEL)),
+            Some(ServiceIdentity::Current)
+        );
+        assert_eq!(
+            classify_xpc_service(Some(LEGACY_LABEL)),
+            Some(ServiceIdentity::Legacy)
+        );
+        assert_eq!(classify_xpc_service(Some("0")), None);
+        assert_eq!(classify_xpc_service(None), None);
+    }
+
+    #[tokio::test]
+    async fn migrate_legacy_replaces_old_plist_and_keeps_new_when_both_exist() {
+        use std::sync::{Arc, Mutex};
+        let log = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let (l1, l2, l3) = (log.clone(), log.clone(), log.clone());
+        let outcome = migrate_legacy_with(
+            ServicePresence {
+                current: false,
+                legacy: true,
+            },
+            false,
+            true,
+            false,
+            move || async move {
+                l1.lock().unwrap().push("write_new");
+                Ok(())
+            },
+            move || async move {
+                l2.lock().unwrap().push("remove_old");
+                Ok(())
+            },
+            move || async move {
+                l3.lock().unwrap().push("start_new");
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, ServiceMigration::Migrated { started: true });
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec!["write_new", "remove_old", "start_new"]
+        );
+
+        // Both exist (interrupted install): keep the new plist, remove old.
+        let log2 = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let l_rem = log2.clone();
+        let outcome2 = migrate_legacy_with(
+            ServicePresence {
+                current: true,
+                legacy: true,
+            },
+            true,
+            false,
+            true,
+            || async { panic!("must keep existing new plist") },
+            move || async move {
+                l_rem.lock().unwrap().push("remove_old");
+                Ok(())
+            },
+            || async { panic!("already running") },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            outcome2,
+            ServiceMigration::CleanedUpLegacy { started: false }
+        );
+        assert_eq!(*log2.lock().unwrap(), vec!["remove_old"]);
+
+        // Only new exists: no-op.
+        let outcome3 = migrate_legacy_with(
+            ServicePresence {
+                current: true,
+                legacy: false,
+            },
+            true,
+            false,
+            true,
+            || async { panic!("no-op") },
+            || async { panic!("no-op") },
+            || async { panic!("no-op") },
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome3, ServiceMigration::AlreadyMigrated);
+    }
+
+    #[tokio::test]
+    async fn uninstall_removes_both_launchd_plists() {
+        let dir = tempfile::tempdir().unwrap();
+        let new_plist = dir.path().join(format!("{LABEL}.plist"));
+        let old_plist = dir.path().join(format!("{LEGACY_LABEL}.plist"));
+        std::fs::write(&new_plist, b"new").unwrap();
+        std::fs::write(&old_plist, b"old").unwrap();
+
+        let mut booted = Vec::new();
+        uninstall_at(dir.path(), |label| {
+            booted.push(label);
+            async { Ok(()) }
+        })
+        .await
+        .unwrap();
+
+        assert!(!new_plist.exists());
+        assert!(!old_plist.exists());
+        assert_eq!(booted, vec![LABEL, LEGACY_LABEL]);
     }
 
     #[test]

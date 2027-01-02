@@ -121,7 +121,7 @@ test(
       // web_new persists a per-panel JSON snapshot under its own key
       // (deliberately unshared during migration).
       if (driver.target === "web_new") {
-        const snapshot = await driver.page.evaluate(() => localStorage.getItem("pidash:sidebar-panel:main"));
+        const snapshot = await driver.page.evaluate(() => localStorage.getItem("opendash:sidebar-panel:main"));
         expect((JSON.parse(snapshot ?? "{}") as { sidebarCollapsed?: unknown }).sidebarCollapsed).toBe(true);
       } else {
         const stored = await driver.page.evaluate(() => localStorage.getItem("app_sidebar_collapsed"));

@@ -304,7 +304,9 @@ fn auth_header(detail: &str) -> String {
 #[serde(rename_all = "snake_case")]
 pub enum RunErrorSource {
     Agent,
+    #[serde(rename = "opendash_cloud", alias = "pidash_cloud")]
     PidashCloud,
+    #[serde(rename = "opendash_runner", alias = "pidash_runner")]
     PidashRunner,
     Unknown,
 }
@@ -314,8 +316,8 @@ impl RunErrorSource {
     pub fn value(&self) -> &'static str {
         match self {
             RunErrorSource::Agent => "agent",
-            RunErrorSource::PidashCloud => "pidash_cloud",
-            RunErrorSource::PidashRunner => "pidash_runner",
+            RunErrorSource::PidashCloud => "opendash_cloud",
+            RunErrorSource::PidashRunner => "opendash_runner",
             RunErrorSource::Unknown => "unknown",
         }
     }
@@ -1364,8 +1366,37 @@ mod tests {
         // `runner_not_found` (`diagnostics.py:212`).
         let detail = classify_run_error(Some("bootstrap failed: runner_gone")).expect("classifies");
         assert_eq!(detail.source, RunErrorSource::PidashCloud);
+        assert_eq!(detail.source.value(), "opendash_cloud");
         assert_eq!(detail.kind, RunErrorKind::RunnerRegistration);
         assert_eq!(detail.summary, "bootstrap failed: runner_gone");
+    }
+
+    #[test]
+    fn run_error_source_emits_open_dash_and_accepts_legacy_wire_values() {
+        assert_eq!(
+            serde_json::to_string(&RunErrorSource::PidashCloud).unwrap(),
+            "\"opendash_cloud\""
+        );
+        assert_eq!(
+            serde_json::to_string(&RunErrorSource::PidashRunner).unwrap(),
+            "\"opendash_runner\""
+        );
+        assert_eq!(
+            serde_json::from_str::<RunErrorSource>("\"opendash_cloud\"").unwrap(),
+            RunErrorSource::PidashCloud
+        );
+        assert_eq!(
+            serde_json::from_str::<RunErrorSource>("\"pidash_cloud\"").unwrap(),
+            RunErrorSource::PidashCloud
+        );
+        assert_eq!(
+            serde_json::from_str::<RunErrorSource>("\"opendash_runner\"").unwrap(),
+            RunErrorSource::PidashRunner
+        );
+        assert_eq!(
+            serde_json::from_str::<RunErrorSource>("\"pidash_runner\"").unwrap(),
+            RunErrorSource::PidashRunner
+        );
     }
 
     #[test]

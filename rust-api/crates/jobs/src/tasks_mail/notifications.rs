@@ -1827,7 +1827,7 @@ pub async fn run_notifications(
     Ok(())
 }
 
-/// Handler for `pi_dash.bgtasks.notification_task.notifications`: swallow
+/// Handler for `open_dash.bgtasks.notification_task.notifications`: swallow
 /// everything (`print(e)` to stdout, F-COMMON) and always acknowledge — the
 /// task has plain `@shared_task` options with no `autoretry_for`.
 pub fn notifications_handler(pool: sqlx::PgPool) -> crate::worker::Handler {
