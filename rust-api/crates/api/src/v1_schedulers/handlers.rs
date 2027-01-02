@@ -24,8 +24,6 @@
 //!
 //! Ported from `04920ea31d0178b61aa87926e54795634c7cb4ce`.
 
-use std::collections::HashMap;
-
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, Uri};
@@ -34,23 +32,21 @@ use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, RelationTrait,
+    ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder, QuerySelect,
+    RelationTrait,
 };
 use sea_query::{Expr, Query as SeaQuery};
 use serde_json::Value;
 
 use crate::state::AppState;
 use pidash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
-use pidash_db::entity::{
-    agent_run, issue_comments, issues, pod, project_members, projects, scheduler_bindings,
-    schedulers, workspaces,
-};
+use pidash_db::entity::{agent_run, pod, scheduler_bindings, schedulers, workspaces};
 use pidash_services::operations::actor::{Actor as OpActor, Surface};
 use pidash_services::operations::authz::{ProjectRef, WorkspaceRef};
 use pidash_services::operations::error::OpError;
 use pidash_services::operations::scheduler::binding_list;
 use pidash_services::operations::scheduler::list as scheduler_list;
+use pidash_services::operations::scheduler::runs;
 use pidash_services::read::scheduler::WorkspaceLiteRow;
 
 use super::{
@@ -98,36 +94,9 @@ pub fn routes() -> axum::Router<AppState> {
 // Rows (`sqlx::FromRow` maps by column name)
 // ---------------------------------------------------------------------------
 
-/// The shared scheduler and binding read rows (the same columns the v1
+/// The shared scheduler, binding and run read rows (the columns the v1
 /// serializers render).
-pub use pidash_services::read::scheduler::{BindingRow, SchedulerRow};
-
-/// One agent-run row with its install's scheduler/project ids: the columns
-/// `SchedulerRunAPISerializer` renders.
-#[derive(Debug, Clone, FromQueryResult)]
-pub struct RunRow {
-    pub id: uuid::Uuid,
-    pub scheduler_binding_id: Option<uuid::Uuid>,
-    pub status: String,
-    pub trigger: String,
-    pub phase_kind: String,
-    pub error_code: String,
-    pub created_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub ended_at: Option<DateTime<Utc>>,
-    pub scheduler_id: Option<uuid::Uuid>,
-    pub project_id: Option<uuid::Uuid>,
-}
-
-/// One `_issues_by_run` attribution row.
-#[derive(Debug, Clone, FromQueryResult)]
-pub struct IssueTouchRow {
-    pub speaker_agent_run_id: Option<uuid::Uuid>,
-    pub issue_id: uuid::Uuid,
-    pub name: String,
-    pub sequence_id: i32,
-    pub identifier: String,
-}
+pub use pidash_services::read::scheduler::{BindingRow, IssueTouchRow, RunRow, SchedulerRow};
 
 // ---------------------------------------------------------------------------
 // Queries (same JOIN/WHERE semantics as the Django querysets, on SeaORM)
@@ -260,179 +229,6 @@ fn scheduler_detail_select(
         .filter(workspaces::Column::Slug.eq(slug.to_owned()))
         .filter(schedulers::Column::Id.eq(scheduler_id))
         .filter(binding_exists(project_id))
-}
-
-/// The runs install guard: `get_object_or_404(SchedulerBinding active,
-/// scheduler, project, workspace slug)` — 404, not an empty page, when the
-/// scheduler is not installed on this project.
-fn runs_guard_select(
-    scheduler_id: uuid::Uuid,
-    project_id: uuid::Uuid,
-    slug: &str,
-) -> sea_orm::Select<scheduler_bindings::Entity> {
-    scheduler_bindings::Entity::find()
-        .join(
-            JoinType::InnerJoin,
-            scheduler_bindings::Relation::Workspaces.def(),
-        )
-        .filter(scheduler_bindings::Column::DeletedAt.is_null())
-        .filter(scheduler_bindings::Column::SchedulerId.eq(scheduler_id))
-        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
-        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
-}
-
-/// `AgentRun.objects.filter(workspace__slug=...,
-/// scheduler_binding__scheduler_id=..., scheduler_binding__project_id=...)
-/// .select_related("scheduler_binding").order_by("-created_at")`. The
-/// binding span is an INNER JOIN (a NULL `scheduler_binding_id` row is
-/// excluded in Django too); `agent_run` has no soft-delete column.
-/// `error_code` is `error_details ->> 'code'` (or `""`), extracted in Rust
-/// because the JSON operator is not a sea-query expression.
-fn runs_select(
-    slug: &str,
-    scheduler_id: uuid::Uuid,
-    project_id: uuid::Uuid,
-) -> sea_orm::Select<agent_run::Entity> {
-    agent_run::Entity::find()
-        .select_only()
-        .columns([
-            agent_run::Column::Id,
-            agent_run::Column::SchedulerBindingId,
-            agent_run::Column::Status,
-            agent_run::Column::Trigger,
-            agent_run::Column::PhaseKind,
-            agent_run::Column::ErrorDetails,
-            agent_run::Column::CreatedAt,
-            agent_run::Column::StartedAt,
-            agent_run::Column::EndedAt,
-        ])
-        .column_as(
-            Expr::col((
-                scheduler_bindings::Entity,
-                scheduler_bindings::Column::SchedulerId,
-            )),
-            "scheduler_id",
-        )
-        .column_as(
-            Expr::col((
-                scheduler_bindings::Entity,
-                scheduler_bindings::Column::ProjectId,
-            )),
-            "project_id",
-        )
-        .join(
-            JoinType::InnerJoin,
-            agent_run::Entity::belongs_to(scheduler_bindings::Entity)
-                .from(agent_run::Column::SchedulerBindingId)
-                .to(scheduler_bindings::Column::Id)
-                .into(),
-        )
-        .join(
-            JoinType::InnerJoin,
-            agent_run::Entity::belongs_to(workspaces::Entity)
-                .from(agent_run::Column::WorkspaceId)
-                .to(workspaces::Column::Id)
-                .into(),
-        )
-        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
-        .filter(scheduler_bindings::Column::SchedulerId.eq(scheduler_id))
-        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
-        .order_by_desc(agent_run::Column::CreatedAt)
-}
-
-/// The raw run row behind [`RunRow`]: `error_details` decodes as JSON and
-/// `error_code` is extracted from it in Rust.
-#[derive(Debug, Clone, FromQueryResult)]
-struct RunQueryRow {
-    id: uuid::Uuid,
-    scheduler_binding_id: Option<uuid::Uuid>,
-    status: String,
-    trigger: String,
-    phase_kind: String,
-    error_details: Value,
-    created_at: DateTime<Utc>,
-    started_at: Option<DateTime<Utc>>,
-    ended_at: Option<DateTime<Utc>>,
-    scheduler_id: Option<uuid::Uuid>,
-    project_id: Option<uuid::Uuid>,
-}
-
-impl From<RunQueryRow> for RunRow {
-    fn from(row: RunQueryRow) -> Self {
-        // `COALESCE(error_details ->> 'code', '')`: `->>` renders scalars
-        // as text (numbers/bools included); anything else is `""`.
-        let error_code = match row.error_details.get("code") {
-            Some(Value::String(code)) => code.clone(),
-            Some(other) if !other.is_null() => other.to_string(),
-            _ => String::new(),
-        };
-        RunRow {
-            id: row.id,
-            scheduler_binding_id: row.scheduler_binding_id,
-            status: row.status,
-            trigger: row.trigger,
-            phase_kind: row.phase_kind,
-            error_code,
-            created_at: row.created_at,
-            started_at: row.started_at,
-            ended_at: row.ended_at,
-            scheduler_id: row.scheduler_id,
-            project_id: row.project_id,
-        }
-    }
-}
-
-/// `_issues_by_run`: the comments the runs posted
-/// (`speaker_agent_run_id`), scoped to projects the caller is an active
-/// member of. Base-manager soft-delete scope on `issue_comments` only; the
-/// issue/project/membership spans are plain joins (ON membership conditions
-/// ride as WHERE filters on the inner-joined table, equivalent for an
-/// INNER JOIN).
-///
-/// `IssueComment.Meta.ordering = ("-created_at",)` still applies to the
-/// `.distinct()` queryset, and Django's `SQLCompiler.get_extra_select`
-/// appends the ordering column to the `SELECT DISTINCT` list when it is
-/// not already selected. The select therefore carries `created_at` and
-/// orders by it DESC, so each comment is its own row and a run that
-/// commented N times on one issue lists it N times, newest comment first
-/// (PIDASHCONV-1204). The extra `created_at` column is selected for the
-/// `DISTINCT` + `ORDER BY` legality and dropped here (the rendered entry
-/// stays `{"id", "identifier", "name"}`).
-fn issues_by_run_select(
-    run_ids: &[uuid::Uuid],
-    actor_id: uuid::Uuid,
-) -> sea_orm::Select<issue_comments::Entity> {
-    issue_comments::Entity::find()
-        .select_only()
-        .columns([
-            issue_comments::Column::SpeakerAgentRunId,
-            issue_comments::Column::IssueId,
-            issue_comments::Column::CreatedAt,
-        ])
-        .column_as(Expr::col((issues::Entity, issues::Column::Name)), "name")
-        .column_as(
-            Expr::col((issues::Entity, issues::Column::SequenceId)),
-            "sequence_id",
-        )
-        .column_as(
-            Expr::col((projects::Entity, projects::Column::Identifier)),
-            "identifier",
-        )
-        .join(JoinType::InnerJoin, issue_comments::Relation::Issues.def())
-        .join(JoinType::InnerJoin, issues::Relation::Projects.def())
-        .join(
-            JoinType::InnerJoin,
-            projects::Entity::belongs_to(project_members::Entity)
-                .from(projects::Column::Id)
-                .to(project_members::Column::ProjectId)
-                .into(),
-        )
-        .filter(issue_comments::Column::SpeakerAgentRunId.is_in(run_ids.iter().copied()))
-        .filter(issue_comments::Column::DeletedAt.is_null())
-        .filter(project_members::Column::MemberId.eq(actor_id))
-        .filter(project_members::Column::IsActive.eq(true))
-        .distinct()
-        .order_by_desc(issue_comments::Column::CreatedAt)
 }
 
 // ---------------------------------------------------------------------------
@@ -681,112 +477,9 @@ async fn fetch_project_bindings(
         .map_err(|error| db_error(error, "bindings-list"))
 }
 
-async fn fetch_runs(
-    pool: &sqlx::PgPool,
-    slug: &str,
-    scheduler_id: &uuid::Uuid,
-    project_id: &uuid::Uuid,
-) -> Result<Vec<RunRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let rows = runs_select(slug, *scheduler_id, *project_id)
-        .into_model::<RunQueryRow>()
-        .all(&db)
-        .await
-        .map_err(|error| db_error(error, "runs-list"))?;
-    Ok(rows.into_iter().map(RunRow::from).collect())
-}
-
-/// The `_issues_by_run` FQR row: `created_at` rides only for the
-/// `DISTINCT` + `ORDER BY` leg (see [`issues_by_run_select`] and is
-/// dropped here.
-#[derive(Debug, Clone, FromQueryResult)]
-struct IssueTouchQueryRow {
-    speaker_agent_run_id: Option<uuid::Uuid>,
-    issue_id: uuid::Uuid,
-    // Selected for the `DISTINCT` + `ORDER BY` leg (see
-    // `issues_by_run_select`); never read.
-    #[allow(dead_code)]
-    created_at: DateTime<Utc>,
-    name: String,
-    sequence_id: i32,
-    identifier: String,
-}
-
-impl From<IssueTouchQueryRow> for IssueTouchRow {
-    fn from(row: IssueTouchQueryRow) -> Self {
-        IssueTouchRow {
-            speaker_agent_run_id: row.speaker_agent_run_id,
-            issue_id: row.issue_id,
-            name: row.name,
-            sequence_id: row.sequence_id,
-            identifier: row.identifier,
-        }
-    }
-}
-
-async fn fetch_issues_by_run(
-    pool: &sqlx::PgPool,
-    run_ids: &[uuid::Uuid],
-    actor_id: &uuid::Uuid,
-) -> Result<HashMap<uuid::Uuid, Vec<Value>>, Denial> {
-    if run_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let query_rows = issues_by_run_select(run_ids, *actor_id)
-        .into_model::<IssueTouchQueryRow>()
-        .all(&db)
-        .await
-        .map_err(|error| db_error(error, "issues-by-run"))?;
-    let rows: Vec<IssueTouchRow> = query_rows.into_iter().map(IssueTouchRow::from).collect();
-    let mut grouped: HashMap<uuid::Uuid, Vec<Value>> = HashMap::new();
-    for row in rows {
-        if let Some(run_id) = row.speaker_agent_run_id {
-            grouped
-                .entry(run_id)
-                .or_default()
-                .push(render_issue_touch(&row));
-        }
-    }
-    Ok(grouped)
-}
-
 // ---------------------------------------------------------------------------
 // Pagination (the `v1_projects` list shape over `OffsetPaginator` math)
 // ---------------------------------------------------------------------------
-
-/// Slice evaluated rows into the requested window: `queryset[offset:stop]`
-/// over the full list, the back-slice rule for mismatched reverse cursors,
-/// and `has_more` for the next cursor.
-fn window_page<'a, T>(
-    rows: &'a [T],
-    per_page: i64,
-    cursor: &crate::paginator::Cursor,
-) -> Result<(&'a [T], bool), Denial> {
-    let window = crate::paginator::offset_window(
-        per_page,
-        cursor.offset,
-        cursor.value,
-        cursor.is_prev,
-        None,
-    )
-    .map_err(page_denial)?;
-    let start = (window.offset as usize).min(rows.len());
-    let stop = (window.stop as usize).min(rows.len());
-    let window_rows = &rows[start..stop];
-    // Backwards walk with a mismatched cursor value reads nothing
-    // (`results[-(limit+1):]` on the lazy queryset raises into the 500).
-    if !cursor.value.equals_limit(per_page) && cursor.is_prev {
-        return Err(Denial::ServerError);
-    }
-    let has_more = window_rows.len() as i64 > per_page;
-    // `results[:limit]` over the evaluated window (negative limits already
-    // errored in `offset_window`).
-    let trim = usize::try_from(per_page)
-        .unwrap_or(usize::MAX)
-        .min(window_rows.len());
-    Ok((&window_rows[..trim], has_more))
-}
 
 fn parse_pagination(
     query: &QueryMap,
@@ -1139,65 +832,71 @@ async fn project_scheduler_runs_inner(
 ) -> Result<Response, Denial> {
     let pre = preamble(state, headers, slug).await?;
     let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_project_entity(
-        &pre.pool,
-        pre.workspace_id.as_ref(),
-        slug,
-        &pre.actor.id,
-        &project_id,
-        super::perms::V1Route::ProjectRuns,
-    )
-    .await?;
-    ensure_feature_enabled(state.settings())?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = operation_actor(&pre.actor, headers);
+    let target = runs::RunsTarget::Scheduler(*scheduler_id);
+    let grant = runs::authorize_project_runs(&deps, &op_actor, ProjectRef::by_id(slug, project_id))
+        .await
+        .map_err(scheduler_runs_error)?;
     let timezone = activate_timezone(pre.actor.timezone.as_deref())?;
-    project_scheduler_runs_core(
-        &pre.pool,
-        &pre.actor.id,
-        slug,
-        &project_id,
-        scheduler_id,
-        &timezone,
-        query,
-    )
-    .await
+    runs::require_installed_binding(&deps, &grant, target)
+        .await
+        .map_err(scheduler_runs_error)?;
+    let runs_query = parse_project_runs_query(query)?;
+    let page = runs::list_runs(&deps, &grant, target, &runs_query)
+        .await
+        .map_err(scheduler_runs_error)?;
+    match page {
+        runs::RunsPage::Project(page) => render_project_runs_page(page, &timezone),
+        runs::RunsPage::Web(_) => Err(Denial::ServerError),
+    }
 }
 
-/// The runs body past auth, the rewrite, the gate, the flag and the
-/// zone. Shared by the v1 handler above and the [`super::service`] entry
-/// (same statements, so the two surfaces cannot drift).
-pub(crate) async fn project_scheduler_runs_core(
-    pool: &sqlx::PgPool,
-    actor_id: &uuid::Uuid,
-    slug: &str,
-    project_id: &uuid::Uuid,
-    scheduler_id: &uuid::Uuid,
-    timezone: &Tz,
-    query: &QueryMap,
-) -> Result<Response, Denial> {
-    // 404 (not an empty page) for a scheduler that isn't installed on
-    // this project, matching the detail endpoint.
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let installed = runs_guard_select(*scheduler_id, *project_id, slug)
-        .exists(&db)
-        .await
-        .map_err(|error| db_error(error, "runs-guard"))?;
-    if !installed {
-        return Err(Denial::BindingNotFound);
+/// Render a scheduler-runs operation failure as the v1 route's denial.
+pub(crate) fn scheduler_runs_error(error: runs::RunsError) -> Denial {
+    match error {
+        runs::RunsError::Auth(error) => scheduler_op_denial(error),
+        runs::RunsError::Disabled => Denial::FeatureDisabled,
+        runs::RunsError::NotFound => Denial::BindingNotFound,
+        runs::RunsError::BadDetail(detail) => Denial::BadDetail(detail),
+        runs::RunsError::ServerError => Denial::ServerError,
     }
+}
+
+/// Parse the v1 project-runs paging query into the operation's typed
+/// query (default `per_page` 30, max 100).
+pub(crate) fn parse_project_runs_query(query: &QueryMap) -> Result<runs::RunsQuery, Denial> {
     let (per_page, cursor) = parse_pagination(query, 30, 100)?;
-    let rows = fetch_runs(pool, slug, scheduler_id, project_id).await?;
-    let total_count = rows.len() as i64;
-    let (page_rows, has_more) = window_page(&rows, per_page, &cursor)?;
-    let run_ids: Vec<uuid::Uuid> = page_rows.iter().map(|r| r.id).collect();
-    let issues_by_run = fetch_issues_by_run(pool, &run_ids, actor_id).await?;
-    let mut rendered: Vec<Value> = Vec::with_capacity(page_rows.len());
-    for row in page_rows {
-        let issues = issues_by_run.get(&row.id).map(Vec::as_slice).unwrap_or(&[]);
-        rendered.push(render_run(row, issues, timezone));
+    Ok(runs::RunsQuery::Project {
+        window: scheduler_list::ListWindow::Offset { per_page, cursor },
+    })
+}
+
+/// Render a loaded v1 project-runs page: issue touches per run, the
+/// 12-key run shape and the cursor envelope.
+pub(crate) fn render_project_runs_page(
+    page: runs::ProjectRunsPage,
+    timezone: &Tz,
+) -> Result<Response, Denial> {
+    let per_page = page.per_page.ok_or(Denial::ServerError)?;
+    let mut rendered: Vec<Value> = Vec::with_capacity(page.rows.len());
+    for row in &page.rows {
+        let issues: Vec<Value> = page
+            .issues
+            .get(&row.id)
+            .map(|rows| rows.iter().map(render_issue_touch).collect())
+            .unwrap_or_default();
+        rendered.push(render_run(row, &issues, timezone));
     }
-    let next = crate::paginator::next_cursor(per_page, cursor.offset, has_more);
-    let prev = crate::paginator::prev_cursor(per_page, cursor.offset);
-    envelope(total_count, per_page, &next, &prev, Value::Array(rendered))
+    let next = crate::paginator::next_cursor(per_page, page.offset, page.has_more);
+    let prev = crate::paginator::prev_cursor(per_page, page.offset);
+    envelope(
+        page.total_count,
+        per_page,
+        &next,
+        &prev,
+        Value::Array(rendered),
+    )
 }
 
 /// Whether a path segment is spelled exactly the way Django's
@@ -1553,6 +1252,8 @@ mod tests {
 
     #[tokio::test]
     async fn live_runs_guard_needs_active_binding() {
+        use pidash_services::read::scheduler::project_runs_installed_query;
+        use sea_orm::PaginatorTrait;
         let Some(pool) = live_pool().await else {
             return;
         };
@@ -1573,7 +1274,7 @@ mod tests {
         .await
         .expect("seed workspace");
         let db = pidash_db::pool::sea_orm_connection(&pool);
-        let miss = runs_guard_select(scheduler_id, project_id, "acme")
+        let miss = project_runs_installed_query(scheduler_id, project_id, "acme")
             .exists(&db)
             .await
             .expect("guard");
@@ -1590,7 +1291,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed binding");
-        let hit = runs_guard_select(scheduler_id, project_id, "acme")
+        let hit = project_runs_installed_query(scheduler_id, project_id, "acme")
             .exists(&db)
             .await
             .expect("guard");

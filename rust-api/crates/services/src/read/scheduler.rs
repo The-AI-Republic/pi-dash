@@ -7,11 +7,13 @@
 //! non-archived projects) and the workspace-lite row the v1 `expand=workspace`
 //! renders.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
-use sea_orm::sea_query::{Expr, Query as SeaQuery};
+use sea_orm::sea_query::{Condition, Expr, Query as SeaQuery};
 use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder, QuerySelect,
-    RelationTrait,
+    ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, RelationTrait,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,9 +21,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use pidash_db::entity::{
-    agent_run, pod, project_members, projects, scheduler_bindings, schedulers, workspaces,
+    agent_run, agent_run_tool_call, issue_comments, issues, pod, project_members, projects, runner,
+    scheduler_bindings, schedulers, workspaces,
 };
+use pidash_db::runner_runs::{AgentRun, AgentRunToolCall};
 use pidash_db::tasks_ticker::models::{scheduler, scheduler_binding};
+use pidash_types::agent_runs::AgentExecutorKind;
+use pidash_types::runner_runs::{AgentRunStatus, ToolCallStatus};
+
+use crate::runner_enroll::serializers::shapes::PodMiniRow;
+use crate::runner_runs::shape::SchedulerBindingDetailRow;
 
 use super::{DbError, Error};
 
@@ -824,6 +833,673 @@ pub async fn load_project_binding_list(
     rows.into_iter().map(BindingListDecoded::into_row).collect()
 }
 
+/// One list page row: the full run image plus the pod-mini columns.
+#[derive(Debug, Clone, PartialEq, FromQueryResult)]
+pub struct SchedulerRunPageRow {
+    #[sea_orm(nested)]
+    pub run: agent_run::Model,
+    pub mini_id: Uuid,
+    pub mini_name: String,
+    pub mini_is_default: bool,
+    pub mini_project_id: Uuid,
+    pub mini_project_identifier: String,
+}
+
+/// Pod-mini strings backing one [`PodMiniRow`]: UUIDs render to owned
+/// text first (the L3 view borrows `&str`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PodMiniStrings {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub project: String,
+    pub project_identifier: String,
+}
+
+impl PodMiniStrings {
+    /// Borrow as the L3 pod-mini shape row.
+    pub fn as_row(&self) -> PodMiniRow<'_> {
+        PodMiniRow {
+            id: &self.id,
+            name: &self.name,
+            is_default: self.is_default,
+            project: &self.project,
+            project_identifier: &self.project_identifier,
+        }
+    }
+}
+
+/// Binding-detail strings backing one [`SchedulerBindingDetailRow`]:
+/// UUIDs render to owned text first (the L3 view borrows `&str`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchedulerBindingStrings {
+    pub id: String,
+    pub scheduler_name: String,
+    pub scheduler_slug: String,
+    pub project_id: Option<String>,
+}
+
+impl SchedulerBindingStrings {
+    /// Borrow as the L3 binding-detail shape row.
+    pub fn as_row(&self) -> SchedulerBindingDetailRow<'_> {
+        SchedulerBindingDetailRow {
+            id: &self.id,
+            scheduler_name: &self.scheduler_name,
+            scheduler_slug: &self.scheduler_slug,
+            project_id: self.project_id.as_deref(),
+        }
+    }
+}
+
+/// The raw row behind [`SchedulerBindingStrings`].
+#[derive(Debug, Clone, PartialEq, FromQueryResult)]
+pub struct BindingDetailDbRow {
+    pub id: Uuid,
+    pub scheduler_name: String,
+    pub scheduler_slug: String,
+    pub project_id: Option<Uuid>,
+}
+
+/// A model column outside its enum domain (the handler's 500 branch).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunDecodeError {
+    pub column: &'static str,
+    pub value: String,
+}
+
+/// Decode the L2 run image from an `agent_run` model: the choice
+/// columns parse to their enums, the trigger rides through raw, and the
+/// datetimes come back as UTC.
+pub fn agent_run_from_model(model: agent_run::Model) -> Result<AgentRun, RunDecodeError> {
+    let status = AgentRunStatus::from_value(&model.status).ok_or_else(|| RunDecodeError {
+        column: "status",
+        value: model.status.clone(),
+    })?;
+    let executor_kind =
+        AgentExecutorKind::from_value(&model.executor_kind).ok_or_else(|| RunDecodeError {
+            column: "executor_kind",
+            value: model.executor_kind.clone(),
+        })?;
+    let utc = |at: sea_orm::prelude::DateTimeWithTimeZone| at.with_timezone(&Utc);
+    Ok(AgentRun {
+        id: model.id,
+        workspace_id: model.workspace_id,
+        owner_id: model.owner_id,
+        created_by_id: model.created_by_id,
+        pod_id: model.pod_id,
+        runner_id: model.runner_id,
+        pinned_runner_id: model.pinned_runner_id,
+        pin_kind: model.pin_kind,
+        work_item_id: model.work_item_id,
+        scheduler_binding_id: model.scheduler_binding_id,
+        parent_run_id: model.parent_run_id,
+        status,
+        executor_kind,
+        dispatch_attempts: model.dispatch_attempts,
+        cancel_requested_at: model.cancel_requested_at.map(utc),
+        cancel_reason: model.cancel_reason,
+        tool_plan: model.tool_plan,
+        terminal_hooks_applied_at: model.terminal_hooks_applied_at.map(utc),
+        terminal_capacity_released_at: model.terminal_capacity_released_at.map(utc),
+        prompt: model.prompt,
+        // The trigger rides through unparsed: Django's `TextChoices`
+        // are choices-only (no DB check), so the stored value may sit
+        // outside the trigger enum (runner migration 0029) and every
+        // read path must tolerate it.
+        trigger: model.trigger,
+        prompt_manifest: model.prompt_manifest,
+        phase_kind: model.phase_kind,
+        work_type: model.work_type,
+        run_config: model.run_config,
+        required_capabilities: model.required_capabilities,
+        thread_id: model.thread_id,
+        agent_metadata: model.agent_metadata,
+        lease_expires_at: model.lease_expires_at.map(utc),
+        done_payload: model.done_payload,
+        error_details: model.error_details,
+        // The generated column `COALESCE`s to `""`: never NULL on the
+        // real table.
+        refusal_category: model.refusal_category.unwrap_or_default(),
+        failure_reason: model.failure_reason,
+        llm_model: model.llm_model,
+        usage: model.usage,
+        input_tokens: model.input_tokens,
+        output_tokens: model.output_tokens,
+        total_tokens: model.total_tokens,
+        created_at: utc(model.created_at),
+        assigned_at: model.assigned_at.map(utc),
+        started_at: model.started_at.map(utc),
+        ended_at: model.ended_at.map(utc),
+        assignment_token: model.assignment_token,
+        assignment_protocol: model.assignment_protocol,
+        capacity_wait: model.capacity_wait,
+    })
+}
+
+/// Decode one L2 tool-call row off its SeaORM model.
+pub fn tool_call_from_model(
+    model: agent_run_tool_call::Model,
+) -> Result<AgentRunToolCall, RunDecodeError> {
+    let status = ToolCallStatus::from_value(&model.status).ok_or_else(|| RunDecodeError {
+        column: "tool_call.status",
+        value: model.status.clone(),
+    })?;
+    Ok(AgentRunToolCall {
+        id: model.id,
+        agent_run_id: model.agent_run_id,
+        tool_call_id: model.tool_call_id,
+        source: model.source,
+        server_key: model.server_key,
+        tool_name: model.tool_name,
+        risk: model.risk,
+        status,
+        request_fingerprint: model.request_fingerprint,
+        result_fingerprint: model.result_fingerprint,
+        idempotency_key_hash: model.idempotency_key_hash,
+        external_operation_id: model.external_operation_id,
+        safe_replay_result: model.safe_replay_result,
+        error_code: model.error_code,
+        prepared_at: model.prepared_at.with_timezone(&Utc),
+        submitted_at: model.submitted_at.map(|at| at.with_timezone(&Utc)),
+        completed_at: model.completed_at.map(|at| at.with_timezone(&Utc)),
+    })
+}
+
+/// The web binding-runs base: this binding's runs passing the
+/// private-runner gate (`runner IS NULL OR runner.owner = me OR
+/// created_by = me`). The runner leg survives the count.
+pub fn binding_runs_base_query(
+    binding_id: Uuid,
+    user_id: Uuid,
+) -> sea_orm::Select<agent_run::Entity> {
+    let gate = Condition::any()
+        .add(agent_run::Column::RunnerId.is_null())
+        .add(runner::Column::OwnerId.eq(user_id))
+        .add(agent_run::Column::CreatedById.eq(user_id));
+    agent_run::Entity::find()
+        .join(JoinType::LeftJoin, agent_run::Relation::Runner.def())
+        .filter(agent_run::Column::SchedulerBindingId.eq(binding_id))
+        .filter(gate)
+}
+
+/// The web binding-runs page: the run image plus the pod-mini columns,
+/// newest first, `LIMIT` / `OFFSET`.
+pub fn binding_runs_page_query(
+    binding_id: Uuid,
+    user_id: Uuid,
+    limit: u64,
+    offset: u64,
+) -> sea_orm::Selector<sea_orm::SelectModel<SchedulerRunPageRow>> {
+    let pod_relation = agent_run::Entity::belongs_to(pod::Entity)
+        .from(agent_run::Column::PodId)
+        .to(pod::Column::Id)
+        .into();
+    binding_runs_base_query(binding_id, user_id)
+        .join(JoinType::InnerJoin, pod_relation)
+        .join(JoinType::InnerJoin, pod::Relation::Projects.def())
+        .column_as(pod::Column::Id, "mini_id")
+        .column_as(pod::Column::Name, "mini_name")
+        .column_as(pod::Column::IsDefault, "mini_is_default")
+        .column_as(pod::Column::ProjectId, "mini_project_id")
+        .column_as(projects::Column::Identifier, "mini_project_identifier")
+        .order_by_desc(agent_run::Column::CreatedAt)
+        .limit(limit)
+        .offset(offset)
+        .into_model::<SchedulerRunPageRow>()
+}
+
+/// One resolved row behind the web binding-runs list.
+pub type SchedulerRunPage = (AgentRun, PodMiniStrings);
+
+/// Count this binding's runs passing the private-runner gate.
+pub async fn load_binding_runs_count(
+    pool: &PgPool,
+    binding_id: Uuid,
+    user_id: Uuid,
+) -> Result<i64, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let count = binding_runs_base_query(binding_id, user_id)
+        .count(&db)
+        .await
+        .map_err(|error| DbError::from_orm("binding-runs-count", error))?;
+    Ok(count as i64)
+}
+
+/// Load one page of the web binding runs: decoded run image plus its
+/// pod-mini strings, newest first.
+pub async fn load_binding_runs_page(
+    pool: &PgPool,
+    binding_id: Uuid,
+    user_id: Uuid,
+    limit: u64,
+    offset: u64,
+) -> Result<Vec<SchedulerRunPage>, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let rows = binding_runs_page_query(binding_id, user_id, limit, offset)
+        .all(&db)
+        .await
+        .map_err(|error| DbError::from_orm("binding-runs-list", error))?;
+    rows.into_iter()
+        .map(|row| {
+            let SchedulerRunPageRow {
+                run,
+                mini_id,
+                mini_name,
+                mini_is_default,
+                mini_project_id,
+                mini_project_identifier,
+            } = row;
+            let run = agent_run_from_model(run).map_err(|_| Error::Failed("run-decode"))?;
+            Ok((
+                run,
+                PodMiniStrings {
+                    id: mini_id.to_string(),
+                    name: mini_name,
+                    is_default: mini_is_default,
+                    project: mini_project_id.to_string(),
+                    project_identifier: mini_project_identifier,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// The binding lookup for the web runs endpoint: a live binding of the
+/// rewritten project in the slug's workspace.
+pub fn web_binding_exists_query(
+    binding_id: Uuid,
+    project_id: Uuid,
+    slug: &str,
+) -> sea_orm::Select<scheduler_bindings::Entity> {
+    scheduler_bindings::Entity::find()
+        .join(
+            JoinType::InnerJoin,
+            scheduler_bindings::Relation::Workspaces.def(),
+        )
+        .filter(scheduler_bindings::Column::DeletedAt.is_null())
+        .filter(scheduler_bindings::Column::Id.eq(binding_id))
+        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
+        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
+}
+
+/// Whether the web runs endpoint's binding exists in the project and
+/// workspace.
+pub async fn load_web_binding_exists(
+    pool: &PgPool,
+    binding_id: Uuid,
+    project_id: Uuid,
+    slug: &str,
+) -> Result<bool, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    web_binding_exists_query(binding_id, project_id, slug)
+        .exists(&db)
+        .await
+        .map_err(|error| DbError::from_orm("runs-guard", error).into())
+}
+
+/// `scheduler_binding_detail` prefetch: one query for the page's
+/// bindings with their scheduler (no soft-delete scope on either leg,
+/// inner join on the scheduler).
+pub fn binding_details_query(
+    binding_ids: &[Uuid],
+) -> sea_orm::Selector<sea_orm::SelectModel<BindingDetailDbRow>> {
+    scheduler_bindings::Entity::find()
+        .select_only()
+        .columns([
+            scheduler_bindings::Column::Id,
+            scheduler_bindings::Column::ProjectId,
+        ])
+        .column_as(schedulers::Column::Name, "scheduler_name")
+        .column_as(schedulers::Column::Slug, "scheduler_slug")
+        .join(
+            JoinType::InnerJoin,
+            scheduler_bindings::Relation::Schedulers.def(),
+        )
+        .filter(scheduler_bindings::Column::Id.is_in(binding_ids.iter().copied()))
+        .into_model::<BindingDetailDbRow>()
+}
+
+/// Load binding details keyed by binding id (one query, no N+1).
+pub async fn load_binding_details(
+    pool: &PgPool,
+    binding_ids: &[Uuid],
+) -> Result<HashMap<Uuid, SchedulerBindingStrings>, Error> {
+    if binding_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let rows = binding_details_query(binding_ids)
+        .all(&db)
+        .await
+        .map_err(|error| DbError::from_orm("binding-details", error))?;
+    let mut grouped: HashMap<Uuid, SchedulerBindingStrings> = HashMap::new();
+    for row in rows {
+        grouped.insert(
+            row.id,
+            SchedulerBindingStrings {
+                id: row.id.to_string(),
+                scheduler_name: row.scheduler_name,
+                scheduler_slug: row.scheduler_slug,
+                project_id: row.project_id.map(|project| project.to_string()),
+            },
+        );
+    }
+    Ok(grouped)
+}
+
+/// `prefetch_related("tool_calls")`: one query, no ordering.
+pub fn tool_calls_for_runs_query(run_ids: &[Uuid]) -> sea_orm::Select<agent_run_tool_call::Entity> {
+    agent_run_tool_call::Entity::find()
+        .filter(agent_run_tool_call::Column::AgentRunId.is_in(run_ids.iter().copied()))
+}
+
+/// Load tool calls for many runs, grouped by run.
+pub async fn load_tool_calls_for_runs(
+    pool: &PgPool,
+    run_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<AgentRunToolCall>>, Error> {
+    if run_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let records = tool_calls_for_runs_query(run_ids)
+        .all(&db)
+        .await
+        .map_err(|error| DbError::from_orm("tool-calls", error))?;
+    let mut grouped: HashMap<Uuid, Vec<AgentRunToolCall>> = HashMap::new();
+    for record in records {
+        let run_id = record.agent_run_id;
+        let call = tool_call_from_model(record).map_err(|_| Error::Failed("tool-call-decode"))?;
+        grouped.entry(run_id).or_default().push(call);
+    }
+    Ok(grouped)
+}
+
+/// The pinned runner's name for the run extras (the FK resolves through
+/// the base manager; no soft-delete scope).
+pub async fn load_pinned_runner_name(
+    pool: &PgPool,
+    runner_id: Uuid,
+) -> Result<Option<String>, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let row = runner::Entity::find_by_id(runner_id)
+        .one(&db)
+        .await
+        .map_err(|error| DbError::from_orm("pinned-runner", error))?;
+    Ok(row.map(|runner| runner.name))
+}
+
+/// One agent-run row with its install's scheduler/project ids: the
+/// columns `SchedulerRunAPISerializer` renders.
+#[derive(Debug, Clone, FromQueryResult)]
+pub struct RunRow {
+    pub id: Uuid,
+    pub scheduler_binding_id: Option<Uuid>,
+    pub status: String,
+    pub trigger: String,
+    pub phase_kind: String,
+    pub error_code: String,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub scheduler_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
+}
+
+/// The raw run row behind [`RunRow`]: `error_details` decodes as JSON and
+/// `error_code` is extracted from it in Rust.
+#[derive(Debug, Clone, FromQueryResult)]
+struct RunQueryRow {
+    id: Uuid,
+    scheduler_binding_id: Option<Uuid>,
+    status: String,
+    trigger: String,
+    phase_kind: String,
+    error_details: Value,
+    created_at: DateTime<Utc>,
+    started_at: Option<DateTime<Utc>>,
+    ended_at: Option<DateTime<Utc>>,
+    scheduler_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+}
+
+impl From<RunQueryRow> for RunRow {
+    fn from(row: RunQueryRow) -> Self {
+        // `COALESCE(error_details ->> 'code', '')`: `->>` renders scalars
+        // as text (numbers/bools included); anything else is `""`.
+        let error_code = match row.error_details.get("code") {
+            Some(Value::String(code)) => code.clone(),
+            Some(other) if !other.is_null() => other.to_string(),
+            _ => String::new(),
+        };
+        RunRow {
+            id: row.id,
+            scheduler_binding_id: row.scheduler_binding_id,
+            status: row.status,
+            trigger: row.trigger,
+            phase_kind: row.phase_kind,
+            error_code,
+            created_at: row.created_at,
+            started_at: row.started_at,
+            ended_at: row.ended_at,
+            scheduler_id: row.scheduler_id,
+            project_id: row.project_id,
+        }
+    }
+}
+
+/// The v1 runs install guard: an active binding of the scheduler on the
+/// project in the workspace.
+pub fn project_runs_installed_query(
+    scheduler_id: Uuid,
+    project_id: Uuid,
+    slug: &str,
+) -> sea_orm::Select<scheduler_bindings::Entity> {
+    scheduler_bindings::Entity::find()
+        .join(
+            JoinType::InnerJoin,
+            scheduler_bindings::Relation::Workspaces.def(),
+        )
+        .filter(scheduler_bindings::Column::DeletedAt.is_null())
+        .filter(scheduler_bindings::Column::SchedulerId.eq(scheduler_id))
+        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
+        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
+}
+
+/// Whether the scheduler is installed on the project in the workspace.
+pub async fn load_project_runs_installed(
+    pool: &PgPool,
+    scheduler_id: Uuid,
+    project_id: Uuid,
+    slug: &str,
+) -> Result<bool, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    project_runs_installed_query(scheduler_id, project_id, slug)
+        .exists(&db)
+        .await
+        .map_err(|error| DbError::from_orm("runs-guard", error).into())
+}
+
+/// The v1/MCP runs query: the install's runs in this workspace, newest
+/// first, with the private-runner gate (DR-123 convergence to the web
+/// reference).
+pub fn project_scheduler_runs_query(
+    slug: &str,
+    scheduler_id: Uuid,
+    project_id: Uuid,
+    actor_id: Uuid,
+) -> sea_orm::Select<agent_run::Entity> {
+    let gate = Condition::any()
+        .add(agent_run::Column::RunnerId.is_null())
+        .add(runner::Column::OwnerId.eq(actor_id))
+        .add(agent_run::Column::CreatedById.eq(actor_id));
+    agent_run::Entity::find()
+        .select_only()
+        .columns([
+            agent_run::Column::Id,
+            agent_run::Column::SchedulerBindingId,
+            agent_run::Column::Status,
+            agent_run::Column::Trigger,
+            agent_run::Column::PhaseKind,
+            agent_run::Column::ErrorDetails,
+            agent_run::Column::CreatedAt,
+            agent_run::Column::StartedAt,
+            agent_run::Column::EndedAt,
+        ])
+        .column_as(
+            Expr::col((
+                scheduler_bindings::Entity,
+                scheduler_bindings::Column::SchedulerId,
+            )),
+            "scheduler_id",
+        )
+        .column_as(
+            Expr::col((
+                scheduler_bindings::Entity,
+                scheduler_bindings::Column::ProjectId,
+            )),
+            "project_id",
+        )
+        .join(
+            JoinType::InnerJoin,
+            agent_run::Entity::belongs_to(scheduler_bindings::Entity)
+                .from(agent_run::Column::SchedulerBindingId)
+                .to(scheduler_bindings::Column::Id)
+                .into(),
+        )
+        .join(
+            JoinType::InnerJoin,
+            agent_run::Entity::belongs_to(workspaces::Entity)
+                .from(agent_run::Column::WorkspaceId)
+                .to(workspaces::Column::Id)
+                .into(),
+        )
+        .join(JoinType::LeftJoin, agent_run::Relation::Runner.def())
+        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
+        .filter(scheduler_bindings::Column::SchedulerId.eq(scheduler_id))
+        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
+        .filter(gate)
+        .order_by_desc(agent_run::Column::CreatedAt)
+}
+
+/// Load the v1/MCP project scheduler runs, newest first.
+pub async fn load_project_scheduler_runs(
+    pool: &PgPool,
+    slug: &str,
+    scheduler_id: Uuid,
+    project_id: Uuid,
+    actor_id: Uuid,
+) -> Result<Vec<RunRow>, Error> {
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let rows = project_scheduler_runs_query(slug, scheduler_id, project_id, actor_id)
+        .into_model::<RunQueryRow>()
+        .all(&db)
+        .await
+        .map_err(|error| DbError::from_orm("runs-list", error))?;
+    Ok(rows.into_iter().map(RunRow::from).collect())
+}
+
+/// One `_issues_by_run` attribution row.
+#[derive(Debug, Clone, FromQueryResult)]
+pub struct IssueTouchRow {
+    pub speaker_agent_run_id: Option<Uuid>,
+    pub issue_id: Uuid,
+    pub name: String,
+    pub sequence_id: i32,
+    pub identifier: String,
+}
+
+/// The raw `_issues_by_run` row; `created_at` rides only for the
+/// `DISTINCT` + `ORDER BY` leg and is dropped here.
+#[derive(Debug, Clone, FromQueryResult)]
+struct IssueTouchQueryRow {
+    speaker_agent_run_id: Option<Uuid>,
+    issue_id: Uuid,
+    #[allow(dead_code)]
+    created_at: DateTime<Utc>,
+    name: String,
+    sequence_id: i32,
+    identifier: String,
+}
+
+impl From<IssueTouchQueryRow> for IssueTouchRow {
+    fn from(row: IssueTouchQueryRow) -> Self {
+        IssueTouchRow {
+            speaker_agent_run_id: row.speaker_agent_run_id,
+            issue_id: row.issue_id,
+            name: row.name,
+            sequence_id: row.sequence_id,
+            identifier: row.identifier,
+        }
+    }
+}
+
+/// `_issues_by_run`: the comments the runs posted, scoped to projects
+/// the caller is an active member of. `DISTINCT` carries the comment
+/// `created_at` ordering leg, so each comment is its own row, newest
+/// first.
+pub fn issues_by_run_query(
+    run_ids: &[Uuid],
+    actor_id: Uuid,
+) -> sea_orm::Select<issue_comments::Entity> {
+    issue_comments::Entity::find()
+        .select_only()
+        .columns([
+            issue_comments::Column::SpeakerAgentRunId,
+            issue_comments::Column::IssueId,
+            issue_comments::Column::CreatedAt,
+        ])
+        .column_as(Expr::col((issues::Entity, issues::Column::Name)), "name")
+        .column_as(
+            Expr::col((issues::Entity, issues::Column::SequenceId)),
+            "sequence_id",
+        )
+        .column_as(
+            Expr::col((projects::Entity, projects::Column::Identifier)),
+            "identifier",
+        )
+        .join(JoinType::InnerJoin, issue_comments::Relation::Issues.def())
+        .join(JoinType::InnerJoin, issues::Relation::Projects.def())
+        .join(
+            JoinType::InnerJoin,
+            projects::Entity::belongs_to(project_members::Entity)
+                .from(projects::Column::Id)
+                .to(project_members::Column::ProjectId)
+                .into(),
+        )
+        .filter(issue_comments::Column::SpeakerAgentRunId.is_in(run_ids.iter().copied()))
+        .filter(issue_comments::Column::DeletedAt.is_null())
+        .filter(project_members::Column::MemberId.eq(actor_id))
+        .filter(project_members::Column::IsActive.eq(true))
+        .distinct()
+        .order_by_desc(issue_comments::Column::CreatedAt)
+}
+
+/// Load the issues touched by the page's runs, grouped by run id.
+pub async fn load_issues_by_run(
+    pool: &PgPool,
+    run_ids: &[Uuid],
+    actor_id: Uuid,
+) -> Result<HashMap<Uuid, Vec<IssueTouchRow>>, Error> {
+    if run_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let db = pidash_db::pool::sea_orm_connection(pool);
+    let query_rows = issues_by_run_query(run_ids, actor_id)
+        .into_model::<IssueTouchQueryRow>()
+        .all(&db)
+        .await
+        .map_err(|error| DbError::from_orm("issues-by-run", error))?;
+    let rows: Vec<IssueTouchRow> = query_rows.into_iter().map(IssueTouchRow::from).collect();
+    let mut grouped: HashMap<Uuid, Vec<IssueTouchRow>> = HashMap::new();
+    for row in rows {
+        if let Some(run_id) = row.speaker_agent_run_id {
+            grouped.entry(run_id).or_default().push(row);
+        }
+    }
+    Ok(grouped)
+}
+
 #[cfg(test)]
 mod tests {
     use sea_orm::{DbBackend, QueryTrait};
@@ -920,5 +1596,100 @@ mod tests {
             sql.contains("ORDER BY \"scheduler_bindings\".\"created_at\" DESC"),
             "{sql}"
         );
+    }
+    #[test]
+    fn binding_runs_statements_pin_gate_joins_and_order() {
+        let binding_id = Uuid::nil();
+        let user_id = Uuid::nil();
+        let base_sql = binding_runs_base_query(binding_id, user_id)
+            .build(DbBackend::Postgres)
+            .to_string();
+        assert!(
+            base_sql.contains("LEFT JOIN"),
+            "base runner leg: {base_sql}"
+        );
+        assert!(
+            base_sql.contains("\"runner\""),
+            "base joins runner: {base_sql}"
+        );
+        assert!(
+            base_sql.contains("\"runner_id\""),
+            "base gates null runners: {base_sql}"
+        );
+        assert!(
+            base_sql.contains("\"created_by_id\""),
+            "base gates own runs: {base_sql}"
+        );
+
+        let page_sql = binding_runs_page_query(binding_id, user_id, 20, 0)
+            .into_statement(DbBackend::Postgres)
+            .to_string();
+        assert!(
+            page_sql.contains("INNER JOIN"),
+            "page inner joins: {page_sql}"
+        );
+        assert!(page_sql.contains("\"pod\""), "page joins pod: {page_sql}");
+        assert!(
+            page_sql.contains("\"mini_id\""),
+            "page aliases mini_id: {page_sql}"
+        );
+        assert!(
+            page_sql.contains("\"mini_project_identifier\""),
+            "page aliases identifier: {page_sql}"
+        );
+        assert!(
+            page_sql.contains("ORDER BY \"agent_run\".\"created_at\" DESC"),
+            "page newest-first order: {page_sql}"
+        );
+        assert!(page_sql.contains("LIMIT"), "page limit: {page_sql}");
+        assert!(page_sql.contains("OFFSET"), "page offset: {page_sql}");
+    }
+
+    #[test]
+    fn project_scheduler_runs_query_pins_joins_gate_and_order() {
+        let sql = project_scheduler_runs_query("acme", Uuid::nil(), Uuid::nil(), Uuid::nil())
+            .build(DbBackend::Postgres)
+            .to_string();
+        assert!(sql.contains("INNER JOIN \"scheduler_bindings\""), "{sql}");
+        assert!(sql.contains("INNER JOIN \"workspaces\""), "{sql}");
+        assert!(sql.contains("LEFT JOIN \"runner\""), "{sql}");
+        assert!(sql.contains("\"runner_id\" IS NULL"), "{sql}");
+        assert!(sql.contains("\"created_by_id\""), "{sql}");
+        assert!(sql.contains("\"scheduler_id\" ="), "{sql}");
+        assert!(sql.contains("\"project_id\" ="), "{sql}");
+        assert!(
+            sql.contains("ORDER BY \"agent_run\".\"created_at\" DESC"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn issues_by_run_query_pins_joins_distinct_and_order() {
+        let ids = [Uuid::nil()];
+        let sql = issues_by_run_query(&ids, Uuid::nil())
+            .build(DbBackend::Postgres)
+            .to_string();
+        assert!(sql.contains("DISTINCT"), "{sql}");
+        assert!(sql.contains("INNER JOIN \"issues\""), "{sql}");
+        assert!(sql.contains("INNER JOIN \"projects\""), "{sql}");
+        assert!(sql.contains("project_members"), "{sql}");
+        assert!(sql.contains("\"is_active\" = TRUE"), "{sql}");
+        assert!(sql.contains("\"deleted_at\" IS NULL"), "{sql}");
+        assert!(
+            sql.contains("ORDER BY \"issue_comments\".\"created_at\" DESC"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn binding_details_query_pins_scheduler_join_and_scope() {
+        let ids = [Uuid::nil()];
+        let sql = binding_details_query(&ids)
+            .into_statement(DbBackend::Postgres)
+            .to_string();
+        assert!(sql.contains("INNER JOIN \"schedulers\""), "{sql}");
+        assert!(sql.contains("\"scheduler_name\""), "{sql}");
+        assert!(sql.contains("\"scheduler_slug\""), "{sql}");
+        assert!(sql.contains("\"id\" IN"), "{sql}");
     }
 }

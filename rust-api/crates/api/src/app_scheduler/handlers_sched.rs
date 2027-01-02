@@ -86,6 +86,7 @@ use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
 use pidash_services::operations::authz::WorkspaceRef;
 use pidash_services::operations::error::OpError;
 use pidash_services::operations::scheduler::list as scheduler_list_op;
+use pidash_services::operations::scheduler::runs as runs_op;
 use sea_orm::sea_query::{Expr, Func, JoinType};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter,
@@ -852,6 +853,23 @@ pub(crate) fn scheduler_list_error_response(
         }
         scheduler_list_op::SchedulerListError::BadDetail(_)
         | scheduler_list_op::SchedulerListError::ServerError => {
+            crate::surface::web::render_error(OpError::Internal)
+        }
+    }
+}
+
+/// Render a scheduler-runs operation refusal: authorization goes through
+/// the web surface, a missing binding keeps its file-404 body, the
+/// disabled feature keeps its 404 body, and any other failure is a 500.
+pub(crate) fn scheduler_runs_error_response(error: runs_op::RunsError) -> Response {
+    match error {
+        runs_op::RunsError::Auth(error) => crate::surface::web::render_error(error),
+        runs_op::RunsError::Disabled => gate::Denial::FeatureDisabled.into_response(),
+        runs_op::RunsError::NotFound => {
+            super::handlers_bind::Denial::NotFound(super::handlers_bind::NOT_FOUND_BINDING_BODY)
+                .into_response()
+        }
+        runs_op::RunsError::BadDetail(_) | runs_op::RunsError::ServerError => {
             crate::surface::web::render_error(OpError::Internal)
         }
     }

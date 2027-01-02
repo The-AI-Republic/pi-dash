@@ -133,3 +133,19 @@ def test_issues_list_one_entry_per_comment_newest_first(repeat_seed):
         "Once issue",
         "Repeated issue",
     ]
+
+
+def test_runs_hides_private_runner_runs_of_other_users(private_runner_seed):
+    seed = private_runner_seed
+    r = http.get(seed["keys"]["owner"], url(seed))
+    body = r.json()
+    assert [row["id"] for row in body["results"]] == [str(seed["public_run"]["id"])]
+    assert body["total_count"] == 1
+
+    r = http.get(seed["keys"]["member"], url(seed))
+    body = r.json()
+    assert {row["id"] for row in body["results"]} == {
+        str(seed["public_run"]["id"]),
+        str(seed["private_run"]["id"]),
+    }
+    assert body["total_count"] == 2
