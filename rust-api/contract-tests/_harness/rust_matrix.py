@@ -70,6 +70,27 @@ TASK_ONLY_DIRS = frozenset(
     }
 )
 
+# HTTP-suite files allowed to spell a job name the legacy ``pi_dash.`` way.
+# They publish jobs (or read Django's beat schedule) rather than observe
+# what a handler enqueued, and the legacy spelling is what they exercise:
+# Django still registers it, and the Rust worker resolves it through its
+# seam (``LEGACY_TASK_NAMESPACE`` in rust-api/crates/jobs/src/worker.rs).
+# Every other HTTP-suite file names jobs in the ``open_dash.`` spelling and
+# matches both through ``_harness/task_names.py`` (PDASHOSS01-527: four
+# suites went red on main at once when the rename changed what Rust
+# enqueues and their observers still filtered on the old name).
+LEGACY_JOB_NAME_PUBLISHERS = frozenset(
+    {
+        "loop/conftest.py",
+        "loop/test_fire_rust_replay.py",
+        "orchestration/_review_parent_payload.py",
+        "orchestration/test_beat_schedule.py",
+        "orchestration/test_dispatch_drain.py",
+        "orchestration/test_ticker_tasks.py",
+    }
+)
+LEGACY_JOB_NAME_RE = re.compile(r"""["']pi_dash\.(?:license\.)?bgtasks\.""")
+
 # The fix issue may live in any Pi Dash project (PIDASHCONV-<n> from the
 # port, NEWPIDASH-<n> since): an uppercase project key, a dash, a number.
 ENTRY_RE = re.compile(r"^-\s+`([A-Za-z0-9_]+)`:\s+([A-Z][A-Z0-9]*-\d+)\b")
@@ -136,6 +157,20 @@ def known_failures(path: Path = KNOWN_FAILURES_MD) -> dict[str, str]:
     return entries
 
 
+def legacy_job_name_literals(suites: list[str], root: Path = CT) -> list[str]:
+    """``path:line`` of each legacy job-name literal in the listed suites."""
+    hits = []
+    for suite in suites:
+        for path in sorted((root / suite).rglob("*.py")):
+            rel = path.relative_to(root).as_posix()
+            if rel in LEGACY_JOB_NAME_PUBLISHERS:
+                continue
+            for lineno, line in enumerate(path.read_text().splitlines(), 1):
+                if LEGACY_JOB_NAME_RE.search(line):
+                    hits.append(f"{rel}:{lineno}")
+    return hits
+
+
 def cmd_matrix() -> int:
     print(json.dumps(http_suites()))
     return 0
@@ -173,6 +208,14 @@ def cmd_check() -> int:
     for suite in production_suites():
         if suite not in listed:
             errors.append(f"{PRODUCTION_SUITES_TXT.name}: `{suite}` is not a listed suite")
+    for rel in sorted(LEGACY_JOB_NAME_PUBLISHERS):
+        if not (CT / rel).is_file():
+            errors.append(f"legacy job-name publishers: `{rel}` does not exist (stale entry)")
+    for hit in legacy_job_name_literals(listed):
+        errors.append(
+            f"{hit}: legacy `pi_dash.` job name in an HTTP suite: name the job "
+            "`open_dash.` and match both spellings via _harness/task_names.py"
+        )
     try:
         known = known_failures()
     except ValueError as exc:

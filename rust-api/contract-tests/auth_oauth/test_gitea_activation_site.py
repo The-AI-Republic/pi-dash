@@ -52,8 +52,9 @@ from _harness.client import SESSION_COOKIE  # noqa: E402
 from _harness.db import Database  # noqa: E402
 from _harness.http import forge_session_data  # noqa: E402
 from _harness.sinks import RoutingStub  # noqa: E402
+from _harness.task_names import matches  # noqa: E402
 
-ACTIVATION_TASK = "pi_dash.bgtasks.user_activation_email_task.user_activation_email"
+ACTIVATION_TASK = "open_dash.bgtasks.user_activation_email_task.user_activation_email"
 GITEA_KEYS = ("GITEA_CLIENT_ID", "GITEA_CLIENT_SECRET", "GITEA_HOST")
 SESSION_HOST = "http://oauth-state.test"
 # Must differ from the WEB_URL host the backend booted with (asserted in
@@ -273,7 +274,7 @@ def test_app_gitea_activation_site_is_web_url(base_url: str, gitea_activation_wo
                     new_raw.append(raw)
             for raw in new_raw:
                 task, args = _celery_task_args(raw)
-                if task == ACTIVATION_TASK and args:
+                if matches(task, ACTIVATION_TASK) and args:
                     sites.append(args[0])
         new_rows = []
         if queue_max_before is not None:
@@ -283,7 +284,7 @@ def test_app_gitea_activation_site_is_web_url(base_url: str, gitea_activation_wo
                 (queue_max_before,),
             )
             for row in new_rows:
-                if row["task"] == ACTIVATION_TASK and row["args"]:
+                if matches(row["task"], ACTIVATION_TASK) and row["args"]:
                     sites.append(row["args"][0])
     finally:
         _delete_session(database_url, session_key)

@@ -19,9 +19,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from _harness.task_names import matches, spellings
+
 pytestmark = pytest.mark.contract
 
-ISSUE_TASK = "pi_dash.bgtasks.issue_activities_task.issue_activity"
+ISSUE_TASK = "open_dash.bgtasks.issue_activities_task.issue_activity"
 
 DENIED = {"detail": "You do not have permission to perform this action."}
 UNAUTH = {"detail": "Authentication credentials were not provided."}
@@ -64,8 +66,8 @@ def _rust_rows(db_conn, task, after_id):
             return []
         cur.execute(
             "SELECT task, args, kwargs FROM rust_job_queue"
-            " WHERE id > %s AND task = %s",
-            (after_id, task),
+            " WHERE id > %s AND task = ANY(%s)",
+            (after_id, list(spellings(task))),
         )
         out = []
         for found_task, args, kwargs in cur.fetchall():
@@ -90,7 +92,7 @@ def _activity_kwargs(db_conn, baseline, actor_id):
     """New issue_activity kwargs on either transport since the baseline."""
     out = []
     for headers, payload in _drain_broker():
-        if (headers or {}).get("task") != ISSUE_TASK:
+        if not matches((headers or {}).get("task"), ISSUE_TASK):
             continue
         kwargs = payload[1] if isinstance(payload, list) and len(payload) > 1 else {}
         if isinstance(kwargs, dict) and str(kwargs.get("actor_id")) == str(actor_id):

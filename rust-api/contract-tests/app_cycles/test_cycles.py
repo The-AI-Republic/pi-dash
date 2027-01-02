@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from _harness.checks import require_keys
+from _harness.task_names import spellings
 from .conftest import create_cycle_for, create_issue_for, cycle_urls
 
 pytestmark = pytest.mark.contract
@@ -663,7 +664,7 @@ def test_archive_active_cycle_rejected(admin):
 # as a hard-coded NULL, so the row went in live, the re-read found it, and the
 # handler answered 201 and enqueued ``model_activity``.
 
-MODEL_ACTIVITY_TASK = "pi_dash.bgtasks.webhook_task.model_activity"
+MODEL_ACTIVITY_TASK = "open_dash.bgtasks.webhook_task.model_activity"
 
 
 def _celery_depth():
@@ -691,8 +692,8 @@ def _rust_queue_count(conn):
         if cur.fetchone()[0] is None:
             return 0
         cur.execute(
-            "SELECT count(*) FROM rust_job_queue WHERE task = %s",
-            (MODEL_ACTIVITY_TASK,),
+            "SELECT count(*) FROM rust_job_queue WHERE task = ANY(%s)",
+            (list(spellings(MODEL_ACTIVITY_TASK)),),
         )
         return cur.fetchone()[0]
 
@@ -704,8 +705,8 @@ def _rust_queue_rows_for_model(conn, model_id):
             return 0
         cur.execute(
             "SELECT count(*) FROM rust_job_queue"
-            " WHERE task = %s AND kwargs->>'model_id' = %s",
-            (MODEL_ACTIVITY_TASK, model_id),
+            " WHERE task = ANY(%s) AND kwargs->>'model_id' = %s",
+            (list(spellings(MODEL_ACTIVITY_TASK)), model_id),
         )
         return cur.fetchone()[0]
 

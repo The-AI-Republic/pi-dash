@@ -29,8 +29,10 @@ import uuid
 
 import pytest
 
-TRACK_EVENT_TASK = "pi_dash.bgtasks.event_tracking_task.track_event"
-ACTIVATION_TASK = "pi_dash.bgtasks.user_activation_email_task.user_activation_email"
+from _harness.task_names import matches, spellings
+
+TRACK_EVENT_TASK = "open_dash.bgtasks.event_tracking_task.track_event"
+ACTIVATION_TASK = "open_dash.bgtasks.user_activation_email_task.user_activation_email"
 
 
 def _redis_url() -> str:
@@ -140,7 +142,7 @@ def _drain_track_events(timeout: float = 10.0) -> list:
     idle_since = time.time()
     while time.time() - idle_since < 2.0 and time.time() < deadline:
         batch = _drain_redis() + _drain_rabbit()
-        fresh = [body for task, body in batch if task == TRACK_EVENT_TASK]
+        fresh = [body for task, body in batch if matches(task, TRACK_EVENT_TASK)]
         if fresh:
             seen.extend(fresh)
             idle_since = time.time()
@@ -156,7 +158,7 @@ def _drain_task_messages(task: str, timeout: float = 10.0) -> list:
     idle_since = time.time()
     while time.time() - idle_since < 2.0 and time.time() < deadline:
         batch = _drain_redis() + _drain_rabbit()
-        fresh = [body for t, body in batch if t == task]
+        fresh = [body for t, body in batch if matches(t, task)]
         if fresh:
             seen.extend(fresh)
             idle_since = time.time()
@@ -182,8 +184,8 @@ def _queue_rows(db, task: str, where: str = "", params: tuple = ()) -> list:
                 return []
             cur.execute(
                 "SELECT args, kwargs FROM rust_job_queue"
-                f" WHERE task = %s{where} ORDER BY id",
-                (task, *params),
+                f" WHERE task = ANY(%s){where} ORDER BY id",
+                (list(spellings(task)), *params),
             )
             return cur.fetchall()
 

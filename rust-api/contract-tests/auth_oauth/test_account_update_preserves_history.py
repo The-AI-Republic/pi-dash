@@ -294,7 +294,7 @@ def _upsert_call_block(path: Path, anchor: str) -> tuple[str, str]:
         # call site references it by full path (github via its alias).
         (
             GITEA_RS,
-            "pidash_services::domain::identity::account::create_update_account",
+            "domain::identity::account::create_update_account",
         ),
     ],
     ids=["github", "gitea"],

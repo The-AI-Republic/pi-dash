@@ -36,9 +36,11 @@ from datetime import datetime, timezone
 
 import pytest
 
+from _harness.task_names import matches, spellings
+
 pytestmark = pytest.mark.contract
 
-ISSUE_TASK = "pi_dash.bgtasks.issue_activities_task.issue_activity"
+ISSUE_TASK = "open_dash.bgtasks.issue_activities_task.issue_activity"
 
 WORKLOG_KEYS = {
     "id", "actor_detail", "created_at", "updated_at", "deleted_at",
@@ -90,8 +92,8 @@ def _rust_rows(db_conn, task, after_id):
             return []
         cur.execute(
             "SELECT task, args, kwargs FROM rust_job_queue"
-            " WHERE id > %s AND task = %s",
-            (after_id, task),
+            " WHERE id > %s AND task = ANY(%s)",
+            (after_id, list(spellings(task))),
         )
         out = []
         for found_task, args, kwargs in cur.fetchall():
@@ -116,7 +118,7 @@ def _worklog_kwargs(db_conn, baseline, actor_id):
     """New worklog issue_activity kwargs on either transport since baseline."""
     out = []
     for headers, payload in _drain_broker():
-        if (headers or {}).get("task") != ISSUE_TASK:
+        if not matches((headers or {}).get("task"), ISSUE_TASK):
             continue
         kwargs = payload[1] if isinstance(payload, list) and len(payload) > 1 else {}
         if (isinstance(kwargs, dict)

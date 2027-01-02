@@ -24,9 +24,11 @@ import os
 
 import pytest
 
+from _harness.task_names import matches, spellings
+
 TEXT_PLAIN_415 = {"detail": 'Unsupported media type "text/plain" in request.'}
 
-METADATA_TASK = "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+METADATA_TASK = "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
 
 USER = "/api/v1/assets/user-assets/"
 SERVER = "/api/v1/assets/user-assets/server/"
@@ -132,8 +134,8 @@ def _rust_queue_metadata_hits(org, asset_id):
     if not reg or not reg[0]:
         return 0
     return org.conn.execute(
-        "SELECT COUNT(*) FROM rust_job_queue WHERE task = %s AND kwargs->>'asset_id' = %s",
-        (METADATA_TASK, asset_id),
+        "SELECT COUNT(*) FROM rust_job_queue WHERE task = ANY(%s) AND kwargs->>'asset_id' = %s",
+        (list(spellings(METADATA_TASK)), asset_id),
     ).fetchone()[0]
 
 
@@ -154,7 +156,7 @@ def _celery_metadata_hits(asset_id):
             envelope = json.loads(raw)
         except ValueError:
             continue
-        if envelope.get("headers", {}).get("task") != METADATA_TASK:
+        if not matches(envelope.get("headers", {}).get("task"), METADATA_TASK):
             continue
         # Celery protocol v2 base64-wraps the body on the redis transport
         # (kombu still reports content-encoding utf-8); try that first,

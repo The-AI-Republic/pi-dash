@@ -130,3 +130,30 @@ def test_production_suites_subset_of_matrix():
     assert "prompting" in production
     for suite in production:
         assert suite in suites
+
+
+def test_legacy_job_name_literal_is_flagged(tmp_path):
+    """PDASHOSS01-527: an observer filtering on the legacy spelling goes
+    blind once Rust enqueues ``open_dash.*``; ``check`` must name it."""
+    suite = tmp_path / "app_issues"
+    suite.mkdir()
+    (suite / "test_x.py").write_text(
+        'OK = "open_dash.bgtasks.issue_activities_task.issue_activity"\n'
+        'BAD = "pi_dash.bgtasks.issue_activities_task.issue_activity"\n'
+        "LICENSE = 'pi_dash.license.bgtasks.x.y'\n"
+        'DOC = """``pi_dash.bgtasks.loop.scan_due_targets`` in prose"""\n'
+    )
+    hits = rust_matrix.legacy_job_name_literals(["app_issues"], root=tmp_path)
+    assert hits == ["app_issues/test_x.py:2", "app_issues/test_x.py:3"]
+
+
+def test_legacy_job_name_publishers_are_exempt(tmp_path):
+    suite = tmp_path / "loop"
+    suite.mkdir()
+    (suite / "conftest.py").write_text('SCAN = "pi_dash.bgtasks.loop.scan_due_targets"\n')
+    assert "loop/conftest.py" in rust_matrix.LEGACY_JOB_NAME_PUBLISHERS
+    assert rust_matrix.legacy_job_name_literals(["loop"], root=tmp_path) == []
+
+
+def test_http_suites_carry_no_legacy_job_name_observers():
+    assert rust_matrix.legacy_job_name_literals(rust_matrix.http_suites()) == []
