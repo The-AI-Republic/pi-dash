@@ -295,10 +295,14 @@ class TestCycleDetail:
 
     def test_delete_forbidden_for_non_admin_non_creator(self, member_client):
         # Coverage floor: denied-permission case — a project MEMBER who
-        # neither owns the cycle nor administrates the project cannot delete.
+        # neither created the cycle nor administrates the project cannot
+        # delete. The shared operation answers the class denial body
+        # (DIFF-117).
         r = member_client.delete(api.cycle_detail_url(SLUG, PROJ, db.CYCLE_ACTIVE_ID))
         assert r.status_code == 403
-        assert "Only admin or creator" in r.json()["error"]
+        assert r.json() == {
+            "detail": "You do not have permission to perform this action."
+        }
 
 
 class TestCycleIssues:

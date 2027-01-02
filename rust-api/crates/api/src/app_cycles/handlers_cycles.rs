@@ -67,6 +67,9 @@ use crate::app_cycles::gates::{decide_gate, gate_for, GateOutcome};
 use crate::middleware::body_limit::read_request_bytes;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
+use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+use pidash_services::operations::authz::ProjectRef;
+use pidash_services::operations::cycle::delete as cycle_delete;
 
 use pidash_auth::permissions::allow::AllowFacts;
 use pidash_compat::response::json_response;
@@ -486,25 +489,6 @@ async fn check_gate(
         GateOutcome::Allow => Ok(()),
         outcome => Err(gate_denial(outcome, method, path)),
     }
-}
-
-/// The destroy creator fact: `Cycle.objects.filter(id=pk,
-/// created_by=user).exists()` — default manager, so live rows only.
-async fn is_cycle_creator(
-    pool: &sqlx::PgPool,
-    pk: &uuid::Uuid,
-    user_id: &uuid::Uuid,
-) -> Result<bool, Denial> {
-    // raw-sql: complex annotated read with GROUP BY, FILTER, AT TIME ZONE; not buildable without Expr::cust and duplicate-column guard
-    let row: Option<(uuid::Uuid,)> = sqlx::query_as(
-        r#"SELECT id FROM cycles WHERE id = $1 AND created_by_id = $2 AND deleted_at IS NULL"#,
-    )
-    .bind(pk)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| Denial::ServerError)?;
-    Ok(row.is_some())
 }
 
 /// A malformed pk never reaches here (detail routes proxy non-UUID tails
@@ -2237,8 +2221,8 @@ async fn cycle_retrieve(
 }
 
 /// `DELETE .../cycles/<pk>/` (`base.py:477-517`): ADMIN creator-gated
-/// destroy — soft-deletes the cycle (the `TODO` stays a soft delete),
-/// clears its favorites and recent visits, answers 204.
+/// destroy — soft-deletes the cycle, clears its favorites and recent
+/// visits, answers 204.
 async fn cycle_destroy(
     State(state): State<AppState>,
     Path((slug, project_raw, pk)): Path<(String, String, String)>,
@@ -2249,109 +2233,56 @@ async fn cycle_destroy(
         return Ok(crate::edge::proxy(State(state), req).await);
     }
     let resolved = actor(&state, extension).await?;
-    let pool = pool_of(&state)?.clone();
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
     let user_id = resolved.id;
-    let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
-    let pk = parse_pk(&pk).ok_or(Denial::BadDetail)?;
-    let creator = is_cycle_creator(&pool, &pk, &user_id).await?;
-    check_gate(
-        &pool,
-        &slug,
-        &project_id,
-        &user_id,
-        "DELETE",
-        "workspaces/<slug>/projects/<id>/cycles/<uuid>/",
-        creator,
-    )
-    .await?;
-    // `Cycle.objects.get(...)`: no archived filter, live rows only — a
-    // miss is the `ObjectDoesNotExist` 404 (ported bug 4).
-    // raw-sql: cycle lookup join workspaces; SeaORM count equivalent but kept raw for query count parity, join preserved
-    let row: Option<(String,)> = sqlx::query_as(
-        r#"SELECT c.name FROM cycles c JOIN workspaces w ON w.id = c.workspace_id AND w.slug = $1
-           WHERE c.id = $2 AND c.project_id = $3 AND c.deleted_at IS NULL"#,
-    )
-    .bind(&slug)
-    .bind(pk)
-    .bind(project_id)
-    .fetch_optional(&pool)
-    .await
-    .map_err(|_| Denial::ServerError)?;
-    let Some((cycle_name,)) = row else {
-        return Err(Denial::NotFound);
+    let op_actor = OpActor {
+        user_id,
+        timezone: None,
+        credential: Credential::Session,
+        surface: Surface::Web,
+        run: None,
     };
-    // `cycle_issues` ids for the activity payload (live bridge rows;
-    // note the ported `self.kwargs.get("pk")` — the cycle pk).
-    // raw-sql: complex annotated read with GROUP BY, FILTER, AT TIME ZONE; not buildable without Expr::cust and duplicate-column guard
-    let issue_rows: Vec<(uuid::Uuid,)> = sqlx::query_as(
-        r#"SELECT issue_id FROM cycle_issues WHERE cycle_id = $1 AND deleted_at IS NULL"#,
+    let pk = parse_pk(&pk).ok_or(Denial::BadDetail)?;
+    let grant = match cycle_delete::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+        pk,
     )
-    .bind(pk)
-    .fetch_all(&pool)
     .await
-    .map_err(|_| Denial::ServerError)?;
-    let issue_ids: Vec<uuid::Uuid> = issue_rows.into_iter().map(|row| row.0).collect();
-    let now = chrono::Utc::now();
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let project_id = grant.project_id();
+    let grant = match cycle_delete::open_with_authz(&deps, grant, pk).await {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let snapshot = grant.snapshot().clone();
     if let Some(origin) = super::activity_origin(&state) {
         enqueue_message(
-            &pool,
+            deps.pool(),
             issue_activity_message(
                 &pk,
-                &cycle_name,
-                &issue_ids,
+                &snapshot.cycle.name,
+                &snapshot.issue_ids,
                 &user_id,
                 &project_id,
-                now.timestamp(),
+                chrono::Utc::now().timestamp(),
                 &origin,
             ),
         )
         .await;
     }
-    // Soft delete (`SoftDeleteModel.delete` → `save()` → crum stamps
-    // `updated_by`, `auto_now` stamps `updated_at`).
-    // raw-sql: UPDATE with JSON or foreign-key side effects; builder col_expr typing needs Expr::cust
-    sqlx::query(
-        r#"UPDATE cycles SET deleted_at = $2, updated_at = $2, updated_by_id = $3 WHERE id = $1"#,
-    )
-    .bind(pk)
-    .bind(now)
-    .bind(user_id)
-    .execute(&pool)
-    .await
-    .map_err(|_| Denial::ServerError)?;
-    enqueue_message(&pool, soft_delete_message(&pk)).await;
-    // Favorites go through the soft-delete queryset (only `deleted_at`
-    // moves — a direct `update`, no `save()` stamp).
-    // raw-sql: UPDATE with JSON or foreign-key side effects; builder col_expr typing needs Expr::cust
-    sqlx::query(
-        r#"UPDATE user_favorites SET deleted_at = $4
-           WHERE user_id = $1 AND entity_type = 'cycle' AND entity_identifier = $2
-             AND project_id = $3 AND deleted_at IS NULL"#,
-    )
-    .bind(user_id)
-    .bind(pk)
-    .bind(project_id)
-    .bind(now)
-    .execute(&pool)
-    .await
-    .map_err(|_| Denial::ServerError)?;
-    // Recent visits are hard-deleted (`delete(soft=False)`).
-    // raw-sql: complex annotated read with GROUP BY, FILTER, AT TIME ZONE; not buildable without Expr::cust and duplicate-column guard
-    sqlx::query(
-        r#"DELETE FROM user_recent_visits USING workspaces w
-           WHERE user_recent_visits.workspace_id = w.id AND w.slug = $1
-             AND user_recent_visits.project_id = $2
-             AND user_recent_visits.entity_identifier = $3
-             AND user_recent_visits.entity_name = 'cycle'"#,
-    )
-    .bind(&slug)
-    .bind(project_id)
-    .bind(pk)
-    .execute(&pool)
-    .await
-    .map_err(|_| Denial::ServerError)?;
+    let outcome = match cycle_delete::apply(&deps, grant).await {
+        Ok(outcome) => outcome,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    enqueue_message(deps.pool(), soft_delete_message(&outcome.cycle_id)).await;
     Ok(json_response(StatusCode::NO_CONTENT, String::new()))
 }
+
 // ---------------------------------------------------------------------------
 // Unit tests (pure shaping/validation; the live contract suite owns the DB)
 // ---------------------------------------------------------------------------
