@@ -18,7 +18,7 @@ import time
 import pytest
 from psycopg.rows import dict_row
 
-from _harness import dbstats, seed, sessions
+from _harness import dbstats, seed
 from _harness.seed import ADMIN, GUEST, MEMBER
 
 from . import seed_scheduler as seed_s
@@ -76,43 +76,53 @@ def _install_payload(org, scheduler_id, **extra):
     return payload
 
 
-def _add_actor(org, key, *, ws_role=None, project_role=None):
-    user = seed.create_user(
-        org.conn,
-        email=f"{key}-{org.tag}@ct.example.com",
-        username=f"{key}-{org.tag}",
-        password_field=sessions.make_password_hash(f"pw-{org.tag}"),
-    )
-    if ws_role is not None:
-        seed.add_workspace_member(
-            org.conn,
-            workspace_id=org.workspace["id"],
-            user_id=user["id"],
-            role=ws_role,
-        )
-    if project_role is not None:
-        seed.add_project_member(
-            org.conn,
-            project_id=org.project["id"],
-            workspace_id=org.workspace["id"],
-            user_id=user["id"],
-            role=project_role,
-        )
-    org.cookies[key] = sessions.login(
-        org.conn, user["id"], user["password_field"]
-    )
-    return user
+def _set_memberships(org, user_id, *, ws_role, project_role, active=True):
+    """Move an existing user's memberships; its session cookie stays valid.
 
-
-def _deactivate(org, user_id):
-    org.conn.execute(
-        "UPDATE workspace_members SET is_active=false WHERE member_id=%s",
-        (user_id,),
-    )
-    org.conn.execute(
-        "UPDATE project_members SET is_active=false WHERE member_id=%s",
-        (user_id,),
-    )
+    The fixture's four users already hold sessions, so the matrix runs by
+    reconfiguring them between phases instead of minting extra sessions.
+    """
+    if ws_role is None:
+        org.conn.execute(
+            "DELETE FROM workspace_members WHERE workspace_id=%s AND member_id=%s",
+            (org.workspace["id"], user_id),
+        )
+    else:
+        with org.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE workspace_members SET role=%s, is_active=%s"
+                " WHERE workspace_id=%s AND member_id=%s",
+                (ws_role, active, org.workspace["id"], user_id),
+            )
+            if cur.rowcount == 0:
+                seed.add_workspace_member(
+                    org.conn,
+                    workspace_id=org.workspace["id"],
+                    user_id=user_id,
+                    role=ws_role,
+                    active=active,
+                )
+    if project_role is None:
+        org.conn.execute(
+            "DELETE FROM project_members WHERE project_id=%s AND member_id=%s",
+            (org.project["id"], user_id),
+        )
+    else:
+        with org.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE project_members SET role=%s, is_active=%s"
+                " WHERE project_id=%s AND member_id=%s",
+                (project_role, active, org.project["id"], user_id),
+            )
+            if cur.rowcount == 0:
+                seed.add_project_member(
+                    org.conn,
+                    project_id=org.project["id"],
+                    workspace_id=org.workspace["id"],
+                    user_id=user_id,
+                    role=project_role,
+                    active=active,
+                )
 
 
 def _empty_patch(org, path, method="PATCH"):
@@ -130,13 +140,24 @@ def test_web_permission_matrix_all_actions(org):
     sched = _scheduler(org, "perm-main", "Perm Main")
     binding = _binding(org, sched["id"])
 
-    _add_actor(org, "wsadmin_guest", ws_role=ADMIN, project_role=GUEST)
-    _add_actor(org, "wsadmin_member", ws_role=ADMIN, project_role=MEMBER)
-    _add_actor(org, "wsadmin_none", ws_role=ADMIN, project_role=None)
-    inactive = _add_actor(org, "inactive", ws_role=MEMBER, project_role=ADMIN)
-    _deactivate(org, inactive["id"])
+    # Each phase reconfigures one fixture user and reuses its cookie.
+    # (label, cookie key, (ws_role, project_role, active) or None).
+    phases = [
+        ("admin", "admin", None),
+        ("member", "member", None),
+        ("guest", "guest", None),
+        ("outsider", "outsider", None),
+        ("wsadmin_guest", "guest", (ADMIN, GUEST, True)),
+        ("wsadmin_member", "member", (ADMIN, MEMBER, True)),
+        ("wsadmin_none", "outsider", (ADMIN, None, True)),
+        ("inactive", "member", (MEMBER, ADMIN, False)),
+    ]
+    users = {
+        "admin": org.admin, "member": org.member,
+        "guest": org.guest, "outsider": org.outsider,
+    }
 
-    # Reads: (role, expected status) per endpoint.
+    # Expected status per phase for each action.
     list_ok = {
         "admin": 200, "member": 200, "guest": 200,
         "wsadmin_guest": 200, "wsadmin_member": 200, "wsadmin_none": 200,
@@ -158,62 +179,12 @@ def test_web_permission_matrix_all_actions(org):
         "scheduler_binding.list": (bind_list(org), project_read_ok),
         "scheduler.runs": (bind_runs(org, binding["id"]), project_read_ok),
     }
-    for action, (path, matrix) in read_paths.items():
-        for role, expected in matrix.items():
-            r = org.request("GET", path, role)
-            assert r.status_code == expected, (action, role, r.text)
-            if expected == 403:
-                assert r.json() == DENIED, (action, role)
-        anon = org.request("GET", path, None)
-        assert anon.status_code == 401, action
-        assert anon.json() == ANON, action
-
     # scheduler.create: workspace admin only.
     create_matrix = {
         "admin": 201, "member": 403, "guest": 403,
         "wsadmin_guest": 201, "wsadmin_member": 201, "wsadmin_none": 201,
         "inactive": 403, "outsider": 403,
     }
-    for role, expected in create_matrix.items():
-        r = org.request(
-            "POST", sched_list(org), role,
-            json={"slug": f"create-{role.replace('_', '-')}", "name": "N", "prompt": "x"},
-        )
-        assert r.status_code == expected, ("scheduler.create", role, r.text)
-        if expected == 403:
-            assert r.json() == DENIED, role
-    anon = org.request(
-        "POST", sched_list(org), None,
-        json={"slug": "anon", "name": "N", "prompt": "x"},
-    )
-    assert (anon.status_code, anon.json()) == (401, ANON)
-
-    # scheduler.patch: workspace admin only.
-    for role, expected in detail_ok.items():
-        r = org.request(
-            "PATCH", sched_detail(org, sched["id"]), role,
-            json={"name": f"Renamed {role}"},
-        )
-        assert r.status_code == expected, ("scheduler.patch", role, r.text)
-        if expected == 403:
-            assert r.json() == DENIED, role
-    anon = org.request(
-        "PATCH", sched_detail(org, sched["id"]), None, json={"name": "x"}
-    )
-    assert (anon.status_code, anon.json()) == (401, ANON)
-
-    # scheduler.delete: workspace admin only; fresh row per allowed caller.
-    for role, expected in detail_ok.items():
-        target = _scheduler(org, f"delete-{role}", f"D {role}")
-        r = org.request("DELETE", sched_detail(org, target["id"]), role)
-        assert r.status_code == (204 if expected == 200 else expected), (
-            "scheduler.delete", role, r.text,
-        )
-        if r.status_code == 403:
-            assert r.json() == DENIED, role
-    anon = org.request("DELETE", sched_detail(org, _scheduler(org, "del-anon")["id"]), None)
-    assert (anon.status_code, anon.json()) == (401, ANON)
-
     # scheduler_binding.install: ProjectAdmin gate; a workspace admin with
     # ANY active project membership (including project Guest) passes, and a
     # workspace admin with no project membership is denied (PB-0611).
@@ -222,49 +193,113 @@ def test_web_permission_matrix_all_actions(org):
         "wsadmin_guest": 201, "wsadmin_member": 201, "wsadmin_none": 403,
         "inactive": 403, "outsider": 403,
     }
-    for role, expected in install_matrix.items():
-        fresh = _scheduler(org, f"install-{role}", f"I {role}")
+
+    for label, cookie, memberships in phases:
+        if memberships is not None:
+            ws_role, project_role, active = memberships
+            _set_memberships(
+                org, users[cookie]["id"],
+                ws_role=ws_role, project_role=project_role, active=active,
+            )
+        suffix = label.replace("_", "-")
+
+        for action, (path, matrix) in read_paths.items():
+            expected = matrix[label]
+            r = org.request("GET", path, cookie)
+            assert r.status_code == expected, (action, label, r.text)
+            if expected == 403:
+                assert r.json() == DENIED, (action, label)
+
+        # scheduler.create
+        expected = create_matrix[label]
         r = org.request(
-            "POST", bind_list(org), role,
+            "POST", sched_list(org), cookie,
+            json={"slug": f"create-{suffix}", "name": "N", "prompt": "x"},
+        )
+        assert r.status_code == expected, ("scheduler.create", label, r.text)
+        if expected == 403:
+            assert r.json() == DENIED, label
+
+        # scheduler.patch: workspace admin only.
+        expected = detail_ok[label]
+        r = org.request(
+            "PATCH", sched_detail(org, sched["id"]), cookie,
+            json={"name": f"Renamed {label}"},
+        )
+        assert r.status_code == expected, ("scheduler.patch", label, r.text)
+        if expected == 403:
+            assert r.json() == DENIED, label
+
+        # scheduler.delete: workspace admin only; fresh row per phase.
+        target = _scheduler(org, f"delete-{suffix}", f"D {label}")
+        expected = detail_ok[label]
+        r = org.request("DELETE", sched_detail(org, target["id"]), cookie)
+        assert r.status_code == (204 if expected == 200 else expected), (
+            "scheduler.delete", label, r.text,
+        )
+        if r.status_code == 403:
+            assert r.json() == DENIED, label
+
+        # scheduler_binding.install
+        fresh = _scheduler(org, f"install-{suffix}", f"I {label}")
+        expected = install_matrix[label]
+        r = org.request(
+            "POST", bind_list(org), cookie,
             json=_install_payload(org, fresh["id"]),
         )
-        assert r.status_code == expected, ("scheduler_binding.install", role, r.text)
+        assert r.status_code == expected, ("scheduler_binding.install", label, r.text)
         if expected == 403:
-            assert r.json() == DENIED, role
+            assert r.json() == DENIED, label
+
+        # scheduler_binding.patch: ProjectAdmin gate, same matrix.
+        fresh_sched = _scheduler(org, f"patch-{suffix}", f"P {label}")
+        fresh_binding = _binding(org, fresh_sched["id"])
+        expected = install_matrix[label]
+        r = org.request(
+            "PATCH", bind_detail(org, fresh_binding["id"]), cookie,
+            json={"enabled": False},
+        )
+        assert r.status_code == (200 if expected == 201 else expected), (
+            "scheduler_binding.patch", label, r.text,
+        )
+        if expected == 403:
+            assert r.json() == DENIED, label
+
+        # scheduler_binding.uninstall: ProjectAdmin gate, same matrix.
+        fresh_sched = _scheduler(org, f"uninstall-{suffix}", f"U {label}")
+        fresh_binding = _binding(org, fresh_sched["id"])
+        expected = install_matrix[label]
+        r = org.request("DELETE", bind_detail(org, fresh_binding["id"]), cookie)
+        assert r.status_code == (204 if expected == 201 else expected), (
+            "scheduler_binding.uninstall", label, r.text,
+        )
+        if r.status_code == 403:
+            assert r.json() == DENIED, label
+
+    # Anonymous callers are refused on every endpoint.
+    for action, (path, _) in read_paths.items():
+        anon = org.request("GET", path, None)
+        assert (anon.status_code, anon.json()) == (401, ANON), action
+    anon = org.request(
+        "POST", sched_list(org), None,
+        json={"slug": "anon", "name": "N", "prompt": "x"},
+    )
+    assert (anon.status_code, anon.json()) == (401, ANON)
+    anon = org.request("PATCH", sched_detail(org, sched["id"]), None, json={"name": "x"})
+    assert (anon.status_code, anon.json()) == (401, ANON)
+    anon = org.request(
+        "DELETE", sched_detail(org, _scheduler(org, "del-anon")["id"]), None
+    )
+    assert (anon.status_code, anon.json()) == (401, ANON)
     anon = org.request(
         "POST", bind_list(org), None,
         json=_install_payload(org, _scheduler(org, "install-anon")["id"]),
     )
     assert (anon.status_code, anon.json()) == (401, ANON)
-
-    # scheduler_binding.patch: ProjectAdmin gate, same matrix.
-    for role, expected in install_matrix.items():
-        fresh_sched = _scheduler(org, f"patch-{role}", f"P {role}")
-        fresh_binding = _binding(org, fresh_sched["id"])
-        r = org.request(
-            "PATCH", bind_detail(org, fresh_binding["id"]), role,
-            json={"enabled": False},
-        )
-        assert r.status_code == (200 if expected == 201 else expected), (
-            "scheduler_binding.patch", role, r.text,
-        )
-        if expected == 403:
-            assert r.json() == DENIED, role
     anon = org.request(
         "PATCH", bind_detail(org, binding["id"]), None, json={"enabled": False}
     )
     assert (anon.status_code, anon.json()) == (401, ANON)
-
-    # scheduler_binding.uninstall: ProjectAdmin gate, same matrix.
-    for role, expected in install_matrix.items():
-        fresh_sched = _scheduler(org, f"uninstall-{role}", f"U {role}")
-        fresh_binding = _binding(org, fresh_sched["id"])
-        r = org.request("DELETE", bind_detail(org, fresh_binding["id"]), role)
-        assert r.status_code == (204 if expected == 201 else expected), (
-            "scheduler_binding.uninstall", role, r.text,
-        )
-        if r.status_code == 403:
-            assert r.json() == DENIED, role
     anon = org.request("DELETE", bind_detail(org, binding["id"]), None)
     assert (anon.status_code, anon.json()) == (401, ANON)
 
