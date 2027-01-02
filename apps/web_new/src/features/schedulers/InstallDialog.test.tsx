@@ -337,6 +337,7 @@ describe("InstallForm author path", { timeout: 30_000 }, () => {
     contracts.createSchedulerBinding.mockResolvedValue(binding({ scheduler: "new", scheduler_slug: "authored" }));
     const { onClose, refreshDefinitions, user } = renderForm({ canAuthor: true });
     await user.click(screen.getByRole("tab", { name: "Create new" }));
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("");
     await user.type(screen.getByLabelText("Name"), "Author ed");
     expect(screen.getByLabelText("Slug")).toHaveValue("author-ed");
     await user.clear(screen.getByLabelText("Slug"));

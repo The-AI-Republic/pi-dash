@@ -13,7 +13,7 @@
 // catalog.
 
 import { createScheduler, isApiError, type Scheduler } from "@open-dash/api-client";
-import { Button, Dialog, Input, Textarea } from "@open-dash/kit";
+import { Button, Dialog } from "@open-dash/kit";
 import * as React from "react";
 
 import { getAppClient } from "../../core/api/client.js";
@@ -24,7 +24,7 @@ import { eligibleDefinitions } from "./installResults.js";
 import { useInstallSchedulerBinding } from "./installData.js";
 import { DEFAULT_OUTCOME_MODE, OutcomeModeField, type OutcomeMode } from "./OutcomeModeField.js";
 import { PodField } from "./PodField.js";
-import { SchedulerColorField } from "./SchedulerColorField.js";
+import { SchedulerDefinitionFields } from "./SchedulerDefinitionFields.js";
 import type { SchedulePayload } from "./schedule.js";
 import { emptySchedule } from "./schedule.js";
 import { ScheduleFields, useScheduleDraft } from "./ScheduleFields.js";
@@ -358,59 +358,59 @@ export function InstallForm({
         )
       ) : (
         <div className="flex flex-col gap-(--space-4)">
-          <Input
-            label="Name"
-            value={definition.name}
+          <SchedulerDefinitionFields
+            value={{
+              name: definition.name,
+              slug: definition.handle,
+              description: definition.description,
+              prompt: definition.prompt,
+              color: definition.color,
+            }}
+            errors={{
+              name: definitionErrors.name,
+              slug: definitionErrors.handle,
+              description: definitionErrors.description,
+              prompt: definitionErrors.prompt,
+              color: definitionErrors.color,
+            }}
             disabled={pending}
-            autoFocus
-            {...(definitionErrors.name === undefined ? {} : { error: definitionErrors.name })}
-            onChange={(event) => {
-              const name = event.target.value;
+            slugLabel="Slug"
+            slugHint="Used in scheduler links. Lowercase letters, numbers and single dashes."
+            promptLabel="Prompt"
+            autoFocusName
+            descriptionRows={2}
+            promptRows={5}
+            onChange={(field, next) => {
               setDraftStarted(true);
-              setDefinition((current) => ({
-                ...current,
-                name,
-                handle: handleTouched ? current.handle : deriveSchedulerHandle(name),
-              }));
-              setDefinitionErrors((current) => {
-                const next: DefinitionErrors = { ...current };
-                delete next.name;
-                delete next.handle;
-                return next;
-              });
+              if (field === "name") {
+                setDefinition((current) => ({
+                  ...current,
+                  name: next,
+                  handle: handleTouched ? current.handle : deriveSchedulerHandle(next),
+                }));
+                setDefinitionErrors((current) => {
+                  const updated: DefinitionErrors = { ...current };
+                  delete updated.name;
+                  delete updated.handle;
+                  return updated;
+                });
+                return;
+              }
+              if (field === "slug") {
+                setHandleTouched(true);
+                changeDefinition("handle", next);
+                return;
+              }
+              if (field === "description") {
+                changeDefinition("description", next);
+                return;
+              }
+              if (field === "prompt") {
+                changeDefinition("prompt", next);
+                return;
+              }
+              changeDefinition("color", next);
             }}
-          />
-          <Input
-            label="Slug"
-            value={definition.handle}
-            disabled={pending}
-            autoComplete="off"
-            hint="Used in scheduler links. Lowercase letters, numbers and single dashes."
-            {...(definitionErrors.handle === undefined ? {} : { error: definitionErrors.handle })}
-            onChange={(event) => {
-              setHandleTouched(true);
-              changeDefinition("handle", event.target.value.toLowerCase());
-            }}
-          />
-          <Textarea
-            label="Description"
-            value={definition.description}
-            rows={2}
-            disabled={pending}
-            onChange={(event) => changeDefinition("description", event.target.value)}
-          />
-          <Textarea
-            label="Prompt"
-            value={definition.prompt}
-            rows={5}
-            disabled={pending}
-            {...(definitionErrors.prompt === undefined ? {} : { error: definitionErrors.prompt })}
-            onChange={(event) => changeDefinition("prompt", event.target.value)}
-          />
-          <SchedulerColorField
-            value={definition.color}
-            disabled={pending}
-            onChange={(color) => changeDefinition("color", color)}
           />
         </div>
       )}

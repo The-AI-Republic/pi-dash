@@ -10,14 +10,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ApiError, type SchedulerBinding } from "@open-dash/api-client";
+import { ApiError, type Scheduler, type SchedulerBinding } from "@open-dash/api-client";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppClient, resetAppClient } from "../../core/api/client.js";
+import { ROLE_ADMIN, ROLE_MEMBER, sessionKeys } from "../../core/session/index.js";
 
 const { contracts, notify } = vi.hoisted(() => ({
-  contracts: { listSchedulerBindings: vi.fn(), listPods: vi.fn(), updateSchedulerBinding: vi.fn() },
+  contracts: {
+    getScheduler: vi.fn(),
+    listSchedulerBindings: vi.fn(),
+    listPods: vi.fn(),
+    updateScheduler: vi.fn(),
+    updateSchedulerBinding: vi.fn(),
+  },
   notify: { error: vi.fn(), success: vi.fn() },
 }));
 
@@ -27,8 +34,16 @@ vi.mock("@open-dash/api-client", async (importOriginal) => {
 });
 vi.mock("../../shared/shell/index.js", () => ({ notifyError: notify.error, notifySuccess: notify.success }));
 
-import { EditInstallDialog, installDraftFromBinding, installUpdatePayload } from "./EditInstallDialog.js";
+import { schedulerKeys } from "./api.js";
+import {
+  EditInstallDialog,
+  installDraftFromBinding,
+  installUpdatePayload,
+  templateUpdatePayload,
+  templateValueFromScheduler,
+} from "./EditInstallDialog.js";
 import { bindingKeys, invalidateInstalls } from "./installData.js";
+import { occurrenceKeys } from "./occurrences.js";
 import { DEFAULT_TZID, isoToLocalStart } from "./schedule.js";
 
 // Pin the zone so the repeated-hour case below runs the same wherever the
@@ -69,9 +84,38 @@ function binding(overrides: Partial<SchedulerBinding> = {}): SchedulerBinding {
   };
 }
 
-function setup(props: { binding: SchedulerBinding | null; onSaved?: () => void }) {
+function scheduler(overrides: Partial<Scheduler> = {}): Scheduler {
+  return {
+    id: "s1",
+    workspace: "w1",
+    slug: "weekly-review",
+    name: "Weekly review",
+    description: "Look at the week.",
+    prompt: "Review the week",
+    color: "#22c55e",
+    source: "builtin",
+    is_builtin: false,
+    is_enabled: true,
+    active_binding_count: 2,
+    created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-10-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function setup(props: { binding: SchedulerBinding | null; onSaved?: () => void; workspaceRole?: number }) {
   const onClose = vi.fn();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  queryClient.setQueryData(sessionKeys.workspaces, [
+    {
+      id: "w1",
+      name: "Acme",
+      slug: SLUG,
+      logo_url: null,
+      total_members: 2,
+      role: props.workspaceRole ?? ROLE_ADMIN,
+    },
+  ]);
   queryClient.setQueryData(bindingKeys.list(SLUG, PROJECT), [props.binding ?? binding()]);
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   const view = render(
@@ -92,6 +136,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   createAppClient("https://api.test", () => new Promise<never>(() => {}));
   contracts.listPods.mockResolvedValue([]);
+  contracts.getScheduler.mockResolvedValue(scheduler());
+  contracts.updateScheduler.mockImplementation(
+    async (_client: unknown, _slug: string, _id: string, input: Record<string, unknown>) => ({
+      ...scheduler(),
+      ...input,
+    })
+  );
   contracts.updateSchedulerBinding.mockResolvedValue({ ...binding(), tzid: "Asia/Tokyo" });
 });
 afterEach(() => {
@@ -152,6 +203,34 @@ describe("installUpdatePayload", () => {
     const draft = installDraftFromBinding(binding({ dtstart: "2026-11-01T09:15:00Z" }));
     expect(draft.schedule.startsAt).toBe("2026-11-01T01:15");
     expect(installUpdatePayload(draft, "2026-11-01T09:15:00Z").dtstart).toBe("2026-11-01T09:15:00.000Z");
+  });
+});
+
+async function expandTemplate(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  await user.click(screen.getByRole("button", { name: "Edit scheduler template" }));
+  return screen.findByLabelText("Description (optional)");
+}
+
+describe("templateUpdatePayload", () => {
+  it("returns only changed fields and never the handle", () => {
+    const baseline = templateValueFromScheduler(scheduler());
+    expect(templateUpdatePayload(baseline, baseline)).toBeNull();
+    expect(
+      templateUpdatePayload(baseline, {
+        ...baseline,
+        slug: "changed-handle",
+        name: "  Weekly review  ",
+        prompt: "Audit nightly",
+      })
+    ).toEqual({ prompt: "Audit nightly" });
+    expect(
+      templateUpdatePayload(baseline, {
+        ...baseline,
+        name: "  Renamed  ",
+        description: "",
+        color: "#ef4444",
+      })
+    ).toEqual({ name: "Renamed", description: "", color: "#ef4444" });
   });
 });
 
@@ -391,6 +470,235 @@ describe("EditInstallDialog", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
     expect(contracts.updateSchedulerBinding).not.toHaveBeenCalled();
+  });
+
+  it("shows Edit scheduler template only to workspace admins and still saves the install for others", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding(), workspaceRole: ROLE_MEMBER });
+    expect(screen.queryByRole("button", { name: "Edit scheduler template" })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Repeat unit"), "month");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalledTimes(1));
+    expect(contracts.getScheduler).not.toHaveBeenCalled();
+    expect(contracts.updateScheduler).not.toHaveBeenCalled();
+  });
+
+  it("expands the template fields with the current values and the install count", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    const toggle = screen.getByRole("button", { name: "Edit scheduler template" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expandTemplate(user);
+    expect(contracts.getScheduler).toHaveBeenCalledWith(expect.anything(), SLUG, "s1");
+    expect(screen.getByLabelText("Name")).toHaveValue("Weekly review");
+    expect(screen.getByLabelText("Slug")).toHaveValue("weekly-review");
+    expect(screen.getByLabelText("Slug")).toBeDisabled();
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Look at the week.");
+    expect(screen.getByLabelText("Prompt")).toHaveValue("Review the week");
+    expect(screen.getByLabelText("Custom color")).toHaveValue("#22c55e");
+    expect(screen.getByText(/2 active installs/)).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("uses the singular install count in the shared-template notice", async () => {
+    const user = userEvent.setup();
+    contracts.getScheduler.mockResolvedValue(scheduler({ active_binding_count: 1 }));
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    expect(screen.getByText(/1 active install\)/)).toBeInTheDocument();
+  });
+
+  it("keeps a built-in definition editable like the workspace form, with the handle locked", async () => {
+    const user = userEvent.setup();
+    contracts.getScheduler.mockResolvedValue(scheduler({ is_builtin: true }));
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    expect(screen.getByLabelText("Slug")).toBeDisabled();
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(screen.getByLabelText("Prompt")).toBeEnabled();
+    expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
+  });
+
+  it("asks before discarding template edits when collapsing", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    await user.type(name, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Edit scheduler template" }));
+    expect(screen.getByText("Discard your unsaved scheduler template changes?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByText("Discard your unsaved scheduler template changes?")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Renamed");
+    await user.click(screen.getByRole("button", { name: "Edit scheduler template" }));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit scheduler template" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("Weekly review");
+  });
+
+  it("collapses without asking when the template is unchanged", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    await user.click(screen.getByRole("button", { name: "Edit scheduler template" }));
+    expect(screen.queryByText("Discard your unsaved scheduler template changes?")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("saves changed template fields and the install in one save, refreshing every view", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const { onClose, invalidate } = setup({ binding: binding(), onSaved });
+    await expandTemplate(user);
+    const prompt = screen.getByLabelText("Prompt");
+    await user.clear(prompt);
+    await user.type(prompt, "Audit nightly");
+    await user.selectOptions(screen.getByLabelText("Repeat unit"), "month");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(contracts.updateScheduler).toHaveBeenCalledWith(expect.anything(), SLUG, "s1", { prompt: "Audit nightly" });
+    expect(contracts.updateSchedulerBinding).toHaveBeenCalledWith(
+      expect.anything(),
+      SLUG,
+      PROJECT,
+      "b1",
+      expect.objectContaining({ rrule: "FREQ=MONTHLY;BYMONTHDAY=21" })
+    );
+    expect(notify.success).toHaveBeenCalledWith(
+      "Install and scheduler template updated",
+      "Subsequent runs use the new settings."
+    );
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: schedulerKeys.detail(SLUG, "s1") });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: bindingKeys.list(SLUG, PROJECT) });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: bindingKeys.detail(SLUG, PROJECT, "b1") });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: occurrenceKeys.all(SLUG, PROJECT) });
+  });
+
+  it("sends no template update when the section is closed", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalledTimes(1));
+    expect(contracts.updateScheduler).not.toHaveBeenCalled();
+  });
+
+  it("sends no template update when the section is open but unchanged", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalledTimes(1));
+    expect(contracts.updateScheduler).not.toHaveBeenCalled();
+    expect(notify.success).toHaveBeenCalledWith("Install updated", "Subsequent runs use the new settings.");
+  });
+
+  it("names the saved part and keeps template field errors when the template save fails", async () => {
+    const user = userEvent.setup();
+    contracts.updateScheduler.mockRejectedValue(
+      new ApiError({
+        status: 400,
+        code: "invalid",
+        message: "Bad Request",
+        fields: { name: ["Use a shorter name."] },
+      })
+    );
+    const onSaved = vi.fn();
+    const { onClose } = setup({ binding: binding(), onSaved });
+    await expandTemplate(user);
+    const name = screen.getByLabelText("Name");
+    await user.clear(name);
+    await user.type(name, "A very long name");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(notify.error).toHaveBeenCalledWith(
+        "Scheduler template not saved",
+        "The install settings were saved. The scheduler template was not saved: Use a shorter name."
+      )
+    );
+    expect(contracts.updateSchedulerBinding).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(await screen.findByText("Use a shorter name.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("A very long name");
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  });
+
+  it("names the saved part and keeps install field errors when the install save fails", async () => {
+    const user = userEvent.setup();
+    contracts.updateSchedulerBinding.mockRejectedValue(
+      new ApiError({
+        status: 400,
+        code: "invalid",
+        message: "Bad Request",
+        fields: { rrule: ["Unknown FREQ value."] },
+      })
+    );
+    const onSaved = vi.fn();
+    const { onClose } = setup({ binding: binding(), onSaved });
+    await expandTemplate(user);
+    const prompt = screen.getByLabelText("Prompt");
+    await user.clear(prompt);
+    await user.type(prompt, "Audit nightly");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(notify.error).toHaveBeenCalledWith(
+        "Install settings not saved",
+        "The scheduler template was saved. The install settings were not saved: Unknown FREQ value."
+      )
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(await screen.findByText("Unknown FREQ value.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Prompt")).toHaveValue("Audit nightly");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(contracts.updateSchedulerBinding).toHaveBeenCalledTimes(2));
+    expect(contracts.updateScheduler).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a duplicate-handle error under the Slug field on a refused template save", async () => {
+    const user = userEvent.setup();
+    contracts.updateScheduler.mockRejectedValue(
+      new ApiError({
+        status: 400,
+        code: "invalid",
+        message: "Bad Request",
+        fields: { slug: ["This slug is already in use in this workspace."] },
+      })
+    );
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    const prompt = screen.getByLabelText("Prompt");
+    await user.clear(prompt);
+    await user.type(prompt, "Audit nightly");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("This slug is already in use in this workspace.")).toBeInTheDocument();
+    expect(notify.error).toHaveBeenCalledWith(
+      "Scheduler template not saved",
+      "The install settings were saved. The scheduler template was not saved: This slug is already in use in this workspace."
+    );
+    expect(contracts.updateSchedulerBinding).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks both writes when a changed template field fails validation", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    await user.clear(screen.getByLabelText("Name"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Enter a scheduler name.")).toBeInTheDocument();
+    expect(contracts.updateScheduler).not.toHaveBeenCalled();
+    expect(contracts.updateSchedulerBinding).not.toHaveBeenCalled();
+  });
+
+  it("labels Description as optional in the expanded template section", async () => {
+    const user = userEvent.setup();
+    setup({ binding: binding() });
+    await expandTemplate(user);
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Look at the week.");
   });
 });
 

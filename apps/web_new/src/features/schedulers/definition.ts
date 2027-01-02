@@ -47,6 +47,14 @@ export interface SchedulerDefinitionValue {
 
 export type SchedulerDefinitionErrors = Partial<Record<keyof SchedulerDefinitionValue, string>>;
 
+/** The template fields shared by the definition dialogs and the install edit dialog. */
+export type SchedulerTemplateValue = Pick<
+  SchedulerDefinitionValue,
+  "name" | "slug" | "description" | "prompt" | "color"
+>;
+
+export type SchedulerTemplateErrors = Partial<Record<keyof SchedulerTemplateValue, string | undefined>>;
+
 export function emptySchedulerDefinition(): SchedulerDefinitionValue {
   return {
     name: "",

@@ -5,11 +5,11 @@
 // The project-side author flow reuses this public component in NEWFRONT-584.
 
 import type { Scheduler } from "@open-dash/api-client";
-import { Button, Dialog, Input, Switch, Textarea } from "@open-dash/kit";
+import { Button, Dialog, Switch } from "@open-dash/kit";
 import * as React from "react";
 
 import { schedulerFieldError, useCreateScheduler, useUpdateScheduler } from "./api.js";
-import { SchedulerColorField } from "./SchedulerColorField.js";
+import { SchedulerDefinitionFields } from "./SchedulerDefinitionFields.js";
 import {
   deriveSchedulerHandle,
   emptySchedulerDefinition,
@@ -53,10 +53,6 @@ function mergeServerErrors(error: unknown, clientErrors: SchedulerDefinitionErro
     if (merged[local] === undefined && message !== undefined) merged[local] = message;
   }
   return merged;
-}
-
-function errorProp(error: string | undefined): { error?: string } {
-  return error === undefined ? {} : { error };
 }
 
 interface SchedulerDefinitionFormProps {
@@ -121,51 +117,26 @@ function SchedulerDefinitionForm({
         void submit().catch(() => undefined);
       }}
     >
-      <Input
-        label="Name"
-        value={value.name}
+      <SchedulerDefinitionFields
+        value={value}
+        errors={errors}
         disabled={mutation.isPending}
-        {...errorProp(errors.name)}
-        autoFocus
-        onChange={(event) => {
-          const name = event.target.value;
-          change("name", name);
-          if (!editing && !handleEdited) change("slug", deriveSchedulerHandle(name));
+        slugLocked={editing}
+        slugLabel="Handle"
+        promptLabel="Base prompt"
+        slugHint={editing ? "Handles cannot change after creation." : "Used in scheduler links."}
+        autoFocusName
+        descriptionRows={3}
+        promptRows={6}
+        onChange={(field, next) => {
+          if (field === "name") {
+            change("name", next);
+            if (!editing && !handleEdited) change("slug", deriveSchedulerHandle(next));
+            return;
+          }
+          if (field === "slug") setHandleEdited(true);
+          change(field, next);
         }}
-      />
-      <Input
-        label="Handle"
-        value={value.slug}
-        disabled={editing || mutation.isPending}
-        {...errorProp(errors.slug)}
-        hint={editing ? "Handles cannot change after creation." : "Used in scheduler links."}
-        autoComplete="off"
-        onChange={(event) => {
-          setHandleEdited(true);
-          change("slug", event.target.value.toLowerCase());
-        }}
-      />
-      <Textarea
-        label="Description"
-        value={value.description}
-        disabled={mutation.isPending}
-        {...errorProp(errors.description)}
-        rows={3}
-        onChange={(event) => change("description", event.target.value)}
-      />
-      <Textarea
-        label="Base prompt"
-        value={value.prompt}
-        disabled={mutation.isPending}
-        {...errorProp(errors.prompt)}
-        rows={6}
-        onChange={(event) => change("prompt", event.target.value)}
-      />
-      <SchedulerColorField
-        value={value.color}
-        disabled={mutation.isPending}
-        error={errors.color}
-        onChange={(color) => change("color", color)}
       />
       <div className="flex items-center justify-between gap-(--space-4) rounded-(--radius-control) border border-(--border) p-(--space-4)">
         <div>

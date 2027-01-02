@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError, type Scheduler } from "@open-dash/api-client";
 import * as React from "react";
@@ -103,7 +103,7 @@ describe("SchedulerDefinitionDialog", () => {
     contracts.createScheduler.mockResolvedValue(row());
     const { onClose } = setup();
     await user.type(screen.getByLabelText("Name"), "Weekly report");
-    await user.type(screen.getByLabelText("Description"), "Summary");
+    await user.type(screen.getByLabelText("Description (optional)"), "Summary");
     await user.type(screen.getByLabelText("Base prompt"), "Review the week");
     await user.click(screen.getByRole("switch", { name: "Scheduler enabled" }));
     await user.click(screen.getByRole("button", { name: "Create scheduler" }));
@@ -145,7 +145,7 @@ describe("SchedulerDefinitionDialog", () => {
     const { onClose } = setup(row());
     expect(screen.getByLabelText("Handle")).toBeDisabled();
     expect(screen.getByLabelText("Handle")).toHaveValue("weekly-report");
-    expect(screen.getByLabelText("Description")).toHaveValue("Summary");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Summary");
     await user.clear(screen.getByLabelText("Name"));
     await user.type(screen.getByLabelText("Name"), "Renamed");
     await user.click(screen.getByRole("button", { name: "Save scheduler" }));
@@ -206,5 +206,29 @@ describe("SchedulerDefinitionDialog", () => {
     const { onClose } = setup();
     await user.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("labels Description as optional in create and edit", () => {
+    setup();
+    expect(screen.getByLabelText("Description (optional)")).toBeInTheDocument();
+    cleanup();
+    setup(row());
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Summary");
+  });
+
+  it("creates a definition with an empty description", async () => {
+    const user = userEvent.setup();
+    contracts.createScheduler.mockResolvedValue({ ...row(), description: "" });
+    setup();
+    await user.type(screen.getByLabelText("Name"), "Weekly report");
+    await user.type(screen.getByLabelText("Base prompt"), "Review the week");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Create scheduler" }));
+    await waitFor(() => expect(contracts.createScheduler).toHaveBeenCalled());
+    expect(contracts.createScheduler).toHaveBeenCalledWith(
+      expect.anything(),
+      SLUG,
+      expect.objectContaining({ description: "" })
+    );
   });
 });

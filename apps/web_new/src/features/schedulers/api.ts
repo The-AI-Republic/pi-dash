@@ -9,6 +9,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import {
   createScheduler,
   deleteScheduler,
+  getScheduler,
   isApiError,
   listSchedulers,
   updateScheduler,
@@ -25,6 +26,8 @@ import { notifyError, notifySuccess } from "../../shared/shell/index.js";
 export const schedulerKeys = {
   all: (workspaceSlug: string) => [...workspaceScope(workspaceSlug), "schedulers"] as const,
   list: (workspaceSlug: string) => [...schedulerKeys.all(workspaceSlug), "list"] as const,
+  detail: (workspaceSlug: string, schedulerId: string) =>
+    [...schedulerKeys.all(workspaceSlug), "detail", schedulerId] as const,
 };
 
 export function schedulersQueryOptions(client: ApiClient, workspaceSlug: string) {
@@ -38,6 +41,19 @@ export function schedulersQueryOptions(client: ApiClient, workspaceSlug: string)
 /** The workspace catalog; `enabled: false` keeps a closed dialog quiet. */
 export function useSchedulers(workspaceSlug: string, enabled = true) {
   return useQuery({ ...schedulersQueryOptions(getAppClient(), workspaceSlug), enabled });
+}
+
+/** One definition's detail (workspace admin); read when editing a template inline. */
+export function schedulerDetailQueryOptions(client: ApiClient, workspaceSlug: string, schedulerId: string) {
+  return queryOptions({
+    queryKey: schedulerKeys.detail(workspaceSlug, schedulerId),
+    queryFn: () => getScheduler(client, workspaceSlug, schedulerId),
+    staleTime: LIST_STALE_TIME_MS,
+  });
+}
+
+export function useSchedulerDetail(workspaceSlug: string, schedulerId: string, enabled = true) {
+  return useQuery({ ...schedulerDetailQueryOptions(getAppClient(), workspaceSlug, schedulerId), enabled });
 }
 
 export function schedulerFailureMessage(error: unknown): string {
@@ -68,15 +84,26 @@ export interface SchedulerUpdateRequest {
   input: SchedulerUpdateInput;
 }
 
-export function useUpdateScheduler(workspaceSlug: string) {
+export interface SchedulerMutationOptions {
+  /** Skip the shared notices so a combined save can report its own outcome. */
+  silent?: boolean;
+}
+
+export function useUpdateScheduler(workspaceSlug: string, options: SchedulerMutationOptions = {}) {
   const queryClient = useQueryClient();
+  const silent = options.silent === true;
   return useMutation<Scheduler, Error, SchedulerUpdateRequest>({
     mutationFn: ({ schedulerId, input }) => updateScheduler(getAppClient(), workspaceSlug, schedulerId, input),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: schedulerKeys.list(workspaceSlug) });
-      notifySuccess("Scheduler updated");
+    onSuccess: async (_data, { schedulerId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: schedulerKeys.list(workspaceSlug) }),
+        queryClient.invalidateQueries({ queryKey: schedulerKeys.detail(workspaceSlug, schedulerId) }),
+      ]);
+      if (!silent) notifySuccess("Scheduler updated");
     },
-    onError: (error) => notifyError("Could not update scheduler", schedulerFailureMessage(error)),
+    onError: (error) => {
+      if (!silent) notifyError("Could not update scheduler", schedulerFailureMessage(error));
+    },
   });
 }
 

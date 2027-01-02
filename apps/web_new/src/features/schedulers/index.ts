@@ -4,15 +4,17 @@
 // Public scheduler feature API. Later slices import only from here.
 
 export {
+  schedulerDetailQueryOptions,
   schedulerFieldError,
   schedulerKeys,
   schedulersQueryOptions,
   useCreateScheduler,
   useDeleteScheduler,
+  useSchedulerDetail,
   useSchedulers,
   useUpdateScheduler,
 } from "./api.js";
-export type { SchedulerUpdateRequest } from "./api.js";
+export type { SchedulerMutationOptions, SchedulerUpdateRequest } from "./api.js";
 export {
   DEFAULT_SCHEDULER_COLOR,
   deriveSchedulerHandle,
@@ -22,7 +24,14 @@ export {
   SCHEDULER_COLOR_SWATCHES,
   validateSchedulerDefinition,
 } from "./definition.js";
-export type { SchedulerDefinitionErrors, SchedulerDefinitionValue } from "./definition.js";
+export type {
+  SchedulerDefinitionErrors,
+  SchedulerDefinitionValue,
+  SchedulerTemplateErrors,
+  SchedulerTemplateValue,
+} from "./definition.js";
+export { DESCRIPTION_LABEL, SchedulerDefinitionFields } from "./SchedulerDefinitionFields.js";
+export type { SchedulerDefinitionFieldsProps } from "./SchedulerDefinitionFields.js";
 export { SchedulerColorField } from "./SchedulerColorField.js";
 export type { SchedulerColorFieldProps } from "./SchedulerColorField.js";
 export { SchedulerCatalog, formatSchedulerUpdatedAt, schedulerSourceLabel } from "./SchedulerCatalog.js";
@@ -140,7 +149,17 @@ export {
 export type { InstallDialogProps, InstallMode } from "./InstallDialog.js";
 export { BulkInstallDialog, joinedProjects } from "./BulkInstallDialog.js";
 export type { BulkInstallDialogProps } from "./BulkInstallDialog.js";
-export { EditInstallDialog, installDraftFromBinding, installUpdatePayload } from "./EditInstallDialog.js";
+export {
+  EditInstallDialog,
+  TEMPLATE_FIELDS,
+  bindingServerScheduleErrors,
+  installDraftFromBinding,
+  installUpdatePayload,
+  templateServerErrors,
+  templateUpdatePayload,
+  templateValidationErrors,
+  templateValueFromScheduler,
+} from "./EditInstallDialog.js";
 export type { EditInstallDialogProps, InstallDraft } from "./EditInstallDialog.js";
 export { UninstallInstallDialog, uninstallConsequence } from "./UninstallInstallDialog.js";
 export type { UninstallInstallDialogProps } from "./UninstallInstallDialog.js";

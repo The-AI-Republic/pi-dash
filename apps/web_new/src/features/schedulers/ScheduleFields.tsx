@@ -89,6 +89,11 @@ export function ScheduleFields({
           <p className="text-meta text-(--text-muted)">
             Stored with the install so wall-clock times keep their meaning.
           </p>
+          {errors.timeZone === undefined ? null : (
+            <p role="alert" className="text-meta text-(--danger)">
+              {errors.timeZone}
+            </p>
+          )}
         </div>
       </div>
 
@@ -103,6 +108,11 @@ export function ScheduleFields({
         <p className="text-meta text-(--text-muted)">
           <span className="text-(--text)">{liveSentence}</span> Leave the rule empty to fire only once at the start.
         </p>
+        {errors.rrule === undefined ? null : (
+          <p role="alert" className="text-meta text-(--danger)">
+            {errors.rrule}
+          </p>
+        )}
       </div>
 
       <Textarea
@@ -112,6 +122,7 @@ export function ScheduleFields({
         rows={3}
         disabled={disabled}
         hint="Appended to the scheduler's base prompt when it fires on this project."
+        {...(errors.projectContext === undefined ? {} : { error: errors.projectContext })}
         onChange={(event) => onChange("projectContext", event.target.value)}
       />
 
@@ -119,6 +130,11 @@ export function ScheduleFields({
         <div>
           <p className="text-body font-medium text-(--text)">Enabled</p>
           <p className="text-meta text-(--text-muted)">A disabled install stays on the project but never fires.</p>
+          {errors.enabled === undefined ? null : (
+            <p role="alert" className="text-meta text-(--danger)">
+              {errors.enabled}
+            </p>
+          )}
         </div>
         <Switch
           label={value.enabled ? "Disable this install" : "Enable this install"}

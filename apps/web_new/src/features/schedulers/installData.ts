@@ -27,6 +27,7 @@ import {
 import { getAppClient } from "../../core/api/client.js";
 import { LIST_STALE_TIME_MS, workspaceScope } from "../../core/query/client.js";
 import { notifyError, notifySuccess } from "../../shared/shell/index.js";
+import type { SchedulerMutationOptions } from "./api.js";
 
 export const bindingKeys = {
   all: (workspaceSlug: string, projectId: string) =>
@@ -192,19 +193,22 @@ export interface UpdateBindingRequest {
   input: SchedulerBindingUpdateInput;
 }
 
-export function useUpdateSchedulerBinding(workspaceSlug: string) {
+export function useUpdateSchedulerBinding(workspaceSlug: string, options: SchedulerMutationOptions = {}) {
   const queryClient = useQueryClient();
+  const silent = options.silent === true;
   return useMutation<SchedulerBindingDetail, Error, UpdateBindingRequest>({
     mutationFn: ({ projectId, bindingId, input }) =>
       updateSchedulerBinding(getAppClient(), workspaceSlug, projectId, bindingId, input),
     onSuccess: async (data, { projectId }) => {
-      notifySuccess("Install updated", "Subsequent runs use the new settings.");
+      if (!silent) notifySuccess("Install updated", "Subsequent runs use the new settings.");
       if (data !== undefined) {
         queryClient.setQueryData(bindingKeys.detail(workspaceSlug, projectId, data.id), data);
       }
       await invalidateInstalls(queryClient, workspaceSlug, projectId);
     },
-    onError: (error) => notifyError("Something went wrong", schedulerBindingFailure(error)),
+    onError: (error) => {
+      if (!silent) notifyError("Something went wrong", schedulerBindingFailure(error));
+    },
   });
 }
 
