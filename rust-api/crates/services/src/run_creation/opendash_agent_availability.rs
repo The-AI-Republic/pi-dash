@@ -20,9 +20,9 @@
 //! Translation notes:
 //!
 //! * Settings arrive as the central structs
-//!   (`opendash_db::config::PidashAgentSettings`); no
+//!   (`opendash_db::config::OpenDashAgentSettings`); no
 //!   parallel settings struct is defined. `AgentExecutorKind` membership and
-//!   `PidashAgentReason` codes reuse L1; `PidashAgentAvailability`, `UserFlags`,
+//!   `PidashAgentReason` codes reuse L1; `OpenDashAgentAvailability`, `UserFlags`,
 //!   `READ_TOOLS` / `WRITE_TOOLS`, and the `pidash_agent_is_enabled` switch
 //!   reuse L3 (`super::executor_policy`).
 //! * `transaction.on_commit` has no ambient equivalent in services (Porting

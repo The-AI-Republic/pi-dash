@@ -44,7 +44,7 @@
 //! [`cloud_agent_is_configured`](crate::run_creation::executor_policy::cloud_agent_is_configured),
 //! [`agent_executor_options`](crate::run_creation::executor_policy::agent_executor_options)
 //! (+ [`UserFlags`](crate::run_creation::executor_policy::UserFlags),
-//! [`OpenDashAgentAvailability`](crate::run_creation::executor_policy::PidashAgentAvailability),
+//! [`OpenDashAgentAvailability`](crate::run_creation::executor_policy::OpenDashAgentAvailability),
 //! [`ExecutorOption`](crate::run_creation::executor_policy::ExecutorOption)) and
 //! [`CloudAgentUnavailableBody`](crate::run_creation::opendash_agent_availability::CloudAgentUnavailableBody)
 //! (+
