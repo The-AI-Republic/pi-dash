@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe("profile display storage", () => {
   it("pins the browser-local key and the offered layouts", () => {
-    expect(profileDisplayKey("acme", "u-1")).toBe("pidash:profile-display:acme:u-1:v1");
+    expect(profileDisplayKey("acme", "u-1")).toBe("opendash:profile-display:acme:u-1:v1");
     expect(PROFILE_TAB_LAYOUTS).toEqual(["list", "kanban"]);
     expect(DEFAULT_PROFILE_DISPLAY).toEqual({
       layout: "list",

@@ -371,6 +371,27 @@
             Impersonate='yes'
             Return='asyncNoWait'/>
 
+        <!--
+          On a major upgrade (for example from 0.1.39), migrate any legacy
+          PiDash scheduled task for the installing user to OpenDash in place.
+          Runs in the UI sequence after ExecuteAction so the new pidash.exe is
+          installed and runs unelevated as the user (not SYSTEM). No-op when no
+          task exists or only OpenDash exists; Return='ignore' so a failure
+          never aborts the MSI upgrade. Silent upgrades (`msiexec /qn`) rely on
+          the daemon's own startup handoff on next restart/logon.
+        -->
+        <CustomAction
+            Id='MigrateLegacyService'
+            Directory='Bin'
+            ExeCommand='"[#exe0]" install --migrate-legacy'
+            Execute='immediate'
+            Impersonate='yes'
+            Return='ignore'/>
+
+        <InstallUISequence>
+            <Custom Action='MigrateLegacyService' After='ExecuteAction'>WIX_UPGRADE_DETECTED</Custom>
+        </InstallUISequence>
+
         <UI>
             <UIRef Id='WixUI_FeatureTree'/>
 

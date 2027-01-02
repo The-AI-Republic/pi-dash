@@ -6,6 +6,7 @@
 
 import { webShareUrl } from "./shareUrl.js";
 import { createPersistentStore } from "./storage.js";
+import { WEB_STORAGE_NAMESPACE } from "./storageKeys.js";
 import { isWebAddress } from "./urls.js";
 import type { EventStream, Platform, StreamInit, StreamMessage, Unsubscribe } from "./types.js";
 
@@ -121,6 +122,6 @@ export const platform: Platform = {
     return Promise.resolve();
   },
   shareableUrl: (path) => webShareUrl(path),
-  storage: createPersistentStore("pidash.web"),
+  storage: createPersistentStore(WEB_STORAGE_NAMESPACE),
   onFocusChange: trackFocus,
 };

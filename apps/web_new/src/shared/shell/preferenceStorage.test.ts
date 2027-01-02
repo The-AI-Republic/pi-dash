@@ -83,6 +83,13 @@ describe("loadPreference", () => {
     expect(loadPreference("pref:read", {}, isRecord)).toEqual({ density: "icons" });
   });
 
+  it("copies a legacy pidash:* preference on load without deleting it", () => {
+    globalThis.localStorage.setItem("pidash:example", JSON.stringify({ density: "icons" }));
+    expect(loadPreference("opendash:example", {}, isRecord)).toEqual({ density: "icons" });
+    expect(globalThis.localStorage.getItem("opendash:example")).toBe(JSON.stringify({ density: "icons" }));
+    expect(globalThis.localStorage.getItem("pidash:example")).toBe(JSON.stringify({ density: "icons" }));
+  });
+
   it("falls back on a missing key", () => {
     expect(loadPreference("pref:missing", { density: "labeled" }, isRecord)).toEqual({ density: "labeled" });
   });

@@ -179,7 +179,7 @@ fn installed_cli() -> Result<PathBuf, String> {
 
 fn log<R: Runtime>(app: &AppHandle<R>, line: impl Into<String>) {
     let _ = app.emit(
-        "pidash-install-log",
+        pidash_cli::CLI_INSTALL_LOG_EVENT,
         serde_json::json!({ "line": line.into() }),
     );
 }
@@ -339,7 +339,12 @@ fn update_cli_blocking<R: Runtime>(
         pidash_cli::UpdatePlan::SameLine => {
             log(app, format!("Updating {}", cli.display()));
             pidash_cli::copy_bundled_cli(&bundled, dir)?;
-            run_cli(app, &cli, &["restart".into()], None, None)?;
+            // Pass the user's login-shell PATH so if `restart` migrates a
+            // legacy Pi Dash service unit to the Open Dash service unit, the
+            // newly written unit keeps the user's PATH instead of the GUI
+            // app's stripped PATH.
+            let path = service_path_for(app, &cli);
+            run_cli(app, &cli, &["restart".into()], None, Some(&path))?;
             ensure_engine(app, &cli)?;
             Ok(None)
         }

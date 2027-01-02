@@ -104,6 +104,7 @@ test(
           })
           .toEqual(expect.arrayContaining([online.name, offline.name]));
         const links = await driver.desktopRuntimeRailChatLinks();
+        expect(links.map((link) => link.href).join("\n")).not.toContain("opendash-builtin");
         expect(links.map((link) => link.href).join("\n")).not.toContain("pidash-builtin");
         expect(await driver.desktopRuntimeRailSectionHeaders()).not.toContain("Built-in");
       });
@@ -186,7 +187,11 @@ test(
 
       await test.step("no per-runner mode choice is persisted", async () => {
         const keys = await driver.desktopRuntimeStorageKeys();
-        expect(keys.local.filter((key) => key.startsWith("pidash:chat-approval-mode:"))).toEqual([]);
+        expect(
+          keys.local.filter(
+            (key) => key.startsWith("opendash:chat-approval-mode:") || key.startsWith("pidash:chat-approval-mode:")
+          )
+        ).toEqual([]);
       });
     } finally {
       await serverDesktopRuntimeCleanupRunner(runner.id);

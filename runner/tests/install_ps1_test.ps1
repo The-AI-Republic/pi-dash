@@ -485,7 +485,7 @@ function Test-OpendashLine([string] $shell) {
         Test-IexCase $shell 'network share mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
             -ReleaseBase '\\127.0.0.1\releases' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
         Test-IexCase $shell 'binary missing after install' $installerNoBinary 0 1 @('pidash.exe not found')
-        Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-pidash: engine install --from', 'fake-installer: installed from file:', 'fake-pidash: auth login') -NeedsInteractive `
+        Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-pidash: engine install --from', 'fake-installer: installed from file:', 'install --migrate-legacy', 'fake-pidash: auth login') -NeedsInteractive `
             -ExpectOnPath -RejectText @('another copy of the runner')
         Test-IexCase $shell 'login fails' $installerOk 7 7 @('fake-pidash: engine install', 'fake-pidash: auth login') -NeedsInteractive
         # A self-host URL reaches login as given; without one the wrapper

@@ -80,7 +80,7 @@ describe("DesktopAssistant", () => {
   it("mounts the local chat for the Open Dash Agent when the agent is available", async () => {
     render({ requestedSessionId: "s-1", initialMessage: "hello from Home" });
     const slot = await screen.findByTestId("descriptor-chat-slot");
-    expect(slot).toHaveAttribute("data-runner", "pidash-builtin");
+    expect(slot).toHaveAttribute("data-runner", "opendash-builtin");
     expect(slot).toHaveAttribute("data-session", "s-1");
     expect(slot).toHaveAttribute("data-initial-message", "hello from Home");
   });

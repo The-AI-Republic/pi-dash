@@ -659,22 +659,29 @@ KEYRING_SERVICE: &str = "pidash"
 
 ### C7. Services
 
-Owner: OSS. Reason: a new name means a second daemon next to the old one.
-The systemd unit, launchd label and Windows task name:
+Owner: OSS (`runner/src/service/`). Legacy spelling, allowed only in its seam
+(design §5 P6, OPENDASH-500). The runner installs and manages the Open Dash
+background service (`opendash.service` on Linux systemd, `so.opendash.daemon`
+on macOS launchd, `"OpenDash"` on Windows Task Scheduler). Install, update,
+restart, and daemon startup handoff stop and remove the legacy Pi Dash service
+when present so only one daemon runs on a machine (keeping the Open Dash
+service when both exist after an interrupted install, and acting as a no-op
+when only the Open Dash service exists). Uninstall removes either name.
+
+The old spelling is pinned to its seam constants below until P6 step 3
+(`OPENDASH-503`) removes it once no runners on the legacy service remain:
 
 ```frozen
-pidash.service
+pub(crate) const LEGACY_UNIT_NAME: &str = "pidash.service";
 ```
 
 ```frozen
-so.pidash.daemon
+pub(crate) const LEGACY_LABEL: &str = "so.pidash.daemon";
 ```
 
 ```frozen
-"PiDash"
+pub(crate) const LEGACY_TASK_NAME: &str = "PiDash";
 ```
-
-The Windows task name is frozen with its quoting for precision.
 
 ### C8. IPC socket and pipe
 
@@ -1085,33 +1092,50 @@ pidash\.preference\..+
 
 ### D9. web_new stored state
 
-Owner: OSS (`apps/web_new`). Reason: users' saved state.
+Owner: OSS (`apps/web_new`, `desktop/src-tauri`). Legacy spelling, allowed
+only in its seam (design §5 P6, OPENDASH-501). `web_new` now writes to the
+Open Dash names (`opendash-web-new` IndexedDB, `opendash.web` /
+`opendash.desktop` namespaces, `opendash:` localStorage/sessionStorage
+prefix, `opendash-builtin` local agent id, and `opendash-install-log`
+Tauri event). On load, missing Open Dash keys and the IndexedDB database
+are copied from the legacy Pi Dash names before writing to the new store,
+keeping the legacy keys and database intact so downgrades to older desktop
+builds still find their data, and falling back to reading the legacy names
+if a copy fails.
+
+The old spellings are pinned to their seam constants in
+`apps/web_new/src/core/platform/storageKeys.ts` (and the desktop chat
+working-directory upgrade fallback in `desktop/src-tauri/src/chat_history.rs`)
+until P6 step 3 (`OPENDASH-503`) removes them once no builds on the legacy
+keys remain:
 
 ```frozen
-pidash-web-new
+export const LEGACY_INDEXED_DB_NAME = "pidash-web-new";
 ```
 
 ```frozen
-pidash.web
+export const LEGACY_WEB_STORAGE_NAMESPACE = "pidash.web";
 ```
 
 ```frozen
-pidash.desktop
+export const LEGACY_DESKTOP_STORAGE_NAMESPACE = "pidash.desktop";
 ```
 
 ```frozen
-pidash:
+export const LEGACY_STORAGE_KEY_PREFIX = "pidash:";
 ```
 
 ```frozen
-pidash-builtin
+export const LEGACY_BUILTIN_CHAT_ID = "pidash-builtin";
 ```
 
 ```frozen
-pidash-install-log
+const LEGACY_BUILTIN_CHAT_ID: &str = "pidash-builtin";
 ```
 
-The `pidash:` localStorage prefix is frozen with its colon for precision.
+```frozen
+export const LEGACY_CLI_INSTALL_LOG_EVENT = "pidash-install-log";
+```
 
 ## E. Prod infra (private)
 

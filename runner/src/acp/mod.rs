@@ -23,6 +23,7 @@
 //! [`bridge`] documents the remaining per-agent behaviour notes (approvals
 //! bypass posture, resume granularity).
 
+pub mod agent_message;
 pub mod bridge;
 pub mod process;
 pub mod schema;
