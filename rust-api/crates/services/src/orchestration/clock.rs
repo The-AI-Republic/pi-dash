@@ -2868,6 +2868,38 @@ mod tests {
         );
     }
 
+    /// OPENDASH-524: Antigravity's chat-text notice, as the runner now
+    /// fails the run with it, classifies as a provider quota limit on the
+    /// write path, and the issue resumes at the reset plus the grace
+    /// without spending budget.
+    #[test]
+    fn antigravity_quota_notice_resumes_after_its_reset_without_spending() {
+        let notice = "antigravity: ⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 94h38m9s.";
+        let reason = pidash_types::runner_runs::classify_failure(notice, "agent_crash", "");
+        assert_eq!(reason.value(), QUOTA);
+        let stored = pidash_types::runner_runs::enrich_run_error_for_reason(
+            Some(notice),
+            None,
+            None,
+            Some(reason.value()),
+        );
+        let run = failed_run(QUOTA, &stored, "", 1);
+        let (outcome, row) = run_ended_with(armed_row(3), &run);
+        assert_eq!(
+            outcome.decision.reason,
+            format!("failed:{QUOTA}:quota-resume-1")
+        );
+        assert!(row.enabled && row.pending_entry && row.pending_entry_free);
+        assert_eq!(row.used, 3, "the resume spends nothing");
+        // now() is 2026-06-01T12:00Z; 94h38m9s later, plus the grace.
+        assert_eq!(
+            row.next_run_at,
+            Some(
+                at("2026-06-05T10:38:09Z") + chrono::Duration::seconds(QUOTA_RESUME_GRACE_SECONDS)
+            )
+        );
+    }
+
     #[test]
     fn quota_failure_with_an_epoch_reset_requeues_at_that_instant() {
         let run = failed_run(
