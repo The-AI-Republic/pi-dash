@@ -18,7 +18,7 @@ mod handoff;
 #[path = "../dist_guard.rs"]
 mod dist_guard;
 mod migration;
-mod pidash_cli;
+mod opendash_cli;
 mod setup;
 mod system_proxy;
 mod updates;
@@ -730,9 +730,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             desktop_http::desktop_api_request,
             desktop_http::desktop_api_stream,
             desktop_http::desktop_api_cancel,
-            pidash_cli::detect_pidash_cli,
-            pidash_cli::install_pidash_cli,
-            pidash_cli::pidash_cli_login,
+            opendash_cli::detect_pidash_cli,
+            opendash_cli::install_pidash_cli,
+            opendash_cli::pidash_cli_login,
             // Direct local chat with the Open Dash Agent (PDASHOSS01-159):
             // these reach the daemon over its IPC socket and stream Chat*
             // frames back to the webview as `chat://frame` events — never via

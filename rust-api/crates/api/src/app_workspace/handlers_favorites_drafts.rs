@@ -140,7 +140,7 @@ use opendash_services::domain::issues::IssueFieldSet as IssueSaveRow;
 use opendash_services::domain::transition::IssueTransitionHook;
 use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
 use opendash_services::run_creation::executor_policy::{pidash_agent_is_enabled, UserFlags};
-use opendash_services::run_creation::pidash_agent_availability::{
+use opendash_services::run_creation::opendash_agent_availability::{
     self as admission_q, LlmProfile, PidashAgentProbe, HEARTBEAT_GRACE_SECS,
 };
 use opendash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};

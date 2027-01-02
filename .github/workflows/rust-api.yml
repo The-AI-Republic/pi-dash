@@ -105,7 +105,7 @@ jobs:
           # rust-api/crates/services/src/prompting/ (registry.rs, recipes.rs,
           # seed.rs cite it); its Appendix A copies those templates, so a
           # prompt PR edits both together (PDASHOSS01-489, after #3693).
-          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^pidash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^\.github/scripts/rust-api-rename-skip\.' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^\.ai_design/lean_agent_workflow/' -e '^$' || true)
+          BAD=$(echo "$CHANGED" | grep -v -e '^rust-api/' -e '^runner/' -e '^opendash-ipc/' -e '^skill/' -e '^apps/web_new/' -e '^apps/proxy/' -e '^packages/api-client/' -e '^packages/kit/' -e '^\.github/workflows/rust-api.*\.yml$' -e '^\.github/scripts/rust-api-rename-skip\.' -e '^Cargo\.toml$' -e '^Cargo\.lock$' -e '^\.ai_design/validation/' -e '^\.ai_design/dev_machine_run_queue/' -e '^\.ai_design/new_frontend_implementation/parity/' -e '^\.ai_design/lean_agent_workflow/' -e '^$' || true)
           if [ -n "$BAD" ]; then
             echo "::error::Files outside rust-api/ and the allowlist:"
             echo "$BAD"

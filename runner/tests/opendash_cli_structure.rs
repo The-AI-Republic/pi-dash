@@ -201,7 +201,7 @@ fn top_level_login_parses_every_flag() {
 
 #[test]
 fn nested_auth_login_still_parses_desktop_invocation() {
-    // Mirrors desktop/src-tauri/src/pidash_cli.rs (`login_invocation`).
+    // Mirrors desktop/src-tauri/src/opendash_cli.rs (`login_invocation`).
     use pidash::cli::Command;
     use pidash::cli::auth::AuthCommand;
     let cli = Cli::try_parse_from([

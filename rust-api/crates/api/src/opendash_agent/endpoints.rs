@@ -32,11 +32,11 @@ use uuid::Uuid;
 
 use opendash_db::entity::dev_machine;
 use opendash_db::redis::client_from_settings;
-use opendash_services::domain::pidash_agent_credential::{
+use opendash_services::domain::opendash_agent_credential::{
     authenticate_pidash_agent_credential, is_legacy_desktop, pidash_agent_profile_for_user,
     AuthError,
 };
-use opendash_services::domain::pidash_agent_state::{
+use opendash_services::domain::opendash_agent_state::{
     apply_model_token_outcome, apply_profile_outcome,
 };
 use opendash_services::extensions::CredentialError;
@@ -169,7 +169,7 @@ fn payload_map(
     expires_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Map<String, serde_json::Value> {
-    let payload = opendash_services::domain::pidash_agent_credential::engine_credential_payload(
+    let payload = opendash_services::domain::opendash_agent_credential::engine_credential_payload(
         stored, expires_at, now,
     );
     payload.as_object().cloned().unwrap_or_default()
@@ -242,7 +242,7 @@ pub(crate) async fn device_grant_availability(
     if !enabled {
         return Ok((
             false,
-            opendash_services::domain::pidash_agent_credential::PAUSE_ENGINE_DISABLED,
+            opendash_services::domain::opendash_agent_credential::PAUSE_ENGINE_DISABLED,
         ));
     }
     let pool = pool_of(state)?;
@@ -266,7 +266,7 @@ async fn device_grant_availability_from_seam(
     if !enabled {
         return (
             false,
-            opendash_services::domain::pidash_agent_credential::PAUSE_ENGINE_DISABLED,
+            opendash_services::domain::opendash_agent_credential::PAUSE_ENGINE_DISABLED,
         );
     }
     let profile = seam.pidash_agent_profile(user_id, has_key).await;
@@ -679,7 +679,7 @@ pub async fn engine_credential_revoke(
     // Idempotent: revoking a signed-out machine is a no-op that still
     // answers the payload.
     let (revoked, revoke_effects) =
-        match opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+        match opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
             &sea,
             machine_id,
             "signed_out",

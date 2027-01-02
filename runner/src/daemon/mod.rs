@@ -3,8 +3,8 @@ pub mod drain_journal;
 pub mod execution;
 pub mod machine_control;
 pub mod observability;
-pub mod pidash_agent_ops;
-pub(crate) mod pidash_agent_reconcile;
+pub mod opendash_agent_ops;
+pub(crate) mod opendash_agent_reconcile;
 pub mod process_guard;
 pub mod readiness;
 pub mod receipt;
@@ -31,14 +31,14 @@ pub struct Options {
 
 pub async fn run(config: Config, creds: Credentials, paths: Paths, opts: Options) -> Result<()> {
     // Keep the first successfully resolved Open Dash Agent path for the life of
-    // this process (`crate::pidash_agent::locate::resolved`), so a `pidash update`
+    // this process (`crate::opendash_agent::locate::resolved`), so a `pidash update`
     // that installs a newer engine never swaps the binary under a run.
-    if let Err(crate::pidash_agent::locate::LocateError::NotInstalled { .. }) =
-        crate::pidash_agent::locate::init_at_daemon_start(&config.engine)
+    if let Err(crate::opendash_agent::locate::LocateError::NotInstalled { .. }) =
+        crate::opendash_agent::locate::init_at_daemon_start(&config.engine)
     {
         // An install updated in place from a `pidash` that predates the
         // engine has none yet. Fetch it in the background; never fatal.
-        tokio::spawn(crate::pidash_agent::auto_install::install_missing(
+        tokio::spawn(crate::opendash_agent::auto_install::install_missing(
             config.engine.clone(),
         ));
     }
@@ -49,7 +49,7 @@ pub async fn run(config: Config, creds: Credentials, paths: Paths, opts: Options
     crate::util::shell::ensure_daemon_pidash_link(&paths.data_dir);
     // Desktop/package-manager installs have no cargo-dist receipt. They
     // still need discovery when the engine is installed after service start.
-    let discovery = tokio::spawn(crate::pidash_agent::locate::discover_missing());
+    let discovery = tokio::spawn(crate::opendash_agent::locate::discover_missing());
     let result = supervisor::Supervisor::new(config, creds, paths, opts)
         .run()
         .await;

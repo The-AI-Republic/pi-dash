@@ -959,7 +959,7 @@ async fn post_approve(
             // Interactive or no machine passes; otherwise check silent.
             if !interactive {
                 let state =
-                    opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                         &machine.engine_sign_in_state,
                         machine.engine_credential_expires_at.as_ref().map(
                             |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -969,7 +969,7 @@ async fn post_approve(
                         now,
                     );
                 let allowed =
-                    opendash_services::domain::pidash_agent_credential::silent_issue_allowed(
+                    opendash_services::domain::opendash_agent_credential::silent_issue_allowed(
                         &db, machine.id, now, "engine",
                     )
                     .await
@@ -979,7 +979,7 @@ async fn post_approve(
                     return Denial::Error(
                         StatusCode::CONFLICT,
                         serde_json::json!({
-                            "error": opendash_services::domain::pidash_agent_credential::SILENT_RENEWAL_REFUSED,
+                            "error": opendash_services::domain::opendash_agent_credential::SILENT_RENEWAL_REFUSED,
                             "engine_sign_in_state": state,
                             "error_description": desc,
                         })
@@ -990,7 +990,7 @@ async fn post_approve(
                 machine_state = Some(state);
             } else {
                 machine_state = Some(
-                    opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                         &machine.engine_sign_in_state,
                         machine.engine_credential_expires_at.as_ref().map(
                             |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1275,24 +1275,25 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         // Silent grant with !silent_issue_allowed => 409.
         let db_conn = opendash_db::pool::sea_orm_connection(&pool);
         if !row_interactive {
-            let state = opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+            let state = opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
                 ),
                 now,
             );
-            let allowed = opendash_services::domain::pidash_agent_credential::silent_issue_allowed(
-                &db_conn, machine.id, now, "engine",
-            )
-            .await
-            .unwrap_or(false);
+            let allowed =
+                opendash_services::domain::opendash_agent_credential::silent_issue_allowed(
+                    &db_conn, machine.id, now, "engine",
+                )
+                .await
+                .unwrap_or(false);
             if !allowed {
                 let desc = silent_refusal_description(&state);
                 return Denial::Error(
                     StatusCode::CONFLICT,
                     serde_json::json!({
-                        "error": opendash_services::domain::pidash_agent_credential::SILENT_RENEWAL_REFUSED,
+                        "error": opendash_services::domain::opendash_agent_credential::SILENT_RENEWAL_REFUSED,
                         "engine_sign_in_state": state,
                         "error_description": desc,
                     })
@@ -1303,12 +1304,13 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         }
         // Engine profile unavailable => 409 engine_unavailable.
         let (available, pause_reason) =
-            match crate::pidash_agent::endpoints::device_grant_availability(&state, user_id).await {
+            match crate::opendash_agent::endpoints::device_grant_availability(&state, user_id).await
+            {
                 Ok(availability) => availability,
                 Err(response) => return response,
             };
         if !available {
-            let state = opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+            let state = opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                 &machine.engine_sign_in_state,
                 machine.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
@@ -1330,7 +1332,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         // Issue engine credential (silent = !interactive).
         let secret = state.settings().secret_key.clone();
         let issued =
-            opendash_services::domain::pidash_agent_credential::issue_pidash_agent_credential(
+            opendash_services::domain::opendash_agent_credential::issue_pidash_agent_credential(
                 &db_conn,
                 secret.as_bytes(),
                 user_id,
@@ -1343,7 +1345,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
         let issued = match issued {
             Ok(i) => i,
             Err(
-                opendash_services::domain::pidash_agent_credential::IssueError::SilentRenewalRefused,
+                opendash_services::domain::opendash_agent_credential::IssueError::SilentRenewalRefused,
             ) => {
                 // Lost race: reuse silent-refused body with fresh state.
                 let fresh = {
@@ -1355,7 +1357,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 };
                 let state = fresh
                     .map(|m| {
-                        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                             &m.engine_sign_in_state,
                             m.engine_credential_expires_at.as_ref().map(
                                 |dt: &sea_orm::prelude::DateTimeWithTimeZone| {
@@ -1370,7 +1372,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 return Denial::Error(
                     StatusCode::CONFLICT,
                     serde_json::json!({
-                        "error": opendash_services::domain::pidash_agent_credential::SILENT_RENEWAL_REFUSED,
+                        "error": opendash_services::domain::opendash_agent_credential::SILENT_RENEWAL_REFUSED,
                         "engine_sign_in_state": state,
                         "error_description": desc,
                     })
@@ -1414,7 +1416,7 @@ async fn post_token(State(state): State<AppState>, headers: HeaderMap, body: Byt
                 .await
                 .unwrap_or(None);
             m.map(|m| {
-                opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
                     &m.engine_sign_in_state,
                     m.engine_credential_expires_at.as_ref().map(
                         |dt: &sea_orm::prelude::DateTimeWithTimeZone| {

@@ -38,9 +38,9 @@ Open Dash 由三大核心组件构成：
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./images/pidash_diagram_white.png" />
-    <source media="(prefers-color-scheme: light)" srcset="./images/pidash_diagram_black.png" />
-    <img alt="Open Dash 架构图" src="./images/pidash_diagram_black.png" width="358" />
+    <source media="(prefers-color-scheme: dark)" srcset="./images/opendash_diagram_white.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./images/opendash_diagram_black.png" />
+    <img alt="Open Dash 架构图" src="./images/opendash_diagram_black.png" width="358" />
   </picture>
 </p>
 

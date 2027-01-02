@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn both_routers_build() {
         // Registration is proven end to end by the inventory pin test
-        // (`bin/pidash-api/src/inventory.rs`: the three POST rows are
+        // (`bin/opendash-api/src/inventory.rs`: the three POST rows are
         // owned); here, each router builds without a path conflict.
         let _ = routes();
         let _ = auth_routes();

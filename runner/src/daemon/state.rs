@@ -26,7 +26,7 @@ impl Drop for AutoSwapGuard {
 }
 
 // `ObservabilitySnapshot` and `ExecCommandSnapshot` moved to the shared
-// `pidash-ipc` crate (PDASHOSS01-158) because `ObservabilitySnapshot` is a
+// `opendash-ipc` crate (PDASHOSS01-158) because `ObservabilitySnapshot` is a
 // wire type the IPC `Response` reaches into. They are re-exported here so
 // every `daemon::state::{ObservabilitySnapshot, ExecCommandSnapshot}` call
 // site is unchanged.

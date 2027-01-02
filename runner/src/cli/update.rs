@@ -317,7 +317,7 @@ async fn swap_to(new_version: &str) -> Result<()> {
 /// and leave the running binary (and the engine, already there) alone — the
 /// daemon's own executable must not be swapped under it for nothing.
 async fn swap_to_with(new_version: &str, only: Option<Vec<std::path::PathBuf>>) -> Result<()> {
-    use crate::pidash_agent::install;
+    use crate::opendash_agent::install;
     let root = install::install_root_for_current_exe()?;
     // `opendash` on a `pidash` install resolves to its `pidash` sibling, so
     // either command updates that install, on its line.
@@ -392,9 +392,9 @@ pub(crate) fn apply_update(
     exe: &std::path::Path,
     windows: bool,
     linux: bool,
-) -> Result<crate::pidash_agent::install::InstallOutcome> {
+) -> Result<crate::opendash_agent::install::InstallOutcome> {
     remove_leftovers(exe);
-    let outcome = crate::pidash_agent::install::install_from_extracted(
+    let outcome = crate::opendash_agent::install::install_from_extracted(
         &staged.extracted,
         root,
         windows,
@@ -526,7 +526,7 @@ pub(crate) async fn update_from_dir(
     root: &std::path::Path,
     exe: &std::path::Path,
     signatures: &crate::release::Signatures,
-) -> Result<crate::pidash_agent::install::InstallOutcome> {
+) -> Result<crate::opendash_agent::install::InstallOutcome> {
     let line = crate::util::self_exe::line_of(exe);
     let staged = crate::release::stage_from_dir(staging, version, target, signatures, line).await?;
     let (root, exe) = (root.to_path_buf(), exe.to_path_buf());
@@ -713,7 +713,7 @@ mod tests {
     fn assert_untouched(exe: &Path, root: &Path) {
         assert_eq!(fs::read(exe).unwrap(), OLD_PIDASH, "pidash was replaced");
         assert_eq!(engine_versions(root), vec![OLD_AGENT.to_string()]);
-        assert!(crate::pidash_agent::install::is_installed(
+        assert!(crate::opendash_agent::install::is_installed(
             root, OLD_AGENT, false, true
         ));
     }
@@ -737,11 +737,11 @@ mod tests {
         .unwrap();
         assert_eq!(outcome.installed, vec![AGENT.to_string()]);
         assert_eq!(fs::read(&exe).unwrap(), NEW_PIDASH);
-        assert!(crate::pidash_agent::install::is_installed(
+        assert!(crate::opendash_agent::install::is_installed(
             &root, AGENT, false, true
         ));
         // The old agent stays for a daemon still running it.
-        assert!(crate::pidash_agent::install::is_installed(
+        assert!(crate::opendash_agent::install::is_installed(
             &root, OLD_AGENT, false, true
         ));
         #[cfg(unix)]

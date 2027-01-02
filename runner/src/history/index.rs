@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::util::paths::RunnerPaths;
 
-// `RunSummary` moved to the shared `pidash-ipc` crate (PDASHOSS01-158);
+// `RunSummary` moved to the shared `opendash-ipc` crate (PDASHOSS01-158);
 // re-exported here so `history::index::RunSummary` call sites are unchanged.
 pub use opendash_ipc::dto::RunSummary;
 

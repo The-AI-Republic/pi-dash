@@ -28,7 +28,7 @@
 //!
 //! Live seam (PIDASHCONV-863): [`live::LiveTurnSeam`] implements the
 //! assistant turn seam and is composed by the binary in
-//! `bin/pidash-api/src/inventory.rs`; the agent loop serves
+//! `bin/opendash-api/src/inventory.rs`; the agent loop serves
 //! `assistant.run_turn` end to end.
 //!
 //! Local tools layer (PIDASHCONV-1113): the 18 local tool schemas +

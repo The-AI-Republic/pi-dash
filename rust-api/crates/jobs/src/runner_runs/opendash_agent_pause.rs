@@ -6,7 +6,7 @@
 //! every five minutes, `apps/api/pi_dash/celery.py`).
 //!
 //! The driver is the domain function
-//! ([`opendash_services::domain::pidash_agent_state::pause_pidash_agents_with_expired_credentials`]):
+//! ([`opendash_services::domain::opendash_agent_state::pause_pidash_agents_with_expired_credentials`]):
 //! every new-path, non-revoked machine still `active` whose engine
 //! credential ran out gets an `engine_sign_in_required` auto-pause.
 //! The beat entry lives in `schedule.rs`; the task and beat names are
@@ -37,7 +37,7 @@ fn pause_engines_handler(pool: PgPool) -> Handler {
             async move {
                 let sea = opendash_db::pool::sea_orm_connection(&pool);
                 let (_paused, effects) =
-                    opendash_services::domain::pidash_agent_state::pause_pidash_agents_with_expired_credentials(
+                    opendash_services::domain::opendash_agent_state::pause_pidash_agents_with_expired_credentials(
                         &sea,
                         Utc::now(),
                     )

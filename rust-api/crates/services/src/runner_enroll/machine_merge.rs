@@ -40,7 +40,7 @@ use opendash_types::runner_runs::AgentRunStatus;
 
 use crate::domain::issue_assignment;
 use crate::domain::tokens;
-use crate::runner_enroll::pidash_agent_naming;
+use crate::runner_enroll::opendash_agent_naming;
 use crate::runner_enroll::queries::enroll_reads;
 use crate::runner_enroll::revoke as revoke_kernels;
 use crate::runner_runs::finalization;
@@ -771,7 +771,7 @@ pub async fn merge_dev_machine(
                 .one(db)
                 .await?
                 .ok_or_else(|| MergeError::Db("merge project vanished".to_owned()))?;
-            let base = pidash_agent_naming::pidash_agent_runner_base_name(
+            let base = opendash_agent_naming::pidash_agent_runner_base_name(
                 target.id,
                 &target.host_label,
                 &target.label,
@@ -883,7 +883,7 @@ pub async fn merge_dev_machine(
         .await
         .map(drop)?;
     let (_revoked, revoke_effects) =
-        crate::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+        crate::domain::opendash_agent_credential::revoke_pidash_agent_credential(
             db,
             source.id,
             "machine_merged",

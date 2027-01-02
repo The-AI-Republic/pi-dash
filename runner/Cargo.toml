@@ -24,7 +24,7 @@ name = "pidash"
 path = "src/lib.rs"
 
 [dependencies]
-opendash-ipc = { path = "../pidash-ipc" }
+opendash-ipc = { path = "../opendash-ipc" }
 anyhow = "1"
 thiserror = "2"
 minijinja = "2"

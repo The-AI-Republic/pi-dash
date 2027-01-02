@@ -86,7 +86,7 @@ export interface AgentAppIdentity {
   cloudUrl: string;
 }
 
-/** The engine's state as the daemon reports it (`pidash-ipc`, snake_case). */
+/** The engine's state as the daemon reports it (`opendash-ipc`, snake_case). */
 export type DaemonPidashAgentState = "available" | "signed_out" | "expiring" | "unavailable";
 
 /** The engine's sign-in state, mirrored from the server per machine. */

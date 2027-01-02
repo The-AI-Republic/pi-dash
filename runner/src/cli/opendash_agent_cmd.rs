@@ -7,7 +7,7 @@
 //!   `pidash engine install --from <dir> --install-dir <dir>` from the new
 //!   pidash first: it verifies the release they downloaded and installs its
 //!   engine, and only then do they install pidash from the same bytes (see
-//!   `crate::pidash_agent::install`). The MSI places the engine itself.
+//!   `crate::opendash_agent::install`). The MSI places the engine itself.
 //! - `pidash engine path` prints where the daemon would find the engine.
 //! - `pidash engine pause` / `resume` set the per-machine "Pause the built-in
 //!   engine" switch on the server (`DevMachine.engine_paused_by_owner`,
@@ -22,7 +22,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 
 use crate::RUNNER_VERSION;
-use crate::pidash_agent;
+use crate::opendash_agent;
 use crate::util::paths::Paths;
 
 #[derive(Debug, Args)]
@@ -214,7 +214,7 @@ async fn set_paused_direct(paths: &Paths, paused: bool) -> Result<()> {
                 .find(|t| t.starts_with("mt_"))
         })
         .context("this computer holds no daemon credential; run `opendash auth login`")?;
-    let api = pidash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
+    let api = opendash_agent::api::PidashAgentApi::new(&cfg.daemon.cloud_url)?;
     api.set_paused(&token, machine_id, paused)
         .await
         .map_err(|e| anyhow::anyhow!("the server did not change the engine pause: {e}"))?;
@@ -230,7 +230,7 @@ async fn status(paths: &Paths, json: bool) -> Result<()> {
             other => anyhow::bail!("unexpected daemon response: {other:?}"),
         },
         // No daemon: compute it the way the daemon would.
-        Err(_) => pidash_agent::provision::status_without_daemon(paths).await?,
+        Err(_) => opendash_agent::provision::status_without_daemon(paths).await?,
     };
     if json {
         println!("{}", serde_json::to_string_pretty(&st)?);
@@ -289,13 +289,13 @@ async fn install(args: InstallArgs) -> Result<()> {
     if let Some(dir) = &args.from {
         return install_downloaded(dir, release, args.install_dir.as_deref()).await;
     }
-    let root = pidash_agent::install::install_root_for_current_exe()?;
+    let root = opendash_agent::install::install_root_for_current_exe()?;
     // This release's engine version is known without downloading anything.
     if release == RUNNER_VERSION {
-        let version = pidash_agent::engine_version();
+        let version = opendash_agent::engine_version();
         if root
             .join(version)
-            .join(pidash_agent::ENGINE_BINARY_NAME)
+            .join(opendash_agent::ENGINE_BINARY_NAME)
             .is_file()
         {
             println!("engine {version} is already installed");
@@ -306,7 +306,7 @@ async fn install(args: InstallArgs) -> Result<()> {
         "installing the Open Dash Agent of pidash v{release} into {}",
         root.display()
     );
-    let outcome = pidash_agent::install::install_release(release, &root)
+    let outcome = opendash_agent::install::install_release(release, &root)
         .await
         .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
@@ -328,15 +328,15 @@ async fn install_downloaded(
     install_dir: Option<&std::path::Path>,
 ) -> Result<()> {
     let root = match install_dir {
-        Some(bin_dir) => pidash_agent::locate::install_root(bin_dir, cfg!(windows)),
-        None => pidash_agent::install::install_root_for_current_exe()?,
+        Some(bin_dir) => opendash_agent::locate::install_root(bin_dir, cfg!(windows)),
+        None => opendash_agent::install::install_root_for_current_exe()?,
     };
     println!(
         "verifying pidash v{release} from {} and installing its Open Dash Agent into {}",
         dir.display(),
         root.display()
     );
-    let outcome = pidash_agent::install::install_release_dir(dir, release, &root)
+    let outcome = opendash_agent::install::install_release_dir(dir, release, &root)
         .await
         .context("installing the Open Dash Agent")?;
     for v in &outcome.installed {
@@ -352,7 +352,7 @@ fn path(paths: &Paths) -> Result<()> {
     let section = crate::config::file::load_config_opt(paths)?
         .map(|c| c.engine)
         .unwrap_or_default();
-    let resolved = pidash_agent::locate::resolve(&section)?;
+    let resolved = opendash_agent::locate::resolve(&section)?;
     println!("{}", resolved.binary.display());
     Ok(())
 }

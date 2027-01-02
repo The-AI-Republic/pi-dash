@@ -29,11 +29,11 @@ use crate::config::schema::{
     AgentKind, AgentSection, ApprovalPolicySection, RunnerConfig, WorkspaceSection,
     canonical_for_compare,
 };
-use crate::pidash_agent::chat_server::{
+use crate::opendash_agent::chat_server::{
     AvailabilitySource, EngineChatServer, ServerLifecycle, spawn_production_child,
 };
 #[cfg(test)]
-use crate::pidash_agent::chat_server::{ChatAvailability, SpawnFuture, SpawnSource};
+use crate::opendash_agent::chat_server::{ChatAvailability, SpawnFuture, SpawnSource};
 
 /// Name the profile reports in approvals and logs. Never a configured
 /// runner's name: the server names engine runners `builtin-<machine>-…`.

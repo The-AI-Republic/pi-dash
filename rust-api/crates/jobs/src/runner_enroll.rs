@@ -846,7 +846,7 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
         now: DateTime<Utc>,
     ) -> Result<(), RevokeError> {
         let (_revoked, _effects) =
-            opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+            opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
                 &opendash_db::orm_tx::TxConn::new(self.tx),
                 machine_id,
                 "machine_removed",

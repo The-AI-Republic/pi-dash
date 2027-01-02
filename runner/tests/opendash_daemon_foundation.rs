@@ -83,9 +83,9 @@ async fn desktop_install_without_receipt_discovers_engine_without_restart() {
         "pidash"
     });
     std::fs::copy(env!("CARGO_BIN_EXE_pidash"), &cli).unwrap();
-    let engine = pidash::pidash_agent::locate::install_root(&bin_dir, cfg!(windows))
-        .join(pidash::pidash_agent::engine_version())
-        .join(pidash::pidash_agent::ENGINE_BINARY_NAME);
+    let engine = pidash::opendash_agent::locate::install_root(&bin_dir, cfg!(windows))
+        .join(pidash::opendash_agent::engine_version())
+        .join(pidash::opendash_agent::ENGINE_BINARY_NAME);
     assert!(!engine.exists());
 
     let mut daemon = clean_cmd(&cli)

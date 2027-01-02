@@ -29,7 +29,7 @@
 
 pub mod execution;
 pub mod executor_policy;
-pub mod pidash_agent_availability;
+pub mod opendash_agent_availability;
 
 pub use execution::execution_fields;
 pub use execution::lock_workspace;
@@ -55,14 +55,14 @@ pub use executor_policy::UserFlags;
 pub use executor_policy::LLM_CONFIG_MISSING_REASON;
 pub use executor_policy::LOCAL_RUNNER_PAUSED_REASON;
 pub use executor_policy::NO_LOCAL_RUNNER_REASON;
-pub use pidash_agent_availability::is_desktop_session;
-pub use pidash_agent_availability::pidash_agent_availability;
-pub use pidash_agent_availability::pidash_agent_configuration_check;
-pub use pidash_agent_availability::ConfigurationError;
-pub use pidash_agent_availability::DesktopSessionRequiredBody;
-pub use pidash_agent_availability::LlmProfile;
-pub use pidash_agent_availability::PhaseTemplate;
-pub use pidash_agent_availability::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL;
-pub use pidash_agent_availability::ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL;
-pub use pidash_agent_availability::HEARTBEAT_GRACE_SECS;
-pub use pidash_agent_availability::ONLINE_MANAGED_RUNNER_SQL;
+pub use opendash_agent_availability::is_desktop_session;
+pub use opendash_agent_availability::pidash_agent_availability;
+pub use opendash_agent_availability::pidash_agent_configuration_check;
+pub use opendash_agent_availability::ConfigurationError;
+pub use opendash_agent_availability::DesktopSessionRequiredBody;
+pub use opendash_agent_availability::LlmProfile;
+pub use opendash_agent_availability::PhaseTemplate;
+pub use opendash_agent_availability::ENROLLED_MANAGED_RUNNERS_EXISTS_SQL;
+pub use opendash_agent_availability::ENROLLED_PAUSED_MANAGED_RUNNERS_EXISTS_SQL;
+pub use opendash_agent_availability::HEARTBEAT_GRACE_SECS;
+pub use opendash_agent_availability::ONLINE_MANAGED_RUNNER_SQL;

@@ -5,7 +5,7 @@
 
 use crate::agent::BridgeEvent;
 
-// `TokenUsage` moved to the shared `pidash-ipc` crate (PDASHOSS01-158) as a
+// `TokenUsage` moved to the shared `opendash-ipc` crate (PDASHOSS01-158) as a
 // field of the `ObservabilitySnapshot` wire type; re-exported here so every
 // `daemon::observability::TokenUsage` call site is unchanged.
 pub use opendash_ipc::dto::TokenUsage;
