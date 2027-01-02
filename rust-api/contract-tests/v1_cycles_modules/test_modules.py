@@ -245,10 +245,13 @@ class TestModuleDetail:
         assert row is not None and row[2] is not None
 
     def test_delete_forbidden_for_non_admin_non_creator(self, member_client):
-        # Coverage floor: denied-permission case.
+        # Coverage floor: denied-permission case. DIFF-125: the shared
+        # operation answers the DRF class denial body.
         r = member_client.delete(api.module_detail_url(SLUG, PROJ, db.MODULE_ACTIVE_ID))
         assert r.status_code == 403
-        assert "Only admin or creator" in r.json()["error"]
+        assert r.json() == {
+            "detail": "You do not have permission to perform this action."
+        }
 
 
 class TestModuleIssues:

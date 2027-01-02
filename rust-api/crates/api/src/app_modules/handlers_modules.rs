@@ -87,7 +87,7 @@ use serde_json::{Map, Value};
 use pidash_db::entity::{
     estimate_points, estimates, issue_assignees, issue_labels, issues, labels, module_issues,
     module_links, module_members, modules, project_members, projects, states, user_favorites,
-    user_recent_visits, users, workspace_members, workspaces,
+    users, workspace_members, workspaces,
 };
 use pidash_services::app_modules::{queries, shape, tasks};
 
@@ -161,15 +161,6 @@ fn gate_for_partial_update() -> &'static gates::Gate {
         "workspaces/<slug>/projects/<project_id>/modules/<pk>/",
     )
     .expect("module partial_update gate")
-    .gate
-}
-
-fn gate_for_destroy() -> &'static gates::Gate {
-    &gates::gate_for(
-        "DELETE",
-        "workspaces/<slug>/projects/<project_id>/modules/<pk>/",
-    )
-    .expect("module destroy gate")
     .gate
 }
 
@@ -313,48 +304,6 @@ fn live_member_ids_select(module_id: &uuid::Uuid) -> sea_orm::Select<module_memb
         .filter(module_members::Column::ModuleId.eq(*module_id))
         .filter(module_members::Column::MemberId.is_not_null())
         .filter(module_members::Column::DeletedAt.is_null())
-}
-
-fn creator_exists_select(
-    module_id: &uuid::Uuid,
-    user_id: &uuid::Uuid,
-) -> sea_orm::Select<modules::Entity> {
-    modules::Entity::find()
-        .select_only()
-        .column(modules::Column::Id)
-        .filter(modules::Column::Id.eq(*module_id))
-        .filter(modules::Column::CreatedById.eq(*user_id))
-        .filter(modules::Column::DeletedAt.is_null())
-}
-
-#[derive(Debug, FromQueryResult)]
-#[allow(dead_code)]
-struct DestroyModuleRow {
-    id: uuid::Uuid,
-    name: String,
-}
-
-fn destroy_module_select(
-    slug: &str,
-    project_id: &uuid::Uuid,
-    module_id: &uuid::Uuid,
-) -> sea_orm::Select<modules::Entity> {
-    modules::Entity::find()
-        .select_only()
-        .columns([modules::Column::Id, modules::Column::Name])
-        .join(JoinType::InnerJoin, modules::Relation::Workspaces.def())
-        .filter(modules::Column::Id.eq(*module_id))
-        .filter(modules::Column::ProjectId.eq(*project_id))
-        .filter(workspaces::Column::Slug.eq(slug))
-        .filter(modules::Column::DeletedAt.is_null())
-}
-
-fn destroy_issue_ids_select(module_id: &uuid::Uuid) -> sea_orm::Select<module_issues::Entity> {
-    module_issues::Entity::find()
-        .select_only()
-        .column(module_issues::Column::IssueId)
-        .filter(module_issues::Column::ModuleId.eq(*module_id))
-        .filter(module_issues::Column::DeletedAt.is_null())
 }
 
 #[derive(Debug, FromQueryResult)]
@@ -3693,11 +3642,10 @@ async fn module_partial_update(
 // Destroy (`base.py:723-759`)
 // ---------------------------------------------------------------------------
 
-/// `ModuleViewSet.destroy`: ADMIN + creator fast-path gate, per-issue
-/// `issue_activity.deleted` publishes, soft-delete module (instance
-/// `delete()`, so the `soft_delete_related_objects` mixin job fires) +
-/// bridges, soft-delete requester favorites + hard-delete all recent
-/// visits, 204 empty.
+/// `ModuleViewSet.destroy`: shared `module.delete` operation (ADMIN +
+/// creator fast-path + workspace-admin authorization), per-issue
+/// `issue_activity.deleted` publishes, soft-delete module + bridges +
+/// project-scoped favorites + recent visits, 204 empty.
 async fn module_destroy(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
@@ -3706,51 +3654,45 @@ async fn module_destroy(
     uri: Uri,
     headers: HeaderMap,
 ) -> HandlerResult {
+    use pidash_services::operations::actor::{
+        Actor as OpActor, Credential as OpCredential, Surface as OpSurface,
+    };
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::delete as module_delete;
+
     // Routing first (Django's `<uuid:pk>` 404 precedes auth).
     if is_noncanonical_uuid(&pk_raw) {
         return Ok(proxy_segment(state, method, uri, headers).await);
     }
-    let pool = pool_of(&state)?;
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
     let user_id = actor_user_id(extension)?;
-    let project_id = resolve_project_id(&pool, &slug, &project_raw).await?;
     let module_id = parse_uuid_or_invalid(&pk_raw)?;
-    // Creator fast-path input (`Module.objects.filter(id=pk,
-    // created_by=user).exists()`): a MEMBER creator passes without
-    // reaching the role check.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
-    let creator_row: Option<uuid::Uuid> = creator_exists_select(&module_id, &user_id)
-        .into_tuple()
-        .one(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    let destroy_gate = gate_for_destroy();
-    let mut facts = fetch_allow_facts(
-        &pool,
-        &slug,
-        &project_id,
-        &user_id,
-        gate_roles(destroy_gate),
-    )
-    .await?;
-    facts.is_creator = creator_row.is_some();
-    check_gate(gate_for_destroy(), &slug, &facts)?;
-    // `Module.objects.get(workspace__slug, project_id, pk)`: a miss
-    // raises `DoesNotExist`, the `handle_exception` 404.
-    let module: Option<DestroyModuleRow> = destroy_module_select(&slug, &project_id, &module_id)
-        .into_model::<DestroyModuleRow>()
-        .one(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    let module_name = match module {
-        Some(row) => row.name,
-        None => return Err(Denial::NotFound),
+    let op_actor = OpActor {
+        user_id,
+        timezone: None,
+        credential: OpCredential::Session,
+        surface: OpSurface::Web,
+        run: None,
     };
-    // Live bridge issues for the per-issue publishes (`:727`).
-    let issue_rows: Vec<uuid::Uuid> = destroy_issue_ids_select(&module_id)
-        .into_tuple()
-        .all(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
+    let grant = match module_delete::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+        module_id,
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let project_id = grant.project_id();
+    let grant = match module_delete::open_with_authz(&deps, grant, module_id).await {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let snapshot = grant.snapshot();
+    let module_name = snapshot.module.name.clone();
+    let issue_rows = snapshot.issue_ids.clone();
     let origin = request_origin(&state)?;
     let epoch = chrono::Utc::now().timestamp();
     let project_wire = if project_raw.parse::<uuid::Uuid>().is_ok() {
@@ -3776,70 +3718,15 @@ async fn module_destroy(
             emit.requested_data, requested_data,
             "destroy requested_data matches json.dumps"
         );
-        enqueue_task(&pool, emit.task_name(), emit.kwargs()).await;
+        enqueue_task(deps.pool(), emit.task_name(), emit.kwargs()).await;
     }
-    // Soft-delete the module (`:742`) and its bridges (`:744`).
-    let now_sea = chrono::Utc::now().fixed_offset();
-    modules::Entity::update_many()
-        .col_expr(modules::Column::DeletedAt, Expr::value(Some(now_sea)))
-        .filter(modules::Column::Id.eq(module_id))
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
+    match module_delete::apply(&deps, grant).await {
+        Ok(_) => {}
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    }
     // `module.delete()` is the instance call, so the mixin fires
-    // `soft_delete_related_objects("db", "module", pk, using=None)`
-    // (`db/mixins.py:77-78`) — before the queryset deletes below, which
-    // are bulk updates with no job.
-    enqueue_soft_delete(&pool, "module", &module_id).await;
-    // The bridge queryset goes through the soft-delete manager, so only
-    // live rows are re-stamped (`mixins.py:48-58`): re-stamping already
-    // deleted rows would collide on unique (issue_id, module_id,
-    // deleted_at) when a pair has two deleted bridges (PIDASHCONV-875).
-    module_issues::Entity::update_many()
-        .col_expr(module_issues::Column::DeletedAt, Expr::value(Some(now_sea)))
-        .filter(module_issues::Column::ModuleId.eq(module_id))
-        .filter(module_issues::Column::ProjectId.eq(project_id))
-        .filter(module_issues::Column::DeletedAt.is_null())
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    // Soft-delete the requester's favorites (`:746-751`, plain
-    // `.delete()` over the soft-delete manager — verified live).
-    user_favorites::Entity::update_many()
-        .col_expr(
-            user_favorites::Column::DeletedAt,
-            Expr::value(Some(now_sea)),
-        )
-        .filter(user_favorites::Column::UserId.eq(user_id))
-        .filter(user_favorites::Column::EntityType.eq("module"))
-        .filter(user_favorites::Column::EntityIdentifier.eq(Some(module_id)))
-        .filter(user_favorites::Column::ProjectId.eq(Some(project_id)))
-        .filter(user_favorites::Column::DeletedAt.is_null())
-        .exec(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    // Hard-delete every recent visit of this module (`:753-758`,
-    // `soft=False`). Resolves the workspace by slug first (same tenant
-    // scope as the old `USING` join); the extra lookup keeps one extra
-    // statement on the delete path (documented count delta).
-    let workspace_row: Option<uuid::Uuid> = workspaces::Entity::find()
-        .select_only()
-        .column(workspaces::Column::Id)
-        .filter(workspaces::Column::Slug.eq(slug.as_str()))
-        .into_tuple()
-        .one(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    if let Some(workspace_id) = workspace_row {
-        user_recent_visits::Entity::delete_many()
-            .filter(user_recent_visits::Column::WorkspaceId.eq(workspace_id))
-            .filter(user_recent_visits::Column::ProjectId.eq(Some(project_id)))
-            .filter(user_recent_visits::Column::EntityIdentifier.eq(Some(module_id)))
-            .filter(user_recent_visits::Column::EntityName.eq("module"))
-            .exec(&db)
-            .await
-            .map_err(|_| Denial::ServerError)?;
-    }
+    // `soft_delete_related_objects("db", "module", pk, using=None)`.
+    enqueue_soft_delete(deps.pool(), "module", &module_id).await;
     Ok(empty_response(StatusCode::NO_CONTENT))
 }
 
@@ -4354,10 +4241,12 @@ mod tests {
         )
         .expect("put gate");
         assert!(matches!(put.gate, gates::Gate::Open));
-        assert!(matches!(
-            gate_for_destroy(),
-            gates::Gate::ProjectCreator { .. }
-        ));
+        let destroy = gates::gate_for(
+            "DELETE",
+            "workspaces/<slug>/projects/<project_id>/modules/<pk>/",
+        )
+        .expect("destroy gate");
+        assert!(matches!(destroy.gate, gates::Gate::ProjectCreator { .. }));
     }
 
     #[test]
