@@ -89,6 +89,15 @@ pub enum Action {
     PrLinkAttach,
     PrLinkDetach,
     PrLinkList,
+    ProjectCreate,
+    ProjectDelete,
+    ProjectList,
+    ProjectUpdate,
+    ProjectMemberAdd,
+    ProjectMemberGet,
+    ProjectMemberList,
+    ProjectMemberRemove,
+    ProjectMemberUpdate,
     RelationAdd,
     RelationList,
     RelationRemove,
@@ -102,13 +111,18 @@ pub enum Action {
     SchedulerBindingList,
     SchedulerBindingPatch,
     SchedulerBindingUninstall,
+    StateCreate,
+    StateDelete,
+    StateGet,
+    StateList,
+    StateUpdate,
     WorkpadGet,
     WorkpadUpdate,
 }
 
 impl Action {
     /// Every action in the table, in stable order.
-    pub const ALL: [Action; 54] = [
+    pub const ALL: [Action; 68] = [
         Action::CodeReviewLinkCreate,
         Action::CodeReviewLinkDelete,
         Action::CodeReviewLinkList,
@@ -148,6 +162,15 @@ impl Action {
         Action::PrLinkAttach,
         Action::PrLinkDetach,
         Action::PrLinkList,
+        Action::ProjectCreate,
+        Action::ProjectDelete,
+        Action::ProjectList,
+        Action::ProjectUpdate,
+        Action::ProjectMemberAdd,
+        Action::ProjectMemberGet,
+        Action::ProjectMemberList,
+        Action::ProjectMemberRemove,
+        Action::ProjectMemberUpdate,
         Action::RelationAdd,
         Action::RelationList,
         Action::RelationRemove,
@@ -161,6 +184,11 @@ impl Action {
         Action::SchedulerBindingList,
         Action::SchedulerBindingPatch,
         Action::SchedulerBindingUninstall,
+        Action::StateCreate,
+        Action::StateDelete,
+        Action::StateGet,
+        Action::StateList,
+        Action::StateUpdate,
         Action::WorkpadGet,
         Action::WorkpadUpdate,
     ];
@@ -207,6 +235,15 @@ impl Action {
             Action::PrLinkAttach => "pr_link.attach",
             Action::PrLinkDetach => "pr_link.detach",
             Action::PrLinkList => "pr_link.list",
+            Action::ProjectCreate => "project.create",
+            Action::ProjectDelete => "project.delete",
+            Action::ProjectList => "project.list",
+            Action::ProjectUpdate => "project.update",
+            Action::ProjectMemberAdd => "project_member.add",
+            Action::ProjectMemberGet => "project_member.get",
+            Action::ProjectMemberList => "project_member.list",
+            Action::ProjectMemberRemove => "project_member.remove",
+            Action::ProjectMemberUpdate => "project_member.update",
             Action::RelationAdd => "relation.add",
             Action::RelationList => "relation.list",
             Action::RelationRemove => "relation.remove",
@@ -220,6 +257,11 @@ impl Action {
             Action::SchedulerBindingList => "scheduler_binding.list",
             Action::SchedulerBindingPatch => "scheduler_binding.patch",
             Action::SchedulerBindingUninstall => "scheduler_binding.uninstall",
+            Action::StateCreate => "state.create",
+            Action::StateDelete => "state.delete",
+            Action::StateGet => "state.get",
+            Action::StateList => "state.list",
+            Action::StateUpdate => "state.update",
             Action::WorkpadGet => "workpad.get",
             Action::WorkpadUpdate => "workpad.update",
         }
@@ -408,6 +450,31 @@ pub struct Rule {
 
 const ROLE_ONLY_CREATED_BY: &[Field] = &[Field::CreatedBy];
 const SETTINGS_GUEST_VIEW: &[Setting] = &[Setting::GuestViewAllFeatures];
+const SETTINGS_MEMBERS_CAN_EDIT_STATES: &[Setting] = &[Setting::MembersCanEditStates];
+
+/// Project admin or active workspace admin, with or without a project row.
+/// The web project PATCH/DELETE inline check admits a workspace admin without
+/// a project membership row (DR-128), and the default rule applies that
+/// workspace-admin exception on every frontend (DR-130).
+fn project_admin_or_workspace_admin(facts: &MemberFacts, _target: Option<Uuid>) -> bool {
+    facts.has_project_role(Role::Admin) || facts.is_workspace_admin()
+}
+
+/// `can_mutate_states`: a project admin always; a project member when the
+/// project sets `members_can_edit_states`; a workspace admin holding any
+/// active project membership otherwise (project.py `can_mutate_states`).
+fn can_mutate_states(facts: &MemberFacts, _target: Option<Uuid>) -> bool {
+    facts.has_project_role(Role::Admin)
+        || facts.is_workspace_admin()
+        || facts.project_setting(Setting::MembersCanEditStates)
+}
+
+const CUSTOM_PROJECT_ADMIN_OR_WORKSPACE_ADMIN: CustomCheck = CustomCheck::new(
+    "project_admin_or_workspace_admin",
+    project_admin_or_workspace_admin,
+);
+const CUSTOM_CAN_MUTATE_STATES: CustomCheck =
+    CustomCheck::new("can_mutate_states", can_mutate_states);
 
 /// The one permission table: one rule per action.
 pub const fn rule(action: Action) -> Rule {
@@ -881,6 +948,114 @@ pub const fn rule(action: Action) -> Rule {
             role_only_fields: &[],
             custom: None,
         },
+        Action::ProjectCreate => Rule {
+            level: Level::Workspace,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ProjectDelete => Rule {
+            level: Level::SignedIn,
+            roles: RoleSet::NONE,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: Some(CUSTOM_PROJECT_ADMIN_OR_WORKSPACE_ADMIN),
+        },
+        Action::ProjectList => Rule {
+            level: Level::Workspace,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ProjectUpdate => Rule {
+            level: Level::SignedIn,
+            roles: RoleSet::NONE,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: Some(CUSTOM_PROJECT_ADMIN_OR_WORKSPACE_ADMIN),
+        },
+        Action::ProjectMemberAdd => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ProjectMemberGet => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ProjectMemberList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ProjectMemberRemove => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ProjectMemberUpdate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
         Action::RelationAdd => Rule {
             level: Level::Project,
             roles: RoleSet::ADMIN_MEMBER,
@@ -1036,6 +1211,66 @@ pub const fn rule(action: Action) -> Rule {
             settings: &[],
             role_only_fields: &[],
             custom: None,
+        },
+        Action::StateCreate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: SETTINGS_MEMBERS_CAN_EDIT_STATES,
+            role_only_fields: &[],
+            custom: Some(CUSTOM_CAN_MUTATE_STATES),
+        },
+        Action::StateDelete => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: SETTINGS_MEMBERS_CAN_EDIT_STATES,
+            role_only_fields: &[],
+            custom: Some(CUSTOM_CAN_MUTATE_STATES),
+        },
+        Action::StateGet => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::StateList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::StateUpdate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: SETTINGS_MEMBERS_CAN_EDIT_STATES,
+            role_only_fields: &[],
+            custom: Some(CUSTOM_CAN_MUTATE_STATES),
         },
         Action::WorkpadGet => Rule {
             level: Level::Project,
@@ -2117,7 +2352,7 @@ struct BeforeRow {
     mcp: &'static str,
 }
 
-const BEFORE_ROWS: [BeforeRow; 54] = [
+const BEFORE_ROWS: [BeforeRow; 68] = [
     BeforeRow {
         action: Action::CodeReviewLinkCreate,
         web: "project Admin/Member (ProjectEntity write), no workspace-admin bypass; archived 409; created_by actor",
@@ -2353,6 +2588,60 @@ const BEFORE_ROWS: [BeforeRow; 54] = [
         mcp: "active project membership any role; archived refused; generic table, {workspace_slug, issue_id, count, results}",
     },
     BeforeRow {
+        action: Action::ProjectCreate,
+        web: "workspace Admin/Member (Workspace ADMIN_MEMBER gate)",
+        v1: "workspace Admin/Member (ProjectBase POST)",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectDelete,
+        web: "project Admin or workspace Admin (inline, no project row needed); archived project allowed",
+        v1: "project Admin or project member + workspace Admin (ProjectBase DELETE); archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectList,
+        web: "workspace active member (Admin/Member/Guest); row scope: admin all, member member-or-public, guest own/member; archived rows included",
+        v1: "workspace active member (ProjectBase GET); row scope member-or-public (secret hidden); archived rows included",
+        mcp: "workspace active membership; row scope member-or-public; archived rows excluded (DIFF-46)",
+    },
+    BeforeRow {
+        action: Action::ProjectUpdate,
+        web: "PATCH project Admin or workspace Admin (no project row needed); PUT authenticated only (PB-0546/0547/0549); archived PATCH 400",
+        v1: "project Admin or project member + workspace Admin (ProjectBase PATCH); archived 400",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectMemberAdd,
+        web: "project Admin, workspace-admin bypass with a project row",
+        v1: "project Admin (ProjectAdmin gate, no workspace-admin bypass)",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectMemberGet,
+        web: "project active member (Project gate ALL), workspace-admin bypass with a project row; archived rows readable; guest gets role-fields shape",
+        v1: "any active project row anywhere in workspace (ProjectMember SAFE, BUG-7 PB-1800); archived rows readable",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectMemberList,
+        web: "project active member (Project gate ALL), workspace-admin bypass with a project row; archived rows readable",
+        v1: "any active project row anywhere in workspace (ProjectMember SAFE, BUG-7 PB-1800); archived rows readable",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectMemberRemove,
+        web: "project Admin, workspace-admin bypass with a project row",
+        v1: "project Admin (ProjectAdmin gate, no workspace-admin bypass)",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ProjectMemberUpdate,
+        web: "project gate ALL then inline project Admin or workspace Admin with a project row; any-field self-patch 400 (PB-0561)",
+        v1: "project Admin or workspace Admin with a project row (ProjectAdmin PATCH override)",
+        mcp: "not exposed",
+    },
+    BeforeRow {
         action: Action::RelationAdd,
         web: "project Admin/Member (ProjectEntity write), no workspace-admin bypass; archived 409; stores unknown relation types verbatim, allows self relations",
         v1: "project Admin/Member (ProjectEntity write); archived 409; serializer choices or agent relate endpoint",
@@ -2429,6 +2718,36 @@ const BEFORE_ROWS: [BeforeRow; 54] = [
         web: "project Admin with workspace-admin bypass; archived project allowed",
         v1: "project Admin/Member then project Admin or workspace-admin decorator; archived project allowed",
         mcp: "same as v1",
+    },
+    BeforeRow {
+        action: Action::StateCreate,
+        web: "project Admin/Member, workspace-admin bypass; can_mutate_states (Member needs members_can_edit_states, workspace Admin passes); archived guard not run on writes",
+        v1: "project active member then can_mutate_states (Member needs members_can_edit_states, workspace Admin passes); archived guard not run on writes",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::StateDelete,
+        web: "project Admin/Member, workspace-admin bypass; can_mutate_states (Member needs members_can_edit_states, workspace Admin passes); archived guard not run on writes",
+        v1: "project active member then can_mutate_states (Member needs members_can_edit_states, workspace Admin passes); archived guard not run on writes",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::StateGet,
+        web: "authenticated gate then active project membership join; archived project 404; non-member 404",
+        v1: "project active member (ProjectStateEntity GET); archived project 404",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::StateList,
+        web: "project active member (Project gate ALL), workspace-admin bypass; archived project filtered empty",
+        v1: "project active member (ProjectStateEntity GET); archived project filtered empty",
+        mcp: "active project membership any role; archived project 409 project_archived (DIFF-46); soft-deleted membership guard off (BUG-944-1)",
+    },
+    BeforeRow {
+        action: Action::StateUpdate,
+        web: "project Admin/Member, workspace-admin bypass; can_mutate_states (Member needs members_can_edit_states, workspace Admin passes); archived guard not run on writes",
+        v1: "project active member then can_mutate_states (Member needs members_can_edit_states, workspace Admin passes); archived guard not run on writes",
+        mcp: "not exposed",
     },
     BeforeRow {
         action: Action::WorkpadGet,
@@ -2689,11 +3008,11 @@ mod tests {
 
     #[test]
     fn rule_table_covers_every_action() {
-        assert_eq!(Action::ALL.len(), 54);
+        assert_eq!(Action::ALL.len(), 68);
         let mut ids: Vec<&str> = Action::ALL.iter().map(|action| action.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 54);
+        assert_eq!(ids.len(), 68);
         for row in &BEFORE_ROWS {
             assert!(Action::ALL.contains(&row.action));
         }
@@ -3489,6 +3808,298 @@ mod tests {
                 decide_project_basis(rule(action), &creator, None),
                 Err(OpError::Forbidden(_))
             ));
+        }
+    }
+
+    #[test]
+    fn i13_rules_follow_converged_frontend_decisions() {
+        // Workspace project list and create: active Admin/Member (list also
+        // Guest), no workspace-admin bypass field, active user required.
+        for action in [Action::ProjectCreate, Action::ProjectList] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Workspace, "{}", action.as_str());
+            assert!(action_rule.require_active_user, "{}", action.as_str());
+            assert!(!action_rule.creator_bypass, "{}", action.as_str());
+            assert!(action_rule.custom.is_none(), "{}", action.as_str());
+        }
+        assert_eq!(rule(Action::ProjectCreate).roles, RoleSet::ADMIN_MEMBER);
+        assert_eq!(rule(Action::ProjectList).roles, RoleSet::ALL);
+        assert_eq!(rule(Action::ProjectCreate).archived, ArchivedRule::Allow);
+        assert_eq!(rule(Action::ProjectList).archived, ArchivedRule::Allow);
+        for action in [Action::ProjectCreate, Action::ProjectList] {
+            for role in [Role::Admin, Role::Member] {
+                let facts = facts_with(&[], &[role]);
+                assert_eq!(
+                    decide_project_basis(rule(action), &facts, None).unwrap(),
+                    GrantBasis::Role,
+                    "{} {role:?}",
+                    action.as_str()
+                );
+            }
+            let outsider = facts_with(&[], &[]);
+            assert_eq!(
+                decide_project_basis(rule(action), &outsider, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::NotMember),
+                "{}",
+                action.as_str()
+            );
+        }
+        let workspace_guest = facts_with(&[], &[Role::Guest]);
+        assert_eq!(
+            decide_project_basis(rule(Action::ProjectList), &workspace_guest, None).unwrap(),
+            GrantBasis::Role
+        );
+        assert_eq!(
+            decide_project_basis(rule(Action::ProjectCreate), &workspace_guest, None).unwrap_err(),
+            OpError::Forbidden(ForbidReason::RoleTooLow)
+        );
+
+        // Project update/delete converge the web inline check: project Admin
+        // or workspace Admin, no project row needed for a workspace Admin;
+        // archived project allowed (the update operation keeps its 400).
+        for action in [Action::ProjectUpdate, Action::ProjectDelete] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::SignedIn, "{}", action.as_str());
+            assert_eq!(action_rule.roles, RoleSet::NONE, "{}", action.as_str());
+            assert_eq!(action_rule.archived, ArchivedRule::Allow);
+            assert_eq!(
+                action_rule.custom.map(|check| check.name),
+                Some("project_admin_or_workspace_admin")
+            );
+            let project_admin = facts_with(&[Role::Admin], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(action_rule, &project_admin, None).unwrap(),
+                GrantBasis::Role
+            );
+            let workspace_admin_no_row = facts_with(&[], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(action_rule, &workspace_admin_no_row, None).unwrap(),
+                GrantBasis::Role
+            );
+            for denied in [
+                facts_with(&[Role::Member], &[Role::Member]),
+                facts_with(&[Role::Guest], &[Role::Member]),
+                facts_with(&[], &[Role::Member]),
+                facts_with(&[Role::Member], &[Role::Guest]),
+            ] {
+                assert!(
+                    matches!(
+                        decide_project_basis(action_rule, &denied, None),
+                        Err(OpError::Forbidden(_))
+                    ),
+                    "{}",
+                    action.as_str()
+                );
+            }
+            let mut archived_admin = facts_with(&[Role::Admin], &[Role::Member]);
+            archived_admin.project_archived_at = Some(Utc::now());
+            assert!(check_archived(action_rule, &archived_admin).is_ok());
+        }
+
+        // Project member reads and writes: web project-scoped gate with the
+        // workspace-admin bypass (requires a project row); the v1 BUG-7
+        // workspace-wide read scope (PB-1800) is not carried into the rule.
+        for action in [
+            Action::ProjectMemberList,
+            Action::ProjectMemberGet,
+            Action::ProjectMemberAdd,
+            Action::ProjectMemberUpdate,
+            Action::ProjectMemberRemove,
+        ] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Project, "{}", action.as_str());
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert_eq!(action_rule.archived, ArchivedRule::Allow);
+            assert!(action_rule.require_active_user);
+            assert!(!action_rule.creator_bypass);
+            assert!(action_rule.custom.is_none());
+            assert!(action_rule.settings.is_empty());
+        }
+        for action in [Action::ProjectMemberList, Action::ProjectMemberGet] {
+            assert_eq!(rule(action).roles, RoleSet::ALL, "{}", action.as_str());
+            let guest = facts_with(&[Role::Guest], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(rule(action), &guest, None).unwrap(),
+                GrantBasis::Role
+            );
+            // A workspace Admin holding a project Guest row passes on the
+            // project role itself; ALL already admits every project role.
+            let guest_admin = facts_with(&[Role::Guest], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(rule(action), &guest_admin, None).unwrap(),
+                GrantBasis::Role
+            );
+            let admin_no_row = facts_with(&[], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(rule(action), &admin_no_row, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::NotMember)
+            );
+        }
+        for action in [
+            Action::ProjectMemberAdd,
+            Action::ProjectMemberUpdate,
+            Action::ProjectMemberRemove,
+        ] {
+            assert_eq!(rule(action).roles, RoleSet::ADMIN, "{}", action.as_str());
+            let member = facts_with(&[Role::Member], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(rule(action), &member, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::RoleTooLow)
+            );
+            let guest = facts_with(&[Role::Guest], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(rule(action), &guest, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::RoleTooLow)
+            );
+            let guest_admin = facts_with(&[Role::Guest], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(rule(action), &guest_admin, None).unwrap(),
+                GrantBasis::WorkspaceAdmin
+            );
+            let admin_no_row = facts_with(&[], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(rule(action), &admin_no_row, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::NotMember)
+            );
+        }
+
+        // State reads: every project role; state.get has no workspace-admin
+        // bypass (the web read joins an active project membership), state.list
+        // carries it. Archived projects are filtered by the loader, so both
+        // rules allow archived.
+        let state_get = rule(Action::StateGet);
+        assert_eq!(state_get.level, Level::Project);
+        assert_eq!(state_get.roles, RoleSet::ALL);
+        assert!(!state_get.workspace_admin_bypass);
+        assert_eq!(state_get.archived, ArchivedRule::Allow);
+        let state_list = rule(Action::StateList);
+        assert_eq!(state_list.level, Level::Project);
+        assert_eq!(state_list.roles, RoleSet::ALL);
+        assert!(state_list.workspace_admin_bypass);
+        assert_eq!(state_list.archived, ArchivedRule::Allow);
+        let guest = facts_with(&[Role::Guest], &[Role::Member]);
+        assert_eq!(
+            decide_project_basis(state_get, &guest, None).unwrap(),
+            GrantBasis::Role
+        );
+        assert_eq!(
+            decide_project_basis(state_list, &guest, None).unwrap(),
+            GrantBasis::Role
+        );
+        let guest_admin = facts_with(&[Role::Guest], &[Role::Admin]);
+        assert_eq!(
+            decide_project_basis(state_get, &guest_admin, None).unwrap(),
+            GrantBasis::Role
+        );
+        assert_eq!(
+            decide_project_basis(state_list, &guest_admin, None).unwrap(),
+            GrantBasis::Role
+        );
+        let admin_no_row = facts_with(&[], &[Role::Admin]);
+        assert_eq!(
+            decide_project_basis(state_get, &admin_no_row, None).unwrap_err(),
+            OpError::Forbidden(ForbidReason::NotMember)
+        );
+        assert_eq!(
+            decide_project_basis(state_list, &admin_no_row, None).unwrap_err(),
+            OpError::Forbidden(ForbidReason::NotMember)
+        );
+
+        // State writes: project Admin/Member with the workspace-admin bypass
+        // plus can_mutate_states; a Member needs members_can_edit_states
+        // unless a workspace Admin; archived projects are allowed (the
+        // writes skip the archived guard).
+        for action in [
+            Action::StateCreate,
+            Action::StateUpdate,
+            Action::StateDelete,
+        ] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Project, "{}", action.as_str());
+            assert_eq!(
+                action_rule.roles,
+                RoleSet::ADMIN_MEMBER,
+                "{}",
+                action.as_str()
+            );
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert_eq!(action_rule.archived, ArchivedRule::Allow);
+            assert_eq!(action_rule.settings, SETTINGS_MEMBERS_CAN_EDIT_STATES);
+            assert_eq!(
+                action_rule.custom.map(|check| check.name),
+                Some("can_mutate_states")
+            );
+
+            let admin = facts_with(&[Role::Admin], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(action_rule, &admin, None).unwrap(),
+                GrantBasis::Role
+            );
+            let mut member = facts_with(&[Role::Member], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(action_rule, &member, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::Custom("can_mutate_states"))
+            );
+            member.members_can_edit_states = true;
+            assert_eq!(
+                decide_project_basis(action_rule, &member, None).unwrap(),
+                GrantBasis::Role
+            );
+            let mut member_ws_admin = facts_with(&[Role::Member], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(action_rule, &member_ws_admin, None).unwrap(),
+                GrantBasis::Role
+            );
+            member_ws_admin.members_can_edit_states = true;
+            assert_eq!(
+                decide_project_basis(action_rule, &member_ws_admin, None).unwrap(),
+                GrantBasis::Role
+            );
+            let guest_admin = facts_with(&[Role::Guest], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(action_rule, &guest_admin, None).unwrap(),
+                GrantBasis::WorkspaceAdmin
+            );
+            let guest = facts_with(&[Role::Guest], &[Role::Member]);
+            assert_eq!(
+                decide_project_basis(action_rule, &guest, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::RoleTooLow)
+            );
+            let admin_no_row = facts_with(&[], &[Role::Admin]);
+            assert_eq!(
+                decide_project_basis(action_rule, &admin_no_row, None).unwrap_err(),
+                OpError::Forbidden(ForbidReason::NotMember)
+            );
+            let mut archived_admin = facts_with(&[Role::Admin], &[Role::Member]);
+            archived_admin.project_archived_at = Some(Utc::now());
+            assert!(check_archived(action_rule, &archived_admin).is_ok());
+        }
+
+        // Deactivated user is refused everywhere.
+        for action in [
+            Action::ProjectCreate,
+            Action::ProjectList,
+            Action::ProjectUpdate,
+            Action::ProjectDelete,
+            Action::ProjectMemberList,
+            Action::ProjectMemberGet,
+            Action::ProjectMemberAdd,
+            Action::ProjectMemberUpdate,
+            Action::ProjectMemberRemove,
+            Action::StateList,
+            Action::StateGet,
+            Action::StateCreate,
+            Action::StateUpdate,
+            Action::StateDelete,
+        ] {
+            let mut inactive = facts_with(&[Role::Admin], &[Role::Admin]);
+            inactive.user_active = false;
+            assert_eq!(
+                decide_project_basis(rule(action), &inactive, None).unwrap_err(),
+                OpError::Unauthenticated,
+                "{}",
+                action.as_str()
+            );
         }
     }
 
