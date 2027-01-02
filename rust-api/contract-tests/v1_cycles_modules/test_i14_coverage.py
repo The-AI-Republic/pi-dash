@@ -1308,11 +1308,17 @@ def test_module_delete_creator_rule_and_permissions(
     r = admin_client.delete(api.module_detail_url(SLUG, PROJ, mid))
     assert r.status_code == 204, r.text[:300]
 
-    # Member non-creator: view-inline 403.
+    # Member non-creator: shared project gate class denial (DIFF-125).
     mid = _new_module(admin_client, "CT i14 mod delete member denied")
     r = member_client.delete(api.module_detail_url(SLUG, PROJ, mid))
     assert r.status_code == 403, r.text[:300]
-    assert r.json() == {"error": "Only admin or creator can delete the module"}
+    assert r.json() == CLASS_DENIAL
+
+    # Permission check precedes the missing-module lookup on v1
+    # (DIFF-126): a member non-creator gets 403 before the 404.
+    r = member_client.delete(api.module_detail_url(SLUG, PROJ, UNKNOWN_ID))
+    assert r.status_code == 403, r.text[:300]
+    assert r.json() == CLASS_DENIAL
 
     # Member creator passes (created_by_id == actor).
     mid = _new_module(admin_client, "CT i14 mod delete member creator")
@@ -1325,7 +1331,8 @@ def test_module_delete_creator_rule_and_permissions(
     r = member_client.delete(api.module_detail_url(SLUG, PROJ, mid))
     assert r.status_code == 204, r.text[:300]
 
-    # Gate precedes the creator rule: a guest creator is still denied.
+    # DIFF-124: the shared creator fast-path matches web and admits a
+    # workspace-member project GUEST who created the module.
     mid = _new_module(admin_client, "CT i14 mod delete guest creator")
     with db_conn.cursor() as cur:
         cur.execute(
@@ -1334,8 +1341,10 @@ def test_module_delete_creator_rule_and_permissions(
         )
     db_conn.commit()
     r = guest_client.delete(api.module_detail_url(SLUG, PROJ, mid))
-    assert r.status_code == 403, r.text[:300]
-    assert r.json() == CLASS_DENIAL
+    assert r.status_code == 204, r.text[:300]
+
+    # Non-creator guest and outsider still hit the class denial.
+    mid = _new_module(admin_client, "CT i14 mod delete denied roles")
     for role, client in (
         ("guest", guest_client), ("outsider", outsider_client)
     ):
@@ -1397,6 +1406,43 @@ def test_module_remove_issue_workspace_admin_guest_bypass(
             cur.execute(
                 "delete from module_issues where module_id = %s", [mid]
             )
+            cur.execute("delete from modules where id = %s", [mid])
+            cur.execute(
+                "delete from api_tokens where id = %s", [token["id"]]
+            )
+            cur.execute(
+                "delete from project_members where id = %s",
+                [proj_member["id"]],
+            )
+            cur.execute(
+                "delete from workspace_members where id = %s",
+                [ws_member["id"]],
+            )
+            cur.execute("delete from users where id = %s", [uid])
+        db_conn.commit()
+
+
+def test_module_delete_workspace_admin_guest_bypass(admin_client, db_conn):
+    """DIFF-123: module.delete applies the web workspace-admin exception
+    on v1 (DR-86)."""
+    user = db.create_user(db_conn, "i14wsadminmoddel")
+    uid = user["id"]
+    ws_member = db.add_workspace_member(db_conn, db.WS_A_ID, uid, role=20)
+    proj_member = db.add_project_member(
+        db_conn, db.WS_A_ID, PROJ, uid, role=5
+    )
+    token = db.create_api_token(db_conn, uid, "i14wsadminmoddel")
+    mid = _new_module(admin_client, "CT i14 wsadmin delete mod")
+    try:
+        with api.client_for(token["token"]) as client:
+            r = client.delete(api.module_detail_url(SLUG, PROJ, mid))
+            assert r.status_code == 204, r.text[:300]
+            r = client.delete(api.module_detail_url(SLUG, PROJ, mid))
+            assert r.status_code == 404, r.text[:300]
+            assert r.json() == NOT_FOUND
+    finally:
+        with db_conn.cursor() as cur:
+            cur.execute("delete from module_issues where module_id = %s", [mid])
             cur.execute("delete from modules where id = %s", [mid])
             cur.execute(
                 "delete from api_tokens where id = %s", [token["id"]]

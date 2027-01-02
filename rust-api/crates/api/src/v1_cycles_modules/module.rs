@@ -87,7 +87,7 @@ use pidash_auth::permissions::project;
 use pidash_db::entity::{
     api_tokens, dev_machine, estimate_points, file_assets, issue_assignees, issue_labels, issues,
     labels, machine_token, module_issues, module_members, modules, project_members, projects,
-    states, user_favorites, users, workspace_members, workspaces,
+    states, users, workspace_members, workspaces,
 };
 use pidash_db::v1_cycles_modules::module_queries::{self as queries, TenantScope};
 
@@ -3917,64 +3917,6 @@ fn live_module_in_tenant(
         .filter(modules::Column::DeletedAt.is_null())
 }
 
-/// Soft-delete / archive stamps on one `modules` row: the instance
-/// `save()` columns (`updated_at` + the CRUM `updated_by`) plus the
-/// stamped column.
-async fn stamp_module(
-    pool: &PgPool,
-    pk: &uuid::Uuid,
-    column: modules::Column,
-    value: Option<chrono::DateTime<chrono::Utc>>,
-    updated_at: chrono::DateTime<chrono::Utc>,
-    actor: &uuid::Uuid,
-    site: &str,
-) -> Result<(), Denial> {
-    modules::Entity::update_many()
-        .col_expr(column, Expr::value(value))
-        .col_expr(modules::Column::UpdatedAt, Expr::value(updated_at))
-        .col_expr(modules::Column::UpdatedById, Expr::value(*actor))
-        .filter(modules::Column::Id.eq(*pk))
-        .exec(&orm(pool))
-        .await
-        .map(|_| ())
-        .map_err(|error| orm_write_error(error, site))
-}
-
-/// The `UserFavorite` queryset soft-delete of a module's favorites
-/// (`views/module.py:486,:770`): `entity_type='module'`, this pk, this
-/// project, live rows; `workspace_slug` adds the archive path's
-/// `workspace__slug` traversal.
-async fn soft_delete_module_favorites(
-    pool: &PgPool,
-    pk: &uuid::Uuid,
-    project_id: &uuid::Uuid,
-    workspace_slug: Option<&str>,
-    site: &str,
-) -> Result<(), Denial> {
-    let mut update = user_favorites::Entity::update_many()
-        .col_expr(user_favorites::Column::DeletedAt, Expr::value(micros_now()))
-        .filter(user_favorites::Column::EntityType.eq("module"))
-        .filter(user_favorites::Column::EntityIdentifier.eq(*pk))
-        .filter(user_favorites::Column::ProjectId.eq(*project_id))
-        .filter(user_favorites::Column::DeletedAt.is_null());
-    if let Some(slug) = workspace_slug {
-        update = update.filter(
-            user_favorites::Column::WorkspaceId.in_subquery(
-                sea_orm::sea_query::Query::select()
-                    .column(workspaces::Column::Id)
-                    .from(workspaces::Entity)
-                    .and_where(workspaces::Column::Slug.eq(slug))
-                    .to_owned(),
-            ),
-        );
-    }
-    update
-        .exec(&orm(pool))
-        .await
-        .map(|_| ())
-        .map_err(|error| orm_write_error(error, site))
-}
-
 /// `IssueSerializer.get_url` (`serializers/issue.py:126-137`):
 /// `{base}/{slug}/browse/{identifier}-{sequence}`; omitted when neither
 /// `WEB_URL` nor `APP_BASE_URL` is configured.
@@ -4769,10 +4711,10 @@ pub async fn update_module_fields(
         .map_err(|error| orm_write_error(error, site))
 }
 
-/// `DELETE .../modules/<pk>/` (`views/module.py:451-494`): plain `.get` →
-/// creator-or-project-admin 403 → collect live bridge issue ids →
-/// `issue_activity` → soft-delete (+ its fan-out task) → bridge + favorite
-/// queryset soft-deletes → 204.
+/// `DELETE .../modules/<pk>/` (`views/module.py:451-494`): shared
+/// `module.delete` operation (ADMIN + creator fast-path + workspace-admin
+/// authorization) → `issue_activity` → soft-delete (+ its fan-out task) →
+/// bridge + favorite + recent-visit cleanup → 204.
 pub async fn delete_module_inner(
     state: &AppState,
     headers: &HeaderMap,
@@ -4780,112 +4722,48 @@ pub async fn delete_module_inner(
     project_raw: &str,
     pk: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::delete as module_delete;
+
     let pre = preamble(state, headers, slug).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "DELETE",
-        PATH_MODULE_DETAIL,
+    pre.workspace_id.ok_or(Denial::Forbidden)?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = module_op_actor(&pre.actor, headers);
+    let grant = module_delete::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(slug, project_raw),
+        *pk,
     )
-    .await?;
+    .await
+    .map_err(module_op_denial)?;
+    let project_id = grant.project_id();
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    #[derive(sea_orm::FromQueryResult)]
-    struct ModuleDeleteRow {
-        name: String,
-        created_by_id: Option<uuid::Uuid>,
-    }
-    let row = live_module_in_tenant(slug, &project_id, pk)
-        .select_only()
-        .columns([modules::Column::Name, modules::Column::CreatedById])
-        .into_model::<ModuleDeleteRow>()
-        .one(&orm(&pre.pool))
+    let grant = module_delete::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(|error| db_error(error, "module-delete-get"))?;
-    let Some(row) = row else {
-        return Err(Denial::NotFound);
-    };
-    let name = row.name;
-    let created_by = row.created_by_id;
-    // Creator or project admin (role 20), else the view's own inline
-    // 403 (`views/module.py:503-507` — a `Response`, not `PermissionDenied`,
-    // so the `{"error": ...}` key, not the class body).
-    if created_by != Some(pre.actor.id) {
-        let admin: Option<uuid::Uuid> = project_members::Entity::find()
-            .select_only()
-            .column(project_members::Column::Id)
-            .filter(project_members::Column::WorkspaceId.eq(workspace_id))
-            .filter(project_members::Column::MemberId.eq(pre.actor.id))
-            .filter(project_members::Column::Role.eq(20i16))
-            .filter(project_members::Column::ProjectId.eq(project_id))
-            .filter(project_members::Column::IsActive.eq(true))
-            .filter(project_members::Column::DeletedAt.is_null())
-            .limit(1)
-            .into_tuple()
-            .one(&orm(&pre.pool))
-            .await
-            .map_err(|error| db_error(error, "module-delete-admin"))?;
-        if admin.is_none() {
-            return Err(Denial::ForbiddenError(
-                "Only admin or creator can delete the module".to_owned(),
-            ));
-        }
-    }
-    // The payload reads the LIVE bridge issue ids before the delete
-    // (`views/module.py:461-464`, default `-created_at` order).
-    let issues: Vec<uuid::Uuid> = module_issues::Entity::find()
-        .select_only()
-        .column(module_issues::Column::IssueId)
-        .filter(module_issues::Column::ModuleId.eq(*pk))
-        .filter(module_issues::Column::DeletedAt.is_null())
-        .order_by_desc(module_issues::Column::CreatedAt)
-        .into_tuple()
-        .all(&orm(&pre.pool))
+        .map_err(module_op_denial)?;
+    let outcome = module_delete::apply(&deps, grant)
         .await
-        .map_err(|error| db_error(error, "module-delete-issues"))?;
-    let now = micros_now();
-    let issue_texts: Vec<String> = issues.iter().map(|id| id.to_string()).collect();
+        .map_err(module_op_denial)?;
+    let issue_texts: Vec<String> = outcome
+        .issue_ids
+        .iter()
+        .map(uuid::Uuid::to_string)
+        .collect();
     let issue_refs: Vec<&str> = issue_texts.iter().map(String::as_str).collect();
     let job = pidash_jobs::v1_cycles_modules::publish::module_deleted_job(
         &pk.to_string(),
-        &name,
+        &outcome.name,
         &issue_refs,
         &pre.actor.id.to_string(),
         &project_id.to_string(),
-        now.timestamp(),
+        outcome.deleted_at.timestamp(),
         &app_origin(state),
     );
     enqueue_best_effort(&pre.pool, &job).await;
-    // Instance `delete()`: `deleted_at` + `save()` stamps.
-    stamp_module(
-        &pre.pool,
-        pk,
-        modules::Column::DeletedAt,
-        Some(now),
-        now,
-        &pre.actor.id,
-        "module-delete-soft",
-    )
-    .await?;
     enqueue_soft_delete(&pre.pool, "module", pk).await;
-    // Queryset deletes (`views/module.py:478-488`): `deleted_at` only
-    // (`QuerySet.update` does not auto-stamp), no fan-out tasks.
-    module_issues::Entity::update_many()
-        .col_expr(module_issues::Column::DeletedAt, Expr::value(now))
-        .filter(module_issues::Column::ModuleId.eq(*pk))
-        .filter(module_issues::Column::ProjectId.eq(project_id))
-        .filter(module_issues::Column::DeletedAt.is_null())
-        .exec(&orm(&pre.pool))
-        .await
-        .map_err(|error| orm_write_error(error, "module-delete-bridges"))?;
-    soft_delete_module_favorites(&pre.pool, pk, &project_id, None, "module-delete-favorites")
-        .await?;
     Ok(no_content())
 }
 
