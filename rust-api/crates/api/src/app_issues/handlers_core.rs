@@ -136,7 +136,7 @@ use pidash_services::domain::issues::IssueFieldSet as IssueSaveRow;
 use pidash_services::domain::transition::IssueTransitionHook;
 use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
 use pidash_services::operations::authz::ProjectRef;
-use pidash_services::operations::error::{Entity, OpError};
+use pidash_services::operations::error::{ConflictKind, Entity, OpError};
 pub(crate) use pidash_services::operations::fields::web::parse_drf_date;
 use pidash_services::operations::fields::web::{
     json_number_str, json_type_name, parse_boolean, parse_char, parse_choice, parse_drf_datetime,
@@ -144,6 +144,7 @@ use pidash_services::operations::fields::web::{
     IntegerValue, ListOutcome, MSG_BLANK, MSG_DATETIME_INVALID, MSG_DATE_INVALID, MSG_INVALID_BOOL,
     MSG_INVALID_FLOAT, MSG_INVALID_INT, MSG_INVALID_STR, MSG_JSON_INVALID, MSG_NULL, MSG_REQUIRED,
 };
+use pidash_services::operations::issue::delete::{self as issue_delete, DeleteOptions};
 use pidash_services::operations::issue::get as issue_get;
 use pidash_services::operations::issue::update::{
     self as issue_update, ActivityMode, ActivityPayload, IssueRef, UpdateOptions,
@@ -3540,28 +3541,49 @@ pub async fn put_update_issue(
 /// `save()` — the state legs run — plus the `soft_delete_related_objects`
 /// forward), the hard recent-visit delete, and the unsubscribed
 /// `deleted` activity, 204.
+#[allow(clippy::result_large_err)]
 pub async fn destroy_issue(
     State(state): State<AppState>,
     Path((slug, project_raw, pk_raw)): Path<(String, String, String)>,
     extension: Option<axum::Extension<SessionHandle>>,
     req: axum::extract::Request,
-) -> HandlerResult {
+) -> Result<Response, Response> {
     let Ok(pk) = pk_raw.parse::<Uuid>() else {
         return Ok(crate::edge::proxy(State(state), req).await);
     };
-    let pool = pool_of(&state)?;
-    let user_id = core_session(extension)?;
-    let tenant = core_gate(
-        &pool,
-        &slug,
-        &project_raw,
-        &user_id,
-        &GATE_DESTROY,
-        Some(pk),
-        ProjectCheck::None,
+    let session = WebSession::resolve(&state, extension.as_ref().map(|value| &value.0))
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let deps = state
+        .web_deps()
+        .ok_or_else(|| web_surface::render_error(OpError::Internal))?;
+    let grant = issue_delete::open(
+        &deps,
+        session.as_actor(),
+        IssueRef::from_path(&slug, &project_raw, pk, read::IssueScope::Live),
     )
-    .await?;
-    destroy_issue_inner(state, pool, tenant, user_id, slug, pk).await
+    .await
+    .map_err(render_delete_error)?;
+    issue_delete::apply(
+        &deps,
+        grant,
+        DeleteOptions::web(request_origin(&state).ok()),
+    )
+    .await
+    .map_err(render_delete_error)?;
+    Ok(empty_response())
+}
+
+/// Web error rendering for `issue.delete`: the destroy endpoint keeps its
+/// own wording for the git-sync guard; everything else goes through the
+/// shared surface renderer.
+fn render_delete_error(error: OpError) -> Response {
+    match error {
+        OpError::Conflict(ConflictKind::GitSynced) => {
+            not_found_detail(DESTROY_SYNCED_BODY, StatusCode::CONFLICT)
+        }
+        other => web_surface::render_error(other),
+    }
 }
 
 /// The `DELETE` pipeline after the gate: the destroy-scoped lookup, the
