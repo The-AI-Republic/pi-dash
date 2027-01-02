@@ -68,7 +68,7 @@ pub const LLM_MODEL_MAX_CHARS: usize = 128;
 pub const INFRA_FAILURE_DETAIL_PREFIXES: [&str; 1] = ["agent stalled: no events for >"];
 
 /// `fire_tick` Celery wire name (`bgtasks/agent_ticker.py:77`).
-pub const FIRE_TICK_TASK: &str = "pi_dash.bgtasks.agent_ticker.fire_tick";
+pub const FIRE_TICK_TASK: &str = "open_dash.bgtasks.agent_ticker.fire_tick";
 
 /// `runner_live_state` columns in Django `_meta` order (captured from
 /// `RunnerLiveState._meta.concrete_fields`): the pause/terminal paths
@@ -3096,7 +3096,7 @@ mod tests {
              \"issue_agent_ticker\".\"enabled\" AND \"issue_agent_ticker\".\"issue_id\" = $1 AND \
              \"issue_agent_ticker\".\"pending_entry\") LIMIT 1"
         );
-        assert_eq!(FIRE_TICK_TASK, "pi_dash.bgtasks.agent_ticker.fire_tick");
+        assert_eq!(FIRE_TICK_TASK, "open_dash.bgtasks.agent_ticker.fire_tick");
         assert_eq!(
             comment_dedupe_exists_sql(),
             "SELECT 1 AS \"a\" FROM \"issue_comments\" WHERE \

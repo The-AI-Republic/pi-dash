@@ -15,19 +15,19 @@ use serde::{Deserialize, Serialize};
 
 /// Celery wire name, exactly as `.delay()` and the beat schedule call it
 /// (`export_task.py:127-128` `@shared_task`).
-pub const ISSUE_EXPORT_TASK_NAME: &str = "pi_dash.bgtasks.export_task.issue_export_task";
+pub const ISSUE_EXPORT_TASK_NAME: &str = "open_dash.bgtasks.export_task.issue_export_task";
 
 /// `exporter_expired_task.py:22-23` `@shared_task`.
 pub const DELETE_OLD_S3_LINK_TASK_NAME: &str =
-    "pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link";
+    "open_dash.bgtasks.exporter_expired_task.delete_old_s3_link";
 
 /// `analytic_plot_export.py:349-350` `@shared_task`.
 pub const ANALYTIC_EXPORT_TASK_NAME: &str =
-    "pi_dash.bgtasks.analytic_plot_export.analytic_export_task";
+    "open_dash.bgtasks.analytic_plot_export.analytic_export_task";
 
 /// `analytic_plot_export.py:409-410` `@shared_task`.
 pub const EXPORT_ANALYTICS_CSV_TASK_NAME: &str =
-    "pi_dash.bgtasks.analytic_plot_export.export_analytics_to_csv_email";
+    "open_dash.bgtasks.analytic_plot_export.export_analytics_to_csv_email";
 
 /// All four names in oracle order
 /// (`contract-tests/tasks_cleanup/test_cleanup_tasks.py::CLEANUP_TASKS`).
@@ -210,19 +210,19 @@ mod tests {
     fn task_names_match_celery_wire() {
         assert_eq!(
             ISSUE_EXPORT_TASK_NAME,
-            "pi_dash.bgtasks.export_task.issue_export_task"
+            "open_dash.bgtasks.export_task.issue_export_task"
         );
         assert_eq!(
             DELETE_OLD_S3_LINK_TASK_NAME,
-            "pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link"
+            "open_dash.bgtasks.exporter_expired_task.delete_old_s3_link"
         );
         assert_eq!(
             ANALYTIC_EXPORT_TASK_NAME,
-            "pi_dash.bgtasks.analytic_plot_export.analytic_export_task"
+            "open_dash.bgtasks.analytic_plot_export.analytic_export_task"
         );
         assert_eq!(
             EXPORT_ANALYTICS_CSV_TASK_NAME,
-            "pi_dash.bgtasks.analytic_plot_export.export_analytics_to_csv_email"
+            "open_dash.bgtasks.analytic_plot_export.export_analytics_to_csv_email"
         );
     }
 

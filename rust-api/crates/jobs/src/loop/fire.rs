@@ -405,7 +405,7 @@ pub fn fire_target_id_from_job(job: &JobRow) -> Result<Uuid, String> {
 }
 
 /// Register the local fire handler: ownership of
-/// `pi_dash.bgtasks.loop.fire_loop_target` flips from the Python plane to
+/// `open_dash.bgtasks.loop.fire_loop_target` flips from the Python plane to
 /// Rust the moment this runs (see [`crate::worker::route_for`]). The pool
 /// is captured because [`crate::worker::Handler`] receives only the
 /// claimed row; each fire uses the firing instant as `now`.
@@ -619,7 +619,7 @@ mod tests {
     fn task_name_matches_scanner_fanout() {
         assert_eq!(
             FIRE_LOOP_TARGET_TASK,
-            "pi_dash.bgtasks.loop.fire_loop_target"
+            "open_dash.bgtasks.loop.fire_loop_target"
         );
         assert!(crate::loop_scan::TASK_NAMES.contains(&FIRE_LOOP_TARGET_TASK));
         let id = Uuid::parse_str("123e4567-e89b-12d3-a456-426614174000").unwrap();
@@ -653,7 +653,7 @@ mod tests {
         // as `register_fire_binding` (PIDASHCONV-209).
         assert_eq!(
             FIRE_LOOP_TARGET_TASK,
-            "pi_dash.bgtasks.loop.fire_loop_target"
+            "open_dash.bgtasks.loop.fire_loop_target"
         );
     }
 }

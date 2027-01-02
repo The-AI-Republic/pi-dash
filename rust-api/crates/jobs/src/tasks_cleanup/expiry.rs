@@ -8,7 +8,7 @@
 //!
 //! Celery name, exactly as beat calls it (twice daily):
 //!
-//! * `pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link`
+//! * `open_dash.bgtasks.exporter_expired_task.delete_old_s3_link`
 //!
 //! # Fail-loud verdict mapping (translate, don't redesign)
 //!
@@ -84,7 +84,7 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use crate::worker::{Handler, Registry, Verdict};
 
-/// `pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link`
+/// `open_dash.bgtasks.exporter_expired_task.delete_old_s3_link`
 /// (`exporter_expired_task.py:22-23`, bare `@shared_task`, no arguments).
 pub const TASK_DELETE_OLD_S3_LINK: &str = DELETE_OLD_S3_LINK_TASK_NAME;
 
@@ -513,7 +513,7 @@ mod tests {
     fn wire_name_matches_django() {
         assert_eq!(
             TASK_DELETE_OLD_S3_LINK,
-            "pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link"
+            "open_dash.bgtasks.exporter_expired_task.delete_old_s3_link"
         );
         assert_eq!(TASK_DELETE_OLD_S3_LINK, DELETE_OLD_S3_LINK_TASK_NAME);
     }

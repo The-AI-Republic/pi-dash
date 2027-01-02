@@ -55,6 +55,13 @@ use crate::app_paths::AppPaths;
 /// changes and add a migration arm in [`migrate`].
 const SCHEMA_VERSION: i64 = 1;
 
+/// Built-in desktop agent id used for local chat working copies (OPENDASH-501, D9).
+const BUILTIN_CHAT_ID: &str = "opendash-builtin";
+
+/// Legacy built-in desktop agent id preserved for upgrades and downgrades until
+/// P6 step 3 (`OPENDASH-503`) removes it.
+const LEGACY_BUILTIN_CHAT_ID: &str = "pidash-builtin";
+
 // ---------------------------------------------------------------------------
 // Records exchanged with the webview
 // ---------------------------------------------------------------------------
@@ -543,9 +550,22 @@ fn resolve_chat_working_dir(
     project: &str,
 ) -> Result<PathBuf, String> {
     let account_base = account_dir(paths, account)?;
-    let mut dir = account_base.join("workdirs");
-    dir.push(safe_component(workspace)?);
-    dir.push(safe_component(project)?);
+    let workspace_dir = account_base
+        .join("workdirs")
+        .join(safe_component(workspace)?);
+    let project_component = safe_component(project)?;
+    let candidate = workspace_dir.join(project_component);
+    // On an upgraded install, keep using an existing legacy built-in working
+    // copy rather than creating an empty `opendash-builtin` directory beside it.
+    // Leaving `pidash-builtin` in place preserves user files, keeps downgrades
+    // working, and keeps `chat_working_dir` aligned with legacy sessions' stored
+    // `working_dir`.
+    let dir = if project_component == BUILTIN_CHAT_ID && !candidate.exists() {
+        let legacy = workspace_dir.join(LEGACY_BUILTIN_CHAT_ID);
+        if legacy.is_dir() { legacy } else { candidate }
+    } else {
+        candidate
+    };
     std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     // Lock the account root to the owner so no other local user can traverse
     // into a chat working copy. `open` also does this, but the UI may ask for
@@ -905,6 +925,85 @@ mod tests {
         // And the chat dir is not nested inside the legacy task tree.
         assert!(!chat_dir.starts_with(paths.legacy_workdirs()));
         assert!(chat_dir.starts_with(&paths.chat_dir));
+    }
+
+    #[test]
+    fn builtin_working_dir_uses_open_dash_name_on_fresh_install() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let resolved = resolve_chat_working_dir(&paths, "user-1", "acme", BUILTIN_CHAT_ID).unwrap();
+        let expected = account_dir(&paths, "user-1")
+            .unwrap()
+            .join("workdirs")
+            .join("acme")
+            .join(BUILTIN_CHAT_ID);
+        assert_eq!(resolved, expected);
+        assert!(resolved.is_dir());
+        assert!(
+            !expected
+                .parent()
+                .unwrap()
+                .join(LEGACY_BUILTIN_CHAT_ID)
+                .exists()
+        );
+    }
+
+    #[test]
+    fn builtin_working_dir_preserves_legacy_dir_on_upgrade() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let legacy_dir = account_dir(&paths, "user-1")
+            .unwrap()
+            .join("workdirs")
+            .join("acme")
+            .join(LEGACY_BUILTIN_CHAT_ID);
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        let sentinel = legacy_dir.join("notes.txt");
+        std::fs::write(&sentinel, "existing work").unwrap();
+
+        let resolved = resolve_chat_working_dir(&paths, "user-1", "acme", BUILTIN_CHAT_ID).unwrap();
+        assert_eq!(resolved, legacy_dir);
+        assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "existing work");
+        assert!(
+            !legacy_dir.parent().unwrap().join(BUILTIN_CHAT_ID).exists(),
+            "upgrade must not create an empty opendash-builtin sibling directory"
+        );
+
+        // New built-in sessions created after upgrade must also point at the
+        // preserved working copy, staying aligned with legacy sessions and
+        // keeping the directory intact for downgrades.
+        let session = create(
+            &paths,
+            "user-1",
+            NewChatSession {
+                title: "Post-upgrade chat".into(),
+                workspace: "acme".into(),
+                project: BUILTIN_CHAT_ID.into(),
+                engine_version: "0.1.39".into(),
+            },
+        );
+        assert_eq!(
+            PathBuf::from(&session.working_dir),
+            legacy_dir,
+            "new session must reuse the existing legacy working copy"
+        );
+    }
+
+    #[test]
+    fn builtin_working_dir_prefers_open_dash_dir_when_both_exist() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        let ws_dir = account_dir(&paths, "user-1")
+            .unwrap()
+            .join("workdirs")
+            .join("acme");
+        let legacy_dir = ws_dir.join(LEGACY_BUILTIN_CHAT_ID);
+        let new_dir = ws_dir.join(BUILTIN_CHAT_ID);
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        std::fs::create_dir_all(&new_dir).unwrap();
+
+        let resolved = resolve_chat_working_dir(&paths, "user-1", "acme", BUILTIN_CHAT_ID).unwrap();
+        assert_eq!(resolved, new_dir);
     }
 
     #[test]

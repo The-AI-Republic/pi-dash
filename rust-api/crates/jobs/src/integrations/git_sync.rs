@@ -126,13 +126,13 @@ use crate::worker::{HandlerError, Registry, Verdict};
 
 /// `sync_all_bindings` (`git_sync_task.py:213`, `@shared_task` with no name
 /// override: the Celery name is the module path).
-pub const SYNC_ALL_BINDINGS_TASK: &str = "pi_dash.bgtasks.git_sync_task.sync_all_bindings";
+pub const SYNC_ALL_BINDINGS_TASK: &str = "open_dash.bgtasks.git_sync_task.sync_all_bindings";
 /// `sync_one_binding` (`git_sync_task.py:223`, `bind=True, max_retries=3`).
-pub const SYNC_ONE_BINDING_TASK: &str = "pi_dash.bgtasks.git_sync_task.sync_one_binding";
+pub const SYNC_ONE_BINDING_TASK: &str = "open_dash.bgtasks.git_sync_task.sync_one_binding";
 /// `post_completion_comment` (`git_sync_task.py:281`, plain `@shared_task`:
 /// never retries — every fault is recorded and returned).
 pub const POST_COMPLETION_COMMENT_TASK: &str =
-    "pi_dash.bgtasks.git_sync_task.post_completion_comment";
+    "open_dash.bgtasks.git_sync_task.post_completion_comment";
 
 /// Every Celery task name this module owns, in Python definition order.
 pub const TASK_NAMES: [&str; 3] = [
@@ -3102,9 +3102,9 @@ mod tests {
         assert_eq!(
             TASK_NAMES,
             [
-                "pi_dash.bgtasks.git_sync_task.sync_all_bindings",
-                "pi_dash.bgtasks.git_sync_task.sync_one_binding",
-                "pi_dash.bgtasks.git_sync_task.post_completion_comment",
+                "open_dash.bgtasks.git_sync_task.sync_all_bindings",
+                "open_dash.bgtasks.git_sync_task.sync_one_binding",
+                "open_dash.bgtasks.git_sync_task.post_completion_comment",
             ]
         );
         assert_eq!(SYNC_ALL_BINDINGS_TASK, TASK_NAMES[0]);
@@ -4202,7 +4202,10 @@ mod tests {
             assert!(registry.owns(name));
         }
         assert_eq!(
-            route_for(&registry, "pi_dash.bgtasks.github_sync_task.sync_one_repo"),
+            route_for(
+                &registry,
+                "open_dash.bgtasks.github_sync_task.sync_one_repo"
+            ),
             Route::Unknown
         );
     }

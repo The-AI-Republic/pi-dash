@@ -41,7 +41,7 @@ fn serve_json(listener: TcpListener, body: String) {
 }
 
 /// Run `pidash <args>` with a stdout whose read end is already closed,
-/// and return its exit status and stderr. `PIDASH_RUN_ID` is cleared
+/// and return its exit status and stderr. `OPENDASH_RUN_ID` is cleared
 /// unless `envs` sets it.
 fn run_with_closed_stdout(
     config_dir: &std::path::Path,
@@ -54,21 +54,18 @@ fn run_with_closed_stdout(
     drop(reader);
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
-    command
-        .env("PIDASH_CONFIG_DIR", config_dir)
-        .env("PIDASH_DATA_DIR", config_dir.join("data"))
-        .env_remove("PIDASH_RUN_ID")
-        .env_remove("PIDASH_ALLOW_OPERATOR")
-        .env_remove("PIDASH_ISSUE_IDENTIFIER")
-        .env_remove("RUST_BACKTRACE");
-    // The binary copies each `OPENDASH_*` variable into its `PIDASH_*` twin
-    // at start, so a removal above holds only if the twin is gone too (an
-    // agent run carries both spellings).
+    // Drop any inherited `OPENDASH_*` / `PIDASH_*` variables (an agent run
+    // exports them) so the child sees only what this test sets.
     for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("OPENDASH_") {
+        let s = name.to_string_lossy();
+        if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
             command.env_remove(name);
         }
     }
+    command
+        .env("OPENDASH_CONFIG_DIR", config_dir)
+        .env("OPENDASH_DATA_DIR", config_dir.join("data"))
+        .env_remove("RUST_BACKTRACE");
     command
         .envs(envs.iter().map(|(k, v)| (*k, v.as_str())))
         .args(args)
@@ -110,9 +107,9 @@ fn fake_api(body: serde_json::Value) -> Vec<(&'static str, String)> {
     let addr = listener.local_addr().unwrap();
     serve_json(listener, body.to_string());
     vec![
-        ("PIDASH_API_URL", format!("http://{addr}")),
-        ("PIDASH_WORKSPACE_SLUG", "acme".to_string()),
-        ("PIDASH_TOKEN", "test-token".to_string()),
+        ("OPENDASH_API_URL", format!("http://{addr}")),
+        ("OPENDASH_WORKSPACE_SLUG", "acme".to_string()),
+        ("OPENDASH_TOKEN", "test-token".to_string()),
     ]
 }
 
@@ -148,7 +145,7 @@ fn agent_run_top_level_help_with_closed_stdout_exits_quietly() {
     for arg in ["--help", "-h", "help"] {
         let (status, stderr) = run_with_closed_stdout(
             config_dir.path(),
-            &[("PIDASH_RUN_ID", "run-1".to_string())],
+            &[("OPENDASH_RUN_ID", "run-1".to_string())],
             &[arg],
         );
         assert_quiet_broken_pipe_exit(status, &stderr);

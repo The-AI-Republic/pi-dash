@@ -101,8 +101,15 @@ describe("failure helpers", () => {
   });
 
   it("tones every error source", () => {
-    const sources: RunErrorDiagnostic["source"][] = ["agent", "pidash_runner", "pidash_cloud", "unknown"];
-    expect(sources.map(errorSourceTone)).toEqual(["warning", "accent", "accent", "neutral"]);
+    const sources: RunErrorDiagnostic["source"][] = [
+      "agent",
+      "opendash_runner",
+      "opendash_cloud",
+      "pidash_runner",
+      "pidash_cloud",
+      "unknown",
+    ];
+    expect(sources.map(errorSourceTone)).toEqual(["warning", "accent", "accent", "accent", "accent", "neutral"]);
   });
 });
 

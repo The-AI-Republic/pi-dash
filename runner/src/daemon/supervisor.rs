@@ -2574,7 +2574,7 @@ impl AssignContext {
         })
     }
 
-    /// The `PIDASH_AGENT_NAME` value for this run:
+    /// The `OPENDASH_AGENT_NAME` value for this run:
     /// `<display name> (<model>)`, e.g. `Claude Code (claude-opus-4-8)`.
     /// The model is the assign's expected model, else the runner's
     /// configured default, else omitted (NEWPIDASH-320 §6.3, decision D5).
@@ -3976,9 +3976,9 @@ impl RunnerLoop {
                     // re-Hello for the dead runner_id and the cloud
                     // would tear it down again on every boot.
                     //
-                    // The systemd unit (`pidash.service`) hosts every
+                    // The systemd unit (`opendash.service`) hosts every
                     // runner under one process, so we deliberately
-                    // never touch it here — only `pidash uninstall`
+                    // never touch it here — only `opendash uninstall`
                     // does. If this was the last runner, log a hint
                     // so the operator knows they can remove the unit.
                     let target_runner_id = self.runner_paths.runner_id;
@@ -4003,7 +4003,7 @@ impl RunnerLoop {
                                 tracing::warn!(
                                     "config.toml has no remaining runners; \
                                      run `opendash uninstall` to remove the \
-                                     pidash.service systemd unit if you \
+                                     opendash.service systemd unit if you \
                                      no longer need the daemon on this host.",
                                 );
                             }
@@ -5618,7 +5618,7 @@ impl AssignWorker {
         let mut guard = containment::create_run_group(run_id);
         // Scope the run context over everything this run does so every
         // agent subprocess the bridges spawn (and re-spawn per turn)
-        // inherits `PIDASH_RUN_ID` plus the issue/project/agent names —
+        // inherits `OPENDASH_RUN_ID` plus the issue/project/agent names —
         // see `util::shell::RUN_ENV`. Chat turns never enter this scope,
         // so they export none of them.
         // Pin every agent run's `pidash` to this daemon binary
@@ -5639,8 +5639,8 @@ impl AssignWorker {
                 runner_bin_dir: Some(crate::util::shell::ensure_daemon_pidash_link(
                     &self.daemon_paths.data_dir,
                 )),
-                config_dir: std::env::var_os("PIDASH_CONFIG_DIR").map(PathBuf::from),
-                data_dir: std::env::var_os("PIDASH_DATA_DIR").map(PathBuf::from),
+                config_dir: std::env::var_os("OPENDASH_CONFIG_DIR").map(PathBuf::from),
+                data_dir: std::env::var_os("OPENDASH_DATA_DIR").map(PathBuf::from),
                 runner_exe: crate::util::shell::current_exe_canonical(),
                 issue_identifier: context.issue_identifier.clone(),
                 project_identifier: context.project_identifier.clone(),
@@ -6095,6 +6095,8 @@ impl AssignWorker {
         let mut cancelled = false;
         let mut run_events = RunEventMirror::new(cursor.run_id());
         let mut token_meter = crate::daemon::observability::RunTokenMeter::default();
+        let mut work_check =
+            crate::daemon::work_check::WorkCheck::for_agent(self.runner_config.agent.kind);
         loop {
             // Re-evaluate at every loop entry. A pending approval is a
             // human-wait, which is legitimate silence: it keeps the activity
@@ -6192,6 +6194,7 @@ impl AssignWorker {
                                 workspace_root,
                                 &mut run_events,
                                 &mut token_meter,
+                                &mut work_check,
                             )
                             .await?
                         {
@@ -6306,6 +6309,7 @@ impl AssignWorker {
         assemble_failure_detail(base, last_cmd.as_ref(), &stderr, Utc::now())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn handle_bridge_event(
         &mut self,
         ev: BridgeEvent,
@@ -6314,8 +6318,17 @@ impl AssignWorker {
         workspace_root: &std::path::Path,
         run_events: &mut RunEventMirror,
         token_meter: &mut crate::daemon::observability::RunTokenMeter,
+        work_check: &mut crate::daemon::work_check::WorkCheck,
     ) -> Result<Option<Outcome>> {
         self.state.incr_current_run_events().await;
+        // OPENDASH-524: tally tool calls and the agent's last message so a
+        // run that completes without doing anything is flagged on its
+        // done_payload (display only; the run still completes).
+        match &ev {
+            BridgeEvent::Raw { method, params, .. } => work_check.observe_raw(method, params),
+            BridgeEvent::ApprovalRequest { .. } => work_check.observe_approval_request(),
+            _ => {}
+        }
         // Observability: every bridge event bumps last_event_at + stamps
         // a structure-only kind/summary. The summary is sanitised inside
         // `summary_of` — never includes prompt or model output.
@@ -6664,6 +6677,7 @@ impl AssignWorker {
             } => {
                 run_events.flush_before_lifecycle(&self.out).await;
                 let metadata = self.run_metadata().await;
+                let done_payload = work_check.annotate(done_payload);
                 // A sample succeeds only when the runner's own check of the
                 // output passes; the agent's word is not enough.
                 let done_payload = match self.sample.as_ref() {
@@ -6917,7 +6931,7 @@ mod tests {
     use std::path::PathBuf;
     use tokio::sync::Notify;
 
-    /// NEWPIDASH-320 §6.3, decision D5: `PIDASH_AGENT_NAME` is
+    /// NEWPIDASH-320 §6.3, decision D5: `OPENDASH_AGENT_NAME` is
     /// `<display name> (<model>)`, with the assign's expected model first,
     /// else the runner default, else the bare display name.
     #[test]
@@ -10289,6 +10303,9 @@ done
             hist,
             run_events: RunEventMirror::new(run_id),
             token_meter: crate::daemon::observability::RunTokenMeter::default(),
+            work_check: crate::daemon::work_check::WorkCheck::for_agent(
+                crate::config::schema::AgentKind::Codex,
+            ),
             rx,
             run_id,
             wd,
@@ -10302,6 +10319,7 @@ done
         hist: HistoryWriter,
         run_events: RunEventMirror,
         token_meter: crate::daemon::observability::RunTokenMeter,
+        work_check: crate::daemon::work_check::WorkCheck,
         rx: mpsc::Receiver<Envelope<ClientMsg>>,
         run_id: uuid::Uuid,
         wd: PathBuf,
@@ -10319,6 +10337,7 @@ done
                     &self.wd,
                     &mut self.run_events,
                     &mut self.token_meter,
+                    &mut self.work_check,
                 )
                 .await
                 .expect("handle event")
@@ -10527,6 +10546,75 @@ done
             detail.is_none(),
             "no RunFailed may be sent for an unavailable free quota, got: {detail:?}"
         );
+    }
+
+    /// The RunCompleted done_payload sent since the rig was built, if any.
+    async fn completed_payload(rig: &mut NoticeRig) -> Option<serde_json::Value> {
+        let deadline = std::time::Instant::now() + Duration::from_millis(400);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let Ok(Some(msg)) = tokio::time::timeout(remaining, rig.rx.recv()).await else {
+                return None;
+            };
+            if let ClientMsg::RunCompleted { done_payload, .. } = msg.body {
+                return Some(done_payload);
+            }
+        }
+    }
+
+    /// OPENDASH-524: an issue run that completes without one tool call is
+    /// recorded in done_payload with the agent's last message; the run still
+    /// completes.
+    #[tokio::test]
+    async fn run_lane_completion_without_tool_calls_is_flagged() {
+        let mut rig = notice_rig(None).await;
+        rig.drive(BridgeEvent::Raw {
+            run_id: rig.run_id,
+            method: "item/completed".into(),
+            params: serde_json::json!({"item": {"type": "agentMessage", "text": "Usage limit reached, stopping."}}),
+        })
+        .await;
+        let out = rig
+            .drive(BridgeEvent::Completed {
+                run_id: rig.run_id,
+                done_payload: serde_json::json!({"conclusion": "success"}),
+            })
+            .await;
+        assert_eq!(outcome_label(&out).as_deref(), Some("completed"));
+        let payload = completed_payload(&mut rig)
+            .await
+            .expect("RunCompleted sent");
+        assert_eq!(payload["no_tool_calls"], serde_json::json!(true));
+        assert_eq!(
+            payload["last_agent_message"],
+            serde_json::json!("Usage limit reached, stopping.")
+        );
+        assert_eq!(payload["conclusion"], serde_json::json!("success"));
+        rig.bridge.shutdown(Duration::from_secs(1)).await.ok();
+    }
+
+    #[tokio::test]
+    async fn run_lane_completion_after_a_tool_call_is_not_flagged() {
+        let mut rig = notice_rig(None).await;
+        rig.drive(BridgeEvent::Raw {
+            run_id: rig.run_id,
+            method: "item/started".into(),
+            params: serde_json::json!({"item": {"type": "commandExecution", "command": "ls", "cwd": "/tmp", "id": "c1"}}),
+        })
+        .await;
+        rig.drive(BridgeEvent::Completed {
+            run_id: rig.run_id,
+            done_payload: serde_json::json!({"conclusion": "success"}),
+        })
+        .await;
+        let payload = completed_payload(&mut rig)
+            .await
+            .expect("RunCompleted sent");
+        assert_eq!(payload, serde_json::json!({"conclusion": "success"}));
+        rig.bridge.shutdown(Duration::from_secs(1)).await.ok();
     }
 
     #[tokio::test]

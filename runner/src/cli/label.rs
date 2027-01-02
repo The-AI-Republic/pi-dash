@@ -56,7 +56,7 @@ pub enum LabelCommand {
 }
 
 /// The project a label command operates on. Optional everywhere: it falls
-/// back through `PIDASH_PROJECT_ID`, the local config default, and the
+/// back through `OPENDASH_PROJECT_ID`, the local config default, and the
 /// workspace default project, exactly like `pidash issue create --project`.
 #[derive(Debug, Args)]
 pub struct ProjectArg {

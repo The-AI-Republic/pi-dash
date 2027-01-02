@@ -605,6 +605,7 @@ export {
   DispatchWait,
   RUN_ERROR_SOURCES,
   RunErrorDiagnostic,
+  RunQuotaContext,
 } from "./contracts/issue-agent.js";
 export type { RunErrorSource } from "./contracts/issue-agent.js";
 export {

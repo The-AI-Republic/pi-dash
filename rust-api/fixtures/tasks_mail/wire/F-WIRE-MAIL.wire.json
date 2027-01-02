@@ -20,17 +20,17 @@
     "schedule": "crontab(minute=\"*/5\")",
     "source_lines": [
       "    \"check-every-five-minutes-to-send-email-notifications\": {",
-      "        \"task\": \"pi_dash.bgtasks.email_notification_task.stack_email_notification\","
+      "        \"task\": \"open_dash.bgtasks.email_notification_task.stack_email_notification\","
     ],
-    "task": "pi_dash.bgtasks.email_notification_task.stack_email_notification"
+    "task": "open_dash.bgtasks.email_notification_task.stack_email_notification"
   },
   "eta_sample": {
     "headers_eta": "2026-09-28T06:01:07.519352+00:00",
     "note": "countdown=60 -> eta ISO with +00:00 (F-09 AutoSi fractions)",
-    "task": "pi_dash.bgtasks.magic_link_code_task.magic_link"
+    "task": "open_dash.bgtasks.magic_link_code_task.magic_link"
   },
   "messages": {
-    "pi_dash.bgtasks.email_notification_task.send_email_notification": {
+    "open_dash.bgtasks.email_notification_task.send_email_notification": {
       "body_args": [],
       "body_kwargs": {
         "email_notification_ids": [],
@@ -64,11 +64,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.email_notification_task.send_email_notification",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.email_notification_task.send_email_notification",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -76,7 +73,7 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.email_notification_task.stack_email_notification": {
+    "open_dash.bgtasks.email_notification_task.stack_email_notification": {
       "body_args": [],
       "body_kwargs": {},
       "cpython_argsrepr": "[]",
@@ -105,11 +102,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.email_notification_task.stack_email_notification",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.email_notification_task.stack_email_notification",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -117,14 +111,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.forgot_password_task.forgot_password": {
-      "body_args": [
-        "Contract",
-        "contract@example.com",
-        "uidb64",
-        "token",
-        "example.com"
-      ],
+    "open_dash.bgtasks.forgot_password_task.forgot_password": {
+      "body_args": ["Contract", "contract@example.com", "uidb64", "token", "example.com"],
       "body_kwargs": {},
       "cpython_argsrepr": "['Contract', 'contract@example.com', 'uidb64', 'token', 'example.com']",
       "cpython_kwargsrepr": "{}",
@@ -152,11 +140,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.forgot_password_task.forgot_password",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.forgot_password_task.forgot_password",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -164,12 +149,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.magic_link_code_task.magic_link": {
-      "body_args": [
-        "contract@example.com",
-        "key",
-        "token"
-      ],
+    "open_dash.bgtasks.magic_link_code_task.magic_link": {
+      "body_args": ["contract@example.com", "key", "token"],
       "body_kwargs": {},
       "cpython_argsrepr": "['contract@example.com', 'key', 'token']",
       "cpython_kwargsrepr": "{}",
@@ -197,11 +178,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.magic_link_code_task.magic_link",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.magic_link_code_task.magic_link",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -209,7 +187,7 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.notification_task.notifications": {
+    "open_dash.bgtasks.notification_task.notifications": {
       "body_args": [
         "issue.activity.created",
         "11111111-1111-1111-1111-111111111111",
@@ -247,11 +225,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.notification_task.notifications",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.notification_task.notifications",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -259,12 +234,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email": {
-      "body_args": [
-        "example.com",
-        "11111111-1111-1111-1111-111111111111",
-        "22222222-2222-2222-2222-222222222222"
-      ],
+    "open_dash.bgtasks.project_add_user_email_task.project_add_user_email": {
+      "body_args": ["example.com", "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"],
       "body_kwargs": {},
       "cpython_argsrepr": "['example.com', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222']",
       "cpython_kwargsrepr": "{}",
@@ -292,11 +263,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.project_add_user_email_task.project_add_user_email",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -304,11 +272,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.user_activation_email_task.user_activation_email": {
-      "body_args": [
-        "example.com",
-        "11111111-1111-1111-1111-111111111111"
-      ],
+    "open_dash.bgtasks.user_activation_email_task.user_activation_email": {
+      "body_args": ["example.com", "11111111-1111-1111-1111-111111111111"],
       "body_kwargs": {},
       "cpython_argsrepr": "['example.com', '11111111-1111-1111-1111-111111111111']",
       "cpython_kwargsrepr": "{}",
@@ -336,11 +301,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.user_activation_email_task.user_activation_email",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.user_activation_email_task.user_activation_email",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -348,11 +310,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email": {
-      "body_args": [
-        "example.com",
-        "11111111-1111-1111-1111-111111111111"
-      ],
+    "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email": {
+      "body_args": ["example.com", "11111111-1111-1111-1111-111111111111"],
       "body_kwargs": {},
       "cpython_argsrepr": "['example.com', '11111111-1111-1111-1111-111111111111']",
       "cpython_kwargsrepr": "{}",
@@ -380,11 +339,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -392,10 +348,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation": {
-      "body_args": [
-        "contract@example.com"
-      ],
+    "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation": {
+      "body_args": ["contract@example.com"],
       "body_kwargs": {},
       "cpython_argsrepr": "['contract@example.com']",
       "cpython_kwargsrepr": "{}",
@@ -423,11 +377,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -435,11 +386,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code": {
-      "body_args": [
-        "contract@example.com",
-        "token"
-      ],
+    "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code": {
+      "body_args": ["contract@example.com", "token"],
       "body_kwargs": {},
       "cpython_argsrepr": "['contract@example.com', 'token']",
       "cpython_kwargsrepr": "{}",
@@ -467,11 +415,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {
@@ -479,14 +424,8 @@
         "reply_to": ""
       }
     },
-    "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation": {
-      "body_args": [
-        "contract@example.com",
-        "11111111-1111-1111-1111-111111111111",
-        "token",
-        "example.com",
-        "inviter"
-      ],
+    "open_dash.bgtasks.workspace_invitation_task.workspace_invitation": {
+      "body_args": ["contract@example.com", "11111111-1111-1111-1111-111111111111", "token", "example.com", "inviter"],
       "body_kwargs": {},
       "cpython_argsrepr": "['contract@example.com', '11111111-1111-1111-1111-111111111111', 'token', 'example.com', 'inviter']",
       "cpython_kwargsrepr": "{}",
@@ -514,11 +453,8 @@
         "shadow": null,
         "stamped_headers": null,
         "stamps": {},
-        "task": "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation",
-        "timelimit": [
-          null,
-          null
-        ]
+        "task": "open_dash.bgtasks.workspace_invitation_task.workspace_invitation",
+        "timelimit": [null, null]
       },
       "note": "argsrepr/kwargsrepr are CPython repr, insertion order (preserve_order); eta renders +00:00 (F-09)",
       "properties": {

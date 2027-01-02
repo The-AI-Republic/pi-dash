@@ -34,260 +34,35 @@ The PR that introduces this file is itself exempt: it must NOT carry the
 
 ## A. Server to clients on the wire
 
-Since design P6 (rev 4) the server also accepts the Open Dash spelling of
-A1, A2, A4, A5, A6, A8, A10 and A12 (job names, token issuer, session
-cookies, run and skip-dispatch headers, done-signal fence, API-key prefix,
-desktop session key). Nothing emits the new spelling yet, so every entry
-below stays frozen: it is still what is sent and stored.
+Since design P6 step 2 (`OPENDASH-502`), writers emit the Open Dash spelling
+of A1, A5, A6, A8, A11, A12, and A13; the legacy Pi Dash spellings of those
+are allowed only in their respective fallback seams until P6 step 3
+(`OPENDASH-503`) removes them. A2 and A4 are held back: their writers still
+emit the legacy spelling because the Django fallback (the prod rollback
+target) reads only that spelling.
 
 ### A1. Job names `pi_dash.bgtasks.*`
 
-Owner: OSS (`rust-api`); consumed by private `rust-cloud` and
-`contract-tests/parity/job_inventory.py`. Reason: stored in the Postgres
-`rust_job_queue` table (no broker); during a rolling deploy a row written
-by an old pod and claimed by a new worker fails with
-`unknown task <name>`. Job names are the full dotted task paths below.
+Owner: OSS (`rust-api`); consumed by private `rust-cloud`. Legacy spelling,
+allowed only in its seam (design §5 P6, OPENDASH-502). `rust-api` now
+registers and enqueues background jobs under `open_dash.bgtasks.*` and
+`open_dash.license.bgtasks.*`; `rust-api/crates/jobs/src/worker.rs` keeps
+resolving queued `pi_dash.*` rows via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-pi_dash.bgtasks.agent_ticker.fire_tick
-```
-
-```frozen
-pi_dash.bgtasks.agent_ticker.scan_due_tickers
-```
-
-```frozen
-pi_dash.bgtasks.analytic_plot_export.analytic_export_task
-```
-
-```frozen
-pi_dash.bgtasks.analytic_plot_export.export_analytics_to_csv_email
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_api_logs
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_email_notification_logs
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_issue_description_versions
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_page_versions
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_webhook_logs
-```
-
-```frozen
-pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets
-```
-
-```frozen
-pi_dash.bgtasks.deletion_task.hard_delete
-```
-
-```frozen
-pi_dash.bgtasks.deletion_task.restore_related_objects
-```
-
-```frozen
-pi_dash.bgtasks.deletion_task.soft_delete_related_objects
-```
-
-```frozen
-pi_dash.bgtasks.dummy_data_task.create_dummy_data
-```
-
-```frozen
-pi_dash.bgtasks.email_notification_task.send_email_notification
-```
-
-```frozen
-pi_dash.bgtasks.email_notification_task.stack_email_notification
-```
-
-```frozen
-pi_dash.bgtasks.event_tracking_task.track_event
-```
-
-```frozen
-pi_dash.bgtasks.export_task.issue_export_task
-```
-
-```frozen
-pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link
-```
-
-```frozen
-pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset
-```
-
-```frozen
-pi_dash.bgtasks.forgot_password_task.forgot_password
-```
-
-```frozen
-pi_dash.bgtasks.git_sync_task.post_completion_comment
-```
-
-```frozen
-pi_dash.bgtasks.git_sync_task.sync_all_bindings
-```
-
-```frozen
-pi_dash.bgtasks.git_sync_task.sync_one_binding
-```
-
-```frozen
-pi_dash.bgtasks.github_sync_task.sync_one_repo
-```
-
-```frozen
-pi_dash.bgtasks.issue_activities_task.issue_activity
-```
-
-```frozen
-pi_dash.bgtasks.issue_automation_task.archive_and_close_old_issues
-```
-
-```frozen
-pi_dash.bgtasks.issue_automation_task.archive_old_issues
-```
-
-```frozen
-pi_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version
-```
-
-```frozen
-pi_dash.bgtasks.issue_description_version_sync.sync_issue_description_version
-```
-
-```frozen
-pi_dash.bgtasks.issue_description_version_task.issue_description_version_task
-```
-
-```frozen
-pi_dash.bgtasks.issue_version_sync.issue_task
-```
-
-```frozen
-pi_dash.bgtasks.issue_version_sync.schedule_issue_version
-```
-
-```frozen
-pi_dash.bgtasks.issue_version_sync.sync_issue_version
-```
-
-```frozen
-pi_dash.bgtasks.logger_task.process_logs
-```
-
-```frozen
-pi_dash.bgtasks.loop.fire_loop_target
-```
-
-```frozen
-pi_dash.bgtasks.loop.scan_due_targets
-```
-
-```frozen
-pi_dash.bgtasks.magic_link_code_task.magic_link
-```
-
-```frozen
-pi_dash.bgtasks.notification_task.notifications
-```
-
-```frozen
-pi_dash.bgtasks.page_transaction_task.page_transaction
-```
-
-```frozen
-pi_dash.bgtasks.page_version_task.track_page_version
-```
-
-```frozen
-pi_dash.bgtasks.project_add_user_email_task.project_add_user_email
-```
-
-```frozen
-pi_dash.bgtasks.project_invitation_task.project_invitation
-```
-
-```frozen
-pi_dash.bgtasks.recent_visited_task.recent_visited_task
-```
-
-```frozen
-pi_dash.bgtasks.scheduler.fire_scheduler_binding
-```
-
-```frozen
-pi_dash.bgtasks.scheduler.scan_due_bindings
-```
-
-```frozen
-pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata
-```
-
-```frozen
-pi_dash.bgtasks.user_activation_email_task.user_activation_email
-```
-
-```frozen
-pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email
-```
-
-```frozen
-pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation
-```
-
-```frozen
-pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.model_activity
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.webhook_activity
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.webhook_send_task
-```
-
-```frozen
-pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title
-```
-
-```frozen
-pi_dash.bgtasks.workspace_invitation_task.workspace_invitation
-```
-
-```frozen
-pi_dash.bgtasks.workspace_seed_task.workspace_seed
-```
-
-```frozen
-pi_dash.license.bgtasks.tracer.instance_traces
+pub const LEGACY_TASK_NAMESPACE: &str = "pi_dash.";
 ```
 
 ### A2. Runner-token issuer `pi-dash-cloud`
 
 Owner: OSS. Reason: runner access tokens (~1 h TTL) are minted and
 verified by rust-api; a rename rejects tokens in flight during the deploy.
+P6 step 1 is done: `jwt::decode_access_token` accepts both this issuer
+and `open-dash-cloud`. The writer stays on this issuer (OPENDASH-502):
+the Django fallback verifier (`apps/api/pi_dash/runner/services/tokens.py`)
+accepts only the old issuer and is still deployed as the prod rollback
+target, so minting switches once that fallback is retired.
 
 ```frozen
 pi-dash-cloud
@@ -306,7 +81,14 @@ PLATFORM_IOS_AUDIENCE", "pi-dash"
 
 ### A4. Session cookies
 
-Owner: Private. Reason: live browser sessions.
+Owner: Private (`rust-cloud`). Reason: live browser sessions. P6 step 1 is
+done: `rust-cloud` reads both spellings (`auth/drf.rs::twin_cookie_name`).
+The writer stays on these names (OPENDASH-502): the Django fallback
+(`pi_dash_cloud/airepublic/middleware.py`, `drf.py`) reads only the
+configured legacy cookie and is still deployed as the prod rollback target,
+so a switch would sign every user out on rollback. Setting the new names
+switches once that fallback is retired, together with clearing the legacy
+cookies on sign-in and sign-out.
 
 ```frozen
 pidash_access
@@ -318,19 +100,27 @@ pidash_refresh
 
 ### A5. Run-ID header
 
-Owner: OSS (`runner`, `rust-api`). Reason: sent by every installed runner;
-the run lock.
+Owner: OSS (`runner`, `rust-api`). Legacy spelling, allowed only in its seam
+(design §5 P6, OPENDASH-502). The runner now sends `X-Open-Dash-Run-Id`,
+plus the legacy name (`runner/src/api_client.rs::LEGACY_RUN_ID_HEADER`)
+while the Django fallback, which reads only the legacy name, stays the prod
+rollback target; `rust-api` (`v1_work_items/perms.rs::run_id_header`) still accepts
+`X-Pi-Dash-Run-Id` via its seam constant until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
-X-Pi-Dash-Run-Id
+pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 ```
 
 ### A6. Skip-dispatch header
 
-Owner: OSS. Reason: no in-repo caller; callers may be external.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Callers now send `X-Open-Dash-Skip-Immediate-Dispatch`;
+`rust-api` (`app_issues/handlers_core.rs`) still accepts
+`x-pi-dash-skip-immediate-dispatch` via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-x-pi-dash-skip-immediate-dispatch
+const SKIP_DISPATCH_HEADER: &str = "x-pi-dash-skip-immediate-dispatch";
 ```
 
 ### A7. Webhook headers (retired)
@@ -345,11 +135,14 @@ Django `webhook_task.py` is unchanged. Nothing is frozen here any more.
 
 ### A8. Done-signal fence
 
-Owner: OSS. Reason: the server parses it from agent output; prompts and
-agents emit it.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). No active prompt emits a done-signal fence; the server parser
+(`rust-api/crates/types/src/orchestration/done_signal.rs`) accepts both
+` ```open-dash-done ` and legacy ` ```pi-dash-done ` in one
+regex seam until P6 step 3 (`OPENDASH-503`):
 
 ````frozen
-```pi-dash-done
+regex::Regex::new(r"(?ms)^```(?:pi|open)-dash-done[ \t]*\n(?P<body>.*?)^```[ \t]*$")
 ````
 
 ### A9. MCP tool names and server name
@@ -503,26 +296,26 @@ pi_dash_wh_
 
 ### A11. Wire values: error source, error code, reserved slugs
 
-Owner: OSS. Reason: serialized values on the wire. Renaming the Rust
-variants would change the serialization; variant renames are forbidden.
-Slugs are a verbatim copy of the Django constants (parity-tested), kept
-including the bare `enterprise` entry, which is too generic to freeze as a
-substring.
-`pidash_cloud` is frozen as the exact value (not followed by `_`), so the
-`pidash_cloud_*` crate and lib names the code phase pins stay countable
-separately (they are not wire values).
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Error sources (`opendash_runner`, `opendash_cloud`) and the
+reconfigure error code (`opendash_agent_not_editable`) are now emitted under
+the Open Dash spelling; legacy spellings are allowed only in their
+client-acceptance and serde-alias seams until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
-pidash_runner
-```
-
-```frozen-re
-pidash_cloud[^_]
+#[serde(rename = "opendash_cloud", alias = "pidash_cloud")]
 ```
 
 ```frozen
-pidash_agent_not_editable
+#[serde(rename = "opendash_runner", alias = "pidash_runner")]
 ```
+
+```frozen
+case "pidash_agent_not_editable":
+```
+
+Reserved billing plan slugs stay frozen (design §5 P6: "Plan slugs stay:
+they are billing identifiers"):
 
 ```frozen
 pi-dash-pro
@@ -538,44 +331,23 @@ pi-dash-enterprise
 
 ### A12. Session key
 
-Owner: OSS. Reason: stored in live sessions; distinguishes desktop from
-browser sessions.
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). Desktop sign-in now writes `opendash_client`;
+`pidash_auth::permissions::desktop::desktop_session_value` still reads
+`pidash_client` as a fallback via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-pidash_client
+pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
 ```
 
-### A13. Prometheus metrics
+### A13. Prometheus metrics (retired)
 
-Owner: OSS. Reason: external scrapers and dashboards.
-
-```frozen
-pi_dash_approvals_pending
-```
-
-```frozen
-pi_dash_runner_busy
-```
-
-```frozen
-pi_dash_runner_offline
-```
-
-```frozen
-pi_dash_runner_online
-```
-
-```frozen
-pi_dash_runner_paused
-```
-
-```frozen
-pi_dash_runs_active
-```
-
-```frozen
-pi_dash_runs_failed_by_reason
-```
+Retired 2026-12-30 (design §5 P6, OPENDASH-502). Renamed outright in
+`rust-api/crates/api/src/runner_runs/metrics.rs` from `pi_dash_*` to
+`open_dash_runner_{online,busy,offline,paused}`, `open_dash_runs_active`,
+`open_dash_approvals_pending`, and `open_dash_runs_failed_by_reason`.
+Nothing is frozen here any more.
 
 ### A14. User agents and originator
 
@@ -887,22 +659,29 @@ KEYRING_SERVICE: &str = "pidash"
 
 ### C7. Services
 
-Owner: OSS. Reason: a new name means a second daemon next to the old one.
-The systemd unit, launchd label and Windows task name:
+Owner: OSS (`runner/src/service/`). Legacy spelling, allowed only in its seam
+(design §5 P6, OPENDASH-500). The runner installs and manages the Open Dash
+background service (`opendash.service` on Linux systemd, `so.opendash.daemon`
+on macOS launchd, `"OpenDash"` on Windows Task Scheduler). Install, update,
+restart, and daemon startup handoff stop and remove the legacy Pi Dash service
+when present so only one daemon runs on a machine (keeping the Open Dash
+service when both exist after an interrupted install, and acting as a no-op
+when only the Open Dash service exists). Uninstall removes either name.
+
+The old spelling is pinned to its seam constants below until P6 step 3
+(`OPENDASH-503`) removes it once no runners on the legacy service remain:
 
 ```frozen
-pidash.service
+pub(crate) const LEGACY_UNIT_NAME: &str = "pidash.service";
 ```
 
 ```frozen
-so.pidash.daemon
+pub(crate) const LEGACY_LABEL: &str = "so.pidash.daemon";
 ```
 
 ```frozen
-"PiDash"
+pub(crate) const LEGACY_TASK_NAME: &str = "PiDash";
 ```
-
-The Windows task name is frozen with its quoting for precision.
 
 ### C8. IPC socket and pipe
 
@@ -1115,10 +894,14 @@ pub const LEGACY_WORK_DIR: &str = ".pidash";
 
 ### C13. Codex provider name
 
-Owner: OSS. Reason: written into users' Codex config (`codex_config.rs`).
+Owner: OSS. Legacy spelling, allowed only in its seam (design §5 P6,
+OPENDASH-502). `runner/src/pidash_agent/codex_config.rs` detects either
+`opendash` or legacy `pidash` in an existing `config.toml`, and writes
+`model_provider = "opendash"` when none is present. The legacy spelling is
+pinned to its seam constant until P6 step 3 (`OPENDASH-503`):
 
 ```frozen
-model_provider = "pidash"
+pub const LEGACY_CODEX_MODEL_PROVIDER: &str = "pidash";
 ```
 
 ### C14. Shell profile markers
@@ -1309,33 +1092,50 @@ pidash\.preference\..+
 
 ### D9. web_new stored state
 
-Owner: OSS (`apps/web_new`). Reason: users' saved state.
+Owner: OSS (`apps/web_new`, `desktop/src-tauri`). Legacy spelling, allowed
+only in its seam (design §5 P6, OPENDASH-501). `web_new` now writes to the
+Open Dash names (`opendash-web-new` IndexedDB, `opendash.web` /
+`opendash.desktop` namespaces, `opendash:` localStorage/sessionStorage
+prefix, `opendash-builtin` local agent id, and `opendash-install-log`
+Tauri event). On load, missing Open Dash keys and the IndexedDB database
+are copied from the legacy Pi Dash names before writing to the new store,
+keeping the legacy keys and database intact so downgrades to older desktop
+builds still find their data, and falling back to reading the legacy names
+if a copy fails.
+
+The old spellings are pinned to their seam constants in
+`apps/web_new/src/core/platform/storageKeys.ts` (and the desktop chat
+working-directory upgrade fallback in `desktop/src-tauri/src/chat_history.rs`)
+until P6 step 3 (`OPENDASH-503`) removes them once no builds on the legacy
+keys remain:
 
 ```frozen
-pidash-web-new
+export const LEGACY_INDEXED_DB_NAME = "pidash-web-new";
 ```
 
 ```frozen
-pidash.web
+export const LEGACY_WEB_STORAGE_NAMESPACE = "pidash.web";
 ```
 
 ```frozen
-pidash.desktop
+export const LEGACY_DESKTOP_STORAGE_NAMESPACE = "pidash.desktop";
 ```
 
 ```frozen
-pidash:
+export const LEGACY_STORAGE_KEY_PREFIX = "pidash:";
 ```
 
 ```frozen
-pidash-builtin
+export const LEGACY_BUILTIN_CHAT_ID = "pidash-builtin";
 ```
 
 ```frozen
-pidash-install-log
+const LEGACY_BUILTIN_CHAT_ID: &str = "pidash-builtin";
 ```
 
-The `pidash:` localStorage prefix is frozen with its colon for precision.
+```frozen
+export const LEGACY_CLI_INSTALL_LOG_EVENT = "pidash-install-log";
+```
 
 ## E. Prod infra (private)
 

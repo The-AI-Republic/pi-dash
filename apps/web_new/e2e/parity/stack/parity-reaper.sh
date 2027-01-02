@@ -71,7 +71,7 @@ case "${1:-}" in
     # `<workspace>/.opendash/run-end-hook` (and create `.opendash/` at run
     # start); fall back to `<workspace>/.pidash/run-end-hook` only when only
     # `.pidash/` exists (older runner). PWD is the workspace the agent runs in.
-    if [ "${PIDASH_CONTAINMENT:-auto}" != "off" ]; then
+    if [ "${OPENDASH_CONTAINMENT:-auto}" != "off" ]; then
       if [ -d "$PWD/.opendash" ] || [ ! -d "$PWD/.pidash" ]; then
         HOOK_DIR="$PWD/.opendash"
       else

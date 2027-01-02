@@ -203,7 +203,7 @@ pub const REVIEW_LINK_SOFT_DELETE_SQL: &str = "UPDATE \"git_code_review_links\" 
 /// `soft_delete_related_objects` (`bgtasks/deletion_task.py:18`): full
 /// Celery name, plain `@shared_task`. Pinned by value against
 /// `pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK`.
-pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
+pub const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 // ---------------------------------------------------------------------------
 // Rows

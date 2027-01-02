@@ -361,7 +361,7 @@ mod tests {
         let git = dispatch_job(&DispatchTarget::GitPostCompletion(sync_id));
         assert_eq!(
             git.task,
-            "pi_dash.bgtasks.git_sync_task.post_completion_comment"
+            "open_dash.bgtasks.git_sync_task.post_completion_comment"
         );
         assert_eq!(git.args, json!(["00000000-0000-0000-0000-000000001234"]));
         assert_eq!(git.kwargs, json!({}));

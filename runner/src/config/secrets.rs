@@ -52,9 +52,9 @@ pub const ITEM_WORKSPACE_PREFIX: &str = "machine-token:";
 pub const ITEM_ENGINE_CREDENTIAL: &str = "engine-credential";
 /// Item read to find out whether the keychain answers.
 const PROBE_ITEM: &str = "probe";
-/// `PIDASH_KEYRING=off` makes the keychain report itself unavailable (CI,
+/// `OPENDASH_KEYRING=off` makes the keychain report itself unavailable (CI,
 /// containers, a user who wants the file without editing the config).
-pub const KEYRING_ENV: &str = "PIDASH_KEYRING";
+pub const KEYRING_ENV: &str = "OPENDASH_KEYRING";
 /// How long one keychain call may take before it counts as not answering.
 /// Shared with the agent keychain presence probe
 /// ([`crate::agent::keychain`]), which bounds its search by the same
@@ -1412,7 +1412,7 @@ impl SecretBackend for OsKeyring {
     }
 }
 
-/// A keychain that never answers (`PIDASH_KEYRING=off`).
+/// A keychain that never answers (`OPENDASH_KEYRING=off`).
 struct Disabled;
 
 impl SecretBackend for Disabled {

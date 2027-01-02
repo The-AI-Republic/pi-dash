@@ -61,7 +61,8 @@ use crate::assistant::ssrf::address_is_private_or_reserved;
 use pidash_types::html_entities::{html_unescape, lookup_bare_entity};
 
 /// Celery task name (`work_item_link_task.py:262`, `@shared_task`).
-pub const CRAWL_TASK_NAME: &str = "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
+pub const CRAWL_TASK_NAME: &str =
+    "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
 
 /// Default favicon (`work_item_link_task.py:24`, lucide link-icon SVG,
 /// base64, 500 chars). Served as `data:image/svg+xml;base64,…`.
@@ -3722,7 +3723,7 @@ mod tests {
     fn crawl_task_name_matches_python() {
         assert_eq!(
             CRAWL_TASK_NAME,
-            "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title"
+            "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title"
         );
     }
 

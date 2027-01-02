@@ -646,7 +646,7 @@ fn py_float_repr(value: f64) -> String {
 // Canonical task name lives in `pidash_services::domain::activity`.
 use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 /// `crawl_work_item_link_title` wire name (`bgtasks/work_item_link_task.py:262`).
-const CRAWL_LINK_TASK: &str = "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
+const CRAWL_LINK_TASK: &str = "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
 
 /// Enqueue a worker message for the worker to forward to the broker
 /// (Python-owned task). Best-effort: without a queue the response still

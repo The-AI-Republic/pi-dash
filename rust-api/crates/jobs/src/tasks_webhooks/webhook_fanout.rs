@@ -65,7 +65,7 @@ use crate::tasks_webhooks::webhook_send::{webhook_send_task_kwargs, WEBHOOK_SEND
 
 /// `webhook_activity` (`:376`): full Celery name. A plain
 /// `@shared_task` — no bind, no autoretry, no backoff.
-pub const WEBHOOK_ACTIVITY_TASK_NAME: &str = "pi_dash.bgtasks.webhook_task.webhook_activity";
+pub const WEBHOOK_ACTIVITY_TASK_NAME: &str = "open_dash.bgtasks.webhook_task.webhook_activity";
 /// Re-export of the canonical [`pidash_services::domain::activity::MODEL_ACTIVITY_TASK`].
 pub use pidash_services::domain::activity::MODEL_ACTIVITY_TASK as MODEL_ACTIVITY_TASK_NAME;
 
@@ -1308,17 +1308,17 @@ mod tests {
         assert!(is_webhook_fanout_task(MODEL_ACTIVITY_TASK_NAME));
         assert_eq!(
             WEBHOOK_ACTIVITY_TASK_NAME,
-            "pi_dash.bgtasks.webhook_task.webhook_activity"
+            "open_dash.bgtasks.webhook_task.webhook_activity"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK_NAME,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(WEBHOOK_FANOUT_TASK_NAMES.len(), 2);
         // The sibling send-path predicate owns the other two names.
         assert!(!is_webhook_fanout_task(WEBHOOK_SEND_TASK_NAME));
         assert!(!is_webhook_fanout_task(
-            "pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email"
+            "open_dash.bgtasks.webhook_task.send_webhook_deactivation_email"
         ));
         // Both are plain `@shared_task`: no bind, no autoretry.
         for task in WEBHOOK_FANOUT_TASK_NAMES {
@@ -1327,7 +1327,7 @@ mod tests {
             assert!(!spec.autoretry, "{task}");
         }
         assert!(task_spec_for(WEBHOOK_SEND_TASK_NAME).is_none());
-        assert!(task_spec_for("pi_dash.bgtasks.webhook_task.nope").is_none());
+        assert!(task_spec_for("open_dash.bgtasks.webhook_task.nope").is_none());
     }
 
     #[test]

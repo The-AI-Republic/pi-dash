@@ -34,7 +34,7 @@ pub async fn status_at(socket: &Path) -> Result<StatusSnapshot> {
 /// A daemon answering on the legacy `<data_dir>/runtime` socket instead of
 /// this CLI's socket: one started by a pidash that predates
 /// PDASHOSS01-230 from a service unit exporting the default
-/// `PIDASH_DATA_DIR`. A `pidash restart` with the current binary moves it.
+/// `OPENDASH_DATA_DIR`. A `pidash restart` with the current binary moves it.
 pub async fn legacy_daemon(paths: &Paths) -> Option<(PathBuf, StatusSnapshot)> {
     let legacy = paths.legacy_ipc_socket_path()?;
     let snapshot = status_at(&legacy).await.ok()?;
@@ -52,7 +52,7 @@ pub fn unreachable_detail(
         out.push_str(&format!(
             "\nA daemon is answering at {} instead: it runs a pidash binary older \
              than this CLI (one that isolated the socket when the service unit exports \
-             PIDASH_DATA_DIR). Restart the service on the current binary \
+             OPENDASH_DATA_DIR). Restart the service on the current binary \
              (`opendash restart`) to move it to the shared socket.",
             legacy.display()
         ));

@@ -18,11 +18,11 @@ use super::resolve::{looks_like_uuid, resolve_issue};
 /// Environment variable the daemon sets with the run's project
 /// identifier (NEWPIDASH-320 §6.3). `state list` falls back to it when
 /// neither `--project`, a positional argument, nor
-/// `PIDASH_ISSUE_IDENTIFIER` names the project.
-pub const PROJECT_ENV: &str = "PIDASH_PROJECT";
+/// `OPENDASH_ISSUE_IDENTIFIER` names the project.
+pub const PROJECT_ENV: &str = "OPENDASH_PROJECT";
 
 /// Environment variable the daemon sets with the run's issue identifier.
-pub const ISSUE_ENV: &str = "PIDASH_ISSUE_IDENTIFIER";
+pub const ISSUE_ENV: &str = "OPENDASH_ISSUE_IDENTIFIER";
 
 #[derive(Debug, Args)]
 pub struct StateArgs {
@@ -35,14 +35,14 @@ pub enum StateCommand {
     /// List states for the current issue's project. Optionally pass a
     /// project identifier (e.g. `ENG`), a project UUID, or an issue
     /// identifier (e.g. `ENG-42`) to override the current issue context
-    /// from `PIDASH_ISSUE_IDENTIFIER`.
+    /// from `OPENDASH_ISSUE_IDENTIFIER`.
     List {
         /// Optional project identifier, project UUID, or work-item
         /// identifier (`ENG`, `<uuid>`, `ENG-42`).
         project_or_issue: Option<String>,
         /// Project UUID or identifier (e.g. `ENG`). Wins over the
-        /// positional argument; both default from `PIDASH_ISSUE_IDENTIFIER`,
-        /// then `PIDASH_PROJECT`.
+        /// positional argument; both default from `OPENDASH_ISSUE_IDENTIFIER`,
+        /// then `OPENDASH_PROJECT`.
         #[arg(long, value_name = "PROJ-or-UUID")]
         project: Option<String>,
     },
@@ -72,8 +72,8 @@ pub async fn run(args: StateArgs, paths: &crate::util::paths::Paths) -> i32 {
 
 /// What to list states for: an explicit `--project` (a project UUID or
 /// identifier, passed straight through — project routes accept both),
-/// or an issue context (positional, `PIDASH_ISSUE_IDENTIFIER`, then
-/// `PIDASH_PROJECT`) resolved to its project.
+/// or an issue context (positional, `OPENDASH_ISSUE_IDENTIFIER`, then
+/// `OPENDASH_PROJECT`) resolved to its project.
 #[derive(Debug)]
 enum StateListTarget {
     Project(String),
@@ -115,7 +115,7 @@ pub async fn list_states(
     let target = state_list_target(project, project_or_issue, current_issue, current_project)?;
     let (project_id, named_project) = match target {
         StateListTarget::Project(project) => (project_path_segment(&project)?, Some(project)),
-        // A UUID in `PIDASH_ISSUE_IDENTIFIER` has always been used as the
+        // A UUID in `OPENDASH_ISSUE_IDENTIFIER` has always been used as the
         // project UUID directly; keep that.
         StateListTarget::Issue(arg) if looks_like_uuid(&arg) => (arg, None),
         StateListTarget::Issue(arg) => (resolve_issue(client, &arg).await?.project_id, None),
@@ -232,7 +232,7 @@ fn state_list_target(
         .ok_or_else(|| {
             CliError::new(
                 EXIT_INVALID,
-                "state list requires a project identifier or UUID, issue identifier, PIDASH_ISSUE_IDENTIFIER, or PIDASH_PROJECT",
+                "state list requires a project identifier or UUID, issue identifier, OPENDASH_ISSUE_IDENTIFIER, or OPENDASH_PROJECT",
             )
         })
 }
@@ -307,7 +307,7 @@ mod tests {
         let err = state_list_target(None, None, None, None).expect_err("missing target");
         assert_eq!(
             err.message,
-            "state list requires a project identifier or UUID, issue identifier, PIDASH_ISSUE_IDENTIFIER, or PIDASH_PROJECT"
+            "state list requires a project identifier or UUID, issue identifier, OPENDASH_ISSUE_IDENTIFIER, or OPENDASH_PROJECT"
         );
     }
 }

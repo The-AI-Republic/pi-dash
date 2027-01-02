@@ -9,9 +9,9 @@
 //!
 //! Celery names, exactly as beat and `.delay()` call them:
 //!
-//! * `pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset`
-//! * `pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata`
-//! * `pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets`
+//! * `open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset`
+//! * `open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata`
+//! * `open_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets`
 //!
 //! # Verdict mapping (translate, don't redesign)
 //!
@@ -58,18 +58,18 @@ use crate::task_message::TaskMessage;
 use crate::tasks_mail::bs_normalize::normalize_bs;
 use crate::worker::{Handler, Registry, Verdict};
 
-/// `pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset`
+/// `open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset`
 /// (beat `check-every-day-to-delete-file-asset`, `celery.py:50-53`).
 pub const TASK_DELETE_UNUPLOADED: &str =
-    "pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset";
+    "open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset";
 
-/// `pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata`.
+/// `open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata`.
 pub const TASK_GET_METADATA: &str =
-    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
+    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
 
-/// `pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets`.
+/// `open_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets`.
 pub const TASK_COPY_S3_OBJECTS: &str =
-    "pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets";
+    "open_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets";
 
 /// The tag the copy task walks (`copy_s3_object.py:137,140`).
 pub const DESCRIPTION_TAG: &str = "image-component";
@@ -1635,15 +1635,15 @@ mod tests {
     fn wire_names_and_payload_shapes() {
         assert_eq!(
             TASK_DELETE_UNUPLOADED,
-            "pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset"
+            "open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset"
         );
         assert_eq!(
             TASK_GET_METADATA,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         assert_eq!(
             TASK_COPY_S3_OBJECTS,
-            "pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets"
+            "open_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets"
         );
         let sweep = delay_sweep();
         assert_eq!(sweep.task, TASK_DELETE_UNUPLOADED);

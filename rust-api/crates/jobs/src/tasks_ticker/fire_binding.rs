@@ -22,7 +22,7 @@
 //!    pre-claim `next_run_at` so the budget is not burned silently.
 //!
 //! The handler is registered under
-//! `pi_dash.bgtasks.scheduler.fire_scheduler_binding` with
+//! `open_dash.bgtasks.scheduler.fire_scheduler_binding` with
 //! `bind`/`max_retries=0` semantics: it never asks for a retry —
 //! [`crate::worker::Verdict::Ack`] on every settled fire (skip or dispatch),
 //! [`crate::worker::Verdict::Fail`] only on infrastructure failure.
@@ -1885,7 +1885,7 @@ mod tests {
     fn task_name_is_exact_python_name() {
         assert_eq!(
             FIRE_SCHEDULER_BINDING_TASK,
-            "pi_dash.bgtasks.scheduler.fire_scheduler_binding"
+            "open_dash.bgtasks.scheduler.fire_scheduler_binding"
         );
         assert!(TASK_NAMES.contains(&FIRE_SCHEDULER_BINDING_TASK));
     }

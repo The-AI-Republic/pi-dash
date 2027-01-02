@@ -96,23 +96,23 @@ use pidash_db::entity::{
     workspace_member_invites as workspace_invites_entity, workspaces as workspaces_entity,
 };
 
-/// `pi_dash.bgtasks.user_activation_email_task.user_activation_email`.
+/// `open_dash.bgtasks.user_activation_email_task.user_activation_email`.
 pub const USER_ACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_activation_email_task.user_activation_email";
-/// `pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email`.
+    "open_dash.bgtasks.user_activation_email_task.user_activation_email";
+/// `open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email`.
 pub const USER_DEACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email";
-/// `pi_dash.bgtasks.project_add_user_email_task.project_add_user_email`.
+    "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email";
+/// `open_dash.bgtasks.project_add_user_email_task.project_add_user_email`.
 pub const PROJECT_ADD_USER_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email";
-/// `pi_dash.bgtasks.workspace_invitation_task.workspace_invitation`.
+    "open_dash.bgtasks.project_add_user_email_task.project_add_user_email";
+/// `open_dash.bgtasks.workspace_invitation_task.workspace_invitation`.
 pub const WORKSPACE_INVITATION_TASK: &str =
-    "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation";
-/// `pi_dash.bgtasks.project_invitation_task.project_invitation`
+    "open_dash.bgtasks.workspace_invitation_task.workspace_invitation";
+/// `open_dash.bgtasks.project_invitation_task.project_invitation`
 /// (PIDASHCONV-1104; live since Django d656243d fixed the `invite.py`
 /// call site).
 pub const PROJECT_INVITATION_TASK: &str =
-    "pi_dash.bgtasks.project_invitation_task.project_invitation";
+    "open_dash.bgtasks.project_invitation_task.project_invitation";
 
 /// All four names, in fixture order.
 pub const MEMBERSHIP_MAIL_TASKS: [&str; 4] = [
@@ -900,19 +900,19 @@ mod tests {
         // `test_mail_tasks.py::MAIL_TASKS` keys for these four tasks.
         assert_eq!(
             USER_ACTIVATION_EMAIL_TASK,
-            "pi_dash.bgtasks.user_activation_email_task.user_activation_email"
+            "open_dash.bgtasks.user_activation_email_task.user_activation_email"
         );
         assert_eq!(
             USER_DEACTIVATION_EMAIL_TASK,
-            "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email"
+            "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email"
         );
         assert_eq!(
             PROJECT_ADD_USER_EMAIL_TASK,
-            "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email"
+            "open_dash.bgtasks.project_add_user_email_task.project_add_user_email"
         );
         assert_eq!(
             WORKSPACE_INVITATION_TASK,
-            "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation"
+            "open_dash.bgtasks.workspace_invitation_task.workspace_invitation"
         );
         assert_eq!(MEMBERSHIP_MAIL_TASKS.len(), 4);
         // PIDASHCONV-1104: the project invitation name lives beside the
@@ -920,7 +920,7 @@ mod tests {
         // `mod.rs` still pins the D-07 oracle eleven).
         assert_eq!(
             PROJECT_INVITATION_TASK,
-            "pi_dash.bgtasks.project_invitation_task.project_invitation"
+            "open_dash.bgtasks.project_invitation_task.project_invitation"
         );
     }
 

@@ -8162,7 +8162,7 @@ export class WebNewDriver implements ParityDriver {
     // per panel in browser-local storage and the shell reads it on
     // mount, so writing it plus a reload applies the state.
     await this.page.evaluate((value) => {
-      const key = "pidash:sidebar-panel:main";
+      const key = "opendash:sidebar-panel:main";
       let snapshot: { sidebarCollapsed: boolean; peekOpen: boolean; sidebarWidth: number } | null = null;
       try {
         snapshot = JSON.parse(localStorage.getItem(key) ?? "null") as typeof snapshot;
@@ -50532,12 +50532,16 @@ export class WebNewDriver implements ParityDriver {
   }
 
   async cloudExplicitLogoutMarker(): Promise<boolean> {
-    return this.page.evaluate(() => window.sessionStorage.getItem("pidash:explicitly-logged-out") === "1");
+    return this.page.evaluate(
+      () =>
+        window.sessionStorage.getItem("opendash:explicitly-logged-out") === "1" ||
+        window.sessionStorage.getItem("pidash:explicitly-logged-out") === "1"
+    );
   }
 
   async cloudSuppressSilentSso(): Promise<void> {
     await this.page.addInitScript(() => {
-      window.sessionStorage.setItem("pidash:explicitly-logged-out", "1");
+      window.sessionStorage.setItem("opendash:explicitly-logged-out", "1");
     });
   }
 

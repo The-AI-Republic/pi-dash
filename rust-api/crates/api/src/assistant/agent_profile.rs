@@ -100,10 +100,11 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-/// Session key CE uses to remember a desktop session
-/// (`ee/authentication/desktop.py:22-23`). Set at sign-in by the desktop
-/// flow; absent for browser sessions.
-pub const DESKTOP_SESSION_KEY: &str = "pidash_client";
+/// Session key CE uses to remember a desktop session (Open Dash spelling;
+/// readers still accept the legacy `pidash_client` key via
+/// [`pidash_auth::permissions::desktop::desktop_session_value`]).
+pub const DESKTOP_SESSION_KEY: &str =
+    pidash_auth::permissions::desktop::DESKTOP_SESSION_KEY_OPEN_DASH;
 /// The session value marking a desktop client
 /// (`ee/authentication/desktop.py:24`).
 pub const DESKTOP_CLIENT: &str = "desktop";
