@@ -15,6 +15,7 @@
 
 pub mod comment;
 pub mod cycle;
+pub mod cycle_issue;
 pub mod identity;
 pub mod issue;
 pub mod issue_decoded_list;
