@@ -27,6 +27,12 @@ use super::SampleSpec;
 ///   the write.
 /// - `--no-session-persistence` keeps the session from being saved or
 ///   resumed later.
+///
+/// `tests/sample_claude_real.rs` runs the real `claude` with these flags
+/// against a scripted fake model: the sample write succeeds; another file,
+/// a file outside the working directory, `Edit`, `Bash` and a read outside
+/// the working directory are all refused, with broad operator settings
+/// present. Checked on Claude Code 2.1.0 (the floor) and 2.1.323.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeSamplePolicy {
     args: Vec<String>,

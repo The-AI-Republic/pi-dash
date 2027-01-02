@@ -8,6 +8,8 @@
 //! the operator's `CODEX_HOME` are not there. The directory is removed when
 //! the [`SampleCodexHome`] is dropped; a directory a crashed runner left
 //! behind is swept by the next sample run once it is [`STALE_AFTER`] old.
+//! The directory is 0700 and `config.toml` 0600 on Unix: the carried
+//! `model_providers` can hold a bearer token.
 
 use std::path::{Path, PathBuf};
 
@@ -58,7 +60,9 @@ impl SampleCodexHome {
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }
-        std::fs::create_dir_all(&dir)?;
+        // Owner-only: `config.toml` can carry the operator's
+        // `model_providers`, bearer tokens included.
+        crate::util::fs::create_dir_all_private(&dir)?;
         let mut home = Self {
             dir,
             copied_auth: None,
@@ -66,9 +70,9 @@ impl SampleCodexHome {
         let operator_config = operator_home
             .map(|h| h.join("config.toml"))
             .and_then(|p| std::fs::read_to_string(p).ok());
-        std::fs::write(
-            home.dir.join("config.toml"),
-            policy.config_toml(operator_config.as_deref()),
+        write_private_new(
+            &home.dir.join("config.toml"),
+            policy.config_toml(operator_config.as_deref()).as_bytes(),
         )?;
         if let Some(auth) = operator_home
             .map(|h| h.join("auth.json"))
@@ -96,6 +100,20 @@ impl Drop for SampleCodexHome {
             tracing::warn!(dir = ?self.dir, error = %e, "could not remove sample CODEX_HOME");
         }
     }
+}
+
+/// Create `path` (which must not exist yet) readable and writable by the
+/// owner only (0600 on Unix, whatever the umask), and write `bytes` to it.
+fn write_private_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(bytes)
 }
 
 /// How `auth.json` reached the sample home.
@@ -217,6 +235,33 @@ mod tests {
         assert!(!cfg.contains("evil"), "{cfg}");
         drop(home);
         assert!(!dir.exists(), "sample CODEX_HOME removed on drop");
+    }
+
+    /// The generated `config.toml` can carry the operator's
+    /// `model_providers` (bearer tokens included), so neither the directory
+    /// nor the file is readable by anyone but the owner, whatever the umask.
+    #[cfg(unix)]
+    #[test]
+    fn sample_home_and_config_are_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let operator = tmp.path().join("operator");
+        std::fs::create_dir_all(&operator).unwrap();
+        std::fs::write(
+            operator.join("config.toml"),
+            "[model_providers.p]\nexperimental_bearer_token = \"secret\"\n",
+        )
+        .unwrap();
+        let home = SampleCodexHome::create(
+            &tmp.path().join("sample"),
+            uuid::Uuid::new_v4(),
+            Some(&operator),
+            &CodexSamplePolicy::new(),
+        )
+        .unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(home.path()), 0o700, "sample CODEX_HOME");
+        assert_eq!(mode(&home.path().join("config.toml")), 0o600, "config.toml");
     }
 
     #[test]
