@@ -1178,6 +1178,42 @@ impl ModuleDetail {
         });
         Ok(self)
     }
+
+    /// Build a list row from the shared module-list loader's typed row.
+    pub fn from_list_row(row: &pidash_services::read::module_list::ModuleListRow) -> Self {
+        ModuleDetail {
+            id: row.id,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            created_by: row.created_by_id,
+            updated_by: row.updated_by_id,
+            deleted_at: row.deleted_at,
+            project_id: row.project_id,
+            workspace_id: row.workspace_id,
+            name: row.name.clone(),
+            description: row.description.clone(),
+            description_text: row.description_text.clone(),
+            description_html: row.description_html.clone(),
+            start_date: row.start_date,
+            target_date: row.target_date,
+            status: row.status.clone(),
+            lead_id: row.lead_id,
+            view_props: row.view_props.clone(),
+            sort_order: row.sort_order,
+            external_source: row.external_source.clone(),
+            external_id: row.external_id.clone(),
+            archived_at: row.archived_at,
+            logo_props: row.logo_props.clone(),
+            annotations: Some(ModuleAnnotations {
+                total: row.total_issues,
+                cancelled: row.cancelled_issues,
+                completed: row.completed_issues,
+                started: row.started_issues,
+                unstarted: row.unstarted_issues,
+                backlog: row.backlog_issues,
+            }),
+        }
+    }
 }
 
 /// Render one module in `ModuleSerializer` wire order
@@ -1194,6 +1230,74 @@ pub async fn render_module(
     fields: Option<&[String]>,
     expand: Option<&[String]>,
 ) -> Result<Value, Denial> {
+    let mut map = build_module_map(detail, timezone, fields);
+    // `BaseSerializer._expand_fields` (`serializers/base.py:130-143`):
+    // expand runs on the filtered keys, before `members` is appended.
+    if let Some(expand) = expand {
+        apply_module_expand(pool, detail, &mut map, expand).await?;
+    }
+    insert_module_members(&mut map, members);
+    Ok(Value::Object(map))
+}
+
+/// Render one list row loaded by the shared `module.list` operation. The
+/// row carries the same base columns, list annotations and member ids as
+/// the handler read; `?expand=` resolves through the operation's typed
+/// expansion loader instead of handler-side queries.
+pub async fn render_module_list_row(
+    deps: &pidash_services::operations::deps::Deps,
+    row: &pidash_services::read::module_list::ModuleListRow,
+    timezone: &Tz,
+    fields: Option<&[String]>,
+    expand: Option<&[String]>,
+) -> Result<Value, Denial> {
+    use pidash_services::operations::module::list as module_list;
+    use pidash_services::read::module_expand::ModuleExpandNeed;
+
+    let detail = ModuleDetail::from_list_row(row);
+    let mut map = build_module_map(&detail, timezone, fields);
+    if let Some(expand) = expand {
+        let mut need = ModuleExpandNeed::default();
+        for name in expand {
+            if !map.contains_key(name.as_str()) {
+                continue;
+            }
+            match name.as_str() {
+                "project" => need.project = true,
+                "workspace" => need.workspace = true,
+                "created_by" => need.created_by = true,
+                "updated_by" => need.updated_by = true,
+                _ => {}
+            }
+        }
+        let rows = module_list::load_expansions(deps, row, need)
+            .await
+            .map_err(module_op_denial)?;
+        apply_module_expand_rows(&detail, &mut map, expand, &rows);
+    }
+    insert_module_members(&mut map, row.members.as_deref().unwrap_or(&[]));
+    Ok(Value::Object(map))
+}
+
+/// Insert the always-appended `members` id list last.
+fn insert_module_members(map: &mut serde_json::Map<String, Value>, members: &[uuid::Uuid]) {
+    map.insert(
+        "members".to_owned(),
+        Value::Array(
+            members
+                .iter()
+                .map(|id| Value::String(id.to_string()))
+                .collect(),
+        ),
+    );
+}
+
+/// Build the module row map up to (not including) `members`.
+fn build_module_map(
+    detail: &ModuleDetail,
+    timezone: &Tz,
+    fields: Option<&[String]>,
+) -> serde_json::Map<String, Value> {
     let mut map = serde_json::Map::with_capacity(30);
     if let Some(ann) = detail.annotations {
         map.insert("id".to_owned(), render_uuid(&detail.id));
@@ -1268,23 +1372,7 @@ pub async fn render_module(
     if let Some(fields) = fields {
         map.retain(|key, _| fields.iter().any(|f| f == key));
     }
-    // `BaseSerializer._expand_fields` (`serializers/base.py:130-143`):
-    // expand runs on the filtered keys, before `members` is appended.
-    if let Some(expand) = expand {
-        apply_module_expand(pool, detail, &mut map, expand).await?;
-    }
-    // `ModuleSerializer.to_representation` always sets `members` last,
-    // even under `?fields=` (`serializers/module.py:203-206`).
-    map.insert(
-        "members".to_owned(),
-        Value::Array(
-            members
-                .iter()
-                .map(|id| Value::String(id.to_string()))
-                .collect(),
-        ),
-    );
-    Ok(Value::Object(map))
+    map
 }
 
 /// `?expand=` for module rows: the `BaseSerializer.expansion` map hits
@@ -1346,6 +1434,117 @@ pub async fn apply_module_expand(
         }
     }
     Ok(())
+}
+
+/// Apply `?expand=` using rows preloaded by the shared operation.
+fn apply_module_expand_rows(
+    detail: &ModuleDetail,
+    map: &mut serde_json::Map<String, Value>,
+    expand: &[String],
+    rows: &pidash_services::read::module_expand::ModuleExpandRows,
+) {
+    use pidash_services::read::module_expand::{ProjectLiteRow, UserLiteRow, WorkspaceLiteRow};
+
+    fn user_value(row: Option<&UserLiteRow>) -> Value {
+        let Some(row) = row else {
+            return Value::Object(serde_json::Map::new());
+        };
+        let mut map = serde_json::Map::with_capacity(7);
+        map.insert("id".to_owned(), render_uuid(&row.id));
+        map.insert(
+            "first_name".to_owned(),
+            Value::String(row.first_name.clone()),
+        );
+        map.insert("last_name".to_owned(), Value::String(row.last_name.clone()));
+        map.insert("email".to_owned(), render_string_opt(&row.email));
+        map.insert("avatar".to_owned(), Value::String(row.avatar.clone()));
+        map.insert("avatar_url".to_owned(), render_string_opt(&row.avatar_url));
+        map.insert(
+            "display_name".to_owned(),
+            Value::String(row.display_name.clone()),
+        );
+        Value::Object(map)
+    }
+
+    fn workspace_value(row: Option<&WorkspaceLiteRow>) -> Value {
+        let Some(row) = row else {
+            return Value::Object(serde_json::Map::new());
+        };
+        let mut map = serde_json::Map::with_capacity(3);
+        map.insert("name".to_owned(), Value::String(row.name.clone()));
+        map.insert("slug".to_owned(), Value::String(row.slug.clone()));
+        map.insert("id".to_owned(), render_uuid(&row.id));
+        Value::Object(map)
+    }
+
+    fn project_value(row: Option<&ProjectLiteRow>) -> Value {
+        let Some(row) = row else {
+            return Value::Object(serde_json::Map::new());
+        };
+        let mut map = serde_json::Map::with_capacity(9);
+        map.insert("id".to_owned(), render_uuid(&row.id));
+        map.insert(
+            "identifier".to_owned(),
+            Value::String(row.identifier.clone()),
+        );
+        map.insert("name".to_owned(), Value::String(row.name.clone()));
+        map.insert(
+            "cover_image".to_owned(),
+            render_string_opt(&row.cover_image),
+        );
+        map.insert(
+            "icon_prop".to_owned(),
+            row.icon_prop.clone().unwrap_or(Value::Null),
+        );
+        map.insert("emoji".to_owned(), render_string_opt(&row.emoji));
+        map.insert(
+            "description".to_owned(),
+            Value::String(row.description.clone()),
+        );
+        map.insert("is_default".to_owned(), Value::Bool(row.is_default));
+        map.insert(
+            "cover_image_url".to_owned(),
+            render_string_opt(&row.cover_image_url),
+        );
+        Value::Object(map)
+    }
+
+    for name in expand {
+        if !map.contains_key(name.as_str()) {
+            continue;
+        }
+        match name.as_str() {
+            "project" => {
+                map.insert("project".to_owned(), project_value(rows.project.as_ref()));
+            }
+            "workspace" => {
+                map.insert(
+                    "workspace".to_owned(),
+                    workspace_value(rows.workspace.as_ref()),
+                );
+            }
+            "created_by" => {
+                map.insert(
+                    "created_by".to_owned(),
+                    user_value(rows.created_by.as_ref()),
+                );
+            }
+            "updated_by" => {
+                map.insert(
+                    "updated_by".to_owned(),
+                    user_value(rows.updated_by.as_ref()),
+                );
+            }
+            "members" => {}
+            _ => {
+                if name == "lead" {
+                    map.insert("lead".to_owned(), render_uuid_opt(&detail.lead_id));
+                } else {
+                    map.insert(name.clone(), Value::Null);
+                }
+            }
+        }
+    }
 }
 
 /// The PATCH 200 body: `ModuleUpdateSerializer.data`
@@ -3967,50 +4166,58 @@ pub async fn list_modules_inner(
     project_raw: &str,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
+    use crate::paginator::{parse_per_page, Cursor};
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::list as module_list;
+
     let pre = preamble(state, headers, slug).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "GET",
-        PATH_MODULES,
-    )
-    .await?;
+    pre.workspace_id.ok_or(Denial::Forbidden)?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = module_op_actor(&pre.actor, headers);
+    let grant = module_list::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+        .await
+        .map_err(module_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     let timezone = activate_timezone(pre.actor.timezone.as_deref())?;
-    let scope = TenantScope { slug, project_id };
-    let stmt = queries::module_list(
-        &queries::OrderBy::default_module(),
-        queries::ArchivedFilter::Live,
-        &scope,
-    );
-    let rows = fetch_rows(&pre.pool, &stmt, "modules-list").await?;
-    let window = page_window(query, rows.len())?;
+    let per_page = parse_per_page(query_last(query, "per_page").as_deref(), 1000, 1000)
+        .map_err(page_denial)?;
+    let cursor_raw = query_last(query, "cursor").unwrap_or_else(|| format!("{per_page}:0:0"));
+    let cursor = Cursor::from_string(&cursor_raw).map_err(page_denial)?;
+    let page = module_list::list_with_authz(
+        &deps,
+        &grant,
+        &module_list::ModuleListQuery::v1(per_page, cursor),
+    )
+    .await
+    .map_err(module_list_denial)?;
     let fields = fields_param(query, "fields");
     let expand = fields_param(query, "expand");
-    let mut results = Vec::new();
-    for row in &rows[window.start..window.stop] {
-        let detail = ModuleDetail::decode(row, "modules-list")?
-            .with_list_annotations(row, "modules-list")?;
-        let members = fetch_members(&pre.pool, &detail.id).await?;
+    let mut results = Vec::with_capacity(page.rows.len());
+    for row in &page.rows {
         results.push(
-            render_module(
-                &pre.pool,
-                &detail,
-                &members,
-                &timezone,
-                fields.as_deref(),
-                expand.as_deref(),
-            )
-            .await?,
+            render_module_list_row(&deps, row, &timezone, fields.as_deref(), expand.as_deref())
+                .await?,
         );
     }
-    page_envelope(&window, rows.len(), results)
+    let window = PageWindow {
+        per_page,
+        cursor,
+        start: 0,
+        stop: page.rows.len(),
+        has_more: page.has_more,
+    };
+    page_envelope(&window, page.total_count, results)
+}
+
+/// Map a shared module-list failure onto the v1 wire denial.
+fn module_list_denial(error: pidash_services::operations::module::list::ModuleListError) -> Denial {
+    use pidash_services::operations::module::list::ModuleListError as E;
+    match error {
+        E::Auth(error) => module_op_denial(error),
+        E::BadDetail(message) => Denial::BadDetail(message),
+        E::ServerError => Denial::ServerError,
+    }
 }
 
 /// `GET .../modules/<pk>/` (`views/module.py:271-286`).

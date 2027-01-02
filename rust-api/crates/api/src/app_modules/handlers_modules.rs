@@ -140,12 +140,6 @@ fn gate_for_create() -> &'static gates::Gate {
         .gate
 }
 
-fn gate_for_list() -> &'static gates::Gate {
-    &gates::gate_for("GET", "workspaces/<slug>/projects/<project_id>/modules/")
-        .expect("module list gate")
-        .gate
-}
-
 fn gate_for_retrieve() -> &'static gates::Gate {
     &gates::gate_for(
         "GET",
@@ -1944,8 +1938,43 @@ async fn module_list(
     Query(query): Query<HashMap<String, String>>,
     extension: Option<axum::Extension<crate::middleware::SessionHandle>>,
 ) -> HandlerResult {
-    let (pool, user_id, project_id, timezone) =
-        module_context(&state, &slug, &project_raw, extension, gate_for_list()).await?;
+    use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::module::list as module_list_op;
+
+    let deps = state.web_deps().ok_or(Denial::ServerError)?;
+    let user_id = actor_user_id(extension)?;
+    let op_actor = OpActor {
+        user_id,
+        timezone: None,
+        credential: Credential::Session,
+        surface: Surface::Web,
+        run: None,
+    };
+    let grant = match module_list_op::authorize(
+        &deps,
+        &op_actor,
+        ProjectRef::from_path(&slug, &project_raw),
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return Ok(crate::surface::web::render_error(error)),
+    };
+    let timezone = actor_timezone(deps.pool(), &user_id).await?;
+    let page = match module_list_op::list_with_authz(
+        &deps,
+        &grant,
+        &module_list_op::ModuleListQuery::web(),
+    )
+    .await
+    {
+        Ok(page) => page,
+        Err(module_list_op::ModuleListError::Auth(error)) => {
+            return Ok(crate::surface::web::render_error(error))
+        }
+        Err(_) => return Err(Denial::ServerError),
+    };
     let fields: Vec<&str> = query
         .get("fields")
         .map(String::as_str)
@@ -1958,16 +1987,169 @@ async fn module_list(
     } else {
         shape::MODULE_LIST_FIELD_ORDER
     };
-    let rows = fetch_module_rows(&pool, &project_id, &slug, &user_id, None, true).await?;
     let mut out = String::from("[");
-    for (index, row) in rows.iter().enumerate() {
+    for (index, row) in page.rows.iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
-        out.push_str(&shape_row(row, row_order, &timezone));
+        out.push_str(&shape_row(&module_list_row_map(row)?, row_order, &timezone));
     }
     out.push(']');
     Ok(json_response(StatusCode::OK, out))
+}
+
+/// Bridge one shared module-list row to the annotated wire map
+/// (`module_row_map` keys; the web include carries the query-only
+/// annotations).
+fn module_list_row_map(
+    row: &pidash_services::read::module_list::ModuleListRow,
+) -> Result<Map<String, Value>, Denial> {
+    let extras = row.web_extras.as_ref().ok_or(Denial::ServerError)?;
+    let mut map = Map::new();
+    map.insert("id".into(), Value::String(row.id.to_string()));
+    map.insert(
+        "workspace_id".into(),
+        Value::String(row.workspace_id.to_string()),
+    );
+    map.insert(
+        "project_id".into(),
+        Value::String(row.project_id.to_string()),
+    );
+    map.insert("name".into(), Value::String(row.name.clone()));
+    map.insert("description".into(), Value::String(row.description.clone()));
+    map.insert(
+        "description_text".into(),
+        row.description_text.clone().unwrap_or(Value::Null),
+    );
+    map.insert(
+        "description_html".into(),
+        row.description_html.clone().unwrap_or(Value::Null),
+    );
+    map.insert(
+        "start_date".into(),
+        row.start_date
+            .map(|d| Value::String(d.to_string()))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "target_date".into(),
+        row.target_date
+            .map(|d| Value::String(d.to_string()))
+            .unwrap_or(Value::Null),
+    );
+    map.insert("status".into(), Value::String(row.status.clone()));
+    map.insert(
+        "lead_id".into(),
+        row.lead_id
+            .map(|v| Value::String(v.to_string()))
+            .unwrap_or(Value::Null),
+    );
+    map.insert("view_props".into(), row.view_props.clone());
+    map.insert("sort_order".into(), serde_json::json!(row.sort_order));
+    map.insert(
+        "external_source".into(),
+        row.external_source
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "external_id".into(),
+        row.external_id
+            .clone()
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+    );
+    map.insert("logo_props".into(), row.logo_props.clone());
+    map.insert(
+        "archived_at".into(),
+        row.archived_at
+            .map(|v| Value::String(v.to_rfc3339()))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "created_at".into(),
+        Value::String(row.created_at.to_rfc3339()),
+    );
+    map.insert(
+        "updated_at".into(),
+        Value::String(row.updated_at.to_rfc3339()),
+    );
+    map.insert("is_favorite".into(), Value::Bool(extras.is_favorite));
+    map.insert(
+        "completed_issues".into(),
+        serde_json::json!(row.completed_issues),
+    );
+    map.insert(
+        "cancelled_issues".into(),
+        serde_json::json!(row.cancelled_issues),
+    );
+    map.insert(
+        "started_issues".into(),
+        serde_json::json!(row.started_issues),
+    );
+    map.insert(
+        "unstarted_issues".into(),
+        serde_json::json!(row.unstarted_issues),
+    );
+    map.insert(
+        "backlog_issues".into(),
+        serde_json::json!(row.backlog_issues),
+    );
+    map.insert("total_issues".into(), serde_json::json!(row.total_issues));
+    map.insert(
+        "backlog_estimate_points".into(),
+        extras
+            .backlog_estimate_points
+            .map(|v| serde_json::json!(v))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "unstarted_estimate_points".into(),
+        extras
+            .unstarted_estimate_points
+            .map(|v| serde_json::json!(v))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "started_estimate_points".into(),
+        extras
+            .started_estimate_points
+            .map(|v| serde_json::json!(v))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "cancelled_estimate_points".into(),
+        extras
+            .cancelled_estimate_points
+            .map(|v| serde_json::json!(v))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "completed_estimate_points".into(),
+        extras
+            .completed_estimate_points
+            .map(|v| serde_json::json!(v))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "total_estimate_points".into(),
+        extras
+            .total_estimate_points
+            .map(|v| serde_json::json!(v))
+            .unwrap_or(Value::Null),
+    );
+    map.insert(
+        "member_ids".into(),
+        Value::Array(
+            extras
+                .member_ids
+                .iter()
+                .map(|id| Value::String(id.to_string()))
+                .collect(),
+        ),
+    );
+    Ok(map)
 }
 
 /// Live project row for the serializer context (`base.py:296`):
