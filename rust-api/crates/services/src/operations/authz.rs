@@ -24,7 +24,9 @@ use pidash_auth::permissions::allow::{
 };
 use pidash_auth::permissions::Role;
 use pidash_auth::TenantScope;
-use pidash_db::entity::{issues, project_members, projects, workspace_members, workspaces};
+use pidash_db::entity::{
+    cycles, issues, modules, project_members, projects, workspace_members, workspaces,
+};
 use pidash_db::v1_projects::models::project::{
     classify_lookup, normalize_identifier, ProjectLookup,
 };
@@ -48,6 +50,19 @@ use crate::read::identity::is_user_active;
 /// One in-scope action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
+    CycleAddIssues,
+    CycleArchive,
+    CycleArchivedList,
+    CycleCreate,
+    CycleDelete,
+    CycleGet,
+    CycleGetIssue,
+    CycleList,
+    CycleListIssues,
+    CycleRemoveIssue,
+    CycleTransfer,
+    CycleUnarchive,
+    CycleUpdate,
     IssueActivityList,
     IssueCreate,
     IssueDelete,
@@ -57,11 +72,35 @@ pub enum Action {
     IssueReTick,
     IssueSearch,
     IssueUpdate,
+    ModuleAddIssues,
+    ModuleArchive,
+    ModuleArchivedList,
+    ModuleCreate,
+    ModuleDelete,
+    ModuleGet,
+    ModuleList,
+    ModuleListIssues,
+    ModuleRemoveIssue,
+    ModuleUnarchive,
+    ModuleUpdate,
 }
 
 impl Action {
     /// Every action in the table, in stable order.
-    pub const ALL: [Action; 9] = [
+    pub const ALL: [Action; 33] = [
+        Action::CycleAddIssues,
+        Action::CycleArchive,
+        Action::CycleArchivedList,
+        Action::CycleCreate,
+        Action::CycleDelete,
+        Action::CycleGet,
+        Action::CycleGetIssue,
+        Action::CycleList,
+        Action::CycleListIssues,
+        Action::CycleRemoveIssue,
+        Action::CycleTransfer,
+        Action::CycleUnarchive,
+        Action::CycleUpdate,
         Action::IssueActivityList,
         Action::IssueCreate,
         Action::IssueDelete,
@@ -71,11 +110,35 @@ impl Action {
         Action::IssueReTick,
         Action::IssueSearch,
         Action::IssueUpdate,
+        Action::ModuleAddIssues,
+        Action::ModuleArchive,
+        Action::ModuleArchivedList,
+        Action::ModuleCreate,
+        Action::ModuleDelete,
+        Action::ModuleGet,
+        Action::ModuleList,
+        Action::ModuleListIssues,
+        Action::ModuleRemoveIssue,
+        Action::ModuleUnarchive,
+        Action::ModuleUpdate,
     ];
 
     /// The catalogue action id.
     pub const fn as_str(self) -> &'static str {
         match self {
+            Action::CycleAddIssues => "cycle.add_issues",
+            Action::CycleArchive => "cycle.archive",
+            Action::CycleArchivedList => "cycle.archived_list",
+            Action::CycleCreate => "cycle.create",
+            Action::CycleDelete => "cycle.delete",
+            Action::CycleGet => "cycle.get",
+            Action::CycleGetIssue => "cycle.get_issue",
+            Action::CycleList => "cycle.list",
+            Action::CycleListIssues => "cycle.list_issues",
+            Action::CycleRemoveIssue => "cycle.remove_issue",
+            Action::CycleTransfer => "cycle.transfer",
+            Action::CycleUnarchive => "cycle.unarchive",
+            Action::CycleUpdate => "cycle.update",
             Action::IssueActivityList => "issue.activity_list",
             Action::IssueCreate => "issue.create",
             Action::IssueDelete => "issue.delete",
@@ -85,6 +148,17 @@ impl Action {
             Action::IssueReTick => "issue.retick",
             Action::IssueSearch => "issue.search",
             Action::IssueUpdate => "issue.update",
+            Action::ModuleAddIssues => "module.add_issues",
+            Action::ModuleArchive => "module.archive",
+            Action::ModuleArchivedList => "module.archived_list",
+            Action::ModuleCreate => "module.create",
+            Action::ModuleDelete => "module.delete",
+            Action::ModuleGet => "module.get",
+            Action::ModuleList => "module.list",
+            Action::ModuleListIssues => "module.list_issues",
+            Action::ModuleRemoveIssue => "module.remove_issue",
+            Action::ModuleUnarchive => "module.unarchive",
+            Action::ModuleUpdate => "module.update",
         }
     }
 }
@@ -275,6 +349,162 @@ const SETTINGS_GUEST_VIEW: &[Setting] = &[Setting::GuestViewAllFeatures];
 /// The one permission table: one rule per action.
 pub const fn rule(action: Action) -> Rule {
     match action {
+        Action::CycleAddIssues => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleArchive => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleArchivedList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleCreate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleDelete => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: true,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleGet => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleGetIssue => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: SETTINGS_GUEST_VIEW,
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleListIssues => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: SETTINGS_GUEST_VIEW,
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleRemoveIssue => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleTransfer => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleUnarchive => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::CycleUpdate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
         Action::IssueActivityList => Rule {
             level: Level::Project,
             roles: RoleSet::ALL,
@@ -382,6 +612,138 @@ pub const fn rule(action: Action) -> Rule {
             require_active_user: true,
             settings: &[],
             role_only_fields: ROLE_ONLY_CREATED_BY,
+            custom: None,
+        },
+        Action::ModuleAddIssues => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleArchive => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleArchivedList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleCreate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleDelete => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: true,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleGet => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleListIssues => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: SETTINGS_GUEST_VIEW,
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleRemoveIssue => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleUnarchive => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::ModuleUpdate => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
             custom: None,
         },
     }
@@ -881,8 +1243,16 @@ pub async fn authorize_project(
     if action_rule.require_active_user && !user_active {
         return Err(OpError::Unauthenticated);
     }
-    let facts =
-        load_member_facts(deps, actor, project, action_rule, creator_of, user_active).await?;
+    let facts = load_member_facts(
+        deps,
+        actor,
+        action,
+        project,
+        action_rule,
+        creator_of,
+        user_active,
+    )
+    .await?;
     let basis = decide_project_basis(action_rule, &facts, creator_of)?;
     check_archived(action_rule, &facts)?;
     Ok(ProjectGrant {
@@ -1209,6 +1579,24 @@ fn creator_query(issue_id: Uuid, user_id: Uuid) -> sea_orm::Select<issues::Entit
         .filter(issues::Column::DeletedAt.is_null())
 }
 
+fn cycle_creator_query(target_id: Uuid, user_id: Uuid) -> sea_orm::Select<cycles::Entity> {
+    cycles::Entity::find()
+        .select_only()
+        .column(cycles::Column::Id)
+        .filter(cycles::Column::Id.eq(target_id))
+        .filter(cycles::Column::CreatedById.eq(user_id))
+        .filter(cycles::Column::DeletedAt.is_null())
+}
+
+fn module_creator_query(target_id: Uuid, user_id: Uuid) -> sea_orm::Select<modules::Entity> {
+    modules::Entity::find()
+        .select_only()
+        .column(modules::Column::Id)
+        .filter(modules::Column::Id.eq(target_id))
+        .filter(modules::Column::CreatedById.eq(user_id))
+        .filter(modules::Column::DeletedAt.is_null())
+}
+
 fn workspace_id_query(slug: &str) -> sea_orm::Select<workspaces::Entity> {
     workspaces::Entity::find()
         .select_only()
@@ -1239,6 +1627,7 @@ fn roles_from_values(values: Vec<i16>) -> Vec<Role> {
 async fn load_member_facts(
     deps: &Deps,
     actor: &Actor,
+    action: Action,
     project: ProjectRef<'_>,
     action_rule: Rule,
     creator_of: Option<Uuid>,
@@ -1276,7 +1665,7 @@ async fn load_member_facts(
         roles_from_values(load_project_roles(&db, slug, project_id, actor.user_id).await?);
     let creator = if action_rule.creator_bypass {
         match creator_of {
-            Some(issue_id) => load_creator(&db, issue_id, actor.user_id).await?,
+            Some(target_id) => load_creator(&db, action, target_id, actor.user_id).await?,
             None => false,
         }
     } else {
@@ -1341,14 +1730,27 @@ async fn load_project_roles(
 
 async fn load_creator(
     db: &DatabaseConnection,
-    issue_id: Uuid,
+    action: Action,
+    target_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, OpError> {
-    let hit: Option<Uuid> = creator_query(issue_id, user_id)
-        .into_tuple()
-        .one(db)
-        .await
-        .map_err(|_| OpError::Internal)?;
+    let hit: Option<Uuid> = match action {
+        Action::CycleDelete => cycle_creator_query(target_id, user_id)
+            .into_tuple()
+            .one(db)
+            .await
+            .map_err(|_| OpError::Internal)?,
+        Action::ModuleDelete => module_creator_query(target_id, user_id)
+            .into_tuple()
+            .one(db)
+            .await
+            .map_err(|_| OpError::Internal)?,
+        _ => creator_query(target_id, user_id)
+            .into_tuple()
+            .one(db)
+            .await
+            .map_err(|_| OpError::Internal)?,
+    };
     Ok(hit.is_some())
 }
 
@@ -1400,7 +1802,85 @@ struct BeforeRow {
     mcp: &'static str,
 }
 
-const BEFORE_ROWS: [BeforeRow; 9] = [
+const BEFORE_ROWS: [BeforeRow; 33] = [
+    BeforeRow {
+        action: Action::CycleAddIssues,
+        web: "project Admin/Member, workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member (ProjectEntity write); archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleArchive,
+        web: "project Admin/Member, workspace-admin bypass; completed-cycle check, dateless 500",
+        v1: "project Admin/Member; completed-cycle check, dateless 500",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleArchivedList,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; archived-project filter",
+        v1: "project active member (ProjectEntity GET); no project-archived filter",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleCreate,
+        web: "project Admin/Member, workspace-admin bypass; archived project insert/500",
+        v1: "project Admin/Member; date XOR/order checks",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleDelete,
+        web: "project Admin, creator or workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member then creator (owned_by) or Admin; archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleGet,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; archived-project filter",
+        v1: "project active member (ProjectEntity GET); no project-archived filter",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleGetIssue,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; guest reads own issues unless guest_view_all_features",
+        v1: "project active member (ProjectEntity GET); no guest scoping",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleList,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; archived-project filter; cycle_view=current bare array",
+        v1: "project active member (ProjectEntity GET); no project-archived filter",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleListIssues,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; guest rows own unless guest_view_all_features; archived-project filter",
+        v1: "project active member (ProjectEntity GET); project archived filter; no guest scoping",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleRemoveIssue,
+        web: "project Admin/Member, workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member (ProjectEntity write); archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleTransfer,
+        web: "project Admin/Member, workspace-admin bypass; old-cycle completed check",
+        v1: "project Admin/Member; old-cycle completed check",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleUnarchive,
+        web: "project Admin/Member, workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member (ProjectEntity write); archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::CycleUpdate,
+        web: "project Admin/Member, workspace-admin bypass; archived edit 400, completed check",
+        v1: "project Admin/Member; archived edit 400, completed check, owned_by restamp (PB-1724)",
+        mcp: "not exposed",
+    },
     BeforeRow {
         action: Action::IssueActivityList,
         web: "project active member (Admin/Member/Guest), workspace-admin bypass; archived 409",
@@ -1454,6 +1934,72 @@ const BEFORE_ROWS: [BeforeRow; 9] = [
         web: "project Admin/Member, creator or workspace-admin bypass; archived 409; created_by role-only",
         v1: "project Admin/Member; archived 409; created_by role-only",
         mcp: "project Admin/Member; archived rows excluded",
+    },
+    BeforeRow {
+        action: Action::ModuleAddIssues,
+        web: "project Admin/Member, workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member (ProjectEntity write); archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleArchive,
+        web: "project Admin/Member (Entity write), no workspace-admin bypass; status check",
+        v1: "project Admin/Member; status check",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleArchivedList,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; archived list",
+        v1: "project active member (ProjectEntity GET); paginated",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleCreate,
+        web: "project Admin/Member, workspace-admin bypass; min-10000 sort order",
+        v1: "project Admin/Member; module_view/name/date checks",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleDelete,
+        web: "project Admin, creator or workspace-admin bypass (fallthrough); archived project allowed",
+        v1: "project Admin/Member gate, then creator (created_by) or Admin; archived project allowed",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleGet,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass",
+        v1: "project active member (ProjectEntity GET)",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleList,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; fields= override",
+        v1: "project active member (ProjectEntity GET)",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleListIssues,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; guest rows own unless guest_view_all_features; project archived filter",
+        v1: "project active member (ProjectEntity GET); project archived filter; no guest scoping",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleRemoveIssue,
+        web: "project Admin/Member, workspace-admin bypass; missing bridge 500",
+        v1: "project Admin/Member; missing bridge 404",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleUnarchive,
+        web: "project Admin/Member (Entity write), no workspace-admin bypass",
+        v1: "project Admin/Member",
+        mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::ModuleUpdate,
+        web: "PATCH project Admin/Member, workspace-admin bypass; PUT Gate::Open IsAuthenticated only (PB-0384); archived guard on PATCH",
+        v1: "project Admin/Member; archived edit 400",
+        mcp: "not exposed",
     },
 ];
 
@@ -1701,15 +2247,16 @@ mod tests {
     }
 
     #[test]
-    fn rule_table_covers_every_issue_action() {
-        assert_eq!(Action::ALL.len(), 9);
+    fn rule_table_covers_every_action() {
+        assert_eq!(Action::ALL.len(), 33);
         let mut ids: Vec<&str> = Action::ALL.iter().map(|action| action.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 9);
+        assert_eq!(ids.len(), 33);
         for row in &BEFORE_ROWS {
             assert!(Action::ALL.contains(&row.action));
         }
+        assert_eq!(BEFORE_ROWS.len(), Action::ALL.len());
         let search = rule(Action::IssueSearch);
         assert_eq!(search.level, Level::SignedIn);
         assert!(search.roles.is_empty());
@@ -1723,6 +2270,139 @@ mod tests {
         assert!(create.role_only_fields.contains(&Field::CreatedBy));
         assert!(!rule(Action::IssueReTick).workspace_admin_bypass);
         assert!(!rule(Action::IssueReTick).creator_bypass);
+    }
+
+    #[test]
+    fn cycle_and_module_rules_follow_converged_frontend_decisions() {
+        // Every cycle and module action is project-scoped, allows archived
+        // projects (each frontend keeps its own archived filter in its
+        // operation scope, DR-89) and requires an active user.
+        for action in Action::ALL {
+            if !action.as_str().starts_with("cycle.") && !action.as_str().starts_with("module.") {
+                continue;
+            }
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Project, "{}", action.as_str());
+            assert_eq!(
+                action_rule.archived,
+                ArchivedRule::Allow,
+                "{}",
+                action.as_str()
+            );
+            assert!(action_rule.require_active_user, "{}", action.as_str());
+            assert!(!action_rule.owner_only, "{}", action.as_str());
+            assert!(action_rule.custom.is_none(), "{}", action.as_str());
+            assert!(
+                action_rule.role_only_fields.is_empty(),
+                "{}",
+                action.as_str()
+            );
+        }
+
+        // Reads admit every project role (Admin/Member/Guest) and carry the
+        // web workspace-admin bypass; only the issue reads carry guest scope.
+        for action in [
+            Action::CycleArchivedList,
+            Action::CycleGet,
+            Action::CycleGetIssue,
+            Action::CycleList,
+            Action::CycleListIssues,
+            Action::ModuleArchivedList,
+            Action::ModuleGet,
+            Action::ModuleList,
+            Action::ModuleListIssues,
+        ] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.roles, RoleSet::ALL, "{}", action.as_str());
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert!(!action_rule.creator_bypass, "{}", action.as_str());
+            let guest_scoped = matches!(
+                action,
+                Action::CycleGetIssue | Action::CycleListIssues | Action::ModuleListIssues
+            );
+            assert_eq!(
+                action_rule.settings == SETTINGS_GUEST_VIEW,
+                guest_scoped,
+                "{}",
+                action.as_str()
+            );
+        }
+
+        // Writes need Admin/Member plus the web workspace-admin bypass,
+        // except the module archive routes (web Entity gate has no bypass).
+        for action in [
+            Action::CycleAddIssues,
+            Action::CycleArchive,
+            Action::CycleCreate,
+            Action::CycleRemoveIssue,
+            Action::CycleTransfer,
+            Action::CycleUnarchive,
+            Action::CycleUpdate,
+            Action::ModuleAddIssues,
+            Action::ModuleCreate,
+            Action::ModuleRemoveIssue,
+            Action::ModuleUpdate,
+        ] {
+            let action_rule = rule(action);
+            assert_eq!(
+                action_rule.roles,
+                RoleSet::ADMIN_MEMBER,
+                "{}",
+                action.as_str()
+            );
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert!(!action_rule.creator_bypass, "{}", action.as_str());
+        }
+        for action in [Action::ModuleArchive, Action::ModuleUnarchive] {
+            let action_rule = rule(action);
+            assert_eq!(
+                action_rule.roles,
+                RoleSet::ADMIN_MEMBER,
+                "{}",
+                action.as_str()
+            );
+            assert!(!action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert!(!action_rule.creator_bypass, "{}", action.as_str());
+        }
+
+        // Delete admits project Admin, the workspace-admin fallthrough and
+        // the App creator fast path (workspace-member creator), like
+        // IssueDelete. The shared creator fact is created_by_id (web
+        // reference; v1's owned_by rule PB-1724 converges with a DIFF row).
+        for action in [Action::CycleDelete, Action::ModuleDelete] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.roles, RoleSet::ADMIN, "{}", action.as_str());
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert!(action_rule.creator_bypass, "{}", action.as_str());
+            assert_eq!(action_rule.settings, &[], "{}", action.as_str());
+        }
+
+        // module.update converges the web PUT Gate::Open omission onto the
+        // PATCH/v1 project gate (Admin/Member + workspace-admin bypass).
+        let module_update = rule(Action::ModuleUpdate);
+        assert_eq!(module_update.roles, RoleSet::ADMIN_MEMBER);
+        assert!(module_update.workspace_admin_bypass);
+        assert!(!module_update.creator_bypass);
+
+        // Creator facts: delete exceptions probe the matching entity row.
+        let mut creator_guest = facts_with(&[Role::Guest], &[Role::Member]);
+        creator_guest.creator = true;
+        assert_eq!(
+            decide_project_basis(rule(Action::CycleDelete), &creator_guest, None).unwrap(),
+            GrantBasis::Creator
+        );
+        let waiter = facts_with(&[Role::Guest], &[Role::Member]);
+        assert_eq!(
+            decide_project_basis(rule(Action::ModuleDelete), &waiter, None).unwrap_err(),
+            OpError::Forbidden(ForbidReason::RoleTooLow)
+        );
+        let mut no_workspace_creator = facts_with(&[], &[]);
+        no_workspace_creator.creator = true;
+        assert_eq!(
+            decide_project_basis(rule(Action::CycleDelete), &no_workspace_creator, None)
+                .unwrap_err(),
+            OpError::Forbidden(ForbidReason::NotMember)
+        );
     }
 
     #[test]
@@ -2133,6 +2813,18 @@ mod tests {
             .to_string();
         assert!(creator_sql.contains(r#""issues"."created_by_id" = "#));
         assert!(creator_sql.contains(r#""issues"."deleted_at" IS NULL"#));
+
+        let cycle_creator_sql = cycle_creator_query(Uuid::nil(), Uuid::nil())
+            .build(DbBackend::Postgres)
+            .to_string();
+        assert!(cycle_creator_sql.contains(r#""cycles"."created_by_id" = "#));
+        assert!(cycle_creator_sql.contains(r#""cycles"."deleted_at" IS NULL"#));
+
+        let module_creator_sql = module_creator_query(Uuid::nil(), Uuid::nil())
+            .build(DbBackend::Postgres)
+            .to_string();
+        assert!(module_creator_sql.contains(r#""modules"."created_by_id" = "#));
+        assert!(module_creator_sql.contains(r#""modules"."deleted_at" IS NULL"#));
 
         let workspace_roles_by_id_sql = workspace_member_roles_query(Uuid::nil(), Uuid::nil())
             .build(DbBackend::Postgres)
