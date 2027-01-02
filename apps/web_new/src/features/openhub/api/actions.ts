@@ -62,9 +62,17 @@ export function connectedTitle(appName: string): string {
 /** A connect leg that never produced a connection (CLOUD-027). */
 export const COULD_NOT_CONNECT_TITLE = "Could not connect";
 
-/** Re-read every catalog window for one workspace. */
+/**
+ * Re-read every catalog window, installed list, and manifest for one
+ * workspace: the catalog cards and the detail page share these queries,
+ * so a write from either surface updates both.
+ */
 export async function refreshMarketplace(queryClient: QueryClient, workspaceSlug: string): Promise<void> {
-  await queryClient.invalidateQueries({ queryKey: openhubKeys.marketplace(workspaceSlug) });
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: openhubKeys.marketplace(workspaceSlug) }),
+    queryClient.invalidateQueries({ queryKey: openhubKeys.installations(workspaceSlug) }),
+    queryClient.invalidateQueries({ queryKey: openhubKeys.manifests(workspaceSlug) }),
+  ]);
 }
 
 export interface ConnectDialogState {

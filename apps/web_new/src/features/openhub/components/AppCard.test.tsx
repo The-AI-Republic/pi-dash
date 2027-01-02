@@ -28,7 +28,13 @@ function renderCard(app: OpenhubApp, mocked = handlers()) {
   return {
     ...render(
       <ul>
-        <AppCard app={app} onInstall={mocked.onInstall} onConnect={mocked.onConnect} onUninstall={mocked.onUninstall} />
+        <AppCard
+          workspaceSlug="acme"
+          app={app}
+          onInstall={mocked.onInstall}
+          onConnect={mocked.onConnect}
+          onUninstall={mocked.onUninstall}
+        />
       </ul>
     ),
     mocked,
@@ -51,6 +57,27 @@ describe("AppCard", () => {
     expect(screen.getByTestId("app-card-name")).toHaveTextContent("Fresh App");
   });
 
+  it("links the row identity to the app detail page", () => {
+    renderCard(card({ appId: "com.linear/linear", name: "Linear" }));
+    const link = screen.getByTestId("app-card-link");
+    expect(link).toHaveAttribute("href", `/acme/apps/${encodeURIComponent("com.linear/linear")}`);
+    expect(link).toHaveTextContent("Linear");
+    expect(link.contains(screen.getByTestId("app-card-name"))).toBe(true);
+  });
+
+  it("keeps action buttons outside the link so they act without navigating", async () => {
+    const pending = card({ appId: "app-pending", isInstalled: true, suggestedAction: "connect_auth" });
+    const { mocked } = renderCard(pending);
+    const link = screen.getByTestId("app-card-link");
+    const connect = screen.getByRole("button", { name: "Connect" });
+    const uninstall = screen.getByRole("button", { name: "Uninstall" });
+    expect(link.contains(connect)).toBe(false);
+    expect(link.contains(uninstall)).toBe(false);
+
+    fireEvent.click(connect);
+    await waitFor(() => expect(mocked.onConnect).toHaveBeenCalledWith(pending));
+  });
+
   it("shows the description when the row carries one", () => {
     renderCard(card({ description: "Fresh App description" }));
     expect(screen.getByText("Fresh App description")).toBeInTheDocument();
@@ -62,6 +89,7 @@ describe("AppCard", () => {
     const { unmount } = render(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ description: "" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -76,7 +104,13 @@ describe("AppCard", () => {
   it("marks installed and unfinished cards, and leaves fresh ones bare (CLOUD-028)", () => {
     const { rerender } = render(
       <ul>
-        <AppCard app={card()} onInstall={async () => {}} onConnect={async () => {}} onUninstall={async () => {}} />
+        <AppCard
+          workspaceSlug="acme"
+          app={card()}
+          onInstall={async () => {}}
+          onConnect={async () => {}}
+          onUninstall={async () => {}}
+        />
       </ul>
     );
     expect(screen.queryByText(APP_INSTALLED_BADGE)).not.toBeInTheDocument();
@@ -85,6 +119,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ isInstalled: true, suggestedAction: "none" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -97,6 +132,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ isInstalled: true, suggestedAction: "connect_auth" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -116,6 +152,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ isInstalled: true, suggestedAction: "connect_auth" })}
           onInstall={mocked.onInstall}
           onConnect={mocked.onConnect}
@@ -129,6 +166,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ isInstalled: true, suggestedAction: "none" })}
           onInstall={mocked.onInstall}
           onConnect={mocked.onConnect}
@@ -154,6 +192,7 @@ describe("AppCard", () => {
     const { unmount } = render(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card()}
           onInstall={mocked.onInstall}
           onConnect={mocked.onConnect}
@@ -174,7 +213,13 @@ describe("AppCard", () => {
     const onInstall = vi.fn(() => gate);
     render(
       <ul>
-        <AppCard app={card()} onInstall={onInstall} onConnect={async () => {}} onUninstall={async () => {}} />
+        <AppCard
+          workspaceSlug="acme"
+          app={card()}
+          onInstall={onInstall}
+          onConnect={async () => {}}
+          onUninstall={async () => {}}
+        />
       </ul>
     );
 
@@ -196,12 +241,14 @@ describe("AppCard", () => {
     render(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ appId: "app-slow", name: "Slow App" })}
           onInstall={() => gate}
           onConnect={async () => {}}
           onUninstall={async () => {}}
         />
         <AppCard
+          workspaceSlug="acme"
           app={card({ appId: "app-other", name: "Other App" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -223,6 +270,7 @@ describe("AppCard", () => {
     const { rerender } = render(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ iconSvgFallback: TINY_SVG, iconUrl: "https://cdn.example.com/ignored.png" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -237,6 +285,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ appId: "app-proxied", iconUrl: "https://cdn.example.com/icon.png" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -252,6 +301,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ appId: "app-tile" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -267,6 +317,7 @@ describe("AppCard", () => {
     render(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ iconSvgFallback: TINY_SVG, iconUrl: "https://cdn.example.com/icon.png" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -287,6 +338,7 @@ describe("AppCard", () => {
     const { rerender } = render(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ appId: "app-broken", iconUrl: "https://cdn.example.com/missing.png" })}
           onInstall={async () => {}}
           onConnect={async () => {}}
@@ -300,6 +352,7 @@ describe("AppCard", () => {
     rerender(
       <ul>
         <AppCard
+          workspaceSlug="acme"
           app={card({ appId: "app-inline", iconSvgFallback: TINY_SVG })}
           onInstall={async () => {}}
           onConnect={async () => {}}

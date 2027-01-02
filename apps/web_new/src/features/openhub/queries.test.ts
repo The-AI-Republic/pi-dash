@@ -9,8 +9,11 @@ import { openhubKeys } from "./api/keys.js";
 import {
   APPS_CATALOG_PAGE_SIZE,
   APPS_SEARCH_DEBOUNCE_MS,
+  installedAppsQueryOptions,
+  manifestQueryOptions,
   marketplacePageQueryOptions,
   openhubStatusQueryOptions,
+  relatedAppsQueryOptions,
 } from "./api/queries.js";
 
 function fakeClient() {
@@ -36,6 +39,12 @@ describe("openhub keys", () => {
       "notes",
       "cursor-2",
     ]);
+  });
+
+  it("keys the manifest and installations reads under the workspace scope", () => {
+    expect(openhubKeys.manifest("acme", "app-notes")).toEqual(["ws", "acme", "openhub", "manifest", "app-notes"]);
+    expect(openhubKeys.manifests("acme")).toEqual(["ws", "acme", "openhub", "manifest"]);
+    expect(openhubKeys.installations("acme")).toEqual(["ws", "acme", "openhub", "installations"]);
   });
 });
 
@@ -90,5 +99,45 @@ describe("marketplace page query", () => {
 
   it("stays disabled without a workspace", () => {
     expect(marketplacePageQueryOptions(fakeClient().client, "", { query: "", cursor: null }).enabled).toBe(false);
+  });
+});
+
+describe("manifest and detail queries", () => {
+  it("reads one app manifest by app id", async () => {
+    const { client, getJson } = fakeClient();
+    const options = manifestQueryOptions(client, "acme", "app-notes");
+    expect(options.queryKey).toEqual(openhubKeys.manifest("acme", "app-notes"));
+    expect(options.enabled).toBe(true);
+    expect(options.staleTime).toBe(LIST_STALE_TIME_MS);
+    expect(options.retry).toBe(false);
+    await options.queryFn?.({} as never);
+    expect(getJson).toHaveBeenCalledWith("/api/openhub/apps/app-notes/manifest/");
+  });
+
+  it("stays disabled without a workspace or app id", () => {
+    expect(manifestQueryOptions(fakeClient().client, "", "app-notes").enabled).toBe(false);
+    expect(manifestQueryOptions(fakeClient().client, "acme", "").enabled).toBe(false);
+  });
+
+  it("reads the caller's installed apps", async () => {
+    const { client, getJson } = fakeClient();
+    const options = installedAppsQueryOptions(client, "acme");
+    expect(options.queryKey).toEqual(openhubKeys.installations("acme"));
+    expect(options.enabled).toBe(true);
+    await options.queryFn?.({} as never);
+    expect(getJson).toHaveBeenCalledWith("/api/openhub/apps/installations/");
+    expect(installedAppsQueryOptions(client, "").enabled).toBe(false);
+  });
+
+  it("searches related apps by the category term and stays disabled without one", async () => {
+    const { client, getJson } = fakeClient();
+    const options = relatedAppsQueryOptions(client, "acme", "Productivity");
+    expect(options.queryKey).toEqual(openhubKeys.marketplacePage("acme", "Productivity", null));
+    expect(options.enabled).toBe(true);
+    await options.queryFn?.({} as never);
+    expect(getJson).toHaveBeenCalledWith("/api/openhub/apps/marketplace/", {
+      query: { q: "Productivity", cursor: undefined, limit: 24, resourceKind: undefined },
+    });
+    expect(relatedAppsQueryOptions(client, "acme", "").enabled).toBe(false);
   });
 });
