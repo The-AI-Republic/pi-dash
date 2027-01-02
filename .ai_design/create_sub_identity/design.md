@@ -2,21 +2,23 @@
 
 > Directory: `.ai_design/create_sub_identity/`
 >
-> **Status:** proposed, revision 2 (2027-01-01). No code yet.
+> **Status:** ready for implementation, revision 3 (2027-01-01). Every
+> decision is settled (§11). No code yet.
 >
-> **Scope:** the Rust backend (`rust-api/`) only. The Django backend
-> (`apps/api`) is frozen and gets no change. Frontend work is listed in §9
-> as a follow-up and is not designed here.
+> **Scope:** the Rust backend (`rust-api/`), plus the contract types in
+> `packages/api-client` and one change in the cloud overlay. The Django
+> backend (`apps/api`) is frozen and gets no change. Frontend rendering is a
+> follow-up (§10).
 >
 > **Code baseline:** `main` at `7974a845c`. Paths are relative to
 > `rust-api/crates/` unless they start with another root. Line numbers are
-> exact at the baseline only; the implementing change re-derives the ones
-> it touches.
+> exact at the baseline only; each work unit (§8) re-derives the ones it
+> touches against its own base commit.
 >
-> **Revision 2 replaces revision 1 (2026-09-21)**, which was written
-> against Django (`BaseModel.save()`, `crum`, DRF, Celery). The idea is
-> unchanged; every mechanism is redone for the Rust backend. §11 lists what
-> changed and how the review comments on PR #431 were resolved.
+> Revision 1 (2026-09-21) was written against Django. Revision 2 redid the
+> mechanisms for Rust. Revision 3 is a second review against the code: it
+> corrects two mechanisms revision 2 got wrong (§12), settles the open
+> questions, and adds the work units.
 
 ## 1. Problem
 
@@ -71,9 +73,10 @@ also a `runner` row.
 ### 2.2 The write path carries the run, not the runner
 
 All runners on one machine share one machine token per workspace. The
-agent's `pidash` CLI sends it as `X-Api-Key`; the v1 preamble resolves it
-to the token's user (`api/src/v1_work_items/handlers_core.rs:364`,
-`:543`). The token carries no runner identity.
+agent's `pidash` CLI sends it as `X-Api-Key`; the v1 work-item preamble
+resolves it to the token's user
+(`api/src/v1_work_items/handlers_core.rs:364`, `:543`). The token carries
+no runner identity.
 
 The daemon sets `OPENDASH_RUN_ID` on the agent process, and the CLI
 forwards it on **every non-GET request** as `X-Open-Dash-Run-Id` plus the
@@ -111,32 +114,62 @@ There is no central stamp. Rust has no equivalent of Django's
 
 - The shared write path takes a `WriteCtx`
   (`services/src/domain/ctx.rs:36`) whose `actor: WriteActor` holds the
-  user id. Domain writes stamp `created_by` / `actor_id` from it. This path
-  is used by `services/src/operations/*` (the v1 comment, issue, relation,
-  workpad and pull-request writes) and by the cloud MCP connector, which
-  builds a `WriteCtx` through `pidash_sdk` and calls the same operations.
-- Everything else sets `created_by` by hand: about 20 per-module `Actor`
-  structs in `api/src`, and the web-app (`app_*`) handlers, which use no
-  shared operation.
-- Row structs name their columns explicitly, for example `CommentRows`
-  (`services/src/domain/comments.rs:548`) with `actor_id`, `created_by`
-  and the three `speaker_*` fields.
+  user id. `domain::*` writes stamp `created_by` / `actor_id` from it. The
+  v1 work-item handlers build it from the preamble in four copies of
+  `domain_write_ctx` (`handlers_core.rs:1491`, `handlers_social.rs:298`,
+  `handlers_relations.rs:341`, `handlers_pr_links.rs:275`) and three inline
+  sites (`handlers_finish.rs:666`, `handlers_move_search.rs:1222`,
+  `handlers_labels_pages.rs:4303`). The cloud MCP connector builds one
+  through `pidash_sdk` and calls the same `services/src/operations/*`.
+- The web-app (`app_*`) handlers mostly set `created_by` by hand and use
+  no shared operation. Only a browser session reaches them.
+- Comment rows are inserted through `CommentRows`
+  (`services/src/domain/comments.rs:548`), a struct that names `actor_id`,
+  `created_by` and the three `speaker_*` fields. Issues are inserted by
+  `domain::issues::create` (`services/src/domain/issues.rs:1224`), which
+  takes the `WriteCtx`.
 
 ### 2.4 Activity rows are written by a job
 
-Handlers enqueue the `issue_activity` task with kwargs built by
-`issue_activity_kwargs` (`services/src/v1_work_items/tasks.rs:220`),
-including `actor_id`. The dispatcher
-(`jobs/src/tasks_webhooks/activity_dispatch.rs`) calls the row builders in
-`services/src/tasks_webhooks/` and inserts the batch.
+Writers enqueue the `issue_activity` task
+(`services/src/domain/activity.rs`, `ISSUE_ACTIVITY_TASK`) with a kwargs
+map that includes `actor_id`. Two properties matter here:
+
+- **There is no single kwargs builder.** "The per-view kwarg builders stay
+  with their views" (`domain/activity.rs`). Outside the web-app and space
+  surfaces the map is built in `services/src/v1_work_items/tasks.rs`,
+  `services/src/domain/issues.rs:562`, `domain/comments.rs`,
+  `operations/comments.rs`, `operations/relations.rs`,
+  `orchestration/relations.rs`, three v1 handlers and the assistant tools.
+- **The worker rejects unknown kwargs.** `bind_issue_activity`
+  (`jobs/src/tasks_webhooks/activity_dispatch.rs:209`) mirrors Python's
+  call binding: a key outside its eleven names fails the task
+  (`:248`), and the activity rows are not written.
+
+The dispatcher builds `ActivityRow`s
+(`services/src/tasks_webhooks/activity_issue.rs:94`) and inserts the
+batch. The "issue created" row is inserted separately and takes its actor
+from the issue row, not from the caller (`CreatedIssueRef`, `:114`).
 
 ### 2.5 The schema is owned by the Rust migrator
 
 `rust-api/crates/migration` owns the schema
 (`.ai_design/schema_ownership/design.md`). New changes are **native**
-migrations appended to `NATIVE` (`migration/src/lib.rs:79`), one
-transaction each, with no Django migration. SeaORM entities are
-regenerated by the procedure in `db/src/entity/mod.rs`.
+migrations appended to `NATIVE` (`migration/src/lib.rs:79`) with a match
+arm in `PortNative::up`. Each runs in its own transaction with
+`lock_timeout = 30s` and `statement_timeout = 10min` (`lib.rs:283`). There
+is no non-transactional path, so `CREATE INDEX CONCURRENTLY` is not
+available. Existing foreign keys are Django's: `DEFERRABLE INITIALLY
+DEFERRED` with no `ON DELETE` action; deletes are emulated in Rust.
+Entities are maintained by the procedure in `db/src/entity/mod.rs`.
+
+### 2.6 Responses are shaped per surface
+
+Comment, activity and issue responses are rendered separately for v1
+(`services/src/v1_work_items/shape_social.rs`, `services/src/read/`), the
+web app (`api/src/app_issues/handlers_engage.rs`,
+`services/src/app_issues/serializers_*.rs`) and the public space surface.
+Golden fixtures under `rust-api/fixtures/` pin many of these bodies.
 
 ## 3. Design
 
@@ -159,9 +192,8 @@ actor = ( account       → users            always the responsible human
 the Alice-and-Rich case of §2.2 the write is recorded as
 `(Rich, rich-mbp-1)`: Rich's token made it and Rich's machine ran it. The
 person who asked is a third fact, already stored as `agent_run.created_by`
-and reachable from the comment through `speaker_agent_run_id`. A reader
-that wants "requested by Alice" takes it from the run. It is never the
-account half.
+and reachable from the comment through `speaker_agent_run_id`. It is never
+the account half.
 
 There is deliberately **no `actors` table**: the account half is already
 in every table, and re-pointing those foreign keys would rewrite the
@@ -173,15 +205,13 @@ would then appear in member lists, assignee pickers, mentions and seat
 counts. It would also lose the link to the responsible human. The existing
 system bot ("Open Dash Bot", `services/src/domain/identity.rs:685`) is
 unaffected: it is an account, it writes with `sub_identity = NULL`, and it
-stays the author of system comments.
+stays the author of system comments, including the run-failure notes in
+`services/src/runner_runs/lifecycle.rs`.
 
 ### 3.2 New table: `sub_identities`
 
-A native migration (the next free `NATIVE` index, named
-`sub_identities`):
-
 ```sql
-CREATE TABLE sub_identities (
+CREATE TABLE IF NOT EXISTS sub_identities (
     id            uuid PRIMARY KEY,
     owner_id      uuid NOT NULL REFERENCES users (id)      ON DELETE CASCADE,
     workspace_id  uuid NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -190,15 +220,16 @@ CREATE TABLE sub_identities (
     runner_id     uuid REFERENCES runner (id) ON DELETE SET NULL,
     created_at    timestamptz NOT NULL,
     updated_at    timestamptz NOT NULL,
-    CHECK (runner_id IS NULL OR kind = 'runner')
+    CONSTRAINT sub_identities_runner_kind CHECK (runner_id IS NULL OR kind = 'runner')
 );
--- one sub-identity per runner
-CREATE UNIQUE INDEX sub_identities_runner_uniq
+CREATE UNIQUE INDEX IF NOT EXISTS sub_identities_runner_uniq
     ON sub_identities (runner_id) WHERE runner_id IS NOT NULL;
--- one per account and workspace for the non-runner kinds
-CREATE UNIQUE INDEX sub_identities_singleton_uniq
+CREATE UNIQUE INDEX IF NOT EXISTS sub_identities_singleton_uniq
     ON sub_identities (owner_id, workspace_id, kind) WHERE kind <> 'runner';
-CREATE INDEX sub_identities_owner_idx ON sub_identities (owner_id, workspace_id);
+CREATE INDEX IF NOT EXISTS sub_identities_owner_idx
+    ON sub_identities (owner_id, workspace_id);
+CREATE INDEX IF NOT EXISTS sub_identities_workspace_idx
+    ON sub_identities (workspace_id);
 ```
 
 Decisions:
@@ -206,34 +237,29 @@ Decisions:
 - **Its own table, not a foreign key straight to `runner`.** Runner rows
   are hard-deleted; history must still read "rich-mbp-1 created this
   issue" afterwards. The other kinds have no runner row.
-- **Created on first use, not at enrollment.** The resolver (§3.4) inserts
-  the row the first time a runner makes an attributed write
-  (`INSERT … ON CONFLICT DO NOTHING`, then read). Runner rows are inserted
-  and renamed in several places; creating lazily needs no hook in any of
-  them, no backfill migration, and the table holds exactly the identities
-  that have acted.
+- **Created on first use, not at enrollment.** The first attributed write
+  by a runner inserts the row (§3.4). Runner rows are inserted and renamed
+  in several places; creating lazily needs no hook in any of them and no
+  backfill, and the table holds exactly the identities that have acted.
 - **The name is synced on use.** Each resolve compares `runner.name` with
   `display_name` and updates it when they differ. A rename shows up from
   the runner's next write. There is no separate rename: one name, edited
   on the runner.
-- **Database-level `ON DELETE`.** The Rust delete services replay Django's
-  delete collector statement by statement, so a Django-style emulated
-  `SET_NULL` would have to be added to each of them. A real
-  `ON DELETE SET NULL` on `runner_id` covers every path that deletes a
-  runner, including owner and workspace cascades. The row survives with
-  its last `display_name`.
+- **Real `ON DELETE` actions**, unlike the Django-era keys. The Rust delete
+  services replay Django's delete collector statement by statement; an
+  emulated action would have to be added to each of them and to the
+  catalog-driven hard-delete job. A database action is correct on every
+  path, including owner and workspace deletes. After a runner is deleted
+  the row survives with its last `display_name`.
 - **"Removed" is derived, not stored.** A runner sub-identity is removed
-  when `runner_id IS NULL` or its runner has `revoked_at` set. There is no
-  `revoked_at` column to keep in step. A removed sub-identity can never be
-  resolved for a new write, because resolution starts from a live runner.
+  when `runner_id IS NULL` or its runner has `revoked_at` set. A removed
+  sub-identity can never be resolved for a new write, because resolution
+  starts from a live runner.
 - **Workspace-scoped**, matching `runner` and `machine_token`. The same
   laptop serving two workspaces yields two sub-identities.
-- **No avatar column yet.** The frontend draws a generic agent avatar. An
-  avatar asset can be added when something uploads one.
+- **No avatar column.** The frontend draws a generic agent avatar.
 
 ### 3.3 New columns on existing tables
-
-One nullable column on each of three tables, in the same migration:
 
 | Table              | Account half (exists) | Sub-identity half (new)      |
 | ------------------ | --------------------- | ---------------------------- |
@@ -241,47 +267,57 @@ One nullable column on each of three tables, in the same migration:
 | `issue_activities` | `actor_id`            | `actor_sub_identity_id`      |
 | `issues`           | `created_by_id`       | `created_by_sub_identity_id` |
 
-Each is `uuid NULL REFERENCES sub_identities (id) ON DELETE SET NULL`, with
-a partial index `WHERE <column> IS NOT NULL` for "written by agent X"
-filters. The partial index stays tiny because almost every row is NULL.
+Each is `uuid NULL`, referencing `sub_identities (id) ON DELETE SET NULL`.
 
-- **Only these three.** Revision 1 added two columns to every audited
-  table. Nothing reads them outside the issue surface, and without a
-  central stamp every insert in the codebase would have to be edited.
-  Other tables are added when a feature needs them.
+- **Only these three.** Nothing reads attribution outside the issue
+  surface, and without a central stamp every insert would have to be
+  edited. Other tables are added when a feature needs them.
 - **No `updated_by_sub_identity` on `issues`.** Every edit already writes
   an `issue_activities` row, which carries the pair. A second copy on the
-  issue row would need to be cleared at every human edit site.
-- **No reactions or votes.** No agent surface writes them today.
+  issue row would have to be cleared at every human edit site.
+- **No reactions or votes.** No agent surface writes them.
 - **No backfill.** NULL means "the human acted directly", the honest
-  reading of every historical row (§8 has an optional upgrade).
-- **Migration cost.** Adding a nullable column with no default is
-  metadata-only. Add each foreign key `NOT VALID` and validate it in a
-  second statement, so the validation scan does not hold a write-blocking
-  lock. Building the partial indexes scans `issue_activities` once; if
-  that is too long for production under the migrator's timeouts, use the
-  concurrent-index phase the schema-ownership design allows.
+  reading of every historical row.
+
+**Three native migrations**, because each runs in one transaction and
+holds its locks until commit:
+
+1. `sub_identities_schema`: the table of §3.2; then for each of the three
+   tables `ADD COLUMN IF NOT EXISTS …` and
+   `ADD CONSTRAINT … FOREIGN KEY … NOT VALID`. Both are metadata-only, so
+   the `ACCESS EXCLUSIVE` lock is held for milliseconds.
+2. `sub_identities_validate`: `VALIDATE CONSTRAINT` for the three keys.
+   It scans each table under `SHARE UPDATE EXCLUSIVE`, which does not block
+   reads or writes.
+3. `sub_identities_indexes`: one partial index per column,
+   `CREATE INDEX IF NOT EXISTS … WHERE <column> IS NOT NULL`. They serve
+   the `ON DELETE SET NULL` lookups now and the "written by agent X"
+   filters later, and stay tiny because almost every row is NULL. A plain
+   `CREATE INDEX` blocks writes to its table for one sequential scan.
+
+Release check for migration 3: time
+`SELECT count(*) FROM issue_activities` on the production database before
+the release. Up to a few seconds, ship as written. Longer than that, ship
+migrations 1 and 2 only and hold migration 3 until the migrator has a
+non-transactional path; nothing in phases 1 to 3 needs the indexes to be
+correct.
 
 **Invariant:** `sub_identity.owner_id` equals the account column beside
 it. It is not a database constraint; it holds because one function
-produces the pair (§3.4). A read-only `pidash-api ops` check reports
-violations.
+produces the pair (§3.4) and is covered by tests (§7).
+
+**Entities.** Add `db/src/entity/sub_identities.rs` and the new column to
+`issue_comments.rs`, `issue_activities.rs` and `issues.rs`, following the
+procedure in `db/src/entity/mod.rs` (port only the changed columns; keep
+the hand edits).
 
 ### 3.4 Resolving the sub-identity
 
-**Where.** In the v1 preamble (`handlers_core.rs:543`), which already has
-the headers, the pool, the authenticated user and the workspace. It gains
-one field:
+**Types** (`services/src/domain/ctx.rs`, re-exported through
+`pidash_sdk::domain`):
 
 ```rust
-pub struct Preamble {
-    pub pool: PgPool,
-    pub actor: Actor,
-    pub workspace_id: Option<Uuid>,
-    pub agent: Option<ActingAgent>,   // new
-}
-
-// services/src/domain/ctx.rs
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActingAgent {
     pub sub_identity_id: Uuid,
     /// The verified run, when the sub-identity was resolved from one.
@@ -289,12 +325,21 @@ pub struct ActingAgent {
 }
 ```
 
-The v1 modules that authenticate on their own (`v1_assets`,
-`v1_cycles_modules`, `v1_projects`, `v1_schedulers`) are not changed: they
-write none of the three tables.
+**Where.** In the v1 work-item preamble (`handlers_core.rs:543`), which
+already has the headers, the pool, the authenticated user and the
+workspace. `Preamble` gains `pub agent: Option<ActingAgent>`. The v1
+modules with their own authentication (`v1_assets`, `v1_cycles_modules`,
+`v1_projects`, `v1_schedulers`) are not changed: they write none of the
+three tables.
 
-**Rule.** A pure function beside `run_belongs_to` in `perms.rs`, fed by
-`run_facts_by_id`. It returns `None` unless every step holds:
+**One read.** A new query in `auth_reads.rs`, `acting_runner_by_run_id`,
+returns for a run id: the `RunFacts` columns, the runner's `name`,
+`revoked_at` and `workspace_id`, and the runner's sub-identity `id` and
+`display_name` if a row exists (`agent_run` → `runner` → `LEFT JOIN
+sub_identities`).
+
+**Rule.** A pure function `resolve_acting_agent` beside `run_belongs_to`
+in `perms.rs`. It yields nothing unless every step holds:
 
 1. The run header is present, non-blank and a UUID.
 2. The run exists.
@@ -303,29 +348,40 @@ write none of the three tables.
    invariant: the account is the authenticated user, so the sub-identity
    must be theirs. A user who only _created_ a run on someone else's
    runner may speak for the run, but does not get that runner's identity.
-5. The runner is not revoked and is in the request's workspace.
+5. The runner is not revoked, and its workspace is the request's.
 
-Then get-or-create the runner's `sub_identities` row and sync its name
-(§3.2).
+**Get-or-create** (`services/src/domain/sub_identities.rs`,
+`ensure_for_runner`), called only when the rule passes and the read found
+no row or a different name:
 
-**Failure is never an error.** Attribution is best effort: any failed step
-yields `None`, the write proceeds as the human, and steps 3 to 5 log a
-warning. The state-move endpoint keeps its own 400 for a foreign run id
-through `resolve_moved_by_run`; that rule is about ticker accounting and
-is not widened to other writes.
+```sql
+INSERT INTO sub_identities (id, owner_id, workspace_id, kind, display_name,
+                            runner_id, created_at, updated_at)
+VALUES ($1, $2, $3, 'runner', $4, $5, now(), now())
+ON CONFLICT (runner_id) WHERE runner_id IS NOT NULL
+DO UPDATE SET display_name = EXCLUDED.display_name, updated_at = now()
+RETURNING id;
+```
+
+It runs on the primary pool outside the handler's transaction. It is
+idempotent, so concurrent first writes converge on one row.
+
+**Failure is never an error.** Attribution is best effort: any failed
+step, or a database error in the read or the upsert, yields `None`, the
+write proceeds as the human, and a warning is logged (steps 3 to 5 and
+database errors; steps 1 and 2 are silent). The state-move endpoint keeps
+its own 400 for a foreign run id through `resolve_moved_by_run`; that rule
+is about ticker accounting and is not widened to other writes.
 
 Unlike `resolve_moved_by_run`, the rule does not require the run to be
 active on _this_ issue. An agent legitimately comments on a sub-issue, or
 posts its final note just after the run finishes.
 
 **Cost.** The CLI sends the header only on writes, so reads pay nothing.
-An attributed write pays one run lookup and one sub-identity lookup; the
-insert and the name update happen only on first use and after a rename.
+An attributed write pays one extra query; the upsert happens only on first
+use and after a rename.
 
 ### 3.5 Stamping
-
-The sub-identity travels in the write context, and each row struct names
-the new column.
 
 ```rust
 pub struct WriteCtx {
@@ -340,53 +396,97 @@ impl WriteCtx {
 }
 ```
 
-`WriteCtx::new(actor)` keeps its signature, so the cloud overlay's
-existing calls compile unchanged. `WriteCtx` is part of the SDK surface
-(`sdk/SURFACE.txt`), which is updated with the new type.
+`WriteCtx::new(actor)` keeps its signature, so existing callers, including
+the cloud overlay, compile unchanged and write `agent = None`. The SDK
+surface (`sdk/SURFACE.txt`, `sdk/tests/surface.rs`) gains `ActingAgent`.
 
-- **Comments.** `CommentRows` gains `actor_sub_identity_id`.
-  `operations::comments::create` fills it from `ctx.agent`.
-- **Issues.** The issue-create write (`CreateIssue`,
-  `services/src/domain/issues.rs:1224`) gains
-  `created_by_sub_identity_id`, filled from `ctx.agent`.
-- **Activities.** `issue_activity_kwargs` and its siblings in
-  `v1_work_items/tasks.rs` take the acting agent as a **required**
-  `Option<&ActingAgent>` parameter and add a `sub_identity_id` kwarg when
-  it is set. The dispatcher binds the kwarg as optional, so tasks enqueued
-  before the deploy still run, and passes it to the row builders, which
-  set `actor_sub_identity_id` on every row of the batch. The "issue
-  created" activity, which the dispatcher inserts from the issue row, takes
-  `created_by_sub_identity_id` from that row.
+**Context.** The seven v1 construction sites of §2.3 add
+`.with_agent(pre.agent.clone())`. Fold the four `domain_write_ctx` copies
+into the one in `handlers_core.rs` while there.
 
-The required parameter and the explicit struct fields are the safety net.
-Rust has neither default arguments nor partial struct literals, so every
-call site that builds one of these rows or enqueues an activity fails to
-compile until it states a value. Web-app handlers, jobs, seeds and system
-writes pass `None`. No site can be missed silently.
+**Comments.** `CommentRows` gains `actor_sub_identity_id: Option<Uuid>`.
+It is a plain struct, so every constructor fails to compile until it
+states a value: the domain comment writes pass
+`ctx.agent.as_ref().map(|a| a.sub_identity_id)`; the web-app, space,
+system and job constructors pass `None`.
+
+**Issues.** `domain::issues::create` writes
+`created_by_sub_identity_id` from `ctx.agent` in its insert
+(`services/src/domain/issue_create_sql.rs`). Callers do not change.
+Issue inserts outside the domain path (web-app handlers, seeds) leave the
+column NULL.
+
+**Activities.** One helper in `services/src/domain/activity.rs`:
+
+```rust
+pub const SUB_IDENTITY_KWARG: &str = "sub_identity_id";
+
+/// Add the acting agent to an `issue_activity` kwargs map. No key when
+/// `agent` is `None`, so a human's task is byte-identical to today's.
+pub fn stamp_agent(kwargs: &mut Map<String, Value>, agent: Option<&ActingAgent>);
+```
+
+Because there is no single builder (§2.4), the helper is called at each
+place that builds `issue_activity` kwargs **on a path an agent can
+reach**. At the baseline those are:
+
+| File                                            | `ISSUE_ACTIVITY_TASK` uses at the baseline  |
+| ----------------------------------------------- | ------------------------------------------- |
+| `services/src/domain/issues.rs`                 | 10, through its local `issue_activity_kwargs` (`:562`) and the move kwargs |
+| `services/src/domain/comments.rs`               | 4                                           |
+| `services/src/operations/comments.rs`           | 2                                           |
+| `services/src/operations/relations.rs`          | 2                                           |
+| `services/src/orchestration/relations.rs`       | 5                                           |
+| `api/src/v1_work_items/handlers_social.rs`      | 4                                           |
+| `api/src/v1_work_items/handlers_activity.rs`    | 2                                           |
+| `api/src/v1_work_items/handlers_relations.rs`   | 1                                           |
+
+Sites that only a browser session or a job reaches (`api/src/app_*`,
+`api/src/space`, `jobs/src/*`) are not touched: they can never have an
+agent. The assistant tools (`api/src/turn/tools_local_store.rs`) are
+covered in §3.6.
+
+The counts include imports and tests; U4 re-derives the enqueue sites
+with `git grep ISSUE_ACTIVITY_TASK`. This list is the one part the
+compiler does not enforce. The guard is the
+contract matrix in §7: one case per agent write command, each asserting
+the activity rows it produced carry the sub-identity.
+
+**Worker.** `bind_issue_activity` accepts `sub_identity_id` as a twelfth,
+optional name (absent or null → `None`; present → must be a UUID string).
+`IssueActivityCall` and `ActivityRow` gain the optional id. The dispatcher
+sets it on every row of the batch in the one place rows are bound for
+insert (`bind_row`), not in each of the row builders. The separately
+inserted "issue created" row takes `issues.created_by_sub_identity_id`
+through `CreatedIssueRef`, the same way it takes `created_by_id`.
+
+Because an older worker rejects the new key (§2.4), **the worker change
+ships in a release before the first sender** (§8). Human writes never send
+the key, so they are unaffected in any deploy order.
 
 Comment edits and deletes are not stamped on the comment row. The activity
 row they produce carries the pair.
 
 ### 3.6 Other kinds
 
-- **`mcp`.** The cloud connector already builds a `WriteCtx` and calls the
-  shared operations
-  (`private-pi-dash` `rust-cloud/crates/cloud-api/src/mcp/`). It calls a
-  new SDK function `sub_identities::ensure_singleton(owner, workspace,
-  Kind::Mcp)` and attaches the result with `with_agent`. No header, and no
-  change to the public API.
-- **`assistant`.** The assistant's server-side tools write as the chatting
-  user with `speaker_label = "Open Dash AI"`
-  (`api/src/turn/tools_local_store.rs:3226`). They set the column from the
-  user's `assistant` singleton the same way.
+Both use `ensure_singleton(owner, workspace, kind, display_name)` in
+`services/src/domain/sub_identities.rs` (an upsert on
+`sub_identities_singleton_uniq`), exported through the SDK.
+
+- **`assistant`**, display name "Open Dash AI". The assistant's
+  server-side tools write as the chatting user with that speaker label
+  (`api/src/turn/tools_local_store.rs:3226`). Where the tool store builds
+  `CommentRows`, creates issues or enqueues `issue_activity`
+  (`tools_local_store.rs:2093`), it stamps the user's `assistant`
+  singleton.
+- **`mcp`**, display name "MCP". The cloud connector already builds a
+  `WriteCtx` and calls the shared operations (`private-pi-dash`,
+  `rust-cloud/crates/cloud-api/src/mcp/`). It attaches the singleton with
+  `with_agent`, and calls `stamp_agent` where it builds its own activity
+  kwargs. No header, and no change to the public API.
 - **No `cloud_agent` kind.** Under the agent naming convention
   (`.ai_design/agent_naming_convention/design.md`) the cloud agent is only
-  the assistant's chat engine and never runs an issue. Revision 1's
-  `cloud_agent` and `assistant` kinds are one kind.
-- **Chat turns on a runner** (runner direct chat, the desktop assistant).
-  Not attributed in this design: §2.2 shows they carry no run id, so their
-  writes keep `sub_identity = NULL`, as today. Attributing them needs a
-  runner change and is open question 1.
+  the assistant's chat engine and never runs an issue.
 
 ### 3.7 Authorization
 
@@ -397,50 +497,50 @@ account.
 
 ### 3.8 API shape
 
-Additive. Existing `actor`, `actor_detail` and `created_by` keep their
-shape.
+Additive: one new nullable field beside each account field. Existing
+`actor`, `actor_detail` and `created_by` keep their shape.
 
 ```json
-"actor_info": {
-  "account":      { "id": "…", "display_name": "Rich M", "avatar_url": "…" },
-  "sub_identity": { "id": "…", "kind": "runner", "display_name": "rich-mbp-1",
-                    "removed": false }
-}
+"actor_sub_identity": { "id": "…", "kind": "runner",
+                        "display_name": "rich-mbp-1", "removed": false }
 ```
 
-- Comments and activities expose `actor_info`; issues expose
-  `created_by_info` with the same shape. `sub_identity` is `null` when the
-  human acted directly.
-- Both authenticated surfaces return it: v1 (`services/src/read/`,
-  `services/src/v1_work_items/shape_social.rs`) and the web app
-  (`api/src/app_issues/`). The two surfaces shape responses separately
-  today, so the join and the shape go into one shared read helper that
-  both call.
+| Response                      | New field                 |
+| ----------------------------- | ------------------------- |
+| comment (list, detail, write) | `actor_sub_identity`      |
+| issue activity (list)         | `actor_sub_identity`      |
+| issue (detail, write)         | `created_by_sub_identity` |
+
+- The value is `null` when the human acted directly. `removed` is the
+  derived flag of §3.2 and always `false` for the singleton kinds.
+- Issue **list** responses do not carry it; the detail does.
+- One read helper, `services/src/read/sub_identity.rs`: a batch lookup
+  `sub_identities_by_id(db, ids)` (joined to `runner` for `removed`) and
+  the JSON renderer. Each existing renderer calls it where it renders
+  `actor_detail`: the v1 shapes and the web-app serializers of §2.6.
 - **The public space surface does not return it.** Runner names are often
   hostnames. Space keeps its current `speaker_label` behaviour.
-- The contract types in `packages/api-client/src/contracts/` gain the
-  optional fields.
-- List filters (`actor_sub_identity`, `created_by_sub_identity`) and a
-  `GET …/sub-identities/` listing are follow-ups (§8, phase 4).
+- Golden fixtures that pin these bodies are regenerated.
+- `packages/api-client/src/contracts/` (`issue-comments.ts`, `issues.ts`
+  and the activity contract) gain the optional field.
 
 ### 3.9 Fate of `speaker_*`
 
-| Field                  | After                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- |
-| `speaker_type`         | Forced to `agent` when a sub-identity is resolved. Otherwise as sent, as today.                          |
-| `speaker_label`        | Kept, client-supplied. It names the agent program, which is orthogonal to the runner.                    |
-| `speaker_agent_run_id` | Server-filled from `ActingAgent.run_id` when resolved; a body value that disagrees is ignored.           |
+| Field                  | After                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `speaker_type`         | Forced to `agent` when the write has an `ActingAgent`. Otherwise as sent, as today.            |
+| `speaker_label`        | Kept, client-supplied. It names the agent program, which is orthogonal to the runner.          |
+| `speaker_agent_run_id` | Set from `ActingAgent.run_id` when that is `Some`; a body value that disagrees is ignored.     |
 
-The CLI flags `--as-agent` / `--agent-run-id` keep working.
+These three rules live in `operations::comments::create` and `update`,
+the single comment operation the v1 handlers and the MCP tools share. The
+CLI flags `--as-agent` / `--agent-run-id` keep working.
 
-An unattributed v1 write can still claim `speaker_type = agent` with any
+An unattributed write can still claim `speaker_type = agent` with any
 label. That is today's behaviour and stays, so scripts that post as an
 agent outside a run keep working. The verified signal is
-`actor_info.sub_identity`, and readers that need to trust it use that.
-
-The web-app surface also accepts `speaker_*` from the browser
-(`api/src/app_issues/handlers_engage.rs:3023`). Making them read-only
-there is open question 3.
+`actor_sub_identity`; readers that need to trust "an agent wrote this"
+use that.
 
 ## 4. Worked example
 
@@ -480,96 +580,163 @@ become "owner, or a runner shared with the account".
 
 ## 6. What does not change
 
-- The CLI, the daemon and the prompts. The header is already sent.
-- The Django backend. It reads neither the new table nor the new columns.
-  Because the migration is native, a fallback Django ignores the extra
-  nullable columns.
-- Permission checks, notifications' recipients, and webhook payloads.
+- The CLI, the daemon and the prompts. The header is already sent, and a
+  runner on an old build still sends the legacy header name the server
+  reads.
+- The Django backend. It reads neither the new table nor the new columns,
+  and ignores the extra nullable columns.
+- Permission checks, notification recipients and webhook payloads.
+- Every human write: same rows, same task payloads, same responses apart
+  from the new `null` field.
 
 ## 7. Tests
 
 - **Rule (unit, `perms.rs`)**: no header; malformed; unknown run; foreign
-  run (resolves to none, no error); caller created the run but does not
-  own the runner (none); run without a runner; revoked runner; workspace
-  mismatch; finished run (resolves); run on another issue (resolves).
-- **Get-or-create**: first use inserts; concurrent first use yields one
-  row; rename updates `display_name`; deleting the runner nulls
-  `runner_id` and keeps the row and its name.
-- **Migration**: applies on a fresh and on an adopted database; the entity
-  parity test passes after regenerating the four entities.
-- **Contract (`rust-api/contract-tests/`, Rust server only)**: v1 comment
-  create, issue create and issue patch with and without the header; the
-  stored columns and `actor_info` in the response; a body
-  `speaker_agent_run_id` that disagrees with the header is ignored; the
-  web-app surface returns `actor_info` for the same rows; the space
-  surface does not.
-- **Activity job**: the kwarg lands on every row the task emits; a task
-  without the kwarg still runs.
-- **SDK**: the surface test covers `ActingAgent` and `with_agent`.
+  run (none, no error); caller created the run but does not own the runner
+  (none); run without a runner; revoked runner; workspace mismatch;
+  finished run (resolves); run on another issue (resolves).
+- **`sub_identities` (database tests)**: first use inserts; concurrent
+  first use yields one row; a rename updates `display_name`; deleting the
+  runner nulls `runner_id` and keeps the row and its name; deleting the
+  owner removes the row and nulls the three sibling columns;
+  `ensure_singleton` is idempotent per `(owner, workspace, kind)`.
+- **Migration**: the three migrations apply on a fresh and on an adopted
+  database and are no-ops when re-run; the entity parity test passes.
+- **Worker**: `bind_issue_activity` accepts the key absent, null and set,
+  and rejects a non-UUID; every row of a batch carries the id; the "issue
+  created" row takes it from the issue; a task without the key writes
+  NULL.
+- **Contract matrix (`rust-api/contract-tests/`, Rust server only)**: for
+  each agent write, once with a valid run header and once without, assert
+  the stored sub-identity column on every row it writes, and the response
+  field. Derive the command list from the CLI's non-GET calls that reach
+  the three tables (`runner/src/cli/comment.rs`, `issue.rs`,
+  `run_cmd.rs`); it includes at least comment add, comment update, issue
+  create, issue patch (a field change and a state move) and run finish
+  with a comment. Also: a body `speaker_agent_run_id` that
+  disagrees with the header is ignored; a foreign run id does not fail a
+  comment; the web-app surface returns the field for the same rows; the
+  space surface does not.
+- **SDK**: the surface test covers `ActingAgent`, `with_agent`,
+  `stamp_agent` and `ensure_singleton`.
 
-## 8. Rollout
+## 8. Work units
 
-Each phase ships alone: the columns are nullable and the API is additive.
+Each unit is one pull request. A pull request that touches `rust-api/`
+may touch nothing outside it and the quarantine allowlist
+(`.github/workflows/rust-api.yml`), so the contract types and the overlay
+are separate units, and no unit edits this document.
 
-1. **Schema, resolver, stamp.** The migration and entities; the rule and
-   get-or-create; `Preamble.agent` and `WriteCtx.agent`; the comment,
-   issue-create and activity stamps. No visible change; the columns start
-   filling.
-2. **Read shape.** The shared read helper; `actor_info` /
-   `created_by_info` on the v1 and web-app surfaces; the api-client
-   contracts; server-filled `speaker_agent_run_id`.
-3. **Other kinds.** `ensure_singleton` in the SDK; the `assistant` stamp
-   in the chat tools; the `mcp` stamp in the cloud overlay (a
-   `private-pi-dash` change).
-4. **Follow-ups.** List filters and the sub-identity listing; chat-turn
-   attribution (open question 1); notification and webhook wording; an
-   optional one-off upgrade of historical agent comments through
-   `speaker_agent_run_id → agent_run.runner_id`, possible only where the
-   runner still exists.
+| Unit | Content                                                                                                          | Needs   |
+| ---- | ---------------------------------------------------------------------------------------------------------------- | ------- |
+| U1   | Migrations 1 to 3 (§3.3), the four entities, parity test                                                         | —       |
+| U2   | Worker: bind the optional kwarg, stamp rows, the "issue created" row (§3.5 Worker)                               | U1      |
+| U3   | `ActingAgent`, `WriteCtx.agent`, `with_agent`, `stamp_agent`, `domain/sub_identities.rs`, SDK surface. No caller changes | U1 |
+| U4   | Resolver and `Preamble.agent`; the seven context sites; comment and issue stamps; activity senders; `speaker_*` rules (§3.4, §3.5, §3.9); contract matrix | U2 released, U3 |
+| U5   | Read helper and the new response fields on v1 and the web app; fixtures (§3.8)                                   | U1      |
+| U6   | `packages/api-client` contract fields                                                                            | U5      |
+| U7   | `assistant` kind in the chat tools (§3.6)                                                                        | U2 released, U3 |
+| U8   | `mcp` kind in `private-pi-dash`, after its pinned OSS commit includes U3                                         | U2 released, U3 |
 
-A runner on an old `pidash` build still sends the legacy header name, which
-the server reads, so no runner upgrade is needed.
+**Release gate.** "U2 released" means a release containing U2 is running
+on every worker before a release containing U4, U7 or U8 is deployed. The
+simplest way to honour it is to merge U4 only after the release with U2 is
+in production.
 
-## 9. Frontend follow-up (not designed here)
+**Rollback.** Rolling the API back is always safe. Rolling the worker back
+to a build without U2 while attributed `issue_activity` tasks are queued
+fails those tasks; let the queue drain first, or roll the API back first.
+
+U1 to U3 and U5 change no behaviour on their own. The feature turns on
+with U4: from then on agent writes through the CLI are attributed.
+
+## 9. Not in this design
+
+- **Chat turns.** Writes from runner direct chat and the desktop assistant
+  carry no run id (§2.2) and stay `sub_identity = NULL`, as today.
+  Attributing them needs the daemon to export the chat session id and the
+  CLI to send it, that is, a runner release. It is a separate design.
+- **List filters and a sub-identity listing endpoint**, including what a
+  workspace admin may see. They follow once the frontend needs them; the
+  partial indexes of §3.3 are in place for the filters.
+- **Locking `speaker_*` on the web-app surface.** The browser session can
+  still send them (`api/src/app_issues/handlers_engage.rs:3023`);
+  `apps/web_new` does not. It is a separate hardening change, and not
+  needed here because `actor_sub_identity` is the trusted signal.
+- **Upgrading historical agent comments** through
+  `speaker_agent_run_id → agent_run.runner_id`. Possible only where the
+  runner still exists; not planned.
+- **Notification and webhook wording.**
+
+## 10. Frontend follow-up
 
 `apps/web_new` already shows `speaker_label` as an agent comment's header
-name. With `actor_info` it can show the runner, the program and the
-account together, for example "rich-mbp-1 · Codex · on behalf of Rich M",
-mark a removed runner, and name the sub-identity in the activity feed and
-in an issue's "created by". That work starts after phase 2.
+name. After U6 it can show the runner, the program and the account
+together, for example "rich-mbp-1 · Codex · on behalf of Rich M", mark a
+removed runner, and name the sub-identity in the activity feed and in an
+issue's "created by".
 
-## 10. Open questions
+## 11. Decisions
 
-1. **Chat turns.** To attribute writes from runner direct chat and the
-   desktop assistant, the daemon would export the chat session id and the
-   CLI would send it in a second header; the rule would resolve
-   `agent_chat_session.runner_id` with the same owner check. This needs a
-   runner release. Proposed: defer to phase 4.
-2. **Admin visibility.** Should workspace admins see every sub-identity in
-   the workspace, or only those that acted in projects they can see?
-   Proposed: the latter, derived from activity, decided with the listing
-   endpoint in phase 4.
-3. **`speaker_*` on the web-app surface.** Proposed: make them read-only
-   in phase 2, after confirming `apps/web_new` never sends them.
+| #   | Decision                                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------------- |
+| D1  | The actor is `(account, sub_identity)`; no `actors` table; no bot user per runner.                         |
+| D2  | The account is the credential's owner. The person who asked comes from the run.                            |
+| D3  | Kinds are `runner`, `mcp`, `assistant`.                                                                    |
+| D4  | Three columns only; no `updated_by` sibling; no backfill.                                                  |
+| D5  | Runner sub-identities are created and name-synced on first use. No independent rename.                     |
+| D6  | "Removed" is derived from the runner row.                                                                  |
+| D7  | The new foreign keys use real `ON DELETE` actions.                                                         |
+| D8  | Resolution is best effort and never rejects a write.                                                       |
+| D9  | The sub-identity travels in `WriteCtx.agent`; activities carry it as an optional task kwarg.               |
+| D10 | The worker accepts the kwarg one release before anything sends it.                                         |
+| D11 | The API adds one nullable object per account field; the public space surface is excluded.                  |
+| D12 | Chat turns, filters, the listing endpoint and `speaker_*` locking are out of scope (§9).                   |
 
-## 11. Changes from revision 1
+## 12. Changes from earlier revisions
 
-| Revision 1 (Django)                                        | Revision 2 (Rust)                                                                    |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Django model and migration                                 | Native migration in `rust-api/crates/migration`; SeaORM entities regenerated          |
-| Two columns on every audited table (about 232 columns)     | Three columns: comments, activities, issues                                          |
-| Central stamp in `BaseModel.save()` from a thread-local    | Explicit: `WriteCtx.agent`, named struct fields, a required activity parameter       |
-| DRF hook on `BaseAPIView.initial()`                        | `Preamble.agent`, resolved in the v1 preamble                                        |
-| Foreign run id → 400 on every write                        | Best effort: none plus a warning; only the state move keeps its 400                  |
-| Sub-identity created at enrollment, renamed and revoked by hooks; backfill per runner | Created and name-synced on first use; "removed" derived; no hooks, no backfill |
-| `revoked_at`, `avatar_asset` columns                       | Dropped                                                                              |
-| Kinds `runner`, `mcp`, `cloud_agent`, `assistant`          | `runner`, `mcp`, `assistant`                                                         |
-| MCP identifies itself with a header on the public API      | MCP attaches the sub-identity to the `WriteCtx` it already builds                    |
-| `acting_as()` beside `crum.impersonate`                    | Not needed: server-side writers pass the value explicitly                            |
-| Celery kwarg added at 24 call sites by hand                | Required parameter on the kwargs builders; the compiler finds every site             |
-| "On behalf of" assumed to be the person who asked          | The account is the credential's owner; the asker comes from the run                  |
-| Shared runners "flagged, not solved"                       | Non-owner runs exist today and are handled by step 4 of the rule                     |
-| UI changes in `apps/web` and `apps/space`                  | Out of scope; `apps/web_new` follow-up; the space surface is excluded for privacy    |
+Corrected in revision 3 (found by reviewing revision 2 against the code):
+
+- **Activity kwargs.** Revision 2 put a required parameter on "the" kwargs
+  builder and relied on the compiler to find every site. There is no
+  single builder (§2.4). Now: one `stamp_agent` helper, an explicit list
+  of agent-reachable sites, and a contract matrix as the guard.
+- **Worker compatibility.** Revision 2 said the kwarg was optional and old
+  tasks keep running, which covered only one direction. An older worker
+  _rejects_ the new key. Now: the worker ships first (D10), with a
+  rollback rule.
+- **Migration locking.** `NOT VALID` plus `VALIDATE` in one migration
+  gains nothing, because the migrator holds one transaction per
+  migration, and there is no concurrent-index path. Now: three
+  migrations and a release check.
+- **One resolver query** instead of a run lookup plus a sub-identity
+  lookup; database errors in resolution also degrade to "no agent".
+- **API shape.** `actor_info` with a repeated account half became a single
+  `actor_sub_identity` object beside the existing `actor_detail`.
+- **Open questions closed**: chat turns, admin visibility and `speaker_*`
+  locking moved to §9; the `ops` integrity check was dropped in favour of
+  tests.
+- **System comments** (run-failure notes) are stated as unattributed.
+- **Work units** with dependencies, the release gate and the CI
+  quarantine constraint.
+
+From revision 1 (Django) to revision 2 (Rust):
+
+| Revision 1                                                 | Since revision 2                                                           |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Django model and migration                                 | Native migrations; SeaORM entities                                         |
+| Two columns on every audited table (about 232 columns)     | Three columns                                                              |
+| Central stamp in `BaseModel.save()` from a thread-local    | Explicit: `WriteCtx.agent` and named struct fields                         |
+| DRF hook on `BaseAPIView.initial()`                        | `Preamble.agent`, resolved in the v1 work-item preamble                    |
+| Foreign run id → 400 on every write                        | Best effort; only the state move keeps its 400                             |
+| Created at enrollment; rename and revoke hooks; backfill   | Created and name-synced on first use; "removed" derived                    |
+| `revoked_at`, `avatar_asset` columns                       | Dropped                                                                    |
+| Kinds `runner`, `mcp`, `cloud_agent`, `assistant`          | `runner`, `mcp`, `assistant`                                               |
+| MCP identifies itself with a header on the public API      | MCP attaches the sub-identity to the `WriteCtx` it already builds          |
+| `acting_as()` beside `crum.impersonate`                    | Not needed: server-side writers pass the value explicitly                  |
+| "On behalf of" assumed to be the person who asked          | The account is the credential's owner                                      |
+| Shared runners "flagged, not solved"                       | Non-owner runs exist today and are handled by step 4 of the rule           |
+| UI changes in `apps/web` and `apps/space`                  | `apps/web_new` follow-up; the space surface is excluded                    |
 
 The review comments on PR #431 map to: point 1 → §3.1 and §3.4 step 4;
 point 2 → §3.3; point 3 → §3.5; point 4 → §3.4; point 5 → moot, there is
