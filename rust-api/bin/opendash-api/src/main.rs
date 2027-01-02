@@ -647,11 +647,11 @@ mod tests {
 
         assert_eq!(
             PROCESS_LOGS_TASK,
-            "pi_dash.bgtasks.logger_task.process_logs"
+            "open_dash.bgtasks.logger_task.process_logs"
         );
         assert_eq!(
             TRACK_EVENT_TASK,
-            "pi_dash.bgtasks.event_tracking_task.track_event"
+            "open_dash.bgtasks.event_tracking_task.track_event"
         );
         for name in [PROCESS_LOGS_TASK, TRACK_EVENT_TASK] {
             assert!(registry.owns(name), "{name} must be worker-owned");

@@ -100,7 +100,7 @@ use crate::worker::{Handler, Registry, Verdict};
 
 /// `archive_and_close_old_issues` (`issue_automation_task.py:23`).
 pub const ARCHIVE_AND_CLOSE_TASK: &str =
-    "pi_dash.bgtasks.issue_automation_task.archive_and_close_old_issues";
+    "open_dash.bgtasks.issue_automation_task.archive_and_close_old_issues";
 
 /// `CLOSED_STATE_GROUPS` (`utils/constants.py:88`): the last two lifecycle
 /// groups, the archive run's `state__group__in` list.
@@ -695,12 +695,12 @@ mod tests {
         // celery.py:42-45 + FX-AUTO-01 `beat.task`.
         assert_eq!(
             ARCHIVE_AND_CLOSE_TASK,
-            "pi_dash.bgtasks.issue_automation_task.archive_and_close_old_issues"
+            "open_dash.bgtasks.issue_automation_task.archive_and_close_old_issues"
         );
         assert!(is_automation_task(ARCHIVE_AND_CLOSE_TASK));
         assert!(!is_automation_task(ISSUE_ACTIVITY_TASK));
         assert!(!is_automation_task(
-            "pi_dash.bgtasks.issue_automation_task.archive_old_issues"
+            "open_dash.bgtasks.issue_automation_task.archive_old_issues"
         ));
     }
 
@@ -958,7 +958,7 @@ mod tests {
             crate::worker::Route::Local
         );
         assert_eq!(
-            crate::worker::route_for(&registry, "pi_dash.bgtasks.logger_task.process_logs"),
+            crate::worker::route_for(&registry, "open_dash.bgtasks.logger_task.process_logs"),
             crate::worker::Route::Unknown
         );
     }

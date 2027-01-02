@@ -132,7 +132,7 @@ use crate::worker::{Handler, Registry, Verdict};
 pub use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// `notifications.delay(...)` target (`notification_task.py:190-200`).
-pub const NOTIFICATIONS_TASK: &str = "pi_dash.bgtasks.notification_task.notifications";
+pub const NOTIFICATIONS_TASK: &str = "open_dash.bgtasks.notification_task.notifications";
 
 /// `ri.set(str(issue_id), origin, ex=600)` (`:1619`).
 pub const ORIGIN_TTL_SECS: u64 = 600;
@@ -2220,7 +2220,7 @@ pub async fn run_activity<R: RedisOrigin>(
 }
 
 /// Register the `issue_activity` handler: ownership of
-/// `pi_dash.bgtasks.issue_activities_task.issue_activity` flips to Rust
+/// `open_dash.bgtasks.issue_activities_task.issue_activity` flips to Rust
 /// the moment this name registers; unregistered names still forward to
 /// Python.
 pub fn register_activity_task<R>(registry: &mut Registry, pools: Pools, redis: R)
@@ -2298,11 +2298,11 @@ mod tests {
     fn task_name_and_mapper_keys() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             NOTIFICATIONS_TASK,
-            "pi_dash.bgtasks.notification_task.notifications"
+            "open_dash.bgtasks.notification_task.notifications"
         );
         assert_eq!(ACTIVITY_TYPES.len(), 30);
         assert!(is_known_activity_type("link.activity.created"));
@@ -2848,7 +2848,7 @@ mod tests {
         registry.register(ISSUE_ACTIVITY_TASK, ack());
         assert_eq!(route_for(&registry, ISSUE_ACTIVITY_TASK), Route::Local);
         assert_eq!(
-            route_for(&registry, "pi_dash.bgtasks.issue_activities_task.nope"),
+            route_for(&registry, "open_dash.bgtasks.issue_activities_task.nope"),
             Route::Unknown
         );
     }

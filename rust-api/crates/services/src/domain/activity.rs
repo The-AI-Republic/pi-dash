@@ -11,18 +11,18 @@
 /// `issue_activity` (`bgtasks/issue_activities_task.py:1503-1504`): full
 /// Celery name. A plain task (`@shared_task` default), so the name is the
 /// module path plus the function name.
-pub const ISSUE_ACTIVITY_TASK: &str = "pi_dash.bgtasks.issue_activities_task.issue_activity";
+pub const ISSUE_ACTIVITY_TASK: &str = "open_dash.bgtasks.issue_activities_task.issue_activity";
 
 /// `model_activity` (`bgtasks/webhook_task.py:463-464`): full Celery name.
-pub const MODEL_ACTIVITY_TASK: &str = "pi_dash.bgtasks.webhook_task.model_activity";
+pub const MODEL_ACTIVITY_TASK: &str = "open_dash.bgtasks.webhook_task.model_activity";
 
 /// `page_transaction` (`bgtasks/page_transaction_task.py:84-85`): full
 /// Celery name.
-pub const PAGE_TRANSACTION_TASK: &str = "pi_dash.bgtasks.page_transaction_task.page_transaction";
+pub const PAGE_TRANSACTION_TASK: &str = "open_dash.bgtasks.page_transaction_task.page_transaction";
 
 /// `track_page_version` (`bgtasks/page_version_task.py:21-22`): full Celery
 /// name.
-pub const TRACK_PAGE_VERSION_TASK: &str = "pi_dash.bgtasks.page_version_task.track_page_version";
+pub const TRACK_PAGE_VERSION_TASK: &str = "open_dash.bgtasks.page_version_task.track_page_version";
 
 /// The task transport as an object-safe hook (the
 /// [`IssueTransitionHook`](super::transition::IssueTransitionHook) precedent:
@@ -51,19 +51,19 @@ mod tests {
     fn task_names_are_the_celery_wire_names() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             PAGE_TRANSACTION_TASK,
-            "pi_dash.bgtasks.page_transaction_task.page_transaction"
+            "open_dash.bgtasks.page_transaction_task.page_transaction"
         );
         assert_eq!(
             TRACK_PAGE_VERSION_TASK,
-            "pi_dash.bgtasks.page_version_task.track_page_version"
+            "open_dash.bgtasks.page_version_task.track_page_version"
         );
     }
 }

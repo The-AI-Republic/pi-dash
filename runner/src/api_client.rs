@@ -85,7 +85,7 @@ impl std::error::Error for CliError {}
 ///      `token` ← `[cli].token`.
 ///   2. If the file is missing, OR any required field is absent from
 ///      it, fall through to the corresponding env var
-///      (`PIDASH_API_URL` / `PIDASH_WORKSPACE_SLUG` / `PIDASH_TOKEN`).
+///      (`OPENDASH_API_URL` / `OPENDASH_WORKSPACE_SLUG` / `OPENDASH_TOKEN`).
 ///
 /// This means: an enrolled host doesn't need any env vars — the CLI
 /// reads everything from the same config the daemon uses. Out-of-band
@@ -98,7 +98,7 @@ pub struct CliEnv {
     pub api_url: String,
     pub workspace_slug: String,
     pub token: String,
-    /// The agent run this CLI invocation belongs to, from `PIDASH_RUN_ID`
+    /// The agent run this CLI invocation belongs to, from `OPENDASH_RUN_ID`
     /// (set by the daemon on the agent process). Sent as
     /// [`RUN_ID_HEADER`] on every mutating request so the cloud can tell a
     /// state move made from inside a run apart from a human's — account
@@ -107,19 +107,25 @@ pub struct CliEnv {
     pub run_id: Option<String>,
 }
 
-/// Header carrying [`CliEnv::run_id`]. Mirrors
-/// `pi_dash.api.views.issue.RUN_ID_HEADER` on the cloud.
-pub const RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
+/// Header carrying [`CliEnv::run_id`]. The server accepts both this name and
+/// the legacy `X-Pi-Dash-Run-Id` spelling (rename design §5 P6).
+pub const RUN_ID_HEADER: &str = "X-Open-Dash-Run-Id";
+
+/// Legacy spelling of [`RUN_ID_HEADER`], sent alongside it until every
+/// deployed server accepts the new name. The Django fallback
+/// (`apps/api/pi_dash/api/views/issue.py`) reads only this one, and it is
+/// still the prod rollback target (rename design §5 P6, OPENDASH-502).
+pub const LEGACY_RUN_ID_HEADER: &str = "X-Pi-Dash-Run-Id";
 
 /// Environment variable the daemon sets on the agent process with the
 /// current `AgentRun` id. See `util::shell::RunEnv`.
-pub const RUN_ID_ENV: &str = "PIDASH_RUN_ID";
+pub const RUN_ID_ENV: &str = "OPENDASH_RUN_ID";
 
 /// Environment variable the daemon sets on the agent process with the
 /// agent's display name plus model (NEWPIDASH-320 §6.3), e.g.
 /// `Claude Code (claude-opus-4-8)`. `comment add` and `run finish`
 /// default `--as-agent` from it.
-pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
+pub const AGENT_NAME_ENV: &str = "OPENDASH_AGENT_NAME";
 
 fn run_id_from_env() -> Option<String> {
     std::env::var(RUN_ID_ENV)
@@ -141,12 +147,12 @@ impl CliEnv {
     /// Env-only loader, retained as a fallback for callers without
     /// a `Paths` handle and as the leaf step of `resolve`.
     pub fn from_env() -> Result<Self, CliError> {
-        let api_url = std::env::var("PIDASH_API_URL")
-            .map_err(|_| CliError::new(EXIT_INVALID, "PIDASH_API_URL is not set"))?;
-        let workspace_slug = std::env::var("PIDASH_WORKSPACE_SLUG")
-            .map_err(|_| CliError::new(EXIT_INVALID, "PIDASH_WORKSPACE_SLUG is not set"))?;
-        let token = std::env::var("PIDASH_TOKEN")
-            .map_err(|_| CliError::new(EXIT_INVALID, "PIDASH_TOKEN is not set"))?;
+        let api_url = std::env::var("OPENDASH_API_URL")
+            .map_err(|_| CliError::new(EXIT_INVALID, "OPENDASH_API_URL is not set"))?;
+        let workspace_slug = std::env::var("OPENDASH_WORKSPACE_SLUG")
+            .map_err(|_| CliError::new(EXIT_INVALID, "OPENDASH_WORKSPACE_SLUG is not set"))?;
+        let token = std::env::var("OPENDASH_TOKEN")
+            .map_err(|_| CliError::new(EXIT_INVALID, "OPENDASH_TOKEN is not set"))?;
         Ok(Self {
             api_url: api_url.trim_end_matches('/').to_string(),
             workspace_slug,
@@ -185,25 +191,25 @@ impl CliEnv {
         });
 
         let api_url = from_cfg_url
-            .or_else(|| std::env::var("PIDASH_API_URL").ok())
+            .or_else(|| std::env::var("OPENDASH_API_URL").ok())
             .ok_or_else(|| {
                 CliError::new(
                     EXIT_INVALID,
                     "no cloud URL configured: set [daemon].cloud_url in \
-                     pidash config or export PIDASH_API_URL",
+                     opendash config or export OPENDASH_API_URL",
                 )
             })?;
         let workspace_slug = from_cfg_workspace
-            .or_else(|| std::env::var("PIDASH_WORKSPACE_SLUG").ok())
+            .or_else(|| std::env::var("OPENDASH_WORKSPACE_SLUG").ok())
             .ok_or_else(|| {
                 CliError::new(
                     EXIT_INVALID,
                     "no workspace slug configured: set [[runner]].workspace_slug \
-                     in pidash config or export PIDASH_WORKSPACE_SLUG",
+                     in opendash config or export OPENDASH_WORKSPACE_SLUG",
                 )
             })?;
         let token = from_cfg_token
-            .or_else(|| std::env::var("PIDASH_TOKEN").ok())
+            .or_else(|| std::env::var("OPENDASH_TOKEN").ok())
             .ok_or_else(|| {
                 // Most common cause: the user enrolled a runner but
                 // never ran `pidash auth login` (which writes
@@ -212,7 +218,7 @@ impl CliEnv {
                 CliError::new(
                     EXIT_INVALID,
                     "not logged in: run `opendash auth login` to authenticate this host, \
-                     or export PIDASH_TOKEN for one-off scripted use",
+                     or export OPENDASH_TOKEN for one-off scripted use",
                 )
             })?;
 
@@ -365,7 +371,9 @@ impl ApiClient {
         if method != Method::GET
             && let Some(run_id) = &self.env.run_id
         {
-            req = req.header(RUN_ID_HEADER, run_id);
+            req = req
+                .header(RUN_ID_HEADER, run_id)
+                .header(LEGACY_RUN_ID_HEADER, run_id);
         }
         if let Some(payload) = body {
             req = req.json(payload);
@@ -528,10 +536,10 @@ mod resolve_tests {
         // The new behaviour: with a populated config file on disk, the
         // CLI reads URL, workspace, and token from the same file the
         // daemon uses. This is the happy-path that fixes the runner's
-        // "PIDASH_API_URL is not set" bug — no env vars needed.
+        // "OPENDASH_API_URL is not set" bug — no env vars needed.
         //
         // Resolver tries config FIRST, so this assertion holds
-        // regardless of whether the test process has PIDASH_*  exported
+        // regardless of whether the test process has OPENDASH_* exported
         // (the env path is never reached when config has all three).
         let tmp = tempdir().unwrap();
         let paths = paths_for(tmp.path());

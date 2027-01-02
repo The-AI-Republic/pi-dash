@@ -532,7 +532,7 @@ fn get_id_list(row: &Map<String, Value>, key: &str) -> Vec<String> {
 // Canonical task name lives in `opendash_services::domain::activity`.
 use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 /// Celery wire name for `recent_visited_task` (bare `@shared_task` default).
-const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+const RECENT_VISITED_TASK: &str = "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 
 /// `base_host(request, is_app=True)` (`utils/host.py:17-66`):
 /// `APP_BASE_URL` wins when set, else `WEB_URL`; unset skips the enqueue

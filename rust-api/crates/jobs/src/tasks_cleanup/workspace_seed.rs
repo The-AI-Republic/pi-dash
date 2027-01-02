@@ -87,7 +87,7 @@ use crate::worker::{Handler, Registry, Verdict};
 
 /// Celery wire name: the default `<module>.<function>` name Celery derives
 /// for `workspace_seed` in `pi_dash/bgtasks/workspace_seed_task.py`.
-pub const TASK_NAME: &str = "pi_dash.bgtasks.workspace_seed_task.workspace_seed";
+pub const TASK_NAME: &str = "open_dash.bgtasks.workspace_seed_task.workspace_seed";
 
 /// Bot membership role (`WorkspaceMember.objects.create ... role=20
 /// :535-540`).
@@ -3290,7 +3290,7 @@ mod tests {
         assert!(debug.contains(&ws.to_string()), "{debug}");
         assert_eq!(
             TASK_NAME,
-            "pi_dash.bgtasks.workspace_seed_task.workspace_seed"
+            "open_dash.bgtasks.workspace_seed_task.workspace_seed"
         );
     }
 }

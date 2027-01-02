@@ -12,19 +12,41 @@
 import * as z from "zod/mini";
 import { nullableDateTime, nullableUuid, uuid } from "./fields.js";
 
-export const RUN_ERROR_SOURCES = ["agent", "pidash_runner", "pidash_cloud", "unknown"] as const;
+export const RUN_ERROR_SOURCES = [
+  "agent",
+  "opendash_runner",
+  "opendash_cloud",
+  "pidash_runner",
+  "pidash_cloud",
+  "unknown",
+] as const;
 export type RunErrorSource = (typeof RUN_ERROR_SOURCES)[number];
 
 /**
  * Structured failure diagnosis. Present on the detail fetch when the
  * run carries error text; the list fetch always answers null.
  */
+/**
+ * Who ran out of quota and when it resets (PDASHOSS01-435). The server
+ * sends it only for a provider quota failure; every key may be null.
+ */
+export const RunQuotaContext = z.object({
+  provider: z.nullable(z.string()),
+  runner_name: z.nullable(z.string()),
+  resets_at: z.nullable(z.string()),
+  provider_message: z.nullable(z.string()),
+});
+export type RunQuotaContext = z.infer<typeof RunQuotaContext>;
+
 export const RunErrorDiagnostic = z.object({
   source: z.enum(RUN_ERROR_SOURCES),
   source_label: z.string(),
   kind: z.string(),
   summary: z.string(),
   action: z.string(),
+  /** The stored canonical reason; detail reads only, optional for older servers. */
+  failure_reason: z.optional(z.nullable(z.string())),
+  quota: z.optional(z.nullable(RunQuotaContext)),
 });
 export type RunErrorDiagnostic = z.infer<typeof RunErrorDiagnostic>;
 

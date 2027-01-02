@@ -1610,7 +1610,7 @@ async fn validate_and_rewrite(
 use opendash_services::domain::activity::MODEL_ACTIVITY_TASK;
 /// Celery wire name for `recent_visited_task` (bare `@shared_task`
 /// default).
-const RECENT_VISITED_TASK: &str = "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+const RECENT_VISITED_TASK: &str = "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// One `model_activity.delay(...)` enqueue (`base.py:318-326`,

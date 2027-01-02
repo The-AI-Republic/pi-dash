@@ -50,7 +50,7 @@ pub enum IssueCommand {
     /// owned_by_caller, branch, active_run, advice}`. `busy` is true while
     /// another run is active on the issue: do not push to `branch` — comment
     /// on the issue instead. A run checking its own issue
-    /// (`PIDASH_RUN_ID` == `active_run.id`) gets `busy: false,
+    /// (`OPENDASH_RUN_ID` == `active_run.id`) gets `busy: false,
     /// owned_by_caller: true`. Read-only: it takes no lock. Exits 0 on a
     /// successful read (check `busy`); fails when the server does not report
     /// `active_run`, since ownership then cannot be verified.
@@ -59,7 +59,7 @@ pub enum IssueCommand {
         identifier: String,
     },
     /// Create a new work item under a project. If `--project` is omitted,
-    /// the CLI uses PIDASH_PROJECT_ID, local config default_project, or
+    /// the CLI uses OPENDASH_PROJECT_ID, local config default_project, or
     /// the workspace default project from Open Dash cloud. Prints the created
     /// work item as JSON: the server payload (`id`, `project`, `sequence_id`,
     /// `name`, `state`, …, and `url` when the deployment has a web base URL)
@@ -665,7 +665,7 @@ async fn cmd_busy(client: &ApiClient, identifier: &str) -> Result<(), CliError> 
 }
 
 /// One by-identifier GET, then [`busy_report`] against the caller's own
-/// run id (`PIDASH_RUN_ID`).
+/// run id (`OPENDASH_RUN_ID`).
 ///
 /// A server that reports run ownership always sends the `active_run` key on
 /// a single-issue read (`null` when idle). When the key is missing the server
@@ -1216,7 +1216,7 @@ pub fn runners_list_path(
 }
 
 /// Resolve the project a command operates on: the explicit `--project`, else
-/// `PIDASH_PROJECT_ID`, else the local config default, else the workspace
+/// `OPENDASH_PROJECT_ID`, else the local config default, else the workspace
 /// default project. `pub(super)` so the sibling `label` subcommands default
 /// `--project` the same way rather than re-implementing the chain.
 pub(crate) async fn resolve_project_ref(
@@ -1227,7 +1227,7 @@ pub(crate) async fn resolve_project_ref(
     if let Some(project) = explicit.map(str::trim).filter(|p| !p.is_empty()) {
         return Ok(project.to_string());
     }
-    if let Ok(project) = std::env::var("PIDASH_PROJECT_ID") {
+    if let Ok(project) = std::env::var("OPENDASH_PROJECT_ID") {
         let trimmed = project.trim();
         if !trimmed.is_empty() {
             return Ok(trimmed.to_string());

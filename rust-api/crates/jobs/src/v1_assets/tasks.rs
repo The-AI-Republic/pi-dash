@@ -356,7 +356,7 @@ mod tests {
         let fx: Value = serde_json::from_str(ASSET_FIXTURE).expect("asset fixture parses");
         assert_eq!(
             GET_ASSET_OBJECT_METADATA_TASK,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         assert_eq!(
             fx["celery_wire"]["task"].as_str().expect("wire task"),
@@ -453,7 +453,7 @@ mod tests {
         );
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
     }
 

@@ -41,7 +41,7 @@ use super::txn::WriteTxn;
 /// The `deleted` sweep (`db/mixins.py:77`): full Celery name.
 /// Canonical for the services crate (the `jobs` twin stays for jobs'
 /// direct use — services cannot depend on jobs).
-pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
+pub const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 /// A comment `issue_activity` enqueue with driver-built payloads.
 /// `actor` is `None` only on the v1 create path whose `created_by`

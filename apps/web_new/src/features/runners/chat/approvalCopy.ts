@@ -7,6 +7,17 @@
 
 import type { ChatApprovalKind } from "@open-dash/api-client";
 
+import {
+  BUILTIN_CHAT_ID,
+  canonicalBuiltinRunnerId,
+  isBuiltinChatId,
+  LEGACY_BUILTIN_CHAT_ID,
+  LEGACY_STORAGE_KEY_PREFIX,
+  readStorageItem,
+  storageKey,
+  writeStorageItem,
+} from "../../../core/platform/storageKeys.js";
+
 /** The three modes, most cautious first. */
 export const APPROVAL_MODES = ["ask", "workspace", "full_access"] as const;
 export type ApprovalMode = (typeof APPROVAL_MODES)[number];
@@ -43,10 +54,21 @@ export function readApprovalMode(value: string | null | undefined): ApprovalMode
 }
 
 /** The storage key a runner's mode lives under. */
-export const APPROVAL_MODE_KEY_PREFIX = "pidash:chat-approval-mode:";
+export const APPROVAL_MODE_KEY_PREFIX = storageKey("chat-approval-mode:");
 
 export function approvalModeKey(runnerId: string): string {
-  return `${APPROVAL_MODE_KEY_PREFIX}${runnerId}`;
+  return `${APPROVAL_MODE_KEY_PREFIX}${canonicalBuiltinRunnerId(runnerId)}`;
+}
+
+function legacyApprovalModeKeys(runnerId: string): string[] {
+  if (isBuiltinChatId(runnerId)) {
+    return [
+      `${APPROVAL_MODE_KEY_PREFIX}${LEGACY_BUILTIN_CHAT_ID}`,
+      `${LEGACY_STORAGE_KEY_PREFIX}chat-approval-mode:${BUILTIN_CHAT_ID}`,
+      `${LEGACY_STORAGE_KEY_PREFIX}chat-approval-mode:${LEGACY_BUILTIN_CHAT_ID}`,
+    ];
+  }
+  return [`${LEGACY_STORAGE_KEY_PREFIX}chat-approval-mode:${runnerId}`];
 }
 
 /** The slice of Storage this module needs; injectable for tests. */
@@ -62,7 +84,7 @@ export function storedApprovalMode(
   storage: ApprovalModeStorage = globalThis.localStorage
 ): ApprovalMode {
   try {
-    return readApprovalMode(storage?.getItem(approvalModeKey(runnerId)));
+    return readApprovalMode(readStorageItem(storage, approvalModeKey(runnerId), legacyApprovalModeKeys(runnerId)));
   } catch {
     return "full_access";
   }
@@ -75,7 +97,7 @@ export function rememberApprovalMode(
   storage: ApprovalModeStorage = globalThis.localStorage
 ): void {
   try {
-    storage?.setItem(approvalModeKey(runnerId), mode);
+    writeStorageItem(storage, approvalModeKey(runnerId), mode);
   } catch {
     /* storage can be unavailable; the in-memory value still applies */
   }

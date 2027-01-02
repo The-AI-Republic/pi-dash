@@ -56,7 +56,7 @@ use serde_json::{Map, Value};
 /// default; also pinned by the jobs crate at
 /// `jobs/src/tasks_webhooks/visit_page.rs:78`).
 pub const RECENT_VISITED_TASK_NAME: &str =
-    "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+    "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 
 /// `entity_name` for both call sites: views are tracked as `"view"`.
 pub const RECENT_VISITED_ENTITY_VIEW: &str = "view";
@@ -164,7 +164,7 @@ mod tests {
         // Must stay identical to `jobs/src/tasks_webhooks/visit_page.rs:78`.
         assert_eq!(
             RECENT_VISITED_TASK_NAME,
-            "pi_dash.bgtasks.recent_visited_task.recent_visited_task"
+            "open_dash.bgtasks.recent_visited_task.recent_visited_task"
         );
     }
 

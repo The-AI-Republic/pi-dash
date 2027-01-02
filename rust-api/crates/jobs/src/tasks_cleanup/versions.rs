@@ -80,21 +80,21 @@ use crate::worker::{Handler, HandlerError, Registry, Verdict};
 // ---------------------------------------------------------------------------
 
 /// `issue_version_sync.py:34`.
-pub const TASK_ISSUE_TASK: &str = "pi_dash.bgtasks.issue_version_sync.issue_task";
+pub const TASK_ISSUE_TASK: &str = "open_dash.bgtasks.issue_version_sync.issue_task";
 /// `issue_version_sync.py:181`.
-pub const TASK_SYNC_ISSUE_VERSION: &str = "pi_dash.bgtasks.issue_version_sync.sync_issue_version";
+pub const TASK_SYNC_ISSUE_VERSION: &str = "open_dash.bgtasks.issue_version_sync.sync_issue_version";
 /// `issue_version_sync.py:235`.
 pub const TASK_SCHEDULE_ISSUE_VERSION: &str =
-    "pi_dash.bgtasks.issue_version_sync.schedule_issue_version";
+    "open_dash.bgtasks.issue_version_sync.schedule_issue_version";
 /// `issue_description_version_sync.py:40`.
 pub const TASK_SYNC_DESCRIPTION_VERSION: &str =
-    "pi_dash.bgtasks.issue_description_version_sync.sync_issue_description_version";
+    "open_dash.bgtasks.issue_description_version_sync.sync_issue_description_version";
 /// `issue_description_version_sync.py:124`.
 pub const TASK_SCHEDULE_DESCRIPTION_VERSION: &str =
-    "pi_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version";
+    "open_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version";
 /// `issue_description_version_task.py:44`.
 pub const TASK_DESCRIPTION_TASK: &str =
-    "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task";
+    "open_dash.bgtasks.issue_description_version_task.issue_description_version_task";
 /// Re-export of the canonical [`opendash_services::domain::activity::TRACK_PAGE_VERSION_TASK`].
 pub use opendash_services::domain::activity::TRACK_PAGE_VERSION_TASK as TASK_TRACK_PAGE_VERSION;
 
@@ -1751,31 +1751,31 @@ mod tests {
     fn wire_names_are_exact() {
         assert_eq!(
             TASK_ISSUE_TASK,
-            "pi_dash.bgtasks.issue_version_sync.issue_task"
+            "open_dash.bgtasks.issue_version_sync.issue_task"
         );
         assert_eq!(
             TASK_SYNC_ISSUE_VERSION,
-            "pi_dash.bgtasks.issue_version_sync.sync_issue_version"
+            "open_dash.bgtasks.issue_version_sync.sync_issue_version"
         );
         assert_eq!(
             TASK_SCHEDULE_ISSUE_VERSION,
-            "pi_dash.bgtasks.issue_version_sync.schedule_issue_version"
+            "open_dash.bgtasks.issue_version_sync.schedule_issue_version"
         );
         assert_eq!(
             TASK_SYNC_DESCRIPTION_VERSION,
-            "pi_dash.bgtasks.issue_description_version_sync.sync_issue_description_version"
+            "open_dash.bgtasks.issue_description_version_sync.sync_issue_description_version"
         );
         assert_eq!(
             TASK_SCHEDULE_DESCRIPTION_VERSION,
-            "pi_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version"
+            "open_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version"
         );
         assert_eq!(
             TASK_DESCRIPTION_TASK,
-            "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task"
+            "open_dash.bgtasks.issue_description_version_task.issue_description_version_task"
         );
         assert_eq!(
             TASK_TRACK_PAGE_VERSION,
-            "pi_dash.bgtasks.page_version_task.track_page_version"
+            "open_dash.bgtasks.page_version_task.track_page_version"
         );
         let set: HashSet<&str> = ALL_VERSION_TASKS.iter().copied().collect();
         assert_eq!(set.len(), 7);

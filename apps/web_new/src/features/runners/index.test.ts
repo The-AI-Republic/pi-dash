@@ -28,7 +28,7 @@ vi.mock("../../core/platform/index.js", () => ({
         detect: async () => ({ installed: true, path: "/usr/local/bin/pidash", version: "1.0.0" }),
         install: async () => ({ installed: true, path: "/usr/local/bin/pidash", version: "1.0.0" }),
         onInstallLog: (callback: (progress: { line: string }) => void) => {
-          void harness.listen("pidash-install-log", (event) => {
+          void harness.listen("opendash-install-log", (event) => {
             void callback(event.payload as { line: string });
           });
           return () => undefined;

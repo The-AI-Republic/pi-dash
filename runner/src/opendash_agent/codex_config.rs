@@ -122,9 +122,29 @@ fn shell_quote(word: &str) -> String {
     format!("\"{}\"", word.replace('"', ""))
 }
 
-/// Render the engine's `CODEX_HOME/config.toml` from the profile.
+/// Current Codex `model_provider` name written when no existing config
+/// selects a provider (rename design §5 P6, C13).
+pub const CODEX_MODEL_PROVIDER: &str = "opendash";
+
+/// Legacy Codex `model_provider` name recognised when already present in an
+/// existing `config.toml` (rename design §5 P6, C13).
+pub const LEGACY_CODEX_MODEL_PROVIDER: &str = "pidash";
+
+/// Detect an Open Dash (or legacy Pi Dash) `model_provider` in an existing
+/// `config.toml`. Returns `None` when the file has neither or cannot be parsed.
+pub fn detect_codex_model_provider(existing_toml: &str) -> Option<&'static str> {
+    let parsed: toml::Value = toml::from_str(existing_toml).ok()?;
+    match parsed.get("model_provider").and_then(toml::Value::as_str) {
+        Some(CODEX_MODEL_PROVIDER) => Some(CODEX_MODEL_PROVIDER),
+        Some(LEGACY_CODEX_MODEL_PROVIDER) => Some(LEGACY_CODEX_MODEL_PROVIDER),
+        _ => None,
+    }
+}
+
+/// Render the engine's `CODEX_HOME/config.toml` from the profile using the
+/// current Open Dash provider name.
 pub fn render_engine_config(profile: &OpenDashAgentProfile, helper: &AuthHelper) -> String {
-    render_engine_config_inner(profile, helper, None)
+    render_engine_config_inner(profile, helper, None, CODEX_MODEL_PROVIDER)
 }
 
 /// Render the config with an optional `model_catalog_json` path (NEWPIDASH-247).
@@ -135,13 +155,14 @@ pub fn render_engine_config_with_catalog(
     helper: &AuthHelper,
     catalog_path: Option<&Path>,
 ) -> String {
-    render_engine_config_inner(profile, helper, catalog_path)
+    render_engine_config_inner(profile, helper, catalog_path, CODEX_MODEL_PROVIDER)
 }
 
 fn render_engine_config_inner(
     profile: &OpenDashAgentProfile,
     helper: &AuthHelper,
     catalog_path: Option<&Path>,
+    provider: &str,
 ) -> String {
     // Command-backed auth refreshes during a running turn and after a 401.
     // No env_key or OpenAI login: both conflict with command-backed auth.
@@ -160,7 +181,7 @@ fn render_engine_config_inner(
     };
     format!(
         r#"# Managed by Open Dash. Edits are overwritten on launch.
-model_provider = "pidash"
+model_provider = "{provider}"
 model = "{model}"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
@@ -168,16 +189,17 @@ sandbox_mode = "workspace-write"
 # Leave task execution tools available without advertising that hosted tool.
 web_search = "disabled"
 {catalog_line}
-[model_providers.pidash]
+[model_providers.{provider}]
 name = "Open Dash"
 base_url = "{base_url}"
 wire_api = "responses"
-[model_providers.pidash.auth]
+[model_providers.{provider}.auth]
 command = {command}
 args = {args}
 timeout_ms = 5000
 refresh_interval_ms = 30000
 {apps_section}"#,
+        provider = provider,
         model = toml_value(&profile.model),
         base_url = toml_value(&profile.base_url),
         catalog_line = catalog_line,
@@ -454,7 +476,13 @@ pub fn write_engine_config(
         None
     };
     let path = codex_home.join("config.toml");
-    let text = render_engine_config_inner(profile, helper, config_catalog_path.as_deref());
+    let provider = std::fs::read_to_string(&path)
+        .ok()
+        .as_deref()
+        .and_then(detect_codex_model_provider)
+        .unwrap_or(CODEX_MODEL_PROVIDER);
+    let text =
+        render_engine_config_inner(profile, helper, config_catalog_path.as_deref(), provider);
     atomic_write(&path, text.as_bytes())?;
     Ok(path)
 }
@@ -514,12 +542,12 @@ mod tests {
         let helper = AuthHelper::for_paths(PathBuf::from("/opt/pidash/bin/pidash"), &paths);
         let text = render_engine_config(&profile(), &helper);
         let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
-        assert_eq!(parsed["model_provider"].as_str(), Some("pidash"));
+        assert_eq!(parsed["model_provider"].as_str(), Some("opendash"));
         assert_eq!(parsed["model"].as_str(), Some("gpt-5.5"));
         assert_eq!(parsed["approval_policy"].as_str(), Some("on-request"));
         assert_eq!(parsed["sandbox_mode"].as_str(), Some("workspace-write"));
         assert_eq!(parsed["web_search"].as_str(), Some("disabled"));
-        let provider = &parsed["model_providers"]["pidash"];
+        let provider = &parsed["model_providers"]["opendash"];
         assert_eq!(
             provider["base_url"].as_str(),
             Some("https://gateway.example/v1")
@@ -589,7 +617,7 @@ mod tests {
             "{command}"
         );
         // The model provider is untouched.
-        assert_eq!(parsed["model_provider"].as_str(), Some("pidash"));
+        assert_eq!(parsed["model_provider"].as_str(), Some("opendash"));
     }
 
     #[test]
@@ -665,7 +693,7 @@ mod tests {
         let parsed: toml::Value = toml::from_str(&text).expect("valid TOML");
         assert_eq!(parsed["sandbox_mode"].as_str(), Some("workspace-write"));
         assert_eq!(
-            parsed["model_providers"]["pidash"]["auth"]["command"].as_str(),
+            parsed["model_providers"]["opendash"]["auth"]["command"].as_str(),
             Some(r"C:\Program Files\pidash\pidash.exe")
         );
     }
@@ -703,6 +731,48 @@ mod tests {
         p.available = true;
         let written = write_engine_config(tmp.path(), &p, &helper).unwrap();
         assert!(written.is_file());
+        let parsed: toml::Value =
+            toml::from_str(&std::fs::read_to_string(&written).unwrap()).unwrap();
+        assert_eq!(
+            parsed["model_provider"].as_str(),
+            Some(CODEX_MODEL_PROVIDER)
+        );
+    }
+
+    #[test]
+    fn write_engine_config_detects_existing_provider_and_defaults_to_opendash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let helper = AuthHelper::for_paths(PathBuf::from("pidash"), &paths(tmp.path()));
+
+        // Fresh directory: writes the Open Dash provider name.
+        let path = write_engine_config(tmp.path(), &profile(), &helper).unwrap();
+        let fresh: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(fresh["model_provider"].as_str(), Some(CODEX_MODEL_PROVIDER));
+        assert!(fresh["model_providers"].get(CODEX_MODEL_PROVIDER).is_some());
+
+        // Existing legacy provider: detected and preserved rather than switching mid-install.
+        std::fs::write(
+            &path,
+            format!("model_provider = \"{LEGACY_CODEX_MODEL_PROVIDER}\"\n"),
+        )
+        .unwrap();
+        write_engine_config(tmp.path(), &profile(), &helper).unwrap();
+        let legacy: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            legacy["model_provider"].as_str(),
+            Some(LEGACY_CODEX_MODEL_PROVIDER)
+        );
+        assert!(
+            legacy["model_providers"]
+                .get(LEGACY_CODEX_MODEL_PROVIDER)
+                .is_some()
+        );
+
+        // Unrelated or invalid config: falls back to the Open Dash provider name.
+        std::fs::write(&path, "model_provider = \"other\"\n").unwrap();
+        write_engine_config(tmp.path(), &profile(), &helper).unwrap();
+        let other: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(other["model_provider"].as_str(), Some(CODEX_MODEL_PROVIDER));
     }
 
     #[test]

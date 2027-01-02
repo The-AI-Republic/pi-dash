@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRailUndocked, useRailState } from "./railState.js";
 
-const STORAGE_KEY = "pidash:rail";
+const STORAGE_KEY = "opendash:rail";
 
 function resetStore(): void {
   useRailState.setState({ density: "labeled", undockedByWorkspace: {} });
@@ -70,5 +70,20 @@ describe("rail state", () => {
     const reloaded = await import("./railState.js");
     expect(reloaded.useRailState.getState().density).toBe("labeled");
     expect(reloaded.isRailUndocked(reloaded.useRailState.getState(), "acme")).toBe(false);
+  });
+
+  it("copies a legacy rail snapshot on load without deleting the legacy key", async () => {
+    globalThis.localStorage.setItem("pidash:rail", '{"density":"icons","undockedByWorkspace":{"acme":true}}');
+    try {
+      vi.resetModules();
+      const reloaded = await import("./railState.js");
+      expect(reloaded.useRailState.getState().density).toBe("icons");
+      expect(reloaded.isRailUndocked(reloaded.useRailState.getState(), "acme")).toBe(true);
+      expect(globalThis.localStorage.getItem(STORAGE_KEY)).toContain('"density":"icons"');
+      expect(globalThis.localStorage.getItem("pidash:rail")).toContain('"density":"icons"');
+      reloaded.useRailState.setState({ density: "labeled", undockedByWorkspace: {} });
+    } finally {
+      globalThis.localStorage.removeItem("pidash:rail");
+    }
   });
 });

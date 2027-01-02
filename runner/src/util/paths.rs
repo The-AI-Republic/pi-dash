@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use crate::util::fs::create_dir_all_private;
+use crate::util::work_folder;
 
 const QUALIFIER: &str = "so";
 const ORG: &str = "opendash";
@@ -66,6 +67,20 @@ pub struct LegacyDirMigration {
     pub failed: Vec<String>,
 }
 
+/// True when `config_override` and `data_override` name the platform default
+/// directories (either Open Dash or legacy Pi Dash) rather than an isolated
+/// install (such as a test or desktop-bundled runner).
+pub fn is_standard_install(config_override: Option<&Path>, data_override: Option<&Path>) -> bool {
+    let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) else {
+        return false;
+    };
+    let names_a_default = |dir: Option<&Path>, new: &Path, legacy: &Path| {
+        dir.is_none_or(|dir| same_path(dir, new) || same_path(dir, legacy))
+    };
+    names_a_default(config_override, new.config_dir(), legacy.config_dir())
+        && names_a_default(data_override, new.data_dir(), legacy.data_dir())
+}
+
 /// Move the legacy default config and data folders to their Open Dash
 /// names, leaving a link at each old path.
 ///
@@ -87,17 +102,12 @@ pub fn migrate_legacy_default_dirs(
     data_override: Option<&Path>,
 ) -> LegacyDirMigration {
     let mut outcome = LegacyDirMigration::default();
+    if !is_standard_install(config_override, data_override) {
+        return outcome;
+    }
     let (Some(new), Some(legacy)) = (project_dirs(), legacy_project_dirs()) else {
         return outcome;
     };
-    let names_a_default = |dir: Option<&Path>, new: &Path, legacy: &Path| {
-        dir.is_none_or(|dir| same_path(dir, new) || same_path(dir, legacy))
-    };
-    if !names_a_default(config_override, new.config_dir(), legacy.config_dir())
-        || !names_a_default(data_override, new.data_dir(), legacy.data_dir())
-    {
-        return outcome;
-    }
     let mut pairs = vec![(
         legacy.config_dir().to_path_buf(),
         new.config_dir().to_path_buf(),
@@ -177,11 +187,11 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub runtime_dir: PathBuf,
     /// Directory holding the machine-level `context.md` (all projects in every
-    /// bound workspace). Follows `PIDASH_CONFIG_DIR` / `--config-dir` when an
-    /// override is set, otherwise `~/.pidash`. A hardcoded `~/.pidash` would be
-    /// a second, non-overridable location; the desktop app and CI both run
-    /// isolated installs that pass an override and must not write into the real
-    /// home directory.
+    /// bound workspace). Follows `OPENDASH_CONFIG_DIR` / `--config-dir` when an
+    /// override is set, otherwise `~/.opendash`. A hardcoded `~/.opendash`
+    /// would be a second, non-overridable location; the desktop app and CI
+    /// both run isolated installs that pass an override and must not write
+    /// into the real home directory.
     pub machine_context_dir: PathBuf,
 }
 
@@ -204,11 +214,21 @@ fn same_path(a: &Path, b: &Path) -> bool {
     canon(a) == canon(b)
 }
 
+fn prefer_moved_default(current: &Path, new_default: Option<&Path>) -> PathBuf {
+    if let Some(new_default) = new_default
+        && new_default.exists()
+        && same_path(current, new_default)
+    {
+        return new_default.to_path_buf();
+    }
+    current.to_path_buf()
+}
+
 /// Decide whether a data-dir override marks this daemon as an isolated
 /// install (own PID file + IPC socket under `<data_dir>/runtime/`).
 /// Only an override that names a *different* directory than the platform
 /// default counts: service units used to export the default as
-/// `PIDASH_DATA_DIR`, which moved the daemon's socket away from where an
+/// `OPENDASH_DATA_DIR`, which moved the daemon's socket away from where an
 /// override-less CLI resolves it (PDASHOSS01-230).
 fn is_isolated(data_override: Option<&Path>, default_data_dir: &Path) -> bool {
     data_override.is_some_and(|dir| !same_path(dir, default_data_dir))
@@ -226,12 +246,14 @@ impl Paths {
             .unwrap_or_else(|| prefer_existing(dirs.config_dir(), legacy.config_dir()));
         // Machine-context location (D1): an explicit override wins so isolated
         // installs (desktop, CI) stay self-contained; otherwise the real home
-        // directory's `.pidash`; and if the home directory can't be resolved,
-        // fall back to the config directory rather than an unwritable path.
+        // directory's `.opendash` (copied from `~/.pidash` on first write via
+        // `ensure_machine_context_dir`); and if the home directory can't be
+        // resolved, fall back to the config directory rather than an
+        // unwritable path.
         let machine_context_dir = match config_override {
             Some(dir) => dir,
             None => BaseDirs::new()
-                .map(|base| base.home_dir().join(".pidash"))
+                .map(|base| work_folder::work_folder(base.home_dir()))
                 .unwrap_or_else(|| config_dir.clone()),
         };
         // An isolated daemon must also get an isolated PID and IPC socket.
@@ -266,7 +288,7 @@ impl Paths {
 
     /// True when this instance's data dir is the platform-default
     /// (`ProjectDirs`) data directory rather than a genuine override.
-    /// Service installers use this to leave `PIDASH_DATA_DIR` out of the
+    /// Service installers use this to leave `OPENDASH_DATA_DIR` out of the
     /// unit they write: baking the default into the unit made the daemon
     /// look like an isolated install and moved its IPC socket away from
     /// where an override-less CLI expects it (PDASHOSS01-230).
@@ -275,6 +297,36 @@ impl Paths {
             .into_iter()
             .flatten()
             .any(|dirs| same_path(&self.data_dir, dirs.data_dir()))
+    }
+
+    /// Config directory path to embed in a generated service unit.
+    ///
+    /// After `#3732` moves the legacy config folder to the Open Dash name and
+    /// leaves a symlink at the old path, a daemon started by an older unit
+    /// still carries the legacy symlink in its config-dir env var. When the two
+    /// resolve to the same existing Open Dash directory, prefer the Open Dash
+    /// path in newly written units; before the move (or for a custom/user-linked
+    /// folder) keep `self.config_dir`, which stays valid through the link.
+    pub fn unit_config_dir(&self) -> PathBuf {
+        prefer_moved_default(
+            &self.config_dir,
+            project_dirs()
+                .map(|d| d.config_dir().to_path_buf())
+                .as_deref(),
+        )
+    }
+
+    /// Daemon logs directory path to embed in a generated service unit
+    /// (launchd stdout/stderr). Follows the same post-move preference as
+    /// [`Self::unit_config_dir`].
+    pub fn unit_logs_dir(&self) -> PathBuf {
+        prefer_moved_default(
+            &self.data_dir,
+            project_dirs()
+                .map(|d| d.data_dir().to_path_buf())
+                .as_deref(),
+        )
+        .join("logs")
     }
 
     pub fn config_path(&self) -> PathBuf {
@@ -286,6 +338,24 @@ impl Paths {
     /// location rule.
     pub fn machine_context_path(&self) -> PathBuf {
         self.machine_context_dir.join("context.md")
+    }
+
+    /// Ensure the directory holding the machine-level `context.md` exists.
+    ///
+    /// When using the default home-folder location (`~/.opendash`), applies
+    /// the shared copy-on-first-use rule from `~/.pidash` so existing
+    /// machine-level files carry over without touching `~/.pidash`. When a
+    /// config-dir override is set, keeps that location as-is.
+    pub fn ensure_machine_context_dir(&self) -> std::io::Result<PathBuf> {
+        if self.machine_context_dir != self.config_dir
+            && self.machine_context_dir.file_name()
+                == Some(std::ffi::OsStr::new(work_folder::WORK_FOLDER_NAME))
+            && let Some(home) = self.machine_context_dir.parent()
+        {
+            return work_folder::ensure_work_folder(home);
+        }
+        std::fs::create_dir_all(&self.machine_context_dir)?;
+        Ok(self.machine_context_dir.clone())
     }
 
     pub fn credentials_path(&self) -> PathBuf {
@@ -329,7 +399,7 @@ impl Paths {
         let base = std::env::var("TMPDIR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| std::env::temp_dir());
-        base.join(".pidash")
+        work_folder::work_folder(&base)
     }
 
     /// Per-runner data directory: `data_dir/runners/<runner_id>/`.
@@ -484,7 +554,7 @@ mod tests {
     #[test]
     fn default_data_override_keeps_the_shared_socket_path() {
         // Regression for PDASHOSS01-230: service units written by
-        // `pidash install` exported PIDASH_DATA_DIR=<default>, which made
+        // `pidash install` exported OPENDASH_DATA_DIR=<default>, which made
         // the daemon resolve an "isolated" socket under <data>/runtime/
         // while the CLI (no override) looked in the XDG runtime dir.
         // An override that *is* the default must resolve identically to
@@ -600,15 +670,58 @@ mod tests {
     }
 
     #[test]
-    fn machine_context_dir_defaults_to_home_pidash() {
+    fn machine_context_dir_defaults_to_home_opendash() {
         // No override: the machine file lives in the real home directory's
-        // `.pidash`, not the XDG config dir.
+        // `.opendash`, not the XDG config dir.
         let paths = Paths::resolve(None, None).unwrap();
         let expected = BaseDirs::new()
-            .map(|base| base.home_dir().join(".pidash"))
+            .map(|base| base.home_dir().join(".opendash"))
             .unwrap_or_else(|| paths.config_dir.clone());
         assert_eq!(paths.machine_context_dir, expected);
         assert_eq!(paths.machine_context_path(), expected.join("context.md"));
+    }
+
+    #[test]
+    fn ensure_machine_context_dir_copies_home_legacy_folder_only_without_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(home.join(".pidash")).unwrap();
+        std::fs::write(home.join(".pidash/context.md"), "legacy-machine-ctx").unwrap();
+
+        let home_paths = Paths {
+            config_dir: tmp.path().join("xdg-config"),
+            data_dir: tmp.path().join("xdg-data"),
+            runtime_dir: tmp.path().join("xdg-runtime"),
+            machine_context_dir: home.join(".opendash"),
+        };
+        let dir = home_paths.ensure_machine_context_dir().unwrap();
+        assert_eq!(dir, home.join(".opendash"));
+        assert_eq!(
+            std::fs::read_to_string(home_paths.machine_context_path()).unwrap(),
+            "legacy-machine-ctx"
+        );
+        // Legacy home folder is left unchanged.
+        assert_eq!(
+            std::fs::read_to_string(home.join(".pidash/context.md")).unwrap(),
+            "legacy-machine-ctx"
+        );
+
+        // With an explicit config override, machine_context_dir equals
+        // config_dir and stays as-is (no .pidash copy).
+        let override_dir = tmp.path().join("override");
+        let override_paths = Paths::resolve(Some(override_dir.clone()), None).unwrap();
+        let ensured = override_paths.ensure_machine_context_dir().unwrap();
+        assert_eq!(ensured, override_dir);
+        assert!(!override_dir.join(".opendash").exists());
+    }
+
+    #[test]
+    fn default_working_dir_uses_opendash_folder() {
+        let paths = Paths::resolve(None, None).unwrap();
+        assert_eq!(
+            paths.default_working_dir().file_name(),
+            Some(std::ffi::OsStr::new(".opendash"))
+        );
     }
 
     #[test]
@@ -859,5 +972,39 @@ mod tests {
             std::fs::read_to_string(legacy.join("config.toml")).unwrap(),
             legacy.display().to_string()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unit_paths_resolve_before_and_after_folder_move() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("opendash");
+        let legacy = tmp.path().join("pidash");
+        std::fs::create_dir(&legacy).unwrap();
+        std::fs::write(legacy.join("config.toml"), "version = 2\n").unwrap();
+
+        // Before the folder move: unit embeds the legacy path because the Open
+        // Dash folder does not exist yet.
+        assert_eq!(prefer_moved_default(&legacy, Some(&new)), legacy);
+
+        // #3732 moves legacy -> new and leaves a symlink at legacy.
+        assert!(move_and_link(&legacy, &new).unwrap());
+
+        // An already-written unit pointing at `legacy` still resolves config.toml.
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("config.toml")).unwrap(),
+            "version = 2\n"
+        );
+        // A newly written unit written after the move prefers the Open Dash path,
+        // even if the caller's `config_dir` came in through the legacy symlink.
+        assert_eq!(prefer_moved_default(&legacy, Some(&new)), new);
+        assert_eq!(prefer_moved_default(&new, Some(&new)), new);
+
+        // A user-made custom symlink to another disk is preserved untouched.
+        let elsewhere = tmp.path().join("bigdisk");
+        let user_link = tmp.path().join("user-pidash");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &user_link).unwrap();
+        assert_eq!(prefer_moved_default(&user_link, Some(&new)), user_link);
     }
 }

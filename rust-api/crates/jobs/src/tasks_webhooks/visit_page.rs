@@ -83,7 +83,7 @@ use crate::worker::{Handler, Registry, Verdict};
 
 /// `recent_visited_task` (`recent_visited_task.py:17`).
 pub const RECENT_VISITED_TASK_NAME: &str =
-    "pi_dash.bgtasks.recent_visited_task.recent_visited_task";
+    "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 
 /// Re-export of the canonical [`opendash_services::domain::activity::PAGE_TRANSACTION_TASK`].
 pub use opendash_services::domain::activity::PAGE_TRANSACTION_TASK as PAGE_TRANSACTION_TASK_NAME;
@@ -907,16 +907,16 @@ mod tests {
     fn task_names_match_python_entry_points() {
         assert_eq!(
             RECENT_VISITED_TASK_NAME,
-            "pi_dash.bgtasks.recent_visited_task.recent_visited_task"
+            "open_dash.bgtasks.recent_visited_task.recent_visited_task"
         );
         assert_eq!(
             PAGE_TRANSACTION_TASK_NAME,
-            "pi_dash.bgtasks.page_transaction_task.page_transaction"
+            "open_dash.bgtasks.page_transaction_task.page_transaction"
         );
         assert!(is_visit_page_task(RECENT_VISITED_TASK_NAME));
         assert!(is_visit_page_task(PAGE_TRANSACTION_TASK_NAME));
         assert!(!is_visit_page_task(
-            "pi_dash.bgtasks.logger_task.process_logs"
+            "open_dash.bgtasks.logger_task.process_logs"
         ));
         assert!(!is_visit_page_task(""));
     }
@@ -1132,7 +1132,7 @@ mod tests {
             );
         }
         assert_eq!(
-            crate::worker::route_for(&registry, "pi_dash.bgtasks.logger_task.process_logs"),
+            crate::worker::route_for(&registry, "open_dash.bgtasks.logger_task.process_logs"),
             crate::worker::Route::Unknown
         );
     }

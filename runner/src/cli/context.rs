@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See the LICENSE file for details.
 
-//! `pidash context …` subcommands and the two-tier `context.md` files.
+//! `opendash context …` subcommands and the two-tier `context.md` files.
 //!
 //! There are two context files, written at different scopes:
 //!
-//! - **Machine-level** `~/.pidash/context.md` (see [`Paths::machine_context_path`]):
+//! - **Machine-level** `~/.opendash/context.md` (see [`Paths::machine_context_path`]):
 //!   every project in every workspace this dev machine is bound to, keyed by
 //!   workspace slug. Written on `auth login`, `runner add`, daemon workspace
-//!   resolution, and `pidash context refresh`. This is the lookup table for
+//!   resolution, and `opendash context refresh`. This is the lookup table for
 //!   "what else exists in this workspace".
-//! - **Per-working-dir** `<working_dir>/.pidash/context.md`: the single project
-//!   this working dir belongs to. This is authoritative for "which project am I
-//!   working in".
+//! - **Per-working-dir** `<working_dir>/.opendash/context.md`: the single
+//!   project this working dir belongs to. This is authoritative for "which
+//!   project am I working in".
+//!
+//! When only the legacy `.pidash/` folder exists, the shared work-folder helper
+//! copies it to `.opendash/` first and leaves `.pidash/` untouched.
 //!
 //! Both carry a `scope`, a `generated_at` RFC 3339 UTC stamp, and each project
 //! carries a `repo_url`. The front-matter is parsed by one hand-rolled,
@@ -32,6 +35,7 @@ use clap::{Args, Subcommand};
 use serde::Serialize;
 
 use crate::api_client::{ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_UNKNOWN, report_error};
+use crate::util::work_folder;
 
 use super::project::{ProjectRow, list_projects, resolve_project};
 
@@ -43,9 +47,9 @@ pub struct ContextArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum ContextCommand {
-    /// Write the per-working-dir .pidash/context.md for a project.
+    /// Write the per-working-dir .opendash/context.md for a project.
     Init(InitArgs),
-    /// Rewrite the machine-level ~/.pidash/context.md for the bound workspace.
+    /// Rewrite the machine-level ~/.opendash/context.md for the bound workspace.
     Refresh,
 }
 
@@ -125,10 +129,11 @@ pub async fn run(args: ContextArgs, paths: &crate::util::paths::Paths) -> i32 {
     }
 }
 
-/// Write `<workspace_dir>/.pidash/context.md` scoped to a single project, and
-/// best-effort exclude `.pidash/` from git. Callers: `runner add` and the daemon
-/// after it resolves a workspace. Also best-effort rewrites the machine-level
-/// `~/.pidash/context.md` for the bound workspace, so both triggers keep it
+/// Write `<workspace_dir>/.opendash/context.md` scoped to a single project, and
+/// best-effort exclude `.opendash/` and `.pidash/` from git before creating or
+/// copying `.opendash/`. Callers: `runner add` and the daemon after it resolves
+/// a workspace. Also best-effort rewrites the machine-level
+/// `~/.opendash/context.md` for the bound workspace, so both triggers keep it
 /// fresh; a failure there never fails the working-dir write.
 pub async fn write_context_for_project(
     paths: &crate::util::paths::Paths,
@@ -145,9 +150,9 @@ pub async fn write_context_for_project(
     Ok(path)
 }
 
-/// Rewrite `~/.pidash/context.md` for the currently-bound workspace, listing all
-/// of its projects. Upserts this workspace into the file by slug, leaving other
-/// workspaces intact. Resolves its own API client from `paths`; used by
+/// Rewrite `~/.opendash/context.md` for the currently-bound workspace, listing
+/// all of its projects. Upserts this workspace into the file by slug, leaving
+/// other workspaces intact. Resolves its own API client from `paths`; used by
 /// `auth login` (best-effort) where no client is threaded in.
 pub async fn write_machine_context_for_paths(
     paths: &crate::util::paths::Paths,
@@ -193,10 +198,22 @@ fn write_project_context_file(
     workspace_slug: &str,
     project: &ProjectRow,
 ) -> Result<PathBuf, CliError> {
-    let state_dir = workspace_dir.join(".pidash");
-    fs::create_dir_all(&state_dir)
-        .map_err(|e| CliError::new(EXIT_UNKNOWN, format!("creating {:?}: {e}", state_dir)))?;
-    let path = state_dir.join("context.md");
+    // Best-effort: exclude both `.opendash/` and `.pidash/` from git BEFORE
+    // creating or copying `.opendash/` so agents can't commit the new folder by
+    // accident, without touching the tracked `.gitignore`.
+    if let Err(err) = exclude_agent_state_from_git(workspace_dir) {
+        tracing::debug!(error = %err, "could not add .opendash/ and .pidash/ to git exclude");
+    }
+    let work_dir = work_folder::ensure_work_folder(workspace_dir).map_err(|e| {
+        CliError::new(
+            EXIT_UNKNOWN,
+            format!(
+                "creating {:?}: {e}",
+                work_folder::work_folder(workspace_dir)
+            ),
+        )
+    })?;
+    let path = work_dir.join("context.md");
     let doc = ProjectDoc {
         workspace_slug: workspace_slug.to_string(),
         default_project_id: project.id.clone(),
@@ -205,11 +222,6 @@ fn write_project_context_file(
     };
     fs::write(&path, render_project_context(&doc))
         .map_err(|e| CliError::new(EXIT_UNKNOWN, format!("writing {:?}: {e}", path)))?;
-    // Best-effort: keep the file out of the repo's diff without touching the
-    // tracked `.gitignore`.
-    if let Err(err) = exclude_agent_state_from_git(workspace_dir) {
-        tracing::debug!(error = %err, "could not add .pidash/ to git exclude");
-    }
     Ok(path)
 }
 
@@ -228,12 +240,20 @@ async fn write_machine_context(
         default_project_id,
         projects: projects.iter().map(ContextProject::from).collect(),
     };
+    write_machine_context_workspace(paths, workspace)
+}
 
-    let path = paths.machine_context_path();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| CliError::new(EXIT_UNKNOWN, format!("creating {:?}: {e}", parent)))?;
-    }
+fn write_machine_context_workspace(
+    paths: &crate::util::paths::Paths,
+    workspace: MachineWorkspace,
+) -> Result<PathBuf, CliError> {
+    let dir = paths.ensure_machine_context_dir().map_err(|e| {
+        CliError::new(
+            EXIT_UNKNOWN,
+            format!("creating {:?}: {e}", paths.machine_context_dir),
+        )
+    })?;
+    let path = dir.join("context.md");
     let mut doc = fs::read_to_string(&path)
         .ok()
         .map(|body| parse_machine_context(&body))
@@ -315,7 +335,7 @@ fn render_project_context(doc: &ProjectDoc) -> String {
         "---\n\n# Open Dash Workspace Context\n\n\
          This working directory is linked to the Open Dash project above. For the \
          full list of projects in this and other workspaces on this machine, see \
-         the machine-level `~/.pidash/context.md`.\n",
+         the machine-level `~/.opendash/context.md`.\n",
     );
     out
 }
@@ -339,7 +359,7 @@ fn render_machine_context(doc: &MachineDoc) -> String {
         "---\n\n# Open Dash Machine Context\n\n\
          Every Open Dash project in each workspace this machine is bound to. Use it \
          to look up projects other than the one in the current working directory's \
-         `.pidash/context.md`.\n",
+         `.opendash/context.md`.\n",
     );
     out
 }
@@ -644,13 +664,15 @@ fn yaml_string(value: &str) -> String {
 // Git exclude (D5)
 // ---------------------------------------------------------------------------
 
-/// Append `.pidash/` to `$GIT_DIR/info/exclude` when `workspace_dir` is a git
-/// repo, so the context file never shows up in the repo's diff. Deliberately
-/// avoids `.gitignore` — that is a tracked file in someone else's repo. A no-op
-/// when the directory is not a git repo or the line is already present.
+/// Append `.opendash/` and `.pidash/` to `$GIT_DIR/info/exclude` when
+/// `workspace_dir` is a git repo, so neither work folder ever shows up in the
+/// repo's diff. Deliberately avoids `.gitignore` — that is a tracked file in
+/// someone else's repo. A no-op when the directory is not a git repo or both
+/// lines are already present.
 ///
-/// Reused by the daemon's run setup (NEWPIDASH-320 §6.1): every run's
-/// `.pidash/` scratch dir (workpad file, context file) stays uncommitted.
+/// Reused by the daemon's run setup (NEWPIDASH-320 §6.1, OPENDASH-518): called
+/// before `.opendash/` is created or copied so every run's scratch dir stays
+/// uncommitted.
 pub(crate) fn exclude_agent_state_from_git(workspace_dir: &Path) -> std::io::Result<()> {
     let Some(git_dir) = resolve_git_dir(workspace_dir) else {
         return Ok(());
@@ -659,19 +681,34 @@ pub(crate) fn exclude_agent_state_from_git(workspace_dir: &Path) -> std::io::Res
     fs::create_dir_all(&info_dir)?;
     let exclude_path = info_dir.join("exclude");
     let existing = fs::read_to_string(&exclude_path).unwrap_or_default();
-    if existing.lines().any(|l| l.trim() == ".pidash/") {
+    let entries = [
+        format!("{}/", work_folder::WORK_FOLDER_NAME),
+        format!("{}/", work_folder::LEGACY_WORK_FOLDER_NAME),
+    ];
+    let missing: Vec<&str> = entries
+        .iter()
+        .map(String::as_str)
+        .filter(|entry| !existing.lines().any(|l| l.trim() == *entry))
+        .collect();
+    if missing.is_empty() {
         return Ok(());
     }
     let mut body = existing;
     if !body.is_empty() && !body.ends_with('\n') {
         body.push('\n');
     }
-    body.push_str(".pidash/\n");
+    for entry in missing {
+        body.push_str(entry);
+        body.push('\n');
+    }
     fs::write(&exclude_path, body)
 }
 
-/// Resolve the git directory for `workspace_dir`, handling both a `.git`
-/// directory and a `.git` *file* (worktree / submodule gitdir pointer).
+/// Resolve the git directory that owns `info/exclude` for `workspace_dir`,
+/// handling a normal `.git` directory, a submodule `.git` file, and a linked
+/// `git worktree` (whose `.git` file points at `<common>/worktrees/<name>`,
+/// where `commondir` points back to `<common>` because git reads
+/// `info/exclude` from `$GIT_COMMON_DIR/info/exclude`).
 fn resolve_git_dir(workspace_dir: &Path) -> Option<PathBuf> {
     let dot_git = workspace_dir.join(".git");
     let meta = fs::metadata(&dot_git).ok()?;
@@ -688,6 +725,17 @@ fn resolve_git_dir(workspace_dir: &Path) -> Option<PathBuf> {
         } else {
             workspace_dir.join(target)
         };
+        if let Ok(common) = fs::read_to_string(resolved.join("commondir")) {
+            let common = common.trim();
+            if !common.is_empty() {
+                let common_path = PathBuf::from(common);
+                return Some(if common_path.is_absolute() {
+                    common_path
+                } else {
+                    resolved.join(common_path)
+                });
+            }
+        }
         return Some(resolved);
     }
     None
@@ -922,26 +970,192 @@ mod tests {
         write_project_context_file(tmp.path(), "acme", &row_a).unwrap();
         write_project_context_file(tmp.path(), "acme", &row_b).unwrap();
 
-        let body = fs::read_to_string(tmp.path().join(".pidash/context.md")).unwrap();
+        let body = fs::read_to_string(tmp.path().join(".opendash/context.md")).unwrap();
         let parsed = parse_project_context(&body);
         // The second write replaced the first — the working dir belongs to one
         // project, so nothing accumulates.
         assert_eq!(parsed.projects.len(), 1);
         assert_eq!(parsed.projects[0].identifier, "API");
         assert_eq!(parsed.default_project_id, "p2");
+        assert!(!tmp.path().join(".pidash").exists());
+    }
+
+    #[test]
+    fn write_project_context_copies_legacy_folder_and_leaves_legacy_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let legacy = tmp.path().join(".pidash");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("notes.txt"), "keep-me").unwrap();
+        fs::write(legacy.join("context.md"), "old-context").unwrap();
+
+        let row = ProjectRow {
+            id: "p1".to_string(),
+            identifier: "WEB".to_string(),
+            name: "Website".to_string(),
+            description: String::new(),
+            repo_url: "https://github.com/acme/web".to_string(),
+            repos: vec![],
+            is_default: true,
+        };
+        let path = write_project_context_file(tmp.path(), "acme", &row).unwrap();
+
+        assert_eq!(path, tmp.path().join(".opendash/context.md"));
+        assert_eq!(
+            fs::read_to_string(tmp.path().join(".opendash/notes.txt")).unwrap(),
+            "keep-me"
+        );
+        let parsed = parse_project_context(&fs::read_to_string(&path).unwrap());
+        assert_eq!(parsed.projects[0].identifier, "WEB");
+        // Legacy `.pidash/` is unchanged.
+        assert_eq!(
+            fs::read_to_string(legacy.join("context.md")).unwrap(),
+            "old-context"
+        );
+        assert_eq!(
+            fs::read_to_string(legacy.join("notes.txt")).unwrap(),
+            "keep-me"
+        );
+    }
+
+    #[test]
+    fn machine_context_home_folder_follows_copy_on_first_use_rule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let legacy = home.join(".pidash");
+        fs::create_dir_all(&legacy).unwrap();
+        let existing_doc = MachineDoc {
+            generated_at: "2026-09-12T20:38:38Z".to_string(),
+            workspaces: vec![MachineWorkspace {
+                slug: "other".to_string(),
+                default_project_id: "p3".to_string(),
+                projects: vec![project("p3", "OPS", "Ops")],
+            }],
+        };
+        let legacy_body = render_machine_context(&existing_doc);
+        fs::write(legacy.join("context.md"), &legacy_body).unwrap();
+        fs::write(legacy.join("extra.txt"), "home-note").unwrap();
+
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("xdg-config"),
+            data_dir: tmp.path().join("xdg-data"),
+            runtime_dir: tmp.path().join("xdg-runtime"),
+            machine_context_dir: home.join(".opendash"),
+        };
+        let ws = MachineWorkspace {
+            slug: "acme".to_string(),
+            default_project_id: "p1".to_string(),
+            projects: vec![project("p1", "WEB", "Website")],
+        };
+
+        let written = write_machine_context_workspace(&paths, ws).unwrap();
+        assert_eq!(written, home.join(".opendash/context.md"));
+        // Other workspace from `~/.pidash/context.md` survived the copy and
+        // upsert, and extra files in `~/.pidash/` were copied too.
+        let parsed = parse_machine_context(&fs::read_to_string(&written).unwrap());
+        assert_eq!(parsed.workspaces.len(), 2);
+        assert_eq!(parsed.workspaces[0].slug, "other");
+        assert_eq!(parsed.workspaces[1].slug, "acme");
+        assert_eq!(
+            fs::read_to_string(home.join(".opendash/extra.txt")).unwrap(),
+            "home-note"
+        );
+        // `~/.pidash/` is unchanged.
+        assert_eq!(
+            fs::read_to_string(legacy.join("context.md")).unwrap(),
+            legacy_body
+        );
+    }
+
+    #[test]
+    fn machine_context_both_exist_does_not_overwrite_from_legacy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        fs::create_dir_all(home.join(".pidash")).unwrap();
+        fs::create_dir_all(home.join(".opendash")).unwrap();
+        fs::write(home.join(".pidash/only-legacy.txt"), "old").unwrap();
+        fs::write(home.join(".opendash/existing.txt"), "new").unwrap();
+
+        let paths = crate::util::paths::Paths {
+            config_dir: tmp.path().join("xdg-config"),
+            data_dir: tmp.path().join("xdg-data"),
+            runtime_dir: tmp.path().join("xdg-runtime"),
+            machine_context_dir: home.join(".opendash"),
+        };
+        let ws = MachineWorkspace {
+            slug: "acme".to_string(),
+            default_project_id: "p1".to_string(),
+            projects: vec![project("p1", "WEB", "Website")],
+        };
+        write_machine_context_workspace(&paths, ws).unwrap();
+
+        assert!(!home.join(".opendash/only-legacy.txt").exists());
+        assert_eq!(
+            fs::read_to_string(home.join(".opendash/existing.txt")).unwrap(),
+            "new"
+        );
+    }
+
+    #[test]
+    fn machine_context_config_override_stays_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let override_dir = tmp.path().join("custom-config");
+        let paths = crate::util::paths::Paths::resolve(Some(override_dir.clone()), None).unwrap();
+        let ws = MachineWorkspace {
+            slug: "acme".to_string(),
+            default_project_id: "p1".to_string(),
+            projects: vec![project("p1", "WEB", "Website")],
+        };
+        let written = write_machine_context_workspace(&paths, ws).unwrap();
+        assert_eq!(written, override_dir.join("context.md"));
+        assert!(!override_dir.join(".opendash").exists());
     }
 
     #[test]
     fn exclude_added_to_git_dir_info_exclude_once() {
         let tmp = tempfile::tempdir().unwrap();
-        // Simulate a `.git` directory.
-        fs::create_dir_all(tmp.path().join(".git")).unwrap();
+        // Simulate a `.git` directory that already has `.pidash/`.
+        fs::create_dir_all(tmp.path().join(".git/info")).unwrap();
+        fs::write(tmp.path().join(".git/info/exclude"), ".pidash/\n").unwrap();
 
         exclude_agent_state_from_git(tmp.path()).unwrap();
         exclude_agent_state_from_git(tmp.path()).unwrap();
 
         let exclude = fs::read_to_string(tmp.path().join(".git/info/exclude")).unwrap();
-        assert_eq!(exclude.matches(".pidash/").count(), 1, "added exactly once");
+        assert_eq!(
+            exclude.matches(".opendash/").count(),
+            1,
+            "added exactly once"
+        );
+        assert_eq!(exclude.matches(".pidash/").count(), 1, "kept exactly once");
+    }
+
+    #[test]
+    fn neither_folder_shows_up_in_git_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(tmp.path())
+            .status()
+            .expect("run git init");
+        assert!(init.success(), "git init failed");
+
+        exclude_agent_state_from_git(tmp.path()).unwrap();
+        fs::create_dir_all(tmp.path().join(".opendash")).unwrap();
+        fs::create_dir_all(tmp.path().join(".pidash")).unwrap();
+        fs::write(tmp.path().join(".opendash/workpad.md"), "new").unwrap();
+        fs::write(tmp.path().join(".pidash/workpad.md"), "old").unwrap();
+
+        let out = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(tmp.path())
+            .output()
+            .expect("run git status");
+        assert!(out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "",
+            "neither .opendash/ nor .pidash/ may show up in git status"
+        );
     }
 
     #[test]
@@ -969,7 +1183,62 @@ mod tests {
         exclude_agent_state_from_git(tmp.path()).unwrap();
 
         let exclude = fs::read_to_string(real_git.join("info/exclude")).unwrap();
+        assert!(exclude.contains(".opendash/"));
         assert!(exclude.contains(".pidash/"));
+    }
+
+    #[test]
+    fn neither_folder_shows_up_in_git_worktree_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let main_repo = tmp.path().join("main");
+        fs::create_dir_all(&main_repo).unwrap();
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .expect("run git");
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+
+        run_git(&main_repo, &["init", "-q"]);
+        run_git(&main_repo, &["config", "user.email", "test@example.com"]);
+        run_git(&main_repo, &["config", "user.name", "Test"]);
+        fs::write(main_repo.join("README.md"), "hi\n").unwrap();
+        run_git(&main_repo, &["add", "README.md"]);
+        run_git(&main_repo, &["commit", "-q", "-m", "init"]);
+
+        let wt = tmp.path().join("wt");
+        run_git(
+            &main_repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "wt-branch",
+                wt.to_str().unwrap(),
+            ],
+        );
+
+        exclude_agent_state_from_git(&wt).unwrap();
+        fs::create_dir_all(wt.join(".opendash")).unwrap();
+        fs::create_dir_all(wt.join(".pidash")).unwrap();
+        fs::write(wt.join(".opendash/workpad.md"), "new").unwrap();
+        fs::write(wt.join(".pidash/workpad.md"), "old").unwrap();
+
+        let status = run_git(&wt, &["status", "--porcelain"]);
+        assert_eq!(
+            status.trim(),
+            "",
+            "neither .opendash/ nor .pidash/ may show up in git status inside a linked worktree"
+        );
     }
 
     #[test]

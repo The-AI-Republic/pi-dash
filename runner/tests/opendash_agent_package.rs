@@ -56,9 +56,16 @@ fn supplied_binary(root: &Path) -> PathBuf {
 }
 
 fn use_package(paths: &Paths, name: &str, manifest: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_pidash"))
-        .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-        .env("PIDASH_DATA_DIR", &paths.data_dir)
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
+    for (k, _) in std::env::vars_os() {
+        let s = k.to_string_lossy();
+        if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+            command.env_remove(k);
+        }
+    }
+    command
+        .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+        .env("OPENDASH_DATA_DIR", &paths.data_dir)
         .args(["runner", "use-package", name, "--manifest"])
         .arg(manifest)
         .output()

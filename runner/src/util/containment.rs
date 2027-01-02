@@ -28,11 +28,11 @@
 //!   there. Cleanup cannot sweep after a crash (a dead PGID can be
 //!   reused by the OS), so swept recovery only exists on the cgroup
 //!   backend.
-//! * **none**: `PIDASH_CONTAINMENT=off` (diagnosis escape hatch) or
+//! * **none**: `OPENDASH_CONTAINMENT=off` (diagnosis escape hatch) or
 //!   Windows, where this module only ensures `kill_on_drop`. The old
 //!   leak applies; the override is never recommended.
 //!
-//! `PIDASH_CONTAINMENT` selects the backend: `auto` (default),
+//! `OPENDASH_CONTAINMENT` selects the backend: `auto` (default),
 //! `cgroup`, `process-group` or `off`.
 //!
 //! Run-end hooks: a run that needs something to outlive it must opt in
@@ -58,6 +58,7 @@ use uuid::Uuid;
 
 #[cfg(unix)]
 use crate::util::group_ownership::{GroupOwner, GroupSignal, Proof};
+use crate::util::work_folder;
 
 /// Grace between SIGTERM and SIGKILL at run end (issue default).
 pub const CLEANUP_GRACE: Duration = Duration::from_secs(10);
@@ -69,7 +70,7 @@ const CGROUP_PREFIX: &str = "pidash-run-";
 fn backend() -> BackendKind {
     static BACKEND: OnceLock<BackendKind> = OnceLock::new();
     *BACKEND.get_or_init(|| {
-        let chosen = std::env::var("PIDASH_CONTAINMENT").unwrap_or_else(|_| "auto".to_string());
+        let chosen = std::env::var("OPENDASH_CONTAINMENT").unwrap_or_else(|_| "auto".to_string());
         match chosen.to_ascii_lowercase().as_str() {
             "off" => BackendKind::None,
             "process-group" | "process_group" | "pgid" => BackendKind::ProcessGroup,
@@ -78,7 +79,7 @@ fn backend() -> BackendKind {
             other => {
                 tracing::warn!(
                     value = other,
-                    "unknown PIDASH_CONTAINMENT value; using auto"
+                    "unknown OPENDASH_CONTAINMENT value; using auto"
                 );
                 detect_auto()
             }
@@ -660,24 +661,41 @@ pub async fn sweep_orphaned_run_groups() {
     }
 }
 
+/// File name of the per-workspace run-end hook script.
+pub const RUN_END_HOOK_NAME: &str = "run-end-hook";
+
 /// Where a run-end hook lives inside a workspace: a shell script the
 /// runner executes (outside the run cgroup) after the run's processes
 /// are stopped. `None` outside a git workspace the runner resolves.
 pub fn run_end_hook_path(workspace: &Path) -> PathBuf {
-    workspace.join(".pidash/run-end-hook")
+    work_folder::work_folder(workspace).join(RUN_END_HOOK_NAME)
+}
+
+/// Legacy run-end hook path (`.pidash/run-end-hook`), still honoured during
+/// the transition when an existing script writes there during the current run.
+pub fn legacy_run_end_hook_path(workspace: &Path) -> PathBuf {
+    work_folder::legacy_work_folder(workspace).join(RUN_END_HOOK_NAME)
 }
 
 /// Execute the run-end hook for a workspace, if one was written: delete
 /// any stale hook from a previous run first (the caller in
 /// `AssignWorker` handles that), run with [`HOOK_TIMEOUT`], log the
-/// outcome, and delete the file. Missing file is a silent no-op.
+/// outcome, and delete the file. Checks `.opendash/run-end-hook` first and
+/// falls back to `.pidash/run-end-hook` for scripts that still write to the
+/// legacy folder, removing both paths afterward so a hook can never run
+/// twice. Missing files are a silent no-op.
 /// Must run OUTSIDE the run cgroup (the daemon's own context) so the
 /// hook itself is not emptied by the cleanup that precedes it.
 pub async fn run_end_hook(workspace: &Path) {
-    let hook = run_end_hook_path(workspace);
-    if !hook.exists() {
+    let primary = run_end_hook_path(workspace);
+    let legacy = legacy_run_end_hook_path(workspace);
+    let hook = if primary.exists() {
+        primary.clone()
+    } else if legacy.exists() {
+        legacy.clone()
+    } else {
         return;
-    }
+    };
     tracing::info!(hook = %hook.display(), "executing run-end hook");
     let out = tokio::time::timeout(
         HOOK_TIMEOUT,
@@ -712,21 +730,29 @@ pub async fn run_end_hook(workspace: &Path) {
             tracing::warn!(hook = %hook.display(), "run-end hook timed out");
         }
     }
-    if let Err(e) = std::fs::remove_file(&hook)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::debug!(hook = %hook.display(), error = %e, "run-end hook delete failed");
+    // Remove both paths so a hook written to both folders (or left in the
+    // legacy folder) can never run a second time.
+    for path in [&primary, &legacy] {
+        if let Err(e) = std::fs::remove_file(path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(hook = %path.display(), error = %e, "run-end hook delete failed");
+        }
     }
 }
 
-/// Remove a stale run-end hook without running it: a fresh run starts
-/// clean, and the sweep at daemon start is responsible for consuming
-/// hooks left by a crashed daemon.
+/// Remove a stale run-end hook from both `.opendash/` and `.pidash/` without
+/// running it: a fresh run starts clean, and the sweep at daemon start is
+/// responsible for consuming hooks left by a crashed daemon.
 pub fn discard_stale_hook(workspace: &Path) {
-    let hook = run_end_hook_path(workspace);
-    if hook.exists() {
-        tracing::info!(hook = %hook.display(), "discarding stale run-end hook at run start");
-        let _ = std::fs::remove_file(&hook);
+    for hook in [
+        run_end_hook_path(workspace),
+        legacy_run_end_hook_path(workspace),
+    ] {
+        if std::fs::symlink_metadata(&hook).is_ok() {
+            tracing::info!(hook = %hook.display(), "discarding stale run-end hook at run start");
+            let _ = std::fs::remove_file(&hook);
+        }
     }
 }
 
@@ -813,6 +839,10 @@ mod tests {
         let ws = Path::new("/tmp/ws");
         assert_eq!(
             run_end_hook_path(ws),
+            PathBuf::from("/tmp/ws/.opendash/run-end-hook")
+        );
+        assert_eq!(
+            legacy_run_end_hook_path(ws),
             PathBuf::from("/tmp/ws/.pidash/run-end-hook")
         );
     }
