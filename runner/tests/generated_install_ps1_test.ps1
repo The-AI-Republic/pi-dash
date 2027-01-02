@@ -34,7 +34,7 @@ try {
     $env:HOMEPATH = $home_.Substring($homeDrive.Length)
     $env:USERPROFILE = $home_
     $env:LOCALAPPDATA = $localAppData
-    Remove-Item Env:\HOME, Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:\HOME, Env:\OPENDASH_INSTALL_DIR, Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue
     Set-Variable -Name HOME -Value $home_ -Force
 
     $installer = [scriptblock]::Create((Get-Content -Raw -LiteralPath $generatedInstaller))
@@ -52,6 +52,6 @@ try {
     $env:HOMEPATH = $originalHomePath
     $env:LOCALAPPDATA = $originalLocalAppData
     if ($null -eq $originalEnvHome) { Remove-Item Env:\HOME -ErrorAction SilentlyContinue } else { $env:HOME = $originalEnvHome }
-    Remove-Item Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:\OPENDASH_INSTALL_DIR, Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
 }

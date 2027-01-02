@@ -1900,21 +1900,20 @@ async fn run_pidash(fake: &Fake, args: &[&str], stdin: &str) -> BinOutput {
         use std::io::Write;
         use std::process::{Command, Stdio};
         let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
-        // The binary copies each `OPENDASH_*` variable into its `PIDASH_*`
-        // twin at start; drop the inherited ones so the removal below holds
-        // inside an agent run, which carries both spellings.
+        // Drop any inherited `OPENDASH_*` / `PIDASH_*` variables so the
+        // child sees only what this test sets (even inside an agent run).
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("OPENDASH_") {
+            let s = name.to_string_lossy();
+            if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
                 command.env_remove(name);
             }
         }
         let mut child = command
-            .env("PIDASH_CONFIG_DIR", config_dir.path())
-            .env("PIDASH_DATA_DIR", config_dir.path().join("data"))
-            .env("PIDASH_API_URL", api_url)
-            .env("PIDASH_WORKSPACE_SLUG", "acme")
-            .env("PIDASH_TOKEN", "test-token")
-            .env_remove("PIDASH_RUN_ID")
+            .env("OPENDASH_CONFIG_DIR", config_dir.path())
+            .env("OPENDASH_DATA_DIR", config_dir.path().join("data"))
+            .env("OPENDASH_API_URL", api_url)
+            .env("OPENDASH_WORKSPACE_SLUG", "acme")
+            .env("OPENDASH_TOKEN", "test-token")
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

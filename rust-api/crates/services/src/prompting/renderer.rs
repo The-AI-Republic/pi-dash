@@ -470,7 +470,6 @@ mod tests {
         "default-posture",
         "general.review",
         "general.test",
-        "guardrails",
         "review",
         "scheduler-ending",
         "test",

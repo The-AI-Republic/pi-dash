@@ -24,10 +24,21 @@ fn runner(root: &std::path::Path, name: &str, workspace: &str) -> RunnerConfig {
     .unwrap()
 }
 
+fn clean_cmd(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(program);
+    for (k, _) in std::env::vars_os() {
+        let s = k.to_string_lossy();
+        if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+            cmd.env_remove(k);
+        }
+    }
+    cmd
+}
+
 async fn pidash(paths: &Paths, args: &[&str]) -> std::process::Output {
-    tokio::process::Command::new(env!("CARGO_BIN_EXE_pidash"))
-        .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-        .env("PIDASH_DATA_DIR", &paths.data_dir)
+    clean_cmd(env!("CARGO_BIN_EXE_pidash"))
+        .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+        .env("OPENDASH_DATA_DIR", &paths.data_dir)
         .args(args)
         .kill_on_drop(true)
         .output()
@@ -77,9 +88,9 @@ async fn desktop_install_without_receipt_discovers_engine_without_restart() {
         .join(pidash::pidash_agent::ENGINE_BINARY_NAME);
     assert!(!engine.exists());
 
-    let mut daemon = tokio::process::Command::new(&cli)
-        .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-        .env("PIDASH_DATA_DIR", &paths.data_dir)
+    let mut daemon = clean_cmd(&cli)
+        .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+        .env("OPENDASH_DATA_DIR", &paths.data_dir)
         .args(["__run", "--offline"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -167,9 +178,9 @@ async fn one_daemon_serves_two_workspaces_and_changes_runners_without_restarting
     .unwrap();
     file::write_config(&paths, &config).unwrap();
 
-    let mut daemon = tokio::process::Command::new(env!("CARGO_BIN_EXE_pidash"))
-        .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-        .env("PIDASH_DATA_DIR", &paths.data_dir)
+    let mut daemon = clean_cmd(env!("CARGO_BIN_EXE_pidash"))
+        .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+        .env("OPENDASH_DATA_DIR", &paths.data_dir)
         .args(["__run", "--offline"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

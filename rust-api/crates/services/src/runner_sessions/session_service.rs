@@ -3237,20 +3237,26 @@ mod tests {
             }),
             None
         );
-        // The redelivered prompt names the CLI and work folder by the
-        // reconnecting runner's version (`prompting::cli`).
-        let prompt = "`pidash run finish --comment-file .pidash/comment.md`";
-        let opendash = "`opendash run finish --comment-file .pidash/comment.md`";
-        let opendash_wd = "`opendash run finish --comment-file .opendash/comment.md`";
+        // The redelivered prompt names the CLI, env prefix, and work folder
+        // by the reconnecting runner's version (`prompting::cli`).
+        let prompt = "`pidash run finish --comment-file .pidash/comment.md` (`PIDASH_RUN_ID`)";
+        let opendash = "`opendash run finish --comment-file .pidash/comment.md` (`PIDASH_RUN_ID`)";
+        let opendash_env =
+            "`opendash run finish --comment-file .pidash/comment.md` (`OPENDASH_RUN_ID`)";
+        let opendash_wd =
+            "`opendash run finish --comment-file .opendash/comment.md` (`OPENDASH_RUN_ID`)";
         let config = crate::prompting::cli::stamp_runner_prompts(
             &Value::Object(Map::new()),
             prompt,
             Some(opendash),
+            Some(opendash_env),
             Some(opendash_wd),
         );
         for (version, want) in [
             ("0.1.44", opendash_wd),
-            ("0.1.43", opendash),
+            ("0.1.43", opendash_env),
+            ("0.1.40", opendash_env),
+            ("0.1.39", opendash),
             ("0.1.38", opendash),
             ("0.1.37", prompt),
             ("", prompt),

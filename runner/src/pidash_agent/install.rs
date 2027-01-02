@@ -43,10 +43,10 @@ pub const DEFAULT_RELEASE_DOWNLOAD_URL: &str =
 /// Overrides [`DEFAULT_RELEASE_DOWNLOAD_URL`] (a mirror). A mirror changes
 /// only where the bytes come from: the signed manifest must still verify
 /// against this repository's release workflow.
-pub const RELEASE_DOWNLOAD_URL_ENV: &str = "PIDASH_RELEASE_DOWNLOAD_URL";
+pub const RELEASE_DOWNLOAD_URL_ENV: &str = "OPENDASH_RELEASE_DOWNLOAD_URL";
 
 /// Target triple this binary was built for (`build.rs`).
-pub const BUILD_TARGET: &str = env!("PIDASH_BUILD_TARGET");
+pub const BUILD_TARGET: &str = env!("OPENDASH_BUILD_TARGET");
 
 /// cargo-dist's `pidash-v` archive name for a target. An install's own
 /// archive depends on its line: [`crate::util::self_exe::Line::archive_name`].

@@ -1,4 +1,4 @@
-# Regression tests for runner/install.ps1.
+﻿# Regression tests for runner/install.ps1.
 #
 # The installer is documented as `irm .../install.ps1 | iex`, which runs it
 # inside the user's own PowerShell session. It must never end that session
@@ -15,7 +15,7 @@
 # Agent payload), nothing is replaced.
 #
 # Each case runs in a fresh child shell against a fake release on disk (via
-# the PIDASH_RELEASE_DOWNLOAD_URL seam) holding a fake cargo-dist installer
+# the OPENDASH_RELEASE_DOWNLOAD_URL seam) holding a fake cargo-dist installer
 # and an archive with a fake pidash.exe, and a wrapper stamped for that
 # release by runner/scripts/pin_install_wrappers.py (needs Python), with
 # PowerShell's home variables pointed at a temp directory. Nothing is
@@ -113,14 +113,14 @@ Compress-Archive -Path (Join-Path $zipSource 'pidash.exe'), (Join-Path $zipSourc
 # when set, else PowerShell's $HOME/.local/bin; on failure it prints the
 # error and calls `exit 1`. It honours only the generic override, so the
 # wrapper must pass the install directory explicitly rather than rely on
-# cargo-dist reading the user's PIDASH_INSTALL_DIR.
+# cargo-dist reading the user's OPENDASH_INSTALL_DIR.
 $installerOk = @'
 param([string] $ArtifactDownloadUrl, [switch] $NoModifyPath)
 if ($env:PIDASH_TEST_HOME) { Set-Variable -Name HOME -Value $env:PIDASH_TEST_HOME -Force }
 $src = Join-Path ([uri]$ArtifactDownloadUrl).LocalPath 'pidash-x86_64-pc-windows-msvc.zip'
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "fake-installer-$([guid]::NewGuid())"
 Expand-Archive -LiteralPath $src -DestinationPath $tmp
-Write-Host "fake-installer: PIDASH_INSTALL_DIR=$env:PIDASH_INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR=$env:CARGO_DIST_FORCE_INSTALL_DIR"
+Write-Host "fake-installer: OPENDASH_INSTALL_DIR=$env:OPENDASH_INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR=$env:CARGO_DIST_FORCE_INSTALL_DIR"
 $dest = if ($env:CARGO_DIST_FORCE_INSTALL_DIR) { $env:CARGO_DIST_FORCE_INSTALL_DIR } else { Join-Path $HOME '.local\bin' }
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 foreach ($exe in Get-ChildItem -LiteralPath $tmp -Filter '*.exe') {
@@ -151,7 +151,7 @@ Write-Host 'fake-installer: nothing installed'
 '@
 
 # A release on disk, laid out as `<base>/<tag>/<asset>`, with install.ps1
-# stamped for it. Returns the base (for PIDASH_RELEASE_DOWNLOAD_URL), the
+# stamped for it. Returns the base (for OPENDASH_RELEASE_DOWNLOAD_URL), the
 # release directory and the stamped wrapper.
 function New-FakeRelease([string] $installerBody) {
     $base = Join-Path $work "releases-$([guid]::NewGuid())"
@@ -227,13 +227,15 @@ function Set-CaseEnv([string] $releaseBase, [int] $pidashExit, [string] $install
         Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $msiBin 'pidash.exe')
         $env:Path = "$msiBin;$env:Path"
     }
-    $env:PIDASH_RELEASE_DOWNLOAD_URL = $releaseBase
+    $env:OPENDASH_RELEASE_DOWNLOAD_URL = $releaseBase
+    Remove-Item Env:\PIDASH_RELEASE_DOWNLOAD_URL -ErrorAction SilentlyContinue
     $env:FAKE_PIDASH_EXIT = "$pidashExit"
     $env:FAKE_PIDASH_ENGINE_EXIT = "$engineExit"
     $script:caseInstallerScript = "existing-$([guid]::NewGuid())"
     $env:PIDASH_INSTALLER_SCRIPT = $script:caseInstallerScript
     if ($DifferentUserProfile) { $env:PIDASH_TEST_HOME = $home_ } else { Remove-Item Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue }
-    if ($installDir) { $env:PIDASH_INSTALL_DIR = $installDir } else { Remove-Item Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue }
+    if ($installDir) { $env:OPENDASH_INSTALL_DIR = $installDir } else { Remove-Item Env:\OPENDASH_INSTALL_DIR -ErrorAction SilentlyContinue }
+    Remove-Item Env:\PIDASH_INSTALL_DIR -ErrorAction SilentlyContinue
     Remove-Item Env:\CARGO_DIST_FORCE_INSTALL_DIR -ErrorAction SilentlyContinue
     $script:caseHome = $home_
 }
@@ -324,7 +326,8 @@ function Test-IexCase([string] $shell, [string] $name, [string] $installerBody, 
                       [string[]] $RejectText, [switch] $DifferentUserProfile,
                       [int] $EngineExit = 0, [scriptblock] $Tamper, [string] $Wrapper,
                       [string] $ReleaseBase, [switch] $ExpectUntouched, [string] $ServerUrl) {
-    if ($ServerUrl) { $env:PIDASH_URL = $ServerUrl } else { Remove-Item Env:\PIDASH_URL -ErrorAction SilentlyContinue }
+    if ($ServerUrl) { $env:OPENDASH_URL = $ServerUrl } else { Remove-Item Env:\OPENDASH_URL -ErrorAction SilentlyContinue }
+    Remove-Item Env:\PIDASH_URL -ErrorAction SilentlyContinue
     $release = New-FakeRelease $installerBody
     if ($Tamper) { & $Tamper $release }
     $base = if ($ReleaseBase) { $ReleaseBase } else { $release.Base }
@@ -403,7 +406,7 @@ function Test-PidashLineInstallsBothCommands([string] $shell, [string] $installe
 # is started again and kept. A pidash elsewhere on PATH is refused, and the
 # pidash line refuses to replace an opendash install.
 function Test-OpendashLine([string] $shell) {
-    Remove-Item Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND -ErrorAction SilentlyContinue
+    Remove-Item Env:\OPENDASH_URL, Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND -ErrorAction SilentlyContinue
 
     $release = New-OpendashRelease
     Set-CaseEnv $release.Base 0 ''
@@ -480,9 +483,9 @@ function Test-OpendashLine([string] $shell) {
         Test-TlsCase $shell 'OS default is left to the OS' '0' { param($p) $p -eq 0 }
         # Like install.sh, the download seam takes https or a local directory,
         # never plain http or a network share.
-        Test-IexCase $shell 'plain http mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
+        Test-IexCase $shell 'plain http mirror refused' $installerOk 0 1 @('OPENDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
             -ReleaseBase 'http://127.0.0.1:9' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
-        Test-IexCase $shell 'network share mirror refused' $installerOk 0 1 @('PIDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
+        Test-IexCase $shell 'network share mirror refused' $installerOk 0 1 @('OPENDASH_RELEASE_DOWNLOAD_URL', 'Nothing was installed') `
             -ReleaseBase '\\127.0.0.1\releases' -ExpectUntouched -RejectText @('fake-pidash:', 'Could not download')
         Test-IexCase $shell 'binary missing after install' $installerNoBinary 0 1 @('pidash.exe not found')
         Test-IexCase $shell 'install + login succeed' $installerOk 0 0 @('fake-pidash: engine install --from', 'fake-installer: installed from file:', 'install --migrate-legacy', 'fake-pidash: auth login') -NeedsInteractive `
@@ -497,7 +500,7 @@ function Test-OpendashLine([string] $shell) {
         # The wrapper must look where cargo-dist installed, not a fixed path,
         # and install the agent for that pidash.
         $customDir = Join-Path $work "custom-dir-$([guid]::NewGuid())"
-        Test-IexCase $shell 'PIDASH_INSTALL_DIR override' $installerOk 0 0 @("--install-dir $customDir", "fake-installer: PIDASH_INSTALL_DIR=$customDir CARGO_DIST_FORCE_INSTALL_DIR=$customDir", 'fake-pidash: auth login') -NeedsInteractive `
+        Test-IexCase $shell 'OPENDASH_INSTALL_DIR override' $installerOk 0 0 @("--install-dir $customDir", "fake-installer: OPENDASH_INSTALL_DIR=$customDir CARGO_DIST_FORCE_INSTALL_DIR=$customDir", 'fake-pidash: auth login') -NeedsInteractive `
             -InstallDir $customDir -ExpectOnPath
         # Windows PowerShell 5.1 can derive $HOME separately from USERPROFILE.
         # Keep them deliberately different so the fake installer and wrapper
@@ -514,12 +517,12 @@ function Test-OpendashLine([string] $shell) {
 
         # The installer cargo-dist really generates, not the fake: the
         # wrapper's file:// hand-off must work with it, it must install where
-        # the wrapper looks (its default, or PIDASH_INSTALL_DIR), and it must
+        # the wrapper looks (its default, or OPENDASH_INSTALL_DIR), and it must
         # write the install receipt `pidash update` needs.
         if ($GeneratedInstaller) {
             $generatedBody = Get-Content -Raw -LiteralPath (Resolve-Path $GeneratedInstaller).Path
             foreach ($dir in @('', (Join-Path $work "generated-dir-$([guid]::NewGuid())"))) {
-                $label = if ($dir) { 'generated cargo-dist installer + PIDASH_INSTALL_DIR' } else { 'generated cargo-dist installer' }
+                $label = if ($dir) { 'generated cargo-dist installer + OPENDASH_INSTALL_DIR' } else { 'generated cargo-dist installer' }
                 Test-IexCase $shell $label $generatedBody 0 0 @('fake-pidash: engine install --from', 'fake-pidash: auth login') -NeedsInteractive `
                     -InstallDir $dir -ExpectOnPath -RejectText @('fake-installer:')
                 $expectedDir = if ($dir) { $dir } else { Join-Path $script:caseHome '.local\bin' }
@@ -572,7 +575,7 @@ Write-Host "CALLER-CONTINUED exit=`$LASTEXITCODE"
     } else {
         Remove-Item Env:\PIDASH_INSTALLER_SCRIPT -ErrorAction SilentlyContinue
     }
-    Remove-Item Env:\PIDASH_RELEASE_DOWNLOAD_URL, Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND, Env:\FAKE_PIDASH_EXIT, Env:\FAKE_PIDASH_ENGINE_EXIT, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
+    Remove-Item Env:\OPENDASH_RELEASE_DOWNLOAD_URL, Env:\PIDASH_RELEASE_DOWNLOAD_URL, Env:\OPENDASH_URL, Env:\PIDASH_URL, Env:\FAKE_FAIL_COMMAND, Env:\FAKE_PIDASH_EXIT, Env:\FAKE_PIDASH_ENGINE_EXIT, Env:\OPENDASH_INSTALL_DIR, Env:\PIDASH_INSTALL_DIR, Env:\PIDASH_TEST_HOME -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
 }
 

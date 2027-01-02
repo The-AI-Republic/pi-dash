@@ -57,7 +57,7 @@ async fn write_unit_file(paths: &Paths) -> Result<()> {
     let logs = xml_escape(super::validate_path_for_unit(&logs_dir)?);
     let unit_config = paths.unit_config_dir();
     let config = xml_escape(super::validate_path_for_unit(&unit_config)?);
-    // Only bake PIDASH_DATA_DIR into the plist for a genuine override.
+    // Only bake OPENDASH_DATA_DIR into the plist for a genuine override.
     // Exporting the *default* data dir made `Paths::resolve` inside the
     // daemon treat the install as isolated and move the IPC socket under
     // `<data_dir>/runtime/`, away from where an override-less CLI looks
@@ -102,7 +102,7 @@ fn render_plist(
     // `Paths::resolve` into isolated mode and move the IPC socket
     // (PDASHOSS01-230).
     let data_entry = match data {
-        Some(d) => format!("\n    <key>PIDASH_DATA_DIR</key><string>{d}</string>"),
+        Some(d) => format!("\n    <key>OPENDASH_DATA_DIR</key><string>{d}</string>"),
         None => String::new(),
     };
     let path_entry = match path_env {
@@ -122,7 +122,7 @@ fn render_plist(
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PIDASH_CONFIG_DIR</key><string>{config}</string>{data_entry}{path_entry}
+    <key>OPENDASH_CONFIG_DIR</key><string>{config}</string>{data_entry}{path_entry}
   </dict>
   <key>KeepAlive</key><true/>
   <key>RunAtLoad</key><true/>
@@ -1012,8 +1012,8 @@ mod tests {
         assert!(body.contains("<key>Label</key><string>so.opendash.daemon</string>"));
         assert!(body.contains("<string>/bin/pidash</string>"));
         assert!(body.contains("<string>__run</string>"));
-        assert!(body.contains("<key>PIDASH_CONFIG_DIR</key><string>/cfg</string>"));
-        assert!(body.contains("<key>PIDASH_DATA_DIR</key><string>/data</string>"));
+        assert!(body.contains("<key>OPENDASH_CONFIG_DIR</key><string>/cfg</string>"));
+        assert!(body.contains("<key>OPENDASH_DATA_DIR</key><string>/data</string>"));
         assert!(body.contains("<string>/logs/runner.out.log</string>"));
         assert!(body.contains("<string>/logs/runner.err.log</string>"));
     }
@@ -1026,11 +1026,11 @@ mod tests {
         // never looks (PDASHOSS01-230).
         let body = render_plist("/bin/pidash", "/cfg", None, "/logs", None);
         assert!(
-            !body.contains("PIDASH_DATA_DIR"),
-            "plist body must not export PIDASH_DATA_DIR for a default-location install; got:\n{body}"
+            !body.contains("OPENDASH_DATA_DIR"),
+            "plist body must not export OPENDASH_DATA_DIR for a default-location install; got:\n{body}"
         );
         // The EnvironmentVariables dict still carries the config dir.
-        assert!(body.contains("<key>PIDASH_CONFIG_DIR</key><string>/cfg</string>"));
+        assert!(body.contains("<key>OPENDASH_CONFIG_DIR</key><string>/cfg</string>"));
     }
 
     #[test]

@@ -40,7 +40,7 @@ async fn write_unit_file(paths: &Paths) -> Result<()> {
     let exe_str = super::validate_path_for_unit(&exe)?;
     let unit_config = paths.unit_config_dir();
     let config_dir = super::validate_path_for_unit(&unit_config)?;
-    // Only bake PIDASH_DATA_DIR into the unit for a genuine override.
+    // Only bake OPENDASH_DATA_DIR into the unit for a genuine override.
     // Exporting the *default* data dir made `Paths::resolve` inside the
     // daemon treat the install as isolated and move the IPC socket under
     // `<data_dir>/runtime/`, where no override-less CLI could find it
@@ -80,7 +80,7 @@ fn render_unit(
     // flip `Paths::resolve` into isolated mode and move the IPC socket
     // (PDASHOSS01-230).
     let data_line = match data_dir {
-        Some(d) => format!("\nEnvironment=PIDASH_DATA_DIR={d}"),
+        Some(d) => format!("\nEnvironment=OPENDASH_DATA_DIR={d}"),
         None => String::new(),
     };
     let path_line = match path_env {
@@ -96,7 +96,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart={exe} __run
-Environment=PIDASH_CONFIG_DIR={config_dir}{data_line}{path_line}
+Environment=OPENDASH_CONFIG_DIR={config_dir}{data_line}{path_line}
 # NEWPIDASH-255: per-run containment cgroups are children of this
 # service's cgroup; control-group kill (the default, pinned here so it
 # can't drift) reaps every run's processes when the daemon stops.
@@ -620,8 +620,8 @@ mod tests {
     fn unit_body_includes_exec_start_and_dirs() {
         let body = render_unit("/bin/pidash", "/etc/pidash", Some("/var/lib/pidash"), None);
         assert!(body.contains("ExecStart=/bin/pidash __run"));
-        assert!(body.contains("Environment=PIDASH_CONFIG_DIR=/etc/pidash"));
-        assert!(body.contains("Environment=PIDASH_DATA_DIR=/var/lib/pidash"));
+        assert!(body.contains("Environment=OPENDASH_CONFIG_DIR=/etc/pidash"));
+        assert!(body.contains("Environment=OPENDASH_DATA_DIR=/var/lib/pidash"));
     }
 
     #[test]
@@ -632,11 +632,11 @@ mod tests {
         // never looks (PDASHOSS01-230).
         let body = render_unit("/bin/pidash", "/etc/pidash", None, None);
         assert!(
-            !body.contains("PIDASH_DATA_DIR"),
-            "unit body must not export PIDASH_DATA_DIR for a default-location install; got:\n{body}"
+            !body.contains("OPENDASH_DATA_DIR"),
+            "unit body must not export OPENDASH_DATA_DIR for a default-location install; got:\n{body}"
         );
         // The config line must survive the omission without a dangling blank line.
-        assert!(body.contains("Environment=PIDASH_CONFIG_DIR=/etc/pidash"));
+        assert!(body.contains("Environment=OPENDASH_CONFIG_DIR=/etc/pidash"));
         assert!(body.contains("Restart=on-failure"));
         assert!(body.contains("KillMode=control-group"));
     }
@@ -653,8 +653,8 @@ mod tests {
     /// Resolve paths the way `pidash __run` does under this unit.
     fn daemon_paths_under(body: &str) -> Paths {
         Paths::resolve(
-            unit_env(body, "PIDASH_CONFIG_DIR"),
-            unit_env(body, "PIDASH_DATA_DIR"),
+            unit_env(body, "OPENDASH_CONFIG_DIR"),
+            unit_env(body, "OPENDASH_DATA_DIR"),
         )
         .unwrap()
     }
@@ -668,12 +668,12 @@ mod tests {
         // Regression for PDASHOSS01-311: units written by 0.1.29 and
         // earlier export the default data dir. After upgrading only the
         // binary (unit untouched), the daemon must listen where a plain
-        // shell CLI — no PIDASH_DATA_DIR — connects.
+        // shell CLI — no OPENDASH_DATA_DIR — connects.
         let data = default_data_dir();
         let legacy_unit = format!(
             "[Service]\nType=simple\nExecStart=/home/u/.local/bin/pidash __run\n\
-             Environment=PIDASH_CONFIG_DIR=/home/u/.config/pidash\n\
-             Environment=PIDASH_DATA_DIR={}\nRestart=on-failure\n",
+             Environment=OPENDASH_CONFIG_DIR=/home/u/.config/pidash\n\
+             Environment=OPENDASH_DATA_DIR={}\nRestart=on-failure\n",
             data.display()
         );
         let daemon = daemon_paths_under(&legacy_unit);

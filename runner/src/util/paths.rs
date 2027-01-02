@@ -187,7 +187,7 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub runtime_dir: PathBuf,
     /// Directory holding the machine-level `context.md` (all projects in every
-    /// bound workspace). Follows `PIDASH_CONFIG_DIR` / `--config-dir` when an
+    /// bound workspace). Follows `OPENDASH_CONFIG_DIR` / `--config-dir` when an
     /// override is set, otherwise `~/.opendash`. A hardcoded `~/.opendash`
     /// would be a second, non-overridable location; the desktop app and CI
     /// both run isolated installs that pass an override and must not write
@@ -228,7 +228,7 @@ fn prefer_moved_default(current: &Path, new_default: Option<&Path>) -> PathBuf {
 /// install (own PID file + IPC socket under `<data_dir>/runtime/`).
 /// Only an override that names a *different* directory than the platform
 /// default counts: service units used to export the default as
-/// `PIDASH_DATA_DIR`, which moved the daemon's socket away from where an
+/// `OPENDASH_DATA_DIR`, which moved the daemon's socket away from where an
 /// override-less CLI resolves it (PDASHOSS01-230).
 fn is_isolated(data_override: Option<&Path>, default_data_dir: &Path) -> bool {
     data_override.is_some_and(|dir| !same_path(dir, default_data_dir))
@@ -288,7 +288,7 @@ impl Paths {
 
     /// True when this instance's data dir is the platform-default
     /// (`ProjectDirs`) data directory rather than a genuine override.
-    /// Service installers use this to leave `PIDASH_DATA_DIR` out of the
+    /// Service installers use this to leave `OPENDASH_DATA_DIR` out of the
     /// unit they write: baking the default into the unit made the daemon
     /// look like an isolated install and moved its IPC socket away from
     /// where an override-less CLI expects it (PDASHOSS01-230).
@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn default_data_override_keeps_the_shared_socket_path() {
         // Regression for PDASHOSS01-230: service units written by
-        // `pidash install` exported PIDASH_DATA_DIR=<default>, which made
+        // `pidash install` exported OPENDASH_DATA_DIR=<default>, which made
         // the daemon resolve an "isolated" socket under <data>/runtime/
         // while the CLI (no override) looked in the XDG runtime dir.
         // An override that *is* the default must resolve identically to

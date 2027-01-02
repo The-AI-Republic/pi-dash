@@ -52,8 +52,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 1634,
-          "body_sha256": "c3521c41a08ebcf6bb23f747a5dda5c40869d8037b8a889157160b81b4d9d9f2"
+          "body_len": 1643,
+          "body_sha256": "964672f43dd4c3176f847065e6e79a0e5746cbca550cfb3c76f571545889c376"
         },
         {
           "key": "default-posture",
@@ -107,8 +107,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 672,
-          "body_sha256": "c77ee563fa0a2b2e1f9195bee5cbf2df2c92350c3af40b5241d77563e20ee47d"
+          "body_len": 681,
+          "body_sha256": "7c84972becb4948c858679f156d529f442bea95155a5f7754abeee8aca1f0f9f"
         },
         {
           "key": "implementation",
@@ -151,8 +151,8 @@
           "is_overridable": false,
           "allows_workspace_override": false,
           "allows_personal_override": false,
-          "body_len": 6521,
-          "body_sha256": "0db48833ee6a7fae69f78389381fabeba6a94b29ac6e19e10816e324c22abec4"
+          "body_len": 6575,
+          "body_sha256": "3fabc99d9360eaa22b1227bc5b86c65a5e635af9eeb030ec1727781690b69cc3"
         },
         {
           "key": "relationships",

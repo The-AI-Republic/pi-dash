@@ -354,7 +354,7 @@ fn discard_stale_hook_clears_both_folders() {
 }
 
 fn backend_off() -> bool {
-    std::env::var("PIDASH_CONTAINMENT")
+    std::env::var("OPENDASH_CONTAINMENT")
         .map(|v| v.eq_ignore_ascii_case("off"))
         .unwrap_or(false)
 }

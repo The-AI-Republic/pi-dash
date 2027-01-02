@@ -5,7 +5,7 @@ metadata:
   short-description: Use Open Dash from a coding agent
 ---
 
-If `PIDASH_RUN_ID` is set you are inside an Open Dash agent run: your prompt already has the CLI instructions.
+If `OPENDASH_RUN_ID` is set you are inside an Open Dash agent run: your prompt already has the CLI instructions.
 Do not load further references;
 use `pidash docs <topic>` only for commands not covered there.
 

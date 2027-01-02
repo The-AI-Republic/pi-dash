@@ -57,20 +57,20 @@ The installer walks you through device-code approval in the browser and offers t
 
 ### Self-hosted Open Dash
 
-Tell the wrapper your server with `PIDASH_URL`, and pin the release (see below) so the runner you install is the one you chose:
+Tell the wrapper your server with `OPENDASH_URL`, and pin the release (see below) so the runner you install is the one you chose:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
   https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.sh \
-  | PIDASH_URL=https://pidash.example.com sh
+  | OPENDASH_URL=https://pidash.example.com sh
 ```
 
 ```powershell
-$env:PIDASH_URL = 'https://pidash.example.com'
+$env:OPENDASH_URL = 'https://pidash.example.com'
 irm https://github.com/The-AI-Republic/pi-dash/releases/download/opendash-v0.1.39/install.ps1 | iex
 ```
 
-The wrappers never choose a server themselves. With `PIDASH_URL` they run `pidash auth login --url <PIDASH_URL>`; without it, `pidash auth login` keeps the server this computer is already bound to, or names the server it is about to use so you can cancel. A computer already bound to a different server is refused unless you run `pidash auth login --url <URL> --force` yourself.
+The wrappers never choose a server themselves. With `OPENDASH_URL` they run `pidash auth login --url <OPENDASH_URL>`; without it, `pidash auth login` keeps the server this computer is already bound to, or names the server it is about to use so you can cancel. A computer already bound to a different server is refused unless you run `pidash auth login --url <URL> --force` yourself.
 
 ### Installing a specific version (pinning / prereleases)
 
@@ -289,7 +289,7 @@ stopped. If the daemon crashes, the start-up sweep empties the units the
 previous daemon left behind. The systemd unit pins `KillMode=control-group`
 so stopping the daemon reaps every run's processes as well.
 
-Backends (picked once per daemon, override with `PIDASH_CONTAINMENT`):
+Backends (picked once per daemon, override with `OPENDASH_CONTAINMENT`):
 
 | Value            | Behaviour                                                                                                               |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -460,7 +460,7 @@ credentials_store = "auto"   # "auto" (default) | "keyring" | "file"
 - `file`: `config.toml` (0600), as before.
 
 This covers the daemon and engine credentials, not the per-runner refresh
-tokens. `pidash doctor` reports which store is in use. `PIDASH_KEYRING=off`
+tokens. `pidash doctor` reports which store is in use. `OPENDASH_KEYRING=off`
 makes the keychain count as unavailable (containers, CI). On a headless Linux
 server with no Secret Service, `auto` keeps the 0600 file.
 
