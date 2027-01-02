@@ -10,7 +10,7 @@ rust-api/
 ├── crates/types/               ← ids, enums, DTOs, error type; no I/O
 ├── crates/db/                  ← pools, sea-query builders, request context, tx wrapper, SeaORM entities
 ├── crates/auth/                ← session reader, token validation, permission kernel
-├── crates/services/            ← per-domain logic; write side via pidash_services::domain
+├── crates/services/            ← per-domain logic; write side via opendash_services::domain
 ├── crates/api/                 ← axum routers, extractor + serializer + paginator kernels, edge proxy
 ├── crates/jobs/                ← Postgres queue, worker loop, scheduler, seed loader
 ├── crates/storage/             ← server-side S3 PUT/DELETE + avatar mapping

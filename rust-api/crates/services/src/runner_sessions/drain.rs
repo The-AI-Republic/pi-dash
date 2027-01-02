@@ -24,7 +24,7 @@
 //! `HEARTBEAT_GRACE` / `NON_TERMINAL_STATUSES` / `BUSY_STATUSES`
 //! (`:44-81`) and the legacy/guard half (`:338-465`) live in
 //! [`super::guards`]; `_build_assign_msg` (`:306-330`) lives in
-//! [`pidash_types::runner_sessions::envelopes::build_assign_msg`].
+//! [`opendash_types::runner_sessions::envelopes::build_assign_msg`].
 //! All are reused here, never re-ported.
 //!
 //! # Layering: plans, not queries
@@ -36,7 +36,7 @@
 //! ordered [`SetClause`](crate::runner_runs::SetClause) assignment
 //! plan, and [`DrainEffect`] descriptors the executing layer fires
 //! after commit through the foundation post-commit wrapper
-//! (`pidash_db::tx::AfterCommit`). The executing layers are the D-14
+//! (`opendash_db::tx::AfterCommit`). The executing layers are the D-14
 //! handlers (PIDASHCONV-556/557/558/559) and the D-12/D-15 callers
 //! that name these drains in their own effect enums.
 //!
@@ -127,10 +127,10 @@
 //! Every section is replayed by the `#[cfg(test)]` suite below.
 
 use chrono::{DateTime, Utc};
-use pidash_db::runner_runs::agent_run::COLUMNS as AGENT_RUN_COLUMNS;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::AgentRunStatus;
-use pidash_types::runner_sessions::envelopes::build_assign_msg;
+use opendash_db::runner_runs::agent_run::COLUMNS as AGENT_RUN_COLUMNS;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_sessions::envelopes::build_assign_msg;
 use sea_query::{
     Alias, Condition, Expr, ExprTrait, LockBehavior, LockType, Order, Query, SelectStatement,
     SimpleExpr, UpdateStatement,
@@ -628,7 +628,7 @@ pub struct AssignmentFacts {
 /// One committed assignment: the ordered `SET` plan plus the
 /// post-commit dispatch. The executor writes the assignment inside
 /// its transaction, commits, then queues
-/// [`DrainEffect::SendAssign`] via `pidash_db::tx`.
+/// [`DrainEffect::SendAssign`] via `opendash_db::tx`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssignmentPlan {
     /// The assigned run id.
@@ -750,8 +750,8 @@ mod tests {
     use crate::runner_runs::guards::runs_usable_by_runner_predicate;
     use crate::runner_sessions::guards::{BUSY_STATUSES, RUNNER_COLUMNS};
     use chrono::TimeZone;
-    use pidash_auth::permissions::runner::VISIBILITY_PRIVATE;
-    use pidash_types::agent_runs::MACHINE_EXECUTORS;
+    use opendash_auth::permissions::runner::VISIBILITY_PRIVATE;
+    use opendash_types::agent_runs::MACHINE_EXECUTORS;
     use sea_query::PostgresQueryBuilder;
     use serde_json::Value;
 

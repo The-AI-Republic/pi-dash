@@ -38,11 +38,11 @@
 //! Django runs in Python under the same `FOR UPDATE` lock.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity as orm;
-use pidash_db::runner_runs::{agent_run, pod};
-use pidash_db::tasks_ticker::models::scheduler_binding;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::{classify_failure, AgentRunStatus};
+use opendash_db::entity as orm;
+use opendash_db::runner_runs::{agent_run, pod};
+use opendash_db::tasks_ticker::models::scheduler_binding;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::{classify_failure, AgentRunStatus};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -718,7 +718,7 @@ pub fn plan_terminal_effects(inputs: &TerminalEffectsInputs) -> TerminalEffectsO
 //
 // The statements above as SeaORM / sea-query builders, for drivers that run
 // on a pool (`sea_orm_connection`) or an open sqlx transaction
-// (`pidash_db::orm_tx::TxConn`). Same predicates, order, lock and binds as
+// (`opendash_db::orm_tx::TxConn`). Same predicates, order, lock and binds as
 // the text twins; the full row decodes by name into the entity `Model`.
 
 /// The finalize lock statement ([`lock_run_for_finalize_sql`]): the
@@ -733,7 +733,7 @@ pub fn lock_run_for_finalize_select(
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
     let mut select = Entity::find().filter(Column::Id.eq(run_id)).filter(
         Column::Status.is_not_in(
-            pidash_types::runner_runs::TERMINAL_RUN_STATUSES
+            opendash_types::runner_runs::TERMINAL_RUN_STATUSES
                 .iter()
                 .map(AgentRunStatus::value),
         ),
@@ -992,7 +992,7 @@ pub fn lock_run_for_effects_select(
         .filter(Column::Id.eq(run_id))
         .filter(
             Column::Status.is_in(
-                pidash_types::runner_runs::TERMINAL_RUN_STATUSES
+                opendash_types::runner_runs::TERMINAL_RUN_STATUSES
                     .iter()
                     .map(AgentRunStatus::value),
             ),
@@ -1111,7 +1111,7 @@ pub async fn update_capacity_marker(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::runner_runs::TERMINAL_RUN_STATUSES;
+    use opendash_types::runner_runs::TERMINAL_RUN_STATUSES;
     use serde_json::json;
 
     static FIXTURE: &str =
@@ -2126,7 +2126,7 @@ mod tests {
             serde_json::json!({"x": 1, "message": "old", "code": "old"}),
         )
         .await;
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         // The expected-runner gate misses (runnerless cloud run); the
         // expected-status gate passes.
         assert!(

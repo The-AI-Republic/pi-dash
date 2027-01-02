@@ -7,7 +7,7 @@
 //! share this one set. Every membership read applies the
 //! `SoftDeletionManager` scope (`deleted_at IS NULL`) and `is_active`.
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycles, issue_types, labels, modules, project_members, projects, states, users,
     workspace_members, workspaces,
 };
@@ -187,13 +187,13 @@ pub async fn fetch_assigned_runner_detail(
     let Some(runner_id) = runner_id else {
         return Ok(None);
     };
-    let Some(runner) = pidash_db::entity::runner::Entity::find_by_id(runner_id)
+    let Some(runner) = opendash_db::entity::runner::Entity::find_by_id(runner_id)
         .one(db)
         .await?
     else {
         return Ok(None);
     };
-    pidash_services::domain::issue_assignment::assigned_runner_detail(db, &runner)
+    opendash_services::domain::issue_assignment::assigned_runner_detail(db, &runner)
         .await
         .map(Some)
 }
@@ -397,7 +397,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         assert_eq!(
             project_id_by_identifier(&db, "acme", "ACM")
                 .await

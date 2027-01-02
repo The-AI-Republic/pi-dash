@@ -86,18 +86,17 @@ jobs:
           set -euo pipefail
           SDK="$GITHUB_WORKSPACE/oss/rust-api/crates/sdk"
           test -f "$SDK/Cargo.toml"
-          # The one git dependency on this repo; the rest of the OSS crates
-          # come in through pidash-sdk's own path dependencies.
-          pattern='^pidash-sdk = \{ git = "https://github.com/The-AI-Republic/pi-dash", rev = "[0-9a-f]{40}", package = "[a-z-]+" \}$'
-          # The dependency key stays pidash-sdk; the package was renamed.
+          # The git dependency on this repo (opendash-sdk, and any legacy
+          # pidash-sdk alias kept for crates/cloud-migration); the rest of
+          # the OSS crates come in through the SDK's own path dependencies.
+          pattern='^(open|pi)dash-sdk = \{ git = "https://github.com/The-AI-Republic/pi-dash", rev = "[0-9a-f]{40}"(, package = "[a-z-]+")? \}$'
           package=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$SDK/Cargo.toml" | head -n 1)
-          replacement="pidash-sdk = { path = \"$SDK\", package = \"$package\" }"
           if ! grep -Eq "$pattern" Cargo.toml; then
-            echo "::error::private-pi-dash rust-cloud/Cargo.toml no longer has the expected pidash-sdk git dependency line; update this workflow."
+            echo "::error::private-pi-dash rust-cloud/Cargo.toml no longer has the expected SDK git dependency line; update this workflow."
             exit 1
           fi
-          sed -i -E "s#$pattern#$replacement#" Cargo.toml
-          grep -qF "$replacement" Cargo.toml
+          sed -i -E "s#$pattern#\\1dash-sdk = { path = \"$SDK\", package = \"$package\" }#" Cargo.toml
+          grep -qF "path = \"$SDK\"" Cargo.toml
 
       - uses: dtolnay/rust-toolchain@stable
         if: env.HAS_TOKEN == 'true'

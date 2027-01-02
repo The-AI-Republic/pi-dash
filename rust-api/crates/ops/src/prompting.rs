@@ -3,7 +3,7 @@
 //! Ports `apps/api/pi_dash/prompting/management/commands/`
 //! `revalidate_section_overrides.py`: argv (`--clear`), the stdout lines,
 //! and exit 0 on success. Decisions come from
-//! `pidash_services::ops::prompting`, SQL from `pidash_db::ops::prompting`
+//! `opendash_services::ops::prompting`, SQL from `opendash_db::ops::prompting`
 //! — this module only connects, applies, and prints.
 //!
 //! Django's `self.style.*` helpers add ANSI color only on a tty; off-tty
@@ -28,13 +28,13 @@ pub struct RevalidateArgs {
 /// empty on success). `DATABASE_URL` must be a TCP `postgres://` URL,
 /// same as `serve`/`worker`.
 async fn connect_primary() -> Result<sqlx::PgPool, Box<dyn std::error::Error>> {
-    let db = pidash_db::DbConfig::from_env()?;
-    let pools = pidash_db::Pools::connect(&db, None).await?;
+    let db = opendash_db::DbConfig::from_env()?;
+    let pools = opendash_db::Pools::connect(&db, None).await?;
     Ok(pools.primary().clone())
 }
 
 fn db_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::sea_orm_connection(pool)
+    opendash_db::sea_orm_connection(pool)
 }
 
 /// `revalidate_section_overrides [--clear]`
@@ -42,12 +42,12 @@ fn db_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
 /// flag-or-clear `needs_attention` per row, print the `flagged …` lines
 /// in scan order, then the summary line.
 pub async fn run_revalidate(args: RevalidateArgs) -> Result<(), Box<dyn std::error::Error>> {
-    use pidash_services::ops::prompting::{plan_revalidate, ActiveOverride};
-    use pidash_services::prompting::seed::RevalidateAction;
+    use opendash_services::ops::prompting::{plan_revalidate, ActiveOverride};
+    use opendash_services::prompting::seed::RevalidateAction;
 
     let pool = connect_primary().await?;
     let db = db_conn(&pool);
-    let rows = pidash_db::ops::prompting::fetch_active_overrides(&db).await?;
+    let rows = opendash_db::ops::prompting::fetch_active_overrides(&db).await?;
     let inputs: Vec<ActiveOverride> = rows
         .iter()
         .map(|row| ActiveOverride {
@@ -65,12 +65,12 @@ pub async fn run_revalidate(args: RevalidateArgs) -> Result<(), Box<dyn std::err
         match step.action {
             RevalidateAction::Flag => {
                 let id: uuid::Uuid = step.id.parse()?;
-                pidash_db::ops::prompting::set_needs_attention(&db, id, true).await?;
+                opendash_db::ops::prompting::set_needs_attention(&db, id, true).await?;
                 println!("{}", step.line.as_deref().unwrap_or_default());
             }
             RevalidateAction::Clear => {
                 let id: uuid::Uuid = step.id.parse()?;
-                pidash_db::ops::prompting::set_needs_attention(&db, id, false).await?;
+                opendash_db::ops::prompting::set_needs_attention(&db, id, false).await?;
             }
             RevalidateAction::Keep => {}
         }

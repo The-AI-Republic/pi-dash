@@ -24,7 +24,7 @@
 //!   it. `resolve_toolsets_for_user` is `build_toolsets` outright
 //!   (`model_provider.py:122-134`); see [`crate::assistant::mcp`].
 
-use pidash_types::assistant::errors::AssistantError;
+use opendash_types::assistant::errors::AssistantError;
 
 use crate::assistant::llm::{self, ModelRef};
 

@@ -72,9 +72,9 @@
 //! crate so the ops entry point can call it too. The api workspace-create
 //! handlers call this same copy.
 
-use pidash_compat::db::is_unique_violation;
-use pidash_db::entity::schedulers;
-use pidash_db::orm_tx;
+use opendash_compat::db::is_unique_violation;
+use opendash_db::entity::schedulers;
+use opendash_db::orm_tx;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
@@ -311,7 +311,7 @@ pub async fn seed_builtin_schedulers(pool: &PgPool, workspace_id: Uuid, created_
     if !should_seed_on_workspace_create(true) {
         return;
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     for builtin in BUILTINS {
         let row = match ensure_active_row(&db, workspace_id, builtin.slug).await {
             Ok(row) => row,

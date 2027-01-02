@@ -9,14 +9,14 @@
 //! The body is a pipeline over shared kernels: the wire binds through
 //! [`super::bind_export_task_call`], the status writes through the
 //! `mark_*_sql` builders, rows serialize through
-//! [`issue_export_to_representation`](pidash_services::app_analytics::shape::issue_export_to_representation)
+//! [`issue_export_to_representation`](opendash_services::app_analytics::shape::issue_export_to_representation)
 //! and the porter engines (`porter_csv_encode` /
 //! `porter_json_encode_indent` / `porter_xlsx_encode`), the zip through
-//! [`build_zip`](pidash_services::tasks_cleanup::exports::build_zip),
-//! and the S3 upload + presigned URL through `pidash_storage` (PUT via
-//! [`sign_put`](pidash_storage::sign_put) /
-//! [`sign_put_extra`](pidash_storage::sign_put_extra), URL via
-//! [`presign_get_url`](pidash_storage::presign_get_url) — all verified
+//! [`build_zip`](opendash_services::tasks_cleanup::exports::build_zip),
+//! and the S3 upload + presigned URL through `opendash_storage` (PUT via
+//! [`sign_put`](opendash_storage::sign_put) /
+//! [`sign_put_extra`](opendash_storage::sign_put_extra), URL via
+//! [`presign_get_url`](opendash_storage::presign_get_url) — all verified
 //! byte-for-byte against botocore vectors).
 //!
 //! Ack parity: the bare `@shared_task` returns normally on every handled
@@ -39,10 +39,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use pidash_services::app_analytics::export_format as porter;
-use pidash_services::app_analytics::shape as export_shape;
-use pidash_services::tasks_cleanup::exports as ex;
-use pidash_types::tasks_cleanup::exports_dto as dto;
+use opendash_services::app_analytics::export_format as porter;
+use opendash_services::app_analytics::shape as export_shape;
+use opendash_services::tasks_cleanup::exports as ex;
+use opendash_types::tasks_cleanup::exports_dto as dto;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -55,7 +55,7 @@ use crate::tasks_cleanup::assets::{
     s3_error_code, s3_retryable_answer, sleep_backoff, S3_MAX_ATTEMPTS,
 };
 use crate::worker::{Handler, Verdict};
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues as cycle_issues_entity, cycles as cycles_entity,
     estimate_points as estimate_entity, exporters as exporters_entity,
     issue_assignees as assignees_entity, issue_comments as comments_entity,
@@ -368,7 +368,7 @@ async fn fetch_issues(
         return Ok(Vec::new());
     }
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // SeaORM equivalent of the single-statement `export_issues_sql`
     // (Batch MAIL-EXPORT-1). The original is one statement with six
     // joins; this is one statement on `issues` plus three lookups for
@@ -573,7 +573,7 @@ async fn fetch_relations(pool: &PgPool, issue_ids: &[Uuid]) -> Result<IssueRelat
     if issue_ids.is_empty() {
         return Ok(relations);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let failed =
         |leg: &str, e: sea_orm::DbErr| format!("issue_export_task: {leg} query failed ({e})");
 
@@ -823,7 +823,7 @@ async fn fetch_identifiers(
         return Ok(HashMap::new());
     }
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = issues_entity::Entity::find()
         .filter(issues_entity::Column::Id.is_in(ids.to_vec()))
         .all(&db)
@@ -1138,7 +1138,7 @@ pub fn encode_project_file(
 /// reused across attempts: the backoff (max ~15s) stays far inside
 /// SigV4's 15-minute skew.
 pub async fn put_object(
-    signed: &pidash_storage::SignedRequest,
+    signed: &opendash_storage::SignedRequest,
     payload: &[u8],
 ) -> Result<(), String> {
     // Bounded like botocore's defaults (PIDASHCONV-1291 precedent in
@@ -1218,7 +1218,7 @@ pub async fn upload_to_s3(
     payload: &[u8],
     now: DateTime<Utc>,
 ) -> Result<(String, String), String> {
-    use pidash_storage::{
+    use opendash_storage::{
         is_placeholder_credentials, presign_get_url_with_creds, sign_put_extra_with_creds,
         sign_put_with_creds, PresignEndpoint,
     };
@@ -1233,19 +1233,19 @@ pub async fn upload_to_s3(
             && !s3.secret_access_key.is_empty()
             && !(is_ph && !s3.use_minio);
         if has_static || (s3.use_minio && is_ph) {
-            pidash_storage::AwsCredentials {
+            opendash_storage::AwsCredentials {
                 access_key: s3.access_key_id.clone(),
                 secret_key: s3.secret_access_key.clone(),
                 session_token: s3.session_token.clone(),
                 expires_at: None,
             }
         } else {
-            pidash_storage::resolve_default_credentials()
+            opendash_storage::resolve_default_credentials()
                 .await
                 .map_err(|err| format!("issue_export_task: S3 credentials failed ({err})"))?
         }
     };
-    let put_storage = pidash_db::config::StorageSettings {
+    let put_storage = opendash_db::config::StorageSettings {
         use_minio: false,
         minio_endpoint_ssl: false,
         access_key_id: creds.access_key.clone(),
@@ -1333,7 +1333,7 @@ pub async fn upload_to_s3(
                 // client creation (probed verbatim).
                 return Err("Invalid endpoint: https://s3..amazonaws.com".to_owned());
             }
-            let storage = pidash_db::config::StorageSettings {
+            let storage = opendash_db::config::StorageSettings {
                 region: s3.region_setting.clone(),
                 endpoint_url: None,
                 ..put_storage.clone()
@@ -1381,7 +1381,7 @@ pub struct ExporterRow {
 
 async fn fetch_exporter(pool: &PgPool, token: &str) -> Result<ExporterRow, String> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = exporters_entity::Entity::find()
         .filter(exporters_entity::Column::Token.eq(token.to_owned()))
         .select_only()
@@ -1405,7 +1405,7 @@ async fn fetch_exporter(pool: &PgPool, token: &str) -> Result<ExporterRow, Strin
 
 async fn mark_processing(pool: &PgPool, id: Uuid) -> Result<(), String> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     exporters_entity::Entity::update_many()
         .col_expr(
             exporters_entity::Column::Status,
@@ -1420,7 +1420,7 @@ async fn mark_processing(pool: &PgPool, id: Uuid) -> Result<(), String> {
 
 async fn mark_failed(pool: &PgPool, id: Uuid, reason: &str) -> Result<(), String> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     exporters_entity::Entity::update_many()
         .col_expr(
             exporters_entity::Column::Status,
@@ -1445,7 +1445,7 @@ async fn mark_uploaded(
     key: &str,
 ) -> Result<(), String> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     exporters_entity::Entity::update_many()
         .col_expr(
             exporters_entity::Column::Status,

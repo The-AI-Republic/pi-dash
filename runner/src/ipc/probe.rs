@@ -81,7 +81,7 @@ mod tests {
     fn unreachable_detail_points_at_a_legacy_daemon() {
         let err = anyhow::anyhow!("connection refused");
         let legacy = Path::new("/home/u/.local/share/pidash/runtime")
-            .join(pidash_ipc::LEGACY_IPC_SOCKET_NAME);
+            .join(opendash_ipc::LEGACY_IPC_SOCKET_NAME);
         let detail = unreachable_detail(
             Path::new("/run/user/1000/pidash/opendash.sock"),
             &err,
@@ -94,7 +94,7 @@ mod tests {
     #[tokio::test]
     async fn status_at_a_missing_socket_reports_the_path() {
         let tmp = tempfile::tempdir().unwrap();
-        let socket = pidash_ipc::socket_path(tmp.path());
+        let socket = opendash_ipc::socket_path(tmp.path());
         let err = status_at(&socket).await.unwrap_err();
         assert!(format!("{err:#}").contains(&socket.display().to_string()));
     }

@@ -5,8 +5,8 @@
 //! Ports `AgentChatMessage`
 //! (`apps/api/pi_dash/runner/models.py:1310-1350`): row struct +
 //! column list. `role` / `status` reuse the L1
-//! [`pidash_types::runner_runs::AgentChatMessageRole`] /
-//! [`pidash_types::runner_runs::AgentChatMessageStatus`].
+//! [`opendash_types::runner_runs::AgentChatMessageRole`] /
+//! [`opendash_types::runner_runs::AgentChatMessageStatus`].
 //!
 //! Fixture: `rust-api/fixtures/runner_runs/fx-run-03-models-chat.golden.json`
 //! (FX-RUN-03 `AgentChatMessage`).
@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::OnDelete;
-use pidash_types::runner_runs::{AgentChatMessageRole, AgentChatMessageStatus};
+use opendash_types::runner_runs::{AgentChatMessageRole, AgentChatMessageStatus};
 
 /// Physical table (`Meta.db_table`, `models.py:1329`).
 pub const TABLE: &str = "agent_chat_message";

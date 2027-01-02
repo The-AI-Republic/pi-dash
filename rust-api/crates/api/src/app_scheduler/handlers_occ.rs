@@ -8,7 +8,7 @@
 //! Wiring only, no new logic: the project-slug rewrite
 //! ([`resolve_project_id`], a per-handler-file helper), gates from
 //! [`super::gate`] (PIDASHCONV-632), window/expansion/merge from
-//! `pidash_services::app_scheduler::occurrences` (PIDASHCONV-631).
+//! `opendash_services::app_scheduler::occurrences` (PIDASHCONV-631).
 //! Fixture: `rust-api/fixtures/app_scheduler/handlers/occurrences_io.golden.json`
 //! (F36-12; trace: `rust-api/fixtures/app_scheduler/TRACE.md`).
 //!
@@ -25,7 +25,7 @@
 //! while this endpoint keeps serving 200).
 //!
 //! The `expand_binding` closure closes over the merged jobs engine
-//! (`pidash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes` +
+//! (`opendash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes` +
 //! `tasks_ticker::rrule::occurrences_between`, PIDASHCONV-205): this crate
 //! already depends on both `services` and `jobs`, so the handler is the
 //! seam — a services→jobs call would be a crate cycle (split-review fix).
@@ -63,10 +63,12 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use pidash_db::entity::{scheduler_bindings, schedulers};
-use pidash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes;
-use pidash_jobs::tasks_ticker::rrule::occurrences_between;
-use pidash_services::app_scheduler::occurrences::{self, FutureBindingRow, Occurrence, PastRunRow};
+use opendash_db::entity::{scheduler_bindings, schedulers};
+use opendash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes;
+use opendash_jobs::tasks_ticker::rrule::occurrences_between;
+use opendash_services::app_scheduler::occurrences::{
+    self, FutureBindingRow, Occurrence, PastRunRow,
+};
 use sea_orm::sea_query::{Alias, Expr, JoinType, Order, Query as SeaQuery, SelectStatement};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult, QueryFilter, QueryOrder,
@@ -77,7 +79,7 @@ use super::gate::{self, Gate};
 use crate::app_issues::{query_last, QueryMap};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::response::json_response;
+use opendash_compat::response::json_response;
 
 // ---------------------------------------------------------------------------
 // Exact bodies
@@ -254,7 +256,7 @@ async fn resolve_project_id(pool: &PgPool, slug: &str, raw: &str) -> Result<uuid
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = future_resolve_select(slug, &upper)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -270,7 +272,7 @@ async fn project_exists(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = project_exists_select(slug, *project_id)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -287,8 +289,8 @@ async fn project_exists(
 fn future_resolve_select(
     slug: &str,
     upper: &str,
-) -> sea_orm::Select<pidash_db::entity::projects::Entity> {
-    use pidash_db::entity::{projects, workspaces};
+) -> sea_orm::Select<opendash_db::entity::projects::Entity> {
+    use opendash_db::entity::{projects, workspaces};
     projects::Entity::find()
         .join(JoinType::InnerJoin, projects::Relation::Workspaces.def())
         .filter(workspaces::Column::Slug.eq(slug))
@@ -304,8 +306,8 @@ fn future_resolve_select(
 fn project_exists_select(
     slug: &str,
     project_id: uuid::Uuid,
-) -> sea_orm::Select<pidash_db::entity::projects::Entity> {
-    use pidash_db::entity::{projects, workspaces};
+) -> sea_orm::Select<opendash_db::entity::projects::Entity> {
+    use opendash_db::entity::{projects, workspaces};
     projects::Entity::find()
         .join(JoinType::InnerJoin, projects::Relation::Workspaces.def())
         .filter(projects::Column::Id.eq(project_id))
@@ -326,7 +328,7 @@ fn future_bindings_select(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> sea_orm::Select<scheduler_bindings::Entity> {
-    use pidash_db::entity::{projects, workspaces};
+    use opendash_db::entity::{projects, workspaces};
     scheduler_bindings::Entity::find()
         .select_only()
         .columns([
@@ -533,7 +535,7 @@ pub async fn occurrences_list(
                 return (StatusCode::BAD_REQUEST, Json(error.body())).into_response();
             }
         };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let bindings: Vec<FutureBindingRecord> = match future_bindings_select(&slug, &project_id)
         .into_model::<FutureBindingRecord>()
         .all(&db)
@@ -670,7 +672,7 @@ mod tests {
         assert!(sql.contains("LIMIT 1"), "exists limit: {sql}");
     }
     use chrono::TimeZone;
-    use pidash_services::app_scheduler::occurrences::WindowError;
+    use opendash_services::app_scheduler::occurrences::WindowError;
     use serde_json::json;
 
     const FIXTURE_OCCURRENCES_IO: &str = concat!(

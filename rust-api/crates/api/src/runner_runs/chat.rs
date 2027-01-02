@@ -15,7 +15,7 @@
 //! * Every `POST` runs one sqlx transaction, collects [`ChatEffect`]s
 //!   (plus the endpoint-local [`DirectSend`]s), commits, then drains
 //!   them before responding — Python's synchronous `on_commit` order.
-//! * L5 plans execute here: [`pidash_services::runner_runs::chat`]
+//! * L5 plans execute here: [`opendash_services::runner_runs::chat`]
 //!   planners decide, this module binds and runs. The L5 SQL builders
 //!   interpolate literals (Django-compiler form, pinned by L5's own
 //!   tests), so production statements are parameterized equivalents —
@@ -73,16 +73,16 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_compat::db::is_unique_violation;
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::runner_runs::{
+use opendash_compat::db::is_unique_violation;
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::runner_runs::{
     AgentChatApprovalRequest, AgentChatEvent, AgentChatMessage, AgentChatSession,
 };
-use pidash_services::runner_runs::chat as chat_kernel;
-use pidash_services::runner_runs::chat::{ChatEffect, NewEventInputs};
-use pidash_types::runner_runs::{
+use opendash_services::runner_runs::chat as chat_kernel;
+use opendash_services::runner_runs::chat::{ChatEffect, NewEventInputs};
+use opendash_types::runner_runs::{
     AgentChatMessageRole, AgentChatMessageStatus, AgentChatSessionStatus, ApprovalStatus,
 };
 
@@ -467,8 +467,8 @@ fn event_from_model(row: orm::agent_chat_event::Model) -> AgentChatEvent {
 fn chat_approval_from_model(
     row: orm::agent_chat_approval::Model,
 ) -> Result<AgentChatApprovalRequest, Response> {
-    let kind =
-        pidash_types::runner_runs::ApprovalKind::from_value(&row.kind).ok_or_else(server_error)?;
+    let kind = opendash_types::runner_runs::ApprovalKind::from_value(&row.kind)
+        .ok_or_else(server_error)?;
     let status = ApprovalStatus::from_value(&row.status).ok_or_else(server_error)?;
     Ok(AgentChatApprovalRequest {
         id: row.id,
@@ -593,8 +593,8 @@ async fn workspace_role(
 /// `can_view_runner` / `can_use_runner`
 /// (`permissions.py:39-87`): private and owned by the requester.
 fn runner_visible_to_user(runner: &RunnerGuard, user_id: Uuid) -> bool {
-    use pidash_auth::permissions::runner::{can_view_runner, RunnerFacts};
-    use pidash_types::WorkspaceId;
+    use opendash_auth::permissions::runner::{can_view_runner, RunnerFacts};
+    use opendash_types::WorkspaceId;
     can_view_runner(&RunnerFacts {
         workspace: WorkspaceId::from(runner.workspace_id.to_string()),
         authenticated: true,
@@ -730,13 +730,13 @@ pub struct LiveStateOwned {
 }
 
 fn drf_opt(moment: &Option<DateTime<Utc>>) -> Option<String> {
-    use pidash_services::runner_runs::shape::drf_datetime;
+    use opendash_services::runner_runs::shape::drf_datetime;
     moment.as_ref().map(drf_datetime)
 }
 
 impl RunnerDetailOwned {
-    fn pod_row(&self) -> pidash_services::runner_enroll::serializers::shapes::PodMiniRow<'_> {
-        pidash_services::runner_enroll::serializers::shapes::PodMiniRow {
+    fn pod_row(&self) -> opendash_services::runner_enroll::serializers::shapes::PodMiniRow<'_> {
+        opendash_services::runner_enroll::serializers::shapes::PodMiniRow {
             id: &self.pod_detail.id,
             name: &self.pod_detail.name,
             is_default: self.pod_detail.is_default,
@@ -747,9 +747,9 @@ impl RunnerDetailOwned {
 
     fn dev_machine_row(
         &self,
-    ) -> Option<pidash_services::runner_enroll::serializers::shapes::DevMachineMiniRow<'_>> {
+    ) -> Option<opendash_services::runner_enroll::serializers::shapes::DevMachineMiniRow<'_>> {
         self.dev_machine_detail.as_ref().map(|detail| {
-            pidash_services::runner_enroll::serializers::shapes::DevMachineMiniRow {
+            opendash_services::runner_enroll::serializers::shapes::DevMachineMiniRow {
                 id: &detail.id,
                 host_label: &detail.host_label,
                 label: &detail.label,
@@ -764,9 +764,9 @@ impl RunnerDetailOwned {
 
     fn live_state_row(
         &self,
-    ) -> Option<pidash_services::runner_enroll::serializers::shapes::LiveStateRow<'_>> {
+    ) -> Option<opendash_services::runner_enroll::serializers::shapes::LiveStateRow<'_>> {
         self.live_state.as_ref().map(|live| {
-            pidash_services::runner_enroll::serializers::shapes::LiveStateRow {
+            opendash_services::runner_enroll::serializers::shapes::LiveStateRow {
                 observed_run_id: live.observed_run_id.as_deref(),
                 last_event_at: live.last_event_at.as_deref(),
                 last_event_kind: live.last_event_kind.as_deref(),
@@ -788,13 +788,13 @@ impl RunnerDetailOwned {
     /// nested pod row moves in by value).
     fn row_with_pod<'a>(
         &'a self,
-        pod: pidash_services::runner_enroll::serializers::shapes::PodMiniRow<'a>,
+        pod: opendash_services::runner_enroll::serializers::shapes::PodMiniRow<'a>,
         dev_machine: Option<
-            pidash_services::runner_enroll::serializers::shapes::DevMachineMiniRow<'a>,
+            opendash_services::runner_enroll::serializers::shapes::DevMachineMiniRow<'a>,
         >,
-        live_state: Option<pidash_services::runner_enroll::serializers::shapes::LiveStateRow<'a>>,
-    ) -> pidash_services::runner_enroll::serializers::shapes::RunnerRow<'a> {
-        pidash_services::runner_enroll::serializers::shapes::RunnerRow {
+        live_state: Option<opendash_services::runner_enroll::serializers::shapes::LiveStateRow<'a>>,
+    ) -> opendash_services::runner_enroll::serializers::shapes::RunnerRow<'a> {
+        opendash_services::runner_enroll::serializers::shapes::RunnerRow {
             id: &self.id,
             name: &self.name,
             status: &self.status,
@@ -842,7 +842,7 @@ pub async fn fetch_runner_detail(
     pool: &PgPool,
     runner_id: Uuid,
 ) -> Result<RunnerDetailOwned, Response> {
-    use pidash_services::runner_runs::shape::drf_datetime;
+    use opendash_services::runner_runs::shape::drf_datetime;
     let db = sea_orm_connection(pool);
     // The full runner row by name (the entity model), then the related
     // rows one fetch each, exactly as the lazy nested serializers read.
@@ -895,7 +895,7 @@ pub async fn fetch_runner_detail(
                     expires_at,
                 )) => {
                     let derived =
-                        pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                             &stored_state,
                             expires_at,
                             Utc::now(),
@@ -1026,7 +1026,7 @@ pub async fn fetch_runner_detail(
 /// Serialize a session with its runner detail (the list/detail/create
 /// shape).
 pub fn render_session(session: &AgentChatSession, detail: &RunnerDetailOwned) -> String {
-    use pidash_services::runner_runs::shape::chat_session_to_representation;
+    use opendash_services::runner_runs::shape::chat_session_to_representation;
     let pod = detail.pod_row();
     let dev_machine = detail.dev_machine_row();
     let live_state = detail.live_state_row();
@@ -1037,17 +1037,17 @@ pub fn render_session(session: &AgentChatSession, detail: &RunnerDetailOwned) ->
 
 /// Serialize a message, event, or chat approval (the detail shapes).
 pub fn render_message(message: &AgentChatMessage) -> String {
-    use pidash_services::runner_runs::shape::chat_message_to_representation;
+    use opendash_services::runner_runs::shape::chat_message_to_representation;
     serde_json::to_string(&chat_message_to_representation(message)).expect("message serializes")
 }
 
 pub fn render_event(event: &AgentChatEvent) -> String {
-    use pidash_services::runner_runs::shape::chat_event_to_representation;
+    use opendash_services::runner_runs::shape::chat_event_to_representation;
     serde_json::to_string(&chat_event_to_representation(event)).expect("event serializes")
 }
 
 pub fn render_chat_approval(approval: &AgentChatApprovalRequest) -> String {
-    use pidash_services::runner_runs::shape::chat_approval_to_representation;
+    use opendash_services::runner_runs::shape::chat_approval_to_representation;
     serde_json::to_string(&chat_approval_to_representation(approval)).expect("approval serializes")
 }
 
@@ -1275,7 +1275,7 @@ pub async fn record_chat_dedupe(
     match inserted {
         Ok(_) => Ok(true),
         Err(error) => {
-            if is_unique_violation(&pidash_db::orm_tx::into_sqlx(error)) {
+            if is_unique_violation(&opendash_db::orm_tx::into_sqlx(error)) {
                 Ok(false)
             } else {
                 Err(server_error())
@@ -1696,7 +1696,7 @@ pub async fn publish_event_frame(
         payload_json: payload_json.as_str(),
         created_at: created_at.as_str(),
     });
-    let channel = pidash_types::runner_runs::consts::event_channel(&session_id);
+    let channel = opendash_types::runner_runs::consts::event_channel(&session_id);
     if let Err(error) = publish_chat_event(ports.redis_client(), &channel, &frame).await {
         tracing::error!(?error, event_id, "chat.publish: publish failed, event kept");
     }
@@ -1918,7 +1918,7 @@ fn workspace_forbidden() -> Response {
     json_response(StatusCode::FORBIDDEN, r#"{"error":"forbidden"}"#.to_owned())
 }
 
-use pidash_compat::http::query_param;
+use opendash_compat::http::query_param;
 
 /// `GET /api/runners/chat/sessions/` (`chat.py:140-189`): the
 /// workspace/runner/project filters, the visibility predicate, the
@@ -1983,7 +1983,8 @@ pub async fn chat_sessions_list(
                         if role.is_none() {
                             return workspace_forbidden();
                         }
-                        if visibility != pidash_auth::permissions::runner::VISIBILITY_PRIVATE as i16
+                        if visibility
+                            != opendash_auth::permissions::runner::VISIBILITY_PRIVATE as i16
                             || owner_id != user_id
                         {
                             force_empty = true;
@@ -2029,7 +2030,7 @@ pub async fn chat_sessions_list(
             .filter(orm::runner::Column::OwnerId.eq(user_id))
             .filter(
                 orm::runner::Column::Visibility
-                    .eq(pidash_auth::permissions::runner::VISIBILITY_PRIVATE as i16),
+                    .eq(opendash_auth::permissions::runner::VISIBILITY_PRIVATE as i16),
             );
         if let Some(workspace_id) = workspace_id {
             select = select.filter(Column::WorkspaceId.eq(workspace_id));
@@ -2158,7 +2159,7 @@ pub async fn chat_session_create(
     let Some((_, owner_id, visibility, status, pod_id, paused_at)) = runner else {
         return not_found();
     };
-    if visibility != pidash_auth::permissions::runner::VISIBILITY_PRIVATE as i16
+    if visibility != opendash_auth::permissions::runner::VISIBILITY_PRIVATE as i16
         || owner_id != user_id
     {
         return not_found();
@@ -2613,7 +2614,7 @@ pub async fn chat_message_create(
     // verbatim JSON.
     let content = match content_raw {
         Some(Value::String(content)) => content.clone(),
-        Some(other) => pidash_compat::py::py_str(other),
+        Some(other) => opendash_compat::py::py_str(other),
         None => String::new(),
     };
     let seq = match next_message_seq(&TxConn::new(&mut tx), session_id).await {
@@ -2996,7 +2997,7 @@ pub async fn chat_approvals_list(
             .filter(orm::runner::Column::OwnerId.eq(user_id))
             .filter(
                 orm::runner::Column::Visibility
-                    .eq(pidash_auth::permissions::runner::VISIBILITY_PRIVATE as i16),
+                    .eq(opendash_auth::permissions::runner::VISIBILITY_PRIVATE as i16),
             )
             .filter(Column::Status.eq(ApprovalStatus::Pending.value()));
         match workspace_id {
@@ -3074,17 +3075,17 @@ pub async fn chat_approval_decide(
         Ok(data) => data,
         Err(response) => return response,
     };
-    let decision = match pidash_services::runner_runs::shape::validate_approval_decision(&data) {
+    let decision = match opendash_services::runner_runs::shape::validate_approval_decision(&data) {
         Ok(decision) => decision,
         Err(body) => {
             return json_response(StatusCode::BAD_REQUEST, body.to_string());
         }
     };
     let (status, decision_wire) = match decision {
-        pidash_services::runner_runs::shape::ApprovalDecision::Accept => {
+        opendash_services::runner_runs::shape::ApprovalDecision::Accept => {
             (ApprovalStatus::Accepted, "accept")
         }
-        pidash_services::runner_runs::shape::ApprovalDecision::Decline => {
+        opendash_services::runner_runs::shape::ApprovalDecision::Decline => {
             (ApprovalStatus::Declined, "decline")
         }
     };
@@ -3713,7 +3714,7 @@ pub async fn daemon_chat_approval(
     let reason = match obj.get("reason") {
         Some(reason) if py_truthy(reason) => match reason.as_str() {
             Some(reason) => reason.to_owned(),
-            None => pidash_compat::py::py_str(reason),
+            None => opendash_compat::py::py_str(reason),
         },
         _ => String::new(),
     };
@@ -3921,7 +3922,7 @@ pub async fn daemon_chat_message_complete(
     let assistant_text = match obj.get("assistant_message") {
         Some(text) if py_truthy(text) => match text.as_str() {
             Some(text) => text.to_owned(),
-            None => pidash_compat::py::py_str(text),
+            None => opendash_compat::py::py_str(text),
         },
         _ => String::new(),
     };
@@ -4471,7 +4472,7 @@ mod tests {
 
     #[test]
     fn complete_final_status_coerces_bogus_to_completed() {
-        use pidash_types::runner_runs::AgentChatMessageStatus as Status;
+        use opendash_types::runner_runs::AgentChatMessageStatus as Status;
         assert_eq!(
             complete_final_status(&json!("completed")),
             Status::Completed

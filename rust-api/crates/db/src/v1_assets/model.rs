@@ -447,10 +447,10 @@ pub mod sticky {
     }
 
     /// `html.unescape` for a tag-free chunk: the shared
-    /// `pidash_types::html_entities` decoder (full `html5` table with
+    /// `opendash_types::html_entities` decoder (full `html5` table with
     /// longest-prefix fallback, numeric refs with the invalid tables).
     pub fn unescape(text: &str) -> String {
-        pidash_types::html_entities::html_unescape(text)
+        opendash_types::html_entities::html_unescape(text)
     }
 
     /// CDATA elements (`HTMLParser.CDATA_CONTENT_ELEMENTS`, 3.12):

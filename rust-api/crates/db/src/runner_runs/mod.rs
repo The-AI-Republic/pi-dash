@@ -40,11 +40,11 @@
 //! # Reuse, not forks
 //!
 //! Choice columns use the L1 enums from
-//! [`pidash_types::runner_runs`] (PIDASHCONV-527); `executor_kind`
-//! reuses [`pidash_types::agent_runs::AgentExecutorKind`] (PIDASHCONV-482)
+//! [`opendash_types::runner_runs`] (PIDASHCONV-527); `executor_kind`
+//! reuses [`opendash_types::agent_runs::AgentExecutorKind`] (PIDASHCONV-482)
 //! like the D-11 read shape does; FK delete behavior reuses
 //! [`crate::integrations::OnDelete`]; the live-state token properties
-//! reuse L1 [`pidash_types::runner_runs::flat_token_fields`]. D-11
+//! reuse L1 [`opendash_types::runner_runs::flat_token_fields`]. D-11
 //! keeps its own `db::agent_runs` read-shape copies of `AgentRun` /
 //! `AgentRunEvent` / `AgentRunToolCall` / status enums (partial
 //! projections for dispatch queries); this module is the

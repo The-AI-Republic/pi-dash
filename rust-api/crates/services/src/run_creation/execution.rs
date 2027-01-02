@@ -12,7 +12,7 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_types::agent_runs::AgentExecutorKind;
+use opendash_types::agent_runs::AgentExecutorKind;
 
 use super::executor_policy::resolve_executor_kind;
 use super::executor_policy::ResolveExecutorError;
@@ -41,7 +41,7 @@ pub const WORKSPACE_LOCK_SQL: &str =
 /// `FOR UPDATE`, projecting a constant (`SELECT 1`). No row means the
 /// workspace is missing or soft-deleted, as `.get()` raising does.
 pub fn workspace_lock_select(workspace_id: Uuid) -> sea_orm::sea_query::SelectStatement {
-    use pidash_db::entity::workspaces;
+    use opendash_db::entity::workspaces;
     use sea_orm::sea_query::{Expr, LockType, Query};
     Query::select()
         .expr(Expr::val(1))
@@ -145,11 +145,11 @@ pub async fn lock_workspace(
     workspace_id: Uuid,
 ) -> Result<(), sqlx::Error> {
     use sea_orm::{ConnectionTrait, DbBackend};
-    let tx_conn = pidash_db::orm_tx::TxConn::new(conn);
+    let tx_conn = opendash_db::orm_tx::TxConn::new(conn);
     let row = tx_conn
         .query_one(DbBackend::Postgres.build(&workspace_lock_select(workspace_id)))
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     match row {
         Some(_) => Ok(()),
         None => Err(sqlx::Error::RowNotFound),

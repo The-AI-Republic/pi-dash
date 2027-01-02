@@ -5,7 +5,7 @@
 //! * `get_configuration_value(keys)` (`:28-54`) — batch resolver over
 //!   `[{key, default}]` pairs, returning values positionally (a tuple in
 //!   Python, a `Vec` here). Implemented by the F-03 kernel legacy shim
-//!   (`pidash_db::config::legacy::get_configuration_values`): one
+//!   (`opendash_db::config::legacy::get_configuration_values`): one
 //!   `filter(key__in=db_keys)` fetch, encrypted rows decrypted via
 //!   `decrypt_data`, plain rows verbatim, missing rows falling back to the
 //!   caller default, env-sourced keys read from the process environment at
@@ -30,11 +30,11 @@
 //!   the resolver passes caller defaults through verbatim and takes no side.
 //! * Decrypt failures degrade to `""` (see [`super::encryption`]).
 
-pub use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-pub use pidash_db::config::{ConfigRegistry, ConfigRow, ConfigSource, ConfigStore, ConfigValue};
+pub use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+pub use opendash_db::config::{ConfigRegistry, ConfigRow, ConfigSource, ConfigStore, ConfigValue};
 // NOTE: `config::ConfigError` (F-01 DbConfig failures) is a different type;
 // the resolver errors with the accessor one below.
-pub use pidash_db::config::accessor::ConfigError;
+pub use opendash_db::config::accessor::ConfigError;
 
 use super::encryption::Keyring;
 

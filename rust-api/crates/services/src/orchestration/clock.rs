@@ -10,7 +10,7 @@
 //! * `_clock_allowed` (`:215-217`) → [`clock_allowed`].
 //! * `_compute_next_run_at` (`:220-222`) → [`compute_next_run_at`].
 //! * `_issue_has_active_run` (`:225-228`) — a one-line wrapper over L2's
-//!   [`active_run_for`](pidash_db::orchestration::runs::active_run_for); the
+//!   [`active_run_for`](opendash_db::orchestration::runs::active_run_for); the
 //!   handler resolves it and passes [`bool`] (never re-ported).
 //! * `_lock_ticker` (`:231-251`) → [`lock_ticker_sql`] (read half) +
 //!   [`create_ticker_sql`] / [`new_ticker_row`] (create half).
@@ -44,10 +44,10 @@
 //! post-commit log line.
 //!
 //! Read seams (reused, never re-ported): L1 [`TickerEvent`] / [`TickerDecision`]
-//! / outcome vocabulary / [`StateRef`] phase registry (`pidash_types::orchestration`),
+//! / outcome vocabulary / [`StateRef`] phase registry (`opendash_types::orchestration`),
 //! [`kind_for`](crate::prompting::recipes::kind_for) (`prompting::recipes`),
-//! budget/interval helpers on [`IssueAgentTicker`] (`pidash_db::tasks_ticker`),
-//! [`AgentRunStatus`] (`pidash_db::agent_runs`). Events carry ids and handlers
+//! budget/interval helpers on [`IssueAgentTicker`] (`opendash_db::tasks_ticker`),
+//! [`AgentRunStatus`] (`opendash_db::agent_runs`). Events carry ids and handlers
 //! take re-read rows — the stateless shape L1's docs prescribe.
 //!
 //! Fixture: FX-ORCH-05 (`rust-api/fixtures/orchestration/fx05_clock/`:
@@ -80,7 +80,7 @@
 //! 5. Jitter is caller-drawn: Python draws inside `_compute_next_run_at` via
 //!    `random.uniform`, whose stream no Rust RNG reproduces (the D-10
 //!    `jitter_seconds` decision) — handlers take `jitter_secs` and the
-//!    handler draws it via `pidash_db::tasks_ticker::jitter_seconds`.
+//!    handler draws it via `opendash_db::tasks_ticker::jitter_seconds`.
 //! 6. A created row is INSERTed once in its final shape instead of Python's
 //!    INSERT-then-UPDATE — same end state, one round trip; `used` stays 0.
 
@@ -89,26 +89,26 @@ use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
-use pidash_db::agent_runs::status::AgentRunStatus;
-use pidash_db::tasks_ticker::{
+use opendash_db::agent_runs::status::AgentRunStatus;
+use opendash_db::tasks_ticker::{
     models::issue_agent_ticker::{
         IssueAgentTicker, COLUMNS as TICKER_COLUMNS, TABLE as TICKER_TABLE,
     },
     pool_size_or_default, TickerDisarmReason, INFINITE_MAX_TICKS,
 };
-use pidash_types::orchestration::{
+use opendash_types::orchestration::{
     cadence_fields_for, default_outcome_for_kind, outcome_for_run, stage_runs_automatically,
     template_name_for, RunOutcomeRef, StageSwitches, StateRef, TickerDecision, TickerEvent,
     TickerEventKind, OUTCOME_WAITING_ON_HUMAN,
 };
-use pidash_types::runner_runs::{
+use opendash_types::runner_runs::{
     classify_failure, policy_for, repeated_failure_limit_for, AgentRunTrigger, FailurePolicy,
     FREE_RETRY_BACKOFF_SECONDS, FREE_RETRY_MAX_ATTEMPTS,
 };
 
 use super::quota_resume::{is_quota_reason, plan_quota_resume, QuotaResume};
 use crate::prompting::recipes::{kind_for, WORK_KIND_CODING};
-use pidash_compat::py::py_bool;
+use opendash_compat::py::py_bool;
 
 // ---------------------------------------------------------------------------
 // Clock field list + handler-executed SQL
@@ -330,7 +330,7 @@ pub const CLEAR_RUN_THREAD_SQL: &str =
 /// parking state — a name-only check (`Paused`, `backlog` group per migration
 /// `0128_paused_state.py`); `None` is not paused.
 pub fn is_paused_state(state: Option<&StateRef<'_>>) -> bool {
-    state.is_some_and(|s| s.name == pidash_types::orchestration::PAUSED_STATE_NAME)
+    state.is_some_and(|s| s.name == opendash_types::orchestration::PAUSED_STATE_NAME)
 }
 
 /// `_project_ticking_enabled` (`scheduling.py:210-212`): the project switch,
@@ -341,7 +341,7 @@ pub fn project_ticking_enabled(policy: &ProjectClockPolicy) -> bool {
 
 /// `pool_size` (`db/models/issue_agent_ticker.py:200-203`): the project's
 /// per-issue pool, `-1` infinite, defaulting to 10 — via the merged
-/// [`pool_size_or_default`](pidash_db::tasks_ticker::pool_size_or_default).
+/// [`pool_size_or_default`](opendash_db::tasks_ticker::pool_size_or_default).
 pub fn pool_size(policy: &ProjectClockPolicy) -> i32 {
     pool_size_or_default(policy.agent_default_max_ticks)
 }
@@ -374,7 +374,7 @@ pub fn clock_allowed(ticker: &IssueAgentTicker, policy: &ProjectClockPolicy) -> 
 /// `_compute_next_run_at` (`scheduling.py:220-222`): `base + interval +
 /// jitter`, the jitter rounded to whole microseconds as
 /// `timedelta(seconds=...)` does. The caller draws `jitter_secs` via
-/// `pidash_db::tasks_ticker::jitter_seconds` — the port cannot reproduce
+/// `opendash_db::tasks_ticker::jitter_seconds` — the port cannot reproduce
 /// CPython's RNG stream (the D-10 decision), so the draw stays at the call
 /// boundary and the goldens below pin the math.
 pub fn compute_next_run_at(
@@ -554,7 +554,7 @@ fn untouched(ticker: Option<Uuid>, reason: &str) -> ClockOutcome {
 /// `_on_enter_or_move` (`scheduling.py:400-448`): the issue entered the
 /// bucket, or moved between its rooms. No teardown, no rebuild — the same row
 /// keeps `used` / `granted`; `ticker` is that post-lock row. `has_active_run`
-/// is the L2 [`active_run_for`](pidash_db::orchestration::runs::active_run_for)
+/// is the L2 [`active_run_for`](opendash_db::orchestration::runs::active_run_for)
 /// verdict the handler resolved. The write is always [`ClockWrite::Update`] —
 /// [`reconcile`] upgrades it to `Insert` when it created the row in this call.
 pub fn on_enter_or_move(
@@ -1179,9 +1179,9 @@ pub fn creates_ticker(kind: &str) -> bool {
 ///
 /// Handler contract (the `:386` `transaction.atomic()` + `:388` log, which only
 /// the executing handler can do): resolve `has_active_run` via L2's
-/// [`active_run_for`](pidash_db::orchestration::runs::active_run_for) and `run`
+/// [`active_run_for`](opendash_db::orchestration::runs::active_run_for) and `run`
 /// by re-reading the event's run id, draw `jitter_secs` via
-/// `pidash_db::tasks_ticker::jitter_seconds`, then inside ONE transaction — lock
+/// `opendash_db::tasks_ticker::jitter_seconds`, then inside ONE transaction — lock
 /// the ticker row ([`lock_ticker_sql`]), call this with the row in `ticker`
 /// (`None` when the lock missed), execute the returned [`ClockWrite`]
 /// ([`create_ticker_sql`] on `Insert`, binding the row's post-handler clock
@@ -1397,7 +1397,7 @@ mod tests {
     use crate::orchestration::quota_resume::{
         QUOTA_RESUME_GRACE_SECONDS, QUOTA_RESUME_MAX_ATTEMPTS,
     };
-    use pidash_db::tasks_ticker::JITTER_FRACTION;
+    use opendash_db::tasks_ticker::JITTER_FRACTION;
     use serde_json::Value;
 
     // -- replay scaffolding --------------------------------------------------
@@ -2875,9 +2875,9 @@ mod tests {
     #[test]
     fn antigravity_quota_notice_resumes_after_its_reset_without_spending() {
         let notice = "antigravity: ⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 94h38m9s.";
-        let reason = pidash_types::runner_runs::classify_failure(notice, "agent_crash", "");
+        let reason = opendash_types::runner_runs::classify_failure(notice, "agent_crash", "");
         assert_eq!(reason.value(), QUOTA);
-        let stored = pidash_types::runner_runs::enrich_run_error_for_reason(
+        let stored = opendash_types::runner_runs::enrich_run_error_for_reason(
             Some(notice),
             None,
             None,

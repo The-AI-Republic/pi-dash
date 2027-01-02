@@ -6,8 +6,8 @@
 //! instead of executing SQL text. Reads stay where they are (design D5).
 //!
 //! Every writer takes a SeaORM [`ConnectionTrait`]: the caller's pool
-//! (`pidash_db::pool::sea_orm_connection(&pool)`) or the caller's open
-//! sqlx transaction (`pidash_db::orm_tx::TxConn::new(&mut tx)`), so no
+//! (`opendash_db::pool::sea_orm_connection(&pool)`) or the caller's open
+//! sqlx transaction (`opendash_db::orm_tx::TxConn::new(&mut tx)`), so no
 //! flow restructures its transaction. Two shapes, by writer kind:
 //!
 //! * Single-statement writers (middleware stamps, endpoint lifecycle,
@@ -24,7 +24,7 @@
 //!   it. The flows convert to `WriteTxn` whole when their aggregates do
 //!   (ORM-03/ORM-07).
 //!
-//! Errors stay [`sqlx::Error`] (through [`pidash_db::orm_tx::into_sqlx`]),
+//! Errors stay [`sqlx::Error`] (through [`opendash_db::orm_tx::into_sqlx`]),
 //! so the callers' SQLSTATE classification is unchanged.
 //!
 //! Clocks are load-bearing and preserved per shape: middleware stamps use
@@ -32,8 +32,8 @@
 //! frozen timestamp bind it.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{api_tokens, machine_token, runner, runner_session};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{api_tokens, machine_token, runner, runner_session};
+use opendash_db::orm_tx::into_sqlx;
 use sea_orm::sea_query::{Expr, Query};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
@@ -388,7 +388,7 @@ pub mod cli_token {
 
     /// `CLI_DEVICE_API_TOKEN_DESCRIPTION` (`cli_tokens.py:9`).
     pub(crate) const DEVICE_FLOW_DESCRIPTION: &str =
-        pidash_db::auth_oauth::models::api_token_device_flow::DEVICE_FLOW_DESCRIPTION;
+        opendash_db::auth_oauth::models::api_token_device_flow::DEVICE_FLOW_DESCRIPTION;
 
     /// `if not raw_token: return 0` (`cli_tokens.py:14-15`): `None` or `""`
     /// short-circuits with no query.
@@ -1351,7 +1351,7 @@ mod tests {
         let sid = Uuid::new_v4();
         let runner_id = Uuid::new_v4();
         open_runner_session(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             sid,
             runner_id,
             4,
@@ -1367,11 +1367,11 @@ mod tests {
                 .expect("read open row");
         assert_eq!(row.0, 4);
         assert_eq!(row.1, None);
-        touch_runner_session(&pidash_db::orm_tx::TxConn::new(&mut tx), sid, Utc::now())
+        touch_runner_session(&opendash_db::orm_tx::TxConn::new(&mut tx), sid, Utc::now())
             .await
             .expect("touch");
         revoke_runner_session(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             sid,
             Utc::now(),
             "flow-test",
@@ -1385,9 +1385,12 @@ mod tests {
                 .await
                 .expect("read revoked row");
         assert_eq!(reason.0, "flow-test");
-        delete_runner_sessions_for_runners(&pidash_db::orm_tx::TxConn::new(&mut tx), &[runner_id])
-            .await
-            .expect("delete");
+        delete_runner_sessions_for_runners(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
+            &[runner_id],
+        )
+        .await
+        .expect("delete");
         let left: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM runner_session WHERE id = $1")
             .bind(sid)
             .fetch_one(&mut *tx)
@@ -1457,7 +1460,7 @@ mod tests {
     #[tokio::test]
     #[should_panic(expected = "at least one machine id")]
     async fn signout_revoke_rejects_empty() {
-        let db = pidash_db::pool::sea_orm_connection(
+        let db = opendash_db::pool::sea_orm_connection(
             &sqlx::postgres::PgPoolOptions::new()
                 .connect_lazy("postgres://localhost/unused")
                 .expect("lazy pool"),
@@ -1529,7 +1532,7 @@ mod tests {
         let machine_row = Uuid::new_v4();
         let legacy_row = Uuid::new_v4();
         insert_machine_token(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &NewMachineToken {
                 id: machine_row,
                 user_id,
@@ -1546,7 +1549,7 @@ mod tests {
         .await
         .expect("insert machine row");
         insert_machine_token(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             &NewMachineToken {
                 id: legacy_row,
                 user_id,
@@ -1563,7 +1566,7 @@ mod tests {
         .await
         .expect("insert legacy row");
         revoke_tokens_for_machine_in_workspace(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             machine_id,
             workspace_id,
             now,
@@ -1571,7 +1574,7 @@ mod tests {
         .await
         .expect("revoke machine row");
         revoke_tokens_legacy_host(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             "legacy-host",
             user_id,
             workspace_id,
@@ -1579,7 +1582,7 @@ mod tests {
         )
         .await
         .expect("revoke legacy row");
-        clear_token_dev_machines(&pidash_db::orm_tx::TxConn::new(&mut tx), machine_id)
+        clear_token_dev_machines(&opendash_db::orm_tx::TxConn::new(&mut tx), machine_id)
             .await
             .expect("clear machine link");
         let rows: Vec<(Uuid, Option<Uuid>, Option<DateTime<Utc>>)> = sqlx::query_as(
@@ -1790,7 +1793,7 @@ mod tests {
     ) -> Uuid {
         let id = Uuid::new_v4();
         insert_machine_token(
-            &pidash_db::orm_tx::TxConn::new(&mut *ex),
+            &opendash_db::orm_tx::TxConn::new(&mut *ex),
             &NewMachineToken {
                 id,
                 user_id: user,
@@ -1813,7 +1816,7 @@ mod tests {
     async fn seed_wsrev_session(ex: &mut sqlx::PgConnection, runner: Uuid) -> Uuid {
         let id = Uuid::new_v4();
         open_runner_session(
-            &pidash_db::orm_tx::TxConn::new(&mut *ex),
+            &opendash_db::orm_tx::TxConn::new(&mut *ex),
             id,
             runner,
             4,
@@ -1854,14 +1857,14 @@ mod tests {
         let t2 = seed_wsrev_token(&mut tx, tag, "t2", ws1, u2, old).await;
         let t3 = seed_wsrev_token(&mut tx, tag, "t3", ws2, u1, old).await;
         let t4 = seed_wsrev_token(&mut tx, tag, "t4", ws1, u1, old).await;
-        revoke_machine_token_by_id(&pidash_db::orm_tx::TxConn::new(&mut tx), t4, old)
+        revoke_machine_token_by_id(&opendash_db::orm_tx::TxConn::new(&mut tx), t4, old)
             .await
             .expect("pre-revoke token");
         // The pre-revoked session goes first: only one live session
         // per runner (`runner_session_one_active_per_runner`).
         let sa2 = seed_wsrev_session(&mut tx, ra).await;
         revoke_runner_session(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             sa2,
             old,
             "old-reason",
@@ -1873,7 +1876,7 @@ mod tests {
         let sc = seed_wsrev_session(&mut tx, rc).await;
 
         revoke_machine_tokens_by_workspace(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ws1,
             Some(u1),
             now1,
@@ -1881,7 +1884,7 @@ mod tests {
         .await
         .expect("revoke tokens scoped");
         revoke_runner_sessions_by_workspace(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ws1,
             Some(u1),
             now1,
@@ -1940,7 +1943,7 @@ mod tests {
         );
 
         revoke_machine_tokens_by_workspace(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ws1,
             None,
             now2,
@@ -1948,7 +1951,7 @@ mod tests {
         .await
         .expect("revoke tokens sweep");
         revoke_runner_sessions_by_workspace(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             ws1,
             None,
             now2,
@@ -2072,7 +2075,7 @@ mod tests {
         let stamper = seed_user(&pool, "cb-stamp").await;
         // Cookieless POST: `created_by_id` stays NULL.
         let anonymous = issue_token(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &NewApiToken {
                 label: "MCP client".to_owned(),
                 description: String::new(),
@@ -2087,7 +2090,7 @@ mod tests {
         assert!(anonymous.token.starts_with("pi_dash_api_"));
         // Session user differs from the grant user.
         let stamped = issue_token(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &NewApiToken {
                 label: "MCP client".to_owned(),
                 description: String::new(),
@@ -2151,7 +2154,7 @@ mod tests {
             .expect("connect to scratch DATABASE_URL");
         let user_id = seed_user(&pool, "live").await;
         let issued = issue_token(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &NewApiToken {
                 label: "domain-tokens-live".to_owned(),
                 description: "live roundtrip".to_owned(),
@@ -2172,7 +2175,7 @@ mod tests {
                 .expect("read back");
         assert_eq!(created_by, Some(user_id));
         touch_api_token_last_used_by_token(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &issued.token,
         )
         .await
@@ -2185,7 +2188,7 @@ mod tests {
                 .expect("read back");
         assert!(last_used.is_some());
         update_token(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             issued.id,
             user_id,
             Utc::now(),
@@ -2201,7 +2204,7 @@ mod tests {
         .await
         .expect("patch");
         deactivate_api_token_by_id(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             issued.id,
             Utc::now(),
         )
@@ -2215,7 +2218,7 @@ mod tests {
                 .expect("read back");
         assert!(!is_active);
         soft_delete_token(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             issued.id,
             user_id,
         )

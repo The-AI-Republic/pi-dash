@@ -17,7 +17,7 @@
 //! (create ignores it, partial_update's 3-key subset drops it), so there is
 //! nothing to port here.
 //!
-//! Moved verbatim from `pidash_api::space::sanitize` by OVL-14
+//! Moved verbatim from `opendash_api::space::sanitize` by OVL-14
 //! (PIDASHCONV-1649); the api module re-exports it.
 
 use std::collections::{HashMap, HashSet};
@@ -298,10 +298,10 @@ fn url_schemes() -> HashSet<&'static str> {
 }
 
 /// Django's `django.utils.html.strip_tags` (canonical port lives in
-/// `pidash_db::app_pages::strip`; this re-export keeps the call sites
+/// `opendash_db::app_pages::strip`; this re-export keeps the call sites
 /// stable).
 pub fn strip_tags(value: &str) -> String {
-    pidash_db::app_pages::strip::django_strip_tags(value)
+    opendash_db::app_pages::strip::django_strip_tags(value)
 }
 
 #[cfg(test)]

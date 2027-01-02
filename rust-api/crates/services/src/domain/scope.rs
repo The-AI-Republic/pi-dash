@@ -20,7 +20,7 @@
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect};
 use uuid::Uuid;
 
-use pidash_db::entity::{issue_comments, issues};
+use opendash_db::entity::{issue_comments, issues};
 
 /// A work item proven to belong to the gated project: the only way to name
 /// the target of a comment, reaction, subscriber, vote or link write.

@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use pidash_services::app_issues::OrderSpec;
+use opendash_services::app_issues::OrderSpec;
 use sqlx::Row;
 
 use super::reads_oracle::{archive_scope_where, ARCHIVE_JOINS};
@@ -250,7 +250,7 @@ pub fn filtered_set(
             .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
             .collect();
         let today = chrono::Utc::now().date_naive();
-        let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+        let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
             .map_err(|_| Denial::ServerError)?;
         for (name, value) in legacy.predicates() {
             let fragment = legacy_sql(&mut binder, name, value, &gate.timezone)?;
@@ -449,11 +449,11 @@ fn flat_order_key_sql(
 ) -> Result<(String, bool, bool, String), Denial> {
     let out = order_spec.out_param.as_str();
     if out == "priority_order" || out == "-priority_order" {
-        let expr = pidash_services::app_issues::priority_case_sql();
+        let expr = opendash_services::app_issues::priority_case_sql();
         return Ok((expr, false, true, String::new()));
     }
     if out == "state_order" || out == "-state_order" {
-        let expr = pidash_services::app_issues::state_case_sql(r#"state."group""#);
+        let expr = opendash_services::app_issues::state_case_sql(r#"state."group""#);
         return Ok((expr, false, true, String::new()));
     }
     if out == "min_values" || out == "-min_values" {
@@ -555,7 +555,7 @@ fn archive_filtered_set(
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut legacy_sql_text = String::new();
     for (name, value) in legacy.predicates() {
@@ -1669,7 +1669,7 @@ pub(crate) mod live {
     }
 
     fn order_spec(param: &str) -> OrderSpec {
-        pidash_services::app_issues::order_sql(param, "state.\"group\"", |name| {
+        opendash_services::app_issues::order_sql(param, "state.\"group\"", |name| {
             format!("min_{}", name.replace("__", "_"))
         })
     }

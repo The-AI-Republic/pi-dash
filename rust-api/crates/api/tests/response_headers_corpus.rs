@@ -6,7 +6,7 @@
 //! the Q-vs-B `SHORTEST` choice, the Q safe set, and long single-word
 //! inputs with no folding.
 
-use pidash_api::response_headers::mime_encode;
+use opendash_api::response_headers::mime_encode;
 
 #[test]
 fn mime_encoding_matches_cpython_corpus() {

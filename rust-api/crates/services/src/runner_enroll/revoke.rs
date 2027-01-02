@@ -27,7 +27,7 @@
 //! Python holds one `transaction.atomic()` for S1–S4 and registers the
 //! post-commit hooks on it. The executing layer (D-13 handlers,
 //! PIDASHCONV-592/593) opens one
-//! [`Transaction`][pidash_db::tx::Transaction], runs the driver on its
+//! [`Transaction`][opendash_db::tx::Transaction], runs the driver on its
 //! store, commits, then fires the collected effects in registration
 //! order. The nested `atomic` of `finalize_agent_run` is a savepoint;
 //! the port runs it flat on the same transaction (no partial-rollback
@@ -92,21 +92,21 @@
 //! Ported bugs: none found in this unit on read-through.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{agent_run, runner};
+use opendash_db::entity::{agent_run, runner};
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 use uuid::Uuid;
 
-use pidash_db::runner_enroll::columns::revoke_reasons::{
+use opendash_db::runner_enroll::columns::revoke_reasons::{
     KNOWN_REVOKE_REASONS, REVOKE_REASON_MAX_LEN,
 };
 
 use crate::runner_runs::finalization::{FinalizeValues, ERROR_DETAILS_COLUMN};
 use crate::runner_runs::SetValue;
 use crate::runner_sessions::guards;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_runs::AgentRunStatus;
 
 // ---------------------------------------------------------------------------
 // Reasons (`models.py:575-590`)
@@ -322,7 +322,7 @@ pub fn lock_run_for_finalize_select(
     use agent_run::{Column, Entity};
     let mut select = Entity::find().filter(Column::Id.eq(run_id)).filter(
         Column::Status.is_not_in(
-            pidash_types::runner_runs::TERMINAL_RUN_STATUSES
+            opendash_types::runner_runs::TERMINAL_RUN_STATUSES
                 .iter()
                 .map(AgentRunStatus::value),
         ),
@@ -839,7 +839,7 @@ mod tests {
 
     #[test]
     fn finalize_literals_match_source() {
-        use pidash_types::runner_runs::AgentRunStatus;
+        use opendash_types::runner_runs::AgentRunStatus;
         assert_eq!(FINALIZE_TO_STATUS, AgentRunStatus::Cancelled.value());
         assert_eq!(FINALIZE_ERROR, "runner revoked");
         assert_eq!(FINALIZE_ERROR_CODE, "runner_revoked");
@@ -1146,7 +1146,7 @@ mod tests {
             .expect("seed agent_run");
         }
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             // S1.
             stamp_runner_revoked(&conn, runner_id, now, "manual_revoke")
                 .await

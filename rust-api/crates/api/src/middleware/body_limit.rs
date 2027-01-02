@@ -280,7 +280,7 @@ mod tests {
         // must disable it so this layer's Django-shaped 5MB cap is the
         // sole enforcer (PIDASHCONV-692). A 3MB body reaches the echo;
         // limit + 1 still answers the Django 413 bytes.
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         assert_eq!(settings.file_size_limit, 5_242_880);
         let state = crate::AppState::with_settings("body-limit-1", settings);
         let echo: axum::Router<crate::AppState> = axum::Router::new().route(

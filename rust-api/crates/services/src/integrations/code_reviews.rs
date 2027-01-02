@@ -17,7 +17,7 @@
 //! inside one transaction wherever Python is atomic, and the
 //! `IntegrityError` race reread is modelled as [`LinkWriteError::Conflict`].
 //!
-//! Writes take an explicit [`RequestContext`][pidash_db::RequestContext]
+//! Writes take an explicit [`RequestContext`][opendash_db::RequestContext]
 //! (Porting guide: handlers never hold an unscoped handle); the audit
 //! columns come from `ctx.audit_actor()` (`None` stays NULL, mirroring
 //! `getattr(actor, "id", None)` when the actor has no id). The link row's
@@ -79,10 +79,10 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
-use pidash_db::integrations::git_models::git_provider_account::GitProviderAccount;
-use pidash_db::integrations::git_models::git_repository::GitRepository;
-use pidash_types::integrations::{
+use opendash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
+use opendash_db::integrations::git_models::git_provider_account::GitProviderAccount;
+use opendash_db::integrations::git_models::git_repository::GitRepository;
+use opendash_types::integrations::{
     GitProviderAdapter, GitProviderError, ParsedCodeReview, RemoteCodeReview, UnknownProvider,
 };
 
@@ -825,13 +825,13 @@ pub async fn attach_code_review<S: CodeReviewStore>(
 /// column sets and write shapes.
 pub mod orm {
     use chrono::{DateTime, Utc};
-    use pidash_db::entity::{
+    use opendash_db::entity::{
         git_code_review_links, git_provider_accounts, git_repositories, git_repository_bindings,
         issues, projects,
     };
-    use pidash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
-    use pidash_db::integrations::git_models::git_provider_account::GitProviderAccount;
-    use pidash_db::integrations::git_models::git_repository::GitRepository;
+    use opendash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
+    use opendash_db::integrations::git_models::git_provider_account::GitProviderAccount;
+    use opendash_db::integrations::git_models::git_repository::GitRepository;
     use sea_orm::sea_query::{Expr, Func, IntoCondition};
     use sea_orm::{
         ColumnTrait, ConnectionTrait, DbErr, EntityTrait, FromQueryResult, JoinType, QueryFilter,
@@ -1220,7 +1220,7 @@ pub mod orm {
                 .await
                 .expect("temp table");
             }
-            let db = pidash_db::pool::sea_orm_connection(&pool);
+            let db = opendash_db::pool::sea_orm_connection(&pool);
             let (ws, project, issue) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
             let (repo, gone_repo, account, gone_account) = (
                 Uuid::new_v4(),
@@ -1401,7 +1401,7 @@ pub mod orm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::integrations::git_models::git_provider_account;
+    use opendash_db::integrations::git_models::git_provider_account;
     use std::sync::Mutex;
 
     fn golden() -> Value {
@@ -1706,7 +1706,7 @@ mod tests {
         }
     }
 
-    use pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding as GitRepositoryBindingAlias;
+    use opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding as GitRepositoryBindingAlias;
 
     impl CodeReviewStore for MemStore {
         async fn review_issue_exists(
@@ -1948,7 +1948,7 @@ mod tests {
             match self.adapter {
                 Some(adapter) => Ok(adapter),
                 None => Err(
-                    pidash_types::integrations::registry::resolve_adapter_key(provider)
+                    opendash_types::integrations::registry::resolve_adapter_key(provider)
                         .unwrap_err(),
                 ),
             }

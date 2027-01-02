@@ -26,7 +26,7 @@
 //! route registration is the cutover granularity, no flag needed.
 //!
 //! Layering: the permission gates live in [`gate`] (PIDASHCONV-300);
-//! the queryset shapes in `pidash_services::app_notifications::queries`
+//! the queryset shapes in `opendash_services::app_notifications::queries`
 //! (PIDASHCONV-299); the serializer key sets in
 //! `::shape` (PIDASHCONV-298). This module owns the HTTP shell
 //! (routes, session auth, the `@allow_permission` gate), the SQL text
@@ -119,9 +119,9 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_types::WorkspaceId;
 
 use crate::edge;
 use crate::middleware::body_limit::read_request_bytes;
@@ -130,8 +130,8 @@ use crate::paginator::{self, Cursor, PageError, PageResponse};
 use crate::serializer::render_datetime_in;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_compat::response::json_ok;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_ok;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Wire constants (all verified live against Django, 2026-09-30)
@@ -161,7 +161,7 @@ pub const MAX_PER_PAGE: i64 = 1000;
 // Query map (Django QueryDict: repeats legal, .get returns the last)
 // ---------------------------------------------------------------------------
 
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
 /// Django truthiness of `request.GET.get(key, False)`: absent is falsy;
 /// a present value is truthy unless it is the empty string
@@ -300,8 +300,8 @@ pub fn pool_of(state: &AppState) -> Result<&PgPool, Denial> {
 /// for *each* matching workspace, so the full id list (not one row)
 /// scopes every `is_in` filter below.
 async fn workspace_ids_for_slug(pool: &PgPool, slug: &str) -> Result<Vec<Uuid>, Denial> {
-    use pidash_db::entity::workspaces;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::workspaces;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspaces::Entity::find()
         .filter(workspaces::Column::Slug.eq(slug))
         .select_only()
@@ -320,8 +320,8 @@ async fn workspace_role(pool: &PgPool, user_id: &Uuid, slug: &str) -> Result<Opt
     if ws_ids.is_empty() {
         return Ok(None);
     }
-    use pidash_db::entity::workspace_members;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::workspace_members;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspace_members::Entity::find()
         .filter(workspace_members::Column::MemberId.eq(*user_id))
         .filter(workspace_members::Column::WorkspaceId.is_in(ws_ids))
@@ -433,7 +433,7 @@ pub fn routes() -> Router<AppState> {
 /// `receiver_id`, soft-delete-scoped. The slug side is the resolved id
 /// list ([`workspace_ids_for_slug`]) — empty means no rows.
 fn base_cond(ws_ids: &[Uuid], user_id: &Uuid) -> Condition {
-    use pidash_db::entity::notifications as n;
+    use opendash_db::entity::notifications as n;
     Condition::all()
         .add(n::Column::WorkspaceId.is_in(ws_ids.iter().copied()))
         .add(n::Column::ReceiverId.eq(*user_id))
@@ -441,7 +441,7 @@ fn base_cond(ws_ids: &[Uuid], user_id: &Uuid) -> Condition {
 }
 
 fn sender_ilike() -> sea_orm::sea_query::SimpleExpr {
-    use pidash_db::entity::notifications as n;
+    use opendash_db::entity::notifications as n;
     Expr::col((n::Entity, n::Column::Sender)).ilike("%mentioned%")
 }
 
@@ -458,8 +458,10 @@ struct ListFilters {
 
 /// The filtered list select (`get_queryset` + list filters); ordering
 /// and paging are applied by the caller.
-fn list_select(filters: &ListFilters) -> sea_orm::Select<pidash_db::entity::notifications::Entity> {
-    use pidash_db::entity::notifications as n;
+fn list_select(
+    filters: &ListFilters,
+) -> sea_orm::Select<opendash_db::entity::notifications::Entity> {
+    use opendash_db::entity::notifications as n;
     let mut sel = n::Entity::find()
         .filter(base_cond(&filters.ws_ids, &filters.user_id))
         .filter(n::Column::EntityName.eq("issue"))
@@ -480,7 +482,7 @@ fn list_select(filters: &ListFilters) -> sea_orm::Select<pidash_db::entity::noti
 /// NOT NULL` — matches every set `snoozed_till`); ported verbatim.
 /// Anything besides `"true"` / `"false"` is the `KeyError` 400.
 fn snoozed_cond(param: &str, now: DateTime<Utc>) -> Result<Condition, Denial> {
-    use pidash_db::entity::notifications as n;
+    use opendash_db::entity::notifications as n;
     match param {
         "true" => Ok(Condition::any()
             .add(n::Column::SnoozedTill.lt(now))
@@ -496,7 +498,7 @@ fn snoozed_cond(param: &str, now: DateTime<Utc>) -> Result<Condition, Denial> {
 
 /// `archived` filter (`base.py:87-92`; default `"false"`).
 fn archived_cond(param: &str) -> Result<Condition, Denial> {
-    use pidash_db::entity::notifications as n;
+    use opendash_db::entity::notifications as n;
     match param {
         "true" => Ok(Condition::all().add(n::Column::ArchivedAt.is_not_null())),
         "false" => Ok(Condition::all().add(n::Column::ArchivedAt.is_null())),
@@ -510,7 +512,7 @@ fn archived_cond(param: &str) -> Result<Condition, Denial> {
 /// `"true"` / `"false"` filter; anything else (including a present
 /// but odd value) is silently ignored (QUIRK-read-silent).
 fn read_cond(param: Option<&str>) -> Option<Condition> {
-    use pidash_db::entity::notifications as n;
+    use opendash_db::entity::notifications as n;
     match param {
         Some("false") => Some(Condition::all().add(n::Column::ReadAt.is_null())),
         Some("true") => Some(Condition::all().add(n::Column::ReadAt.is_not_null())),
@@ -526,7 +528,7 @@ fn mentioned_cond(param_present: bool) -> Condition {
     if param_present {
         Condition::all().add(sender_ilike())
     } else {
-        use pidash_db::entity::notifications as n;
+        use opendash_db::entity::notifications as n;
         Condition::all().add(Expr::col((n::Entity, n::Column::Sender)).not_ilike("%mentioned%"))
     }
 }
@@ -544,8 +546,8 @@ async fn subscribed_issue_ids(
     ws_ids: &[Uuid],
     user_id: &Uuid,
 ) -> Result<Vec<Uuid>, Denial> {
-    use pidash_db::entity::{issue_assignees, issue_subscribers, issues};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{issue_assignees, issue_subscribers, issues};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let subs = issue_subscribers::Entity::find()
         .filter(issue_subscribers::Column::SubscriberId.eq(*user_id))
         .filter(issue_subscribers::Column::WorkspaceId.is_in(ws_ids.iter().copied()))
@@ -595,8 +597,8 @@ async fn watching_issue_ids(
     ws_ids: &[Uuid],
     user_id: &Uuid,
 ) -> Result<Vec<Uuid>, Denial> {
-    use pidash_db::entity::issue_subscribers;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::issue_subscribers;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issue_subscribers::Entity::find()
         .filter(issue_subscribers::Column::SubscriberId.eq(*user_id))
         .filter(issue_subscribers::Column::WorkspaceId.is_in(ws_ids.iter().copied()))
@@ -615,8 +617,8 @@ async fn assigned_issue_ids(
     ws_ids: &[Uuid],
     user_id: &Uuid,
 ) -> Result<Vec<Uuid>, Denial> {
-    use pidash_db::entity::issue_assignees;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::issue_assignees;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issue_assignees::Entity::find()
         .filter(issue_assignees::Column::AssigneeId.eq(*user_id))
         .filter(issue_assignees::Column::WorkspaceId.is_in(ws_ids.iter().copied()))
@@ -635,8 +637,8 @@ async fn created_issue_ids(
     ws_ids: &[Uuid],
     user_id: &Uuid,
 ) -> Result<Vec<Uuid>, Denial> {
-    use pidash_db::entity::issues;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::issues;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     issues::Entity::find()
         .filter(issues::Column::CreatedById.eq(Some(*user_id)))
         .filter(issues::Column::WorkspaceId.is_in(ws_ids.iter().copied()))
@@ -695,8 +697,8 @@ async fn created_member_guard(pool: &PgPool, slug: &str, user_id: &Uuid) -> Resu
     if ws_ids.is_empty() {
         return Ok(false);
     }
-    use pidash_db::entity::workspace_members;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::workspace_members;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspace_members::Entity::find()
         .filter(workspace_members::Column::MemberId.eq(*user_id))
         .filter(workspace_members::Column::WorkspaceId.is_in(ws_ids))
@@ -718,8 +720,8 @@ async fn created_member_guard(pool: &PgPool, slug: &str, user_id: &Uuid) -> Resu
 /// → the 500 envelope, verified live).
 fn order_column(
     order_by: &str,
-) -> Result<(pidash_db::entity::notifications::Column, bool), Denial> {
-    use pidash_db::entity::notifications::Column as C;
+) -> Result<(opendash_db::entity::notifications::Column, bool), Denial> {
+    use opendash_db::entity::notifications::Column as C;
     let (name, descending) = match order_by.strip_prefix('-') {
         Some(rest) => (rest, true),
         None => (order_by, false),
@@ -779,7 +781,7 @@ struct NotificationRow {
 
 impl NotificationRow {
     fn from_model(
-        model: pidash_db::entity::notifications::Model,
+        model: opendash_db::entity::notifications::Model,
         is_intake: bool,
         tu: Option<TriggeredUser>,
     ) -> Self {
@@ -866,10 +868,10 @@ struct TriggeredUser {
 async fn stitch_rows(
     pool: &PgPool,
     ws_ids: &[Uuid],
-    models: Vec<pidash_db::entity::notifications::Model>,
+    models: Vec<opendash_db::entity::notifications::Model>,
 ) -> Result<Vec<NotificationRow>, Denial> {
     use std::collections::HashSet;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let db_err = |_| Denial::ServerError;
     // Intake flags: issues in this workspace slice with an intake row
     // in status (0, 2, -2) (the `intake_issues` leg carries no
@@ -878,7 +880,7 @@ async fn stitch_rows(
     let intake: HashSet<Uuid> = if entity_ids.is_empty() {
         HashSet::new()
     } else {
-        use pidash_db::entity::{intake_issues, issues};
+        use opendash_db::entity::{intake_issues, issues};
         let live_issues = issues::Entity::find()
             .filter(issues::Column::Id.is_in(entity_ids.iter().copied()))
             .filter(issues::Column::WorkspaceId.is_in(ws_ids.iter().copied()))
@@ -910,7 +912,7 @@ async fn stitch_rows(
     let actors = if actor_ids.is_empty() {
         Vec::new()
     } else {
-        use pidash_db::entity::users;
+        use opendash_db::entity::users;
         users::Entity::find()
             .filter(users::Column::Id.is_in(actor_ids.iter().copied()))
             .select_only()
@@ -935,7 +937,7 @@ async fn stitch_rows(
     let assets = if asset_ids.is_empty() {
         Vec::new()
     } else {
-        use pidash_db::entity::file_assets;
+        use opendash_db::entity::file_assets;
         file_assets::Entity::find()
             .filter(file_assets::Column::Id.is_in(asset_ids.iter().copied()))
             .filter(file_assets::Column::DeletedAt.is_null())
@@ -1281,9 +1283,9 @@ async fn list(
     // Full-serializer branch (`:148-149`): the whole filtered
     // queryset in `(snoozed_till, -created_at)` order.
     let models = match list_select(&filters)
-        .order_by_asc(pidash_db::entity::notifications::Column::SnoozedTill)
-        .order_by_desc(pidash_db::entity::notifications::Column::CreatedAt)
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .order_by_asc(opendash_db::entity::notifications::Column::SnoozedTill)
+        .order_by_desc(opendash_db::entity::notifications::Column::CreatedAt)
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
     {
         Ok(models) => models,
@@ -1372,7 +1374,7 @@ async fn paginate_list(pool: &PgPool, filters: ListFilters, query: &QueryMap, tz
         Err(denial) => return denial.into_response(),
     };
     use sea_orm::sea_query::{NullOrdering, Order};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // `queryset.order_by(F(key).dir(nulls_last=True), "-created_at")`.
     let order = if descending { Order::Desc } else { Order::Asc };
     let total: i64 = match list_select(&filters).count(&db).await {
@@ -1383,7 +1385,7 @@ async fn paginate_list(pool: &PgPool, filters: ListFilters, query: &QueryMap, tz
     let fetch = (window.stop - window.offset).max(0);
     let models = match list_select(&filters)
         .order_by_with_nulls(column, order, NullOrdering::Last)
-        .order_by_desc(pidash_db::entity::notifications::Column::CreatedAt)
+        .order_by_desc(opendash_db::entity::notifications::Column::CreatedAt)
         .limit(fetch as u64)
         .offset(window.offset as u64)
         .all(&db)
@@ -1440,12 +1442,12 @@ async fn fetch_one(
     user_id: &Uuid,
     pk: &Uuid,
 ) -> Result<Option<NotificationRow>, Denial> {
-    use pidash_db::entity::notifications as n;
+    use opendash_db::entity::notifications as n;
     let ws_ids = workspace_ids_for_slug(pool, slug).await?;
     if ws_ids.is_empty() {
         return Ok(None);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = n::Entity::find()
         .filter(base_cond(&ws_ids, user_id))
         .filter(n::Column::Id.eq(*pk))
@@ -1559,8 +1561,8 @@ async fn soft_delete(
     user_id: &Uuid,
     now: &DateTime<Utc>,
 ) -> Result<(), Response> {
-    use pidash_db::entity::notifications as n;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::notifications as n;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     n::Entity::update_many()
         .col_expr(n::Column::DeletedAt, Expr::value(*now))
         .col_expr(n::Column::UpdatedAt, Expr::value(*now))
@@ -1576,11 +1578,11 @@ async fn soft_delete(
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(pk: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(pk: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("notification".to_owned()),
@@ -1594,12 +1596,12 @@ fn soft_delete_message(pk: &Uuid) -> pidash_jobs::TaskMessage {
 /// without it the response still stands.
 async fn enqueue_soft_delete(pool: &PgPool, pk: &Uuid) {
     let message = soft_delete_message(pk);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, "soft-delete sweep enqueue failed; response stands");
     }
 }
@@ -1947,8 +1949,8 @@ async fn save_stamp(
     user_id: &Uuid,
     now: &DateTime<Utc>,
 ) -> Result<(), Response> {
-    use pidash_db::entity::notifications as n;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::notifications as n;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stmt = n::Entity::update_many()
         .col_expr(n::Column::UpdatedAt, Expr::value(*now))
         .col_expr(n::Column::UpdatedById, Expr::value(*user_id))
@@ -2013,9 +2015,9 @@ async fn unread_get(
         Ok(ids) => ids,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let unread_base = |mention_filter: Condition| {
-        use pidash_db::entity::notifications as n;
+        use opendash_db::entity::notifications as n;
         n::Entity::find()
             .filter(base_cond(&ws_ids, &actor.id))
             .filter(n::Column::ReadAt.is_null())
@@ -2026,7 +2028,7 @@ async fn unread_get(
     let (total, mentions) = if ws_ids.is_empty() {
         (0, 0)
     } else {
-        use pidash_db::entity::notifications as n;
+        use opendash_db::entity::notifications as n;
         let total = match unread_base(
             Condition::all()
                 .add(Expr::col((n::Entity, n::Column::Sender)).not_ilike("%mentioned%")),
@@ -2065,8 +2067,8 @@ async fn save_snoozed(
     user_id: &Uuid,
     now: &DateTime<Utc>,
 ) -> Result<(), Response> {
-    use pidash_db::entity::notifications as n;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::notifications as n;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     n::Entity::update_many()
         .col_expr(n::Column::SnoozedTill, Expr::value(*snoozed))
         .col_expr(n::Column::UpdatedAt, Expr::value(*now))
@@ -2206,8 +2208,8 @@ async fn mark_all_read_create(
             return json_ok(MARK_ALL_READ_BODY.to_owned());
         }
     }
-    use pidash_db::entity::notifications as n;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::notifications as n;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut stmt = n::Entity::update_many()
         .col_expr(n::Column::ReadAt, Expr::value(now))
         .filter(base_cond(&ws_ids, &actor.id))
@@ -2247,7 +2249,7 @@ struct PreferenceRow {
 }
 
 impl PreferenceRow {
-    fn from_model(model: pidash_db::entity::user_notification_preferences::Model) -> Self {
+    fn from_model(model: opendash_db::entity::user_notification_preferences::Model) -> Self {
         Self {
             id: model.id,
             created_at: model.created_at.with_timezone(&Utc),
@@ -2273,8 +2275,8 @@ impl PreferenceRow {
 /// answers the `ObjectDoesNotExist` 404); two or more rows is a
 /// `MultipleObjectsReturned` 500, like Django.
 async fn fetch_preference(pool: &PgPool, user_id: &Uuid) -> Result<Option<PreferenceRow>, Denial> {
-    use pidash_db::entity::user_notification_preferences as pref;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::user_notification_preferences as pref;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = pref::Entity::find()
         .filter(pref::Column::UserId.eq(*user_id))
         .filter(pref::Column::DeletedAt.is_null())
@@ -2294,8 +2296,8 @@ async fn fetch_preference(pool: &PgPool, user_id: &Uuid) -> Result<Option<Prefer
 /// the row to another user, so the owner lookup no longer applies —
 /// Python re-renders the same instance (`base.py:306-307`).
 async fn fetch_preference_by_id(pool: &PgPool, id: &Uuid) -> Result<Option<PreferenceRow>, Denial> {
-    use pidash_db::entity::user_notification_preferences as pref;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::user_notification_preferences as pref;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = pref::Entity::find_by_id(*id)
         .one(&db)
         .await
@@ -2505,10 +2507,10 @@ async fn check_preference_fk(
         );
         return Ok(None);
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let found = match table {
         "users" => {
-            use pidash_db::entity::users;
+            use opendash_db::entity::users;
             users::Entity::find_by_id(id)
                 .select_only()
                 .columns([users::Column::Id])
@@ -2518,7 +2520,7 @@ async fn check_preference_fk(
                 .map_err(|_| CompileError::Server)?
         }
         "workspaces" => {
-            use pidash_db::entity::workspaces;
+            use opendash_db::entity::workspaces;
             let sel = workspaces::Entity::find_by_id(id)
                 .select_only()
                 .columns([workspaces::Column::Id]);
@@ -2533,7 +2535,7 @@ async fn check_preference_fk(
                 .map_err(|_| CompileError::Server)?
         }
         "projects" => {
-            use pidash_db::entity::projects;
+            use opendash_db::entity::projects;
             let sel = projects::Entity::find_by_id(id)
                 .select_only()
                 .columns([projects::Column::Id]);
@@ -2700,7 +2702,7 @@ async fn save_preference(
             columns.push((key, PreferenceValue::Flag(flag)));
         }
     }
-    use pidash_services::domain::identity::PreferenceColumn;
+    use opendash_services::domain::identity::PreferenceColumn;
     let mapped: Vec<(&str, PreferenceColumn)> = columns
         .into_iter()
         .map(|(column, value)| {
@@ -2712,8 +2714,8 @@ async fn save_preference(
             (column, mapped)
         })
         .collect();
-    pidash_services::domain::identity::save_preference_columns(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::identity::save_preference_columns(
+        &opendash_db::pool::sea_orm_connection(pool),
         *id,
         *now,
         *user_id,
@@ -2837,7 +2839,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,
@@ -3048,7 +3050,7 @@ mod tests {
     /// read silent-ignore, mentioned presence rule.
     #[test]
     fn filter_branches_port_the_quirks() {
-        use pidash_db::entity::notifications;
+        use opendash_db::entity::notifications;
         use sea_orm::{DbBackend, EntityTrait as _, QueryFilter as _, QueryTrait as _};
         let now = Utc::now();
         let true_sql = notifications::Entity::find()
@@ -3093,7 +3095,7 @@ mod tests {
     /// companion columns are pinned without a database.
     #[test]
     fn migrated_list_select_shape() {
-        use pidash_db::entity::notifications;
+        use opendash_db::entity::notifications;
         use sea_orm::{DbBackend, EntityTrait, QueryTrait};
         let workspace_id = Uuid::nil();
         let receiver = Uuid::nil();
@@ -3284,7 +3286,7 @@ mod tests {
     /// set) — pinned at the select-shape level (`base.py:258-262`).
     #[test]
     fn watching_select_is_plain_subscribers() {
-        use pidash_db::entity::issue_subscribers;
+        use opendash_db::entity::issue_subscribers;
         use sea_orm::{
             DbBackend, EntityTrait as _, QueryFilter as _, QuerySelect as _, QueryTrait as _,
         };
@@ -3308,7 +3310,7 @@ mod tests {
     /// assigned issues leak into subscribed).
     #[test]
     fn subscribed_assigned_correlates_by_issue_id() {
-        use pidash_db::entity::issue_assignees;
+        use opendash_db::entity::issue_assignees;
         use sea_orm::{
             DbBackend, EntityTrait as _, QueryFilter as _, QuerySelect as _, QueryTrait as _,
         };

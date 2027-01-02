@@ -1,7 +1,7 @@
 //! Workpad operation: partial update under the row lock.
 //!
 //! The serializer step of the v1 workpad endpoint, moved from
-//! `pidash_api::v1_work_items::handlers_relations` (OVL-14,
+//! `opendash_api::v1_work_items::handlers_relations` (OVL-14,
 //! PIDASHCONV-1649): `IssueWorkpadSerializer(partial=True)` under the
 //! row lock (`views/issue.py:3280-3320`).
 
@@ -81,12 +81,12 @@ pub async fn update(
     // lock-read runs (one builder), on the pool — a miss 404s BEFORE validation runs,
     // as today. (`FOR UPDATE` in autocommit releases at statement end.)
     let probe = sea_orm::ConnectionTrait::query_one(
-        &pidash_db::pool::sea_orm_connection(&deps.pool),
+        &opendash_db::pool::sea_orm_connection(&deps.pool),
         sea_orm::DbBackend::Postgres
             .build(&domain_issues::workpad_select(issue_id, project_id, slug)),
     )
     .await
-    .map_err(|error| db_error(pidash_db::orm_tx::into_sqlx(error), "workpad-lock"))?;
+    .map_err(|error| db_error(opendash_db::orm_tx::into_sqlx(error), "workpad-lock"))?;
     if probe.is_none() {
         return Err(Error::NotFound);
     }
@@ -166,7 +166,7 @@ pub async fn update(
     let mut out = Map::with_capacity(2);
     out.insert(
         "updated_at".to_owned(),
-        Value::String(pidash_compat::datetime::render_datetime_in(
+        Value::String(opendash_compat::datetime::render_datetime_in(
             &updated_at,
             &tz,
         )),

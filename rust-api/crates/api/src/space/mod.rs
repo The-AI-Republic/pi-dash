@@ -7,10 +7,10 @@
 //!   create, retrieve, partial_update, destroy; PIDASHCONV-177).
 //! * [`project_meta`] — `views/project.py` + `meta.py` + taxonomy
 //!   (PIDASHCONV-174): query builders from
-//!   [`project_meta`](pidash_services::space::queries::project_meta),
+//!   [`project_meta`](opendash_services::space::queries::project_meta),
 //!   anchor/error mapping from
-//!   [`guards`](pidash_services::space::guards), and the project-lite leaf
-//!   from [`lite`](pidash_services::space::serializers::lite).
+//!   [`guards`](opendash_services::space::guards), and the project-lite leaf
+//!   from [`lite`](opendash_services::space::serializers::lite).
 //! * [`issues`] — `views/issue.py` list/retrieve (PIDASHCONV-175).
 //! * [`social`] — `views/issue.py` comments, issue reactions, comment
 //!   reactions, votes (PIDASHCONV-176).
@@ -39,8 +39,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 
 use crate::state::AppState;
-pub use pidash_compat::py::python_dumps;
-pub use pidash_compat::response::{
+pub use opendash_compat::py::python_dumps;
+pub use opendash_compat::response::{
     json_ok as raw_json_response, json_ok_value as json_response, SERVER_ERROR_BODY,
 };
 
@@ -50,9 +50,9 @@ pub mod intake;
 pub mod issues;
 pub mod project_meta;
 /// HTML helpers — moved to their canonical home
-/// `pidash_services::space::sanitize` by OVL-14 (PIDASHCONV-1649);
+/// `opendash_services::space::sanitize` by OVL-14 (PIDASHCONV-1649);
 /// re-exported here so every existing path keeps working.
-pub use pidash_services::space::sanitize;
+pub use opendash_services::space::sanitize;
 pub mod social;
 
 /// Exact bytes of the DRF `NotAuthenticated` denial: anonymous on a guarded
@@ -62,7 +62,7 @@ pub const UNAUTHENTICATED_BODY: &str =
 /// `views/base.py:86-90` (`ObjectDoesNotExist` branch).
 pub const NOT_FOUND_BODY: &str = r#"{"error":"The required object does not exist."}"#;
 
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
 /// All values for `key`, in order; `None` when absent.
 pub fn query_values(query: &QueryMap, key: &str) -> Option<Vec<String>> {
@@ -123,9 +123,9 @@ pub fn json_string(value: &str) -> String {
     serde_json::to_string(value).expect("json string")
 }
 
-/// Render a guards-layer [`pidash_services::space::guards::ErrorBody`]
+/// Render a guards-layer [`opendash_services::space::guards::ErrorBody`]
 /// as the exact wire response.
-pub fn guards_error(error: pidash_services::space::guards::ErrorBody) -> Response {
+pub fn guards_error(error: opendash_services::space::guards::ErrorBody) -> Response {
     let status = StatusCode::from_u16(error.status).expect("guard status is a valid code");
     let body = serde_json::to_string(&error.body).expect("serializable guard body");
     Response::builder()

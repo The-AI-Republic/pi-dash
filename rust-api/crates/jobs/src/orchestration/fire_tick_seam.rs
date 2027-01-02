@@ -2,10 +2,10 @@
 
 //! Jobs-side dispatch seam (D-12 L8, stage 5).
 //!
-//! The live half of the services [`dispatch`][pidash_services::orchestration::dispatch]
+//! The live half of the services [`dispatch`][opendash_services::orchestration::dispatch]
 //! drivers:
 //!
-//! * [`DispatchSeam`][pidash_services::orchestration::dispatch::DispatchSeam]
+//! * [`DispatchSeam`][opendash_services::orchestration::dispatch::DispatchSeam]
 //!   implemented for the L6 [`LiveCreationStore`], so guards, builders and
 //!   clock writes share the insertion transaction (the single-transaction
 //!   grant+dispatch with rollback). Reads reuse the L6 SQL consts; only
@@ -50,34 +50,34 @@ use sea_orm::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::comment_hooks::description_stripped_for;
-use pidash_db::entity::{
+use opendash_db::entity::comment_hooks::description_stripped_for;
+use opendash_db::entity::{
     agent_run, issue_activities, issue_agent_ticker, issue_assignees, issues, project_members,
     projects, states, users, workspace_members, workspaces,
 };
-use pidash_db::orchestration::runs::ACTIVE_STATUSES;
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_db::tx::Transaction;
-use pidash_services::domain::clock::apply_clock_write;
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::identity::{
+use opendash_db::orchestration::runs::ACTIVE_STATUSES;
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_db::tx::Transaction;
+use opendash_services::domain::clock::apply_clock_write;
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::identity::{
     create_bot_user, find_agent_user, make_unusable_password, stamp_bot_unusable_password,
     AgentUserCollisionError, NewBotUser, AGENT_DISPLAY_NAME, AGENT_USERNAME, AGENT_USER_EMAIL,
     AGENT_USER_FIRST_NAME, AGENT_USER_LAST_NAME,
 };
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::scope::ScopedIssue;
-use pidash_services::orchestration::clock::ClockWrite;
-use pidash_services::orchestration::dispatch::{
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::scope::ScopedIssue;
+use opendash_services::orchestration::clock::ClockWrite;
+use opendash_services::orchestration::dispatch::{
     BounceOutcome, CandidateUser, ContinuationDispatchOutcome, DispatchError, DispatchSeam,
     HumanRunAiOutcome, LogLine, NewIssueComment, NewWaitActivity, PauseOutcome, PodRunnerMatcher,
     PreflightOutcome, RetickOutcome, RunAiOutcome, ThinRunAiOutcome, WaitOutcome,
 };
-use pidash_services::orchestration::entries::clock_policy;
-use pidash_services::run_creation::{ExecutionFieldsError, LlmProfile};
-use pidash_types::orchestration::{
+use opendash_services::orchestration::entries::clock_policy;
+use opendash_services::run_creation::{ExecutionFieldsError, LlmProfile};
+use opendash_types::orchestration::{
     cadence_fields_for, stage_runs_automatically, StateRef, PAUSED_STATE_NAME,
 };
 
@@ -127,7 +127,7 @@ where
     async fn lock_issue_for_retick(
         &mut self,
         issue_id: Uuid,
-    ) -> Result<Option<pidash_services::orchestration::creation::IssueView>, DispatchError> {
+    ) -> Result<Option<opendash_services::orchestration::creation::IssueView>, DispatchError> {
         let locked = {
             let conn = TxConn::new(self.dispatch_tx().inner());
             issues::Entity::find_by_id(issue_id)
@@ -142,7 +142,7 @@ where
         match locked {
             None => Ok(None),
             Some(id) => Ok(Some(
-                pidash_services::orchestration::creation::CreationSeam::issue(self, id).await?,
+                opendash_services::orchestration::creation::CreationSeam::issue(self, id).await?,
             )),
         }
     }
@@ -203,7 +203,7 @@ where
     async fn lock_issue_by_id(
         &mut self,
         issue_id: Uuid,
-    ) -> Result<Option<pidash_services::orchestration::creation::IssueView>, DispatchError> {
+    ) -> Result<Option<opendash_services::orchestration::creation::IssueView>, DispatchError> {
         let locked = {
             let conn = TxConn::new(self.dispatch_tx().inner());
             issues::Entity::find_by_id(issue_id)
@@ -218,7 +218,7 @@ where
         match locked {
             None => Ok(None),
             Some(id) => Ok(Some(
-                pidash_services::orchestration::creation::CreationSeam::issue(self, id).await?,
+                opendash_services::orchestration::creation::CreationSeam::issue(self, id).await?,
             )),
         }
     }
@@ -229,7 +229,7 @@ where
         now: DateTime<Utc>,
     ) -> Result<(), DispatchError> {
         apply_clock_write(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             &ClockWrite::Update,
             ticker,
             now,
@@ -244,7 +244,7 @@ where
         // the pre-consolidation bind); pass the row stamp so the call
         // reads honestly.
         apply_clock_write(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             &ClockWrite::Insert,
             ticker,
             ticker.created_at,
@@ -301,7 +301,7 @@ where
     async fn backlog_target_for_project(
         &mut self,
         project_id: Uuid,
-    ) -> Result<Option<pidash_services::orchestration::creation::StateView>, DispatchError> {
+    ) -> Result<Option<opendash_services::orchestration::creation::StateView>, DispatchError> {
         let model = {
             let conn = TxConn::new(self.dispatch_tx().inner());
             states::Entity::find()
@@ -323,7 +323,7 @@ where
                 .map_err(|error| db(into_sqlx(error)))?
         };
         Ok(model.map(
-            |(id, name, group)| pidash_services::orchestration::creation::StateView {
+            |(id, name, group)| opendash_services::orchestration::creation::StateView {
                 id,
                 name,
                 group,
@@ -336,7 +336,7 @@ where
         project_id: Uuid,
         group: &str,
         state_name: &str,
-    ) -> Result<Option<pidash_services::orchestration::creation::StateView>, DispatchError> {
+    ) -> Result<Option<opendash_services::orchestration::creation::StateView>, DispatchError> {
         let model = {
             let conn = TxConn::new(self.dispatch_tx().inner());
             states::Entity::find()
@@ -358,7 +358,7 @@ where
                 .map_err(|error| db(into_sqlx(error)))?
         };
         Ok(model.map(
-            |(id, name, group)| pidash_services::orchestration::creation::StateView {
+            |(id, name, group)| opendash_services::orchestration::creation::StateView {
                 id,
                 name,
                 group,
@@ -369,7 +369,7 @@ where
     async fn paused_state_for_project(
         &mut self,
         project_id: Uuid,
-    ) -> Result<Option<pidash_services::orchestration::creation::StateView>, DispatchError> {
+    ) -> Result<Option<opendash_services::orchestration::creation::StateView>, DispatchError> {
         let model = {
             let conn = TxConn::new(self.dispatch_tx().inner());
             states::Entity::find()
@@ -390,7 +390,7 @@ where
                 .map_err(|error| db(into_sqlx(error)))?
         };
         Ok(model.map(
-            |(id, name, group)| pidash_services::orchestration::creation::StateView {
+            |(id, name, group)| opendash_services::orchestration::creation::StateView {
                 id,
                 name,
                 group,
@@ -421,7 +421,7 @@ where
     async fn clock_policy_for_project(
         &mut self,
         project_id: Uuid,
-    ) -> Result<pidash_services::orchestration::clock::ProjectClockPolicy, DispatchError> {
+    ) -> Result<opendash_services::orchestration::clock::ProjectClockPolicy, DispatchError> {
         let row = {
             let conn = TxConn::new(self.dispatch_tx().inner());
             clock_policy(&conn, project_id)
@@ -433,15 +433,17 @@ where
         else {
             return Err(db(sqlx::Error::RowNotFound));
         };
-        Ok(pidash_services::orchestration::clock::ProjectClockPolicy {
-            agent_ticking_enabled: Some(ticking_enabled),
-            agent_default_max_ticks: Some(max_ticks),
-            agent_default_interval_seconds: Some(i64::from(interval)),
-            agent_review_default_interval_seconds: Some(i64::from(interval_review)),
-            agent_test_default_interval_seconds: Some(i64::from(interval_test)),
-            ..Default::default()
-        }
-        .with_stages(&settings))
+        Ok(
+            opendash_services::orchestration::clock::ProjectClockPolicy {
+                agent_ticking_enabled: Some(ticking_enabled),
+                agent_default_max_ticks: Some(max_ticks),
+                agent_default_interval_seconds: Some(i64::from(interval)),
+                agent_review_default_interval_seconds: Some(i64::from(interval_review)),
+                agent_test_default_interval_seconds: Some(i64::from(interval_test)),
+                ..Default::default()
+            }
+            .with_stages(&settings),
+        )
     }
 
     async fn update_issue_state(
@@ -451,7 +453,7 @@ where
         now: DateTime<Utc>,
     ) -> Result<(), DispatchError> {
         domain_issues::update_issue_state_no_audit(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             issue_id,
             state_id,
             now,
@@ -466,7 +468,7 @@ where
         // username; create the service bot when missing; refuse when a
         // human holds the name.
         if let Some(found) = find_agent_user(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             AGENT_USERNAME,
         )
         .await
@@ -483,7 +485,7 @@ where
         // evaluates `timezone.now`; the unusable hash lands right after
         // (`workpad.py:62-65`).
         let id = create_bot_user(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             &NewBotUser {
                 id: None,
                 username: AGENT_USERNAME,
@@ -500,7 +502,7 @@ where
         .await
         .map_err(db)?;
         stamp_bot_unusable_password(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             id,
             &make_unusable_password(),
         )
@@ -526,7 +528,7 @@ where
         // The dispatch names the issue and project explicitly; the handle
         // proves they belong together (NEWPIDASH-459) before the write.
         let scope = ScopedIssue::resolve(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             comment.issue_id,
             comment.project_id,
         )
@@ -560,19 +562,19 @@ where
             edited_at: None,
         };
         comment_domain::insert_comment_row(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             &rows,
         )
         .await
         .map_err(db)?;
         comment_domain::insert_description_row(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             &rows,
         )
         .await
         .map_err(db)?;
         comment_domain::link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             rows.id,
             rows.description_id,
         )
@@ -585,7 +587,7 @@ where
         &mut self,
         activity: &NewWaitActivity,
     ) -> Result<(), DispatchError> {
-        use pidash_services::orchestration::dispatch::wait_activity_comment;
+        use opendash_services::orchestration::dispatch::wait_activity_comment;
         let conn = TxConn::new(self.dispatch_tx().inner());
         issue_activities::ActiveModel {
             created_at: Set(activity.now.fixed_offset()),
@@ -677,7 +679,7 @@ where
         user_id: Uuid,
         workspace_slug: &str,
         project_id: Uuid,
-    ) -> Result<pidash_services::orchestration::dispatch::RoleVerdict, DispatchError> {
+    ) -> Result<opendash_services::orchestration::dispatch::RoleVerdict, DispatchError> {
         // `check_project_role` EXISTS trio, each as its own
         // LIMIT-1 existence select over the same predicates as the
         // single combined statement (`pm.role IN (20, 15, 5)` /
@@ -742,7 +744,7 @@ where
             .await
             .map_err(|error| db(into_sqlx(error)))?
             .is_some();
-        Ok(pidash_services::orchestration::dispatch::RoleVerdict {
+        Ok(opendash_services::orchestration::dispatch::RoleVerdict {
             has_allowed_role,
             is_project_member,
             is_workspace_admin,
@@ -844,7 +846,7 @@ macro_rules! dispatch_driver {
 
 dispatch_driver!(
     dispatch_continuation_run,
-    pidash_services::orchestration::dispatch::dispatch_continuation_run,
+    opendash_services::orchestration::dispatch::dispatch_continuation_run,
     ContinuationDispatchOutcome,
     |_: &ContinuationDispatchOutcome| false,
     issue_id: Uuid,
@@ -856,7 +858,7 @@ dispatch_driver!(
 
 dispatch_driver!(
     dispatch_run_ai_run_with_reason,
-    pidash_services::orchestration::dispatch::dispatch_run_ai_run_with_reason,
+    opendash_services::orchestration::dispatch::dispatch_run_ai_run_with_reason,
     RunAiOutcome,
     |_: &RunAiOutcome| false,
     issue_id: Uuid,
@@ -866,7 +868,7 @@ dispatch_driver!(
 
 dispatch_driver!(
     dispatch_run_ai_run,
-    pidash_services::orchestration::dispatch::dispatch_run_ai_run,
+    opendash_services::orchestration::dispatch::dispatch_run_ai_run,
     ThinRunAiOutcome,
     |_: &ThinRunAiOutcome| false,
     issue_id: Uuid,
@@ -874,7 +876,7 @@ dispatch_driver!(
 );
 
 /// Open the insertion transaction, run
-/// [`bounce_issue_no_eligible_runner`][pidash_services::orchestration::dispatch::bounce_issue_no_eligible_runner],
+/// [`bounce_issue_no_eligible_runner`][opendash_services::orchestration::dispatch::bounce_issue_no_eligible_runner],
 /// commit. (Explicit rather than macro-generated: the bounce takes no
 /// matcher.)
 #[allow(clippy::too_many_arguments)]
@@ -895,7 +897,7 @@ where
 {
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome = pidash_services::orchestration::dispatch::bounce_issue_no_eligible_runner(
+    let outcome = opendash_services::orchestration::dispatch::bounce_issue_no_eligible_runner(
         &mut store,
         issue_id,
         triggered_by,
@@ -919,7 +921,7 @@ where
 }
 
 /// Open the insertion transaction, run
-/// [`preflight_eligibility_or_bounce`][pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce],
+/// [`preflight_eligibility_or_bounce`][opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce],
 /// commit, then drain post-commit dispatch. (Explicit rather than
 /// macro-generated: `preserve_state` follows `jitter_secs` in the
 /// service signature, PDASHOSS01-366.)
@@ -943,7 +945,7 @@ where
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
     let outcome: PreflightOutcome =
-        pidash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
+        opendash_services::orchestration::dispatch::preflight_eligibility_or_bounce(
             &mut store,
             issue_id,
             run_creator,
@@ -969,7 +971,7 @@ where
 
 dispatch_driver!(
     re_tick_ticker,
-    pidash_services::orchestration::dispatch::re_tick_ticker,
+    opendash_services::orchestration::dispatch::re_tick_ticker,
     RetickOutcome,
     |outcome: &RetickOutcome| outcome.rollback,
     issue_id: Uuid,
@@ -977,7 +979,7 @@ dispatch_driver!(
 );
 
 /// Open the insertion transaction, run
-/// [`run_ai_for_human`][pidash_services::orchestration::dispatch::run_ai_for_human],
+/// [`run_ai_for_human`][opendash_services::orchestration::dispatch::run_ai_for_human],
 /// commit — or roll the re-time back when nothing was created — then
 /// drain post-commit dispatch. `created_by` is the crum user for the
 /// ticker INSERT (the human caller).
@@ -999,7 +1001,7 @@ where
 {
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome = pidash_services::orchestration::dispatch::run_ai_for_human(
+    let outcome = opendash_services::orchestration::dispatch::run_ai_for_human(
         &mut store,
         issue_id,
         actor,
@@ -1032,7 +1034,7 @@ where
 }
 
 /// Open the insertion transaction, run
-/// [`wait_ticker`][pidash_services::orchestration::dispatch::wait_ticker],
+/// [`wait_ticker`][opendash_services::orchestration::dispatch::wait_ticker],
 /// commit, then emit the agent-wait line. `epoch_secs` is `time.time()`
 /// for the activity row; `created_by` is the crum user for it (the HTTP
 /// caller).
@@ -1054,7 +1056,7 @@ where
 {
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome = pidash_services::orchestration::dispatch::wait_ticker(
+    let outcome = opendash_services::orchestration::dispatch::wait_ticker(
         &mut store,
         issue_id,
         run_id,
@@ -1080,7 +1082,7 @@ where
 }
 
 /// Open the insertion transaction, run
-/// [`maybe_apply_deferred_pause`][pidash_services::orchestration::dispatch::maybe_apply_deferred_pause],
+/// [`maybe_apply_deferred_pause`][opendash_services::orchestration::dispatch::maybe_apply_deferred_pause],
 /// commit.
 pub async fn maybe_apply_deferred_pause<H, P>(
     pool: &PgPool,
@@ -1095,7 +1097,7 @@ where
 {
     let tx = Transaction::begin(pool).await?;
     let mut store = LiveCreationStore::new(tx, pool, deps);
-    let outcome = pidash_services::orchestration::dispatch::maybe_apply_deferred_pause(
+    let outcome = opendash_services::orchestration::dispatch::maybe_apply_deferred_pause(
         &mut store,
         run_id,
         now,
@@ -1154,7 +1156,7 @@ impl<H, P> FireTickShim<H, P> {
 }
 
 /// Tick-interval mapping shared by the shim: L1 cadence column → the
-/// project row value → [`resolve_project_interval`][pidash_db::tasks_ticker::resolve_project_interval]
+/// project row value → [`resolve_project_interval`][opendash_db::tasks_ticker::resolve_project_interval]
 /// default. `state` borrows the resolved row.
 pub fn shim_tick_interval_seconds(state: Option<&StateView>, project: &ProjectTickCols) -> i64 {
     let state_ref = state.map(|s| StateRef {
@@ -1170,7 +1172,7 @@ pub fn shim_tick_interval_seconds(state: Option<&StateView>, project: &ProjectTi
     };
     // The cadence columns decode at INT4 width; widen to i64 for the
     // pure resolver.
-    pidash_db::tasks_ticker::resolve_project_interval(value.map(i64::from))
+    opendash_db::tasks_ticker::resolve_project_interval(value.map(i64::from))
 }
 
 /// Ticking-state verdict shared by the shim: the state is a registered
@@ -1285,8 +1287,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::PidashAgentSettings;
-    use pidash_services::orchestration::dispatch::BOUNCE_BODY_DEFAULT;
+    use opendash_db::config::PidashAgentSettings;
+    use opendash_services::orchestration::dispatch::BOUNCE_BODY_DEFAULT;
     use serde_json::{json, Value};
     use sqlx::postgres::PgPoolOptions;
     use std::collections::HashMap;
@@ -1337,7 +1339,7 @@ mod tests {
         ));
         // A stage switched off in the project does not tick.
         let review_off = ProjectTickCols {
-            stages: pidash_types::orchestration::StageSwitches {
+            stages: opendash_types::orchestration::StageSwitches {
                 review: false,
                 test: true,
             },
@@ -1520,7 +1522,7 @@ mod tests {
         };
         assert_eq!(
             shim_tick_interval_seconds(Some(&started), &empty),
-            pidash_db::tasks_ticker::DEFAULT_INTERVAL_SECONDS
+            opendash_db::tasks_ticker::DEFAULT_INTERVAL_SECONDS
         );
         assert_eq!(
             shim_tick_interval_seconds(None, &project),
@@ -1547,7 +1549,7 @@ mod tests {
             db, "postgres",
             "never test against the shared postgres database"
         );
-        crate::queue::ensure_schema(&pidash_db::sea_orm_connection(&pool))
+        crate::queue::ensure_schema(&opendash_db::sea_orm_connection(&pool))
             .await
             .expect("queue schema");
         pool
@@ -1919,7 +1921,7 @@ mod tests {
         // the same): insert + unusable password via the driver SQL.
         let tx = Transaction::begin(pool).await.expect("begin agent user tx");
         let mut store = LiveCreationStore::new(tx, pool, deps());
-        let id = pidash_services::orchestration::dispatch::DispatchSeam::agent_system_user_id(
+        let id = opendash_services::orchestration::dispatch::DispatchSeam::agent_system_user_id(
             &mut store,
         )
         .await
@@ -2296,7 +2298,7 @@ mod tests {
         assert_eq!(ticker["enabled"], json!(true));
         assert_eq!(ticker["disarm_reason"], json!(""));
         let expected =
-            pidash_services::orchestration::clock::compute_next_run_at(10800, now(), JITTER);
+            opendash_services::orchestration::clock::compute_next_run_at(10800, now(), JITTER);
         assert_eq!(
             ticker["next_run_at"],
             json!(expected.to_rfc3339_opts(chrono::SecondsFormat::Micros, false))
@@ -2350,7 +2352,7 @@ mod tests {
         assert_eq!(out.outcome.run_id, None);
         assert_eq!(
             out.outcome.reason.as_deref(),
-            Some(pidash_types::orchestration::RUN_AI_ACTIVE_RUN_EXISTS)
+            Some(opendash_types::orchestration::RUN_AI_ACTIVE_RUN_EXISTS)
         );
         assert!(out.outcome.rollback);
         assert!(out.dispatched.is_empty());
@@ -2452,7 +2454,7 @@ mod tests {
         assert_eq!(ticker["enabled"], json!(true));
         assert_eq!(ticker["disarm_reason"], json!(""));
         let expected =
-            pidash_services::orchestration::clock::compute_next_run_at(10800, now(), JITTER);
+            opendash_services::orchestration::clock::compute_next_run_at(10800, now(), JITTER);
         assert_eq!(
             ticker["next_run_at"],
             json!(expected.to_rfc3339_opts(chrono::SecondsFormat::Micros, false))
@@ -2851,7 +2853,7 @@ mod tests {
             comment_html: "<p>a &amp; b</p>".to_owned(),
             comment_stripped: "a & b".to_owned(),
         };
-        pidash_services::orchestration::dispatch::DispatchSeam::insert_bounce_comment(
+        opendash_services::orchestration::dispatch::DispatchSeam::insert_bounce_comment(
             &mut store, &carried,
         )
         .await
@@ -2895,7 +2897,7 @@ mod tests {
         let mut store = LiveCreationStore::new(tx, &pool, deps());
         // `seed_graph` leaves `default_state_id` NULL: no fallback.
         let none =
-            pidash_services::orchestration::dispatch::DispatchSeam::default_state_id_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::default_state_id_for_project(
                 &mut store,
                 graph.project,
             )
@@ -2904,7 +2906,7 @@ mod tests {
         assert_eq!(none, None);
         // Missing project row: also no fallback.
         let missing =
-            pidash_services::orchestration::dispatch::DispatchSeam::default_state_id_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::default_state_id_for_project(
                 &mut store,
                 Uuid::new_v4(),
             )
@@ -2919,7 +2921,7 @@ mod tests {
             .await
             .expect("set default");
         let some =
-            pidash_services::orchestration::dispatch::DispatchSeam::default_state_id_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::default_state_id_for_project(
                 &mut store,
                 graph.project,
             )
@@ -3173,7 +3175,7 @@ mod tests {
         cc_deps.has_usable_llm_config = llm_ok;
         let tx = Transaction::begin(&pool).await.expect("begin");
         let mut store = LiveCreationStore::new(tx, &pool, cc_deps);
-        let creator = pidash_services::orchestration::dispatch::resolve_creator_for_trigger(
+        let creator = opendash_services::orchestration::dispatch::resolve_creator_for_trigger(
             &mut store,
             graph.issue,
             "run_ai",
@@ -3357,7 +3359,7 @@ mod tests {
         let tx = Transaction::begin(&pool).await.expect("begin");
         let mut store = LiveCreationStore::new(tx, &pool, deps());
         let backlog =
-            pidash_services::orchestration::dispatch::DispatchSeam::backlog_target_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::backlog_target_for_project(
                 &mut store,
                 graph.project,
             )
@@ -3368,7 +3370,7 @@ mod tests {
             Some(graph.states["BacklogHi"])
         );
         let in_progress =
-            pidash_services::orchestration::dispatch::DispatchSeam::in_progress_state_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::in_progress_state_for_project(
                 &mut store,
                 graph.project,
                 "started",
@@ -3381,21 +3383,21 @@ mod tests {
             Some(graph.states["In Progress"])
         );
         let paused =
-            pidash_services::orchestration::dispatch::DispatchSeam::paused_state_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::paused_state_for_project(
                 &mut store,
                 graph.project,
             )
             .await
             .expect("paused");
         assert_eq!(paused.map(|state| state.id), Some(graph.states["Paused"]));
-        let slug = pidash_services::orchestration::dispatch::DispatchSeam::workspace_slug(
+        let slug = opendash_services::orchestration::dispatch::DispatchSeam::workspace_slug(
             &mut store, graph.ws,
         )
         .await
         .expect("slug");
         assert!(slug.starts_with("fx8-ws-"));
         let policy =
-            pidash_services::orchestration::dispatch::DispatchSeam::clock_policy_for_project(
+            opendash_services::orchestration::dispatch::DispatchSeam::clock_policy_for_project(
                 &mut store,
                 graph.project,
             )
@@ -3434,7 +3436,7 @@ mod tests {
         .await
         .expect("seed tombstoned assignee");
         let candidates =
-            pidash_services::orchestration::dispatch::DispatchSeam::live_assignee_candidates(
+            opendash_services::orchestration::dispatch::DispatchSeam::live_assignee_candidates(
                 &mut store,
                 graph.issue,
             )
@@ -3442,7 +3444,7 @@ mod tests {
             .expect("candidates");
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].id, graph.user);
-        let facts = pidash_services::orchestration::dispatch::DispatchSeam::project_role_facts(
+        let facts = opendash_services::orchestration::dispatch::DispatchSeam::project_role_facts(
             &mut store,
             graph.user,
             &slug.clone(),
@@ -3467,14 +3469,15 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed inactive membership");
-        let inactive = pidash_services::orchestration::dispatch::DispatchSeam::project_role_facts(
-            &mut store,
-            graph.user,
-            &slug.clone(),
-            graph.project,
-        )
-        .await
-        .expect("inactive facts");
+        let inactive =
+            opendash_services::orchestration::dispatch::DispatchSeam::project_role_facts(
+                &mut store,
+                graph.user,
+                &slug.clone(),
+                graph.project,
+            )
+            .await
+            .expect("inactive facts");
         assert!(!inactive.has_allowed_role);
         assert!(!inactive.is_project_member);
         sqlx::query(
@@ -3496,7 +3499,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed workspace admin");
-        let active = pidash_services::orchestration::dispatch::DispatchSeam::project_role_facts(
+        let active = opendash_services::orchestration::dispatch::DispatchSeam::project_role_facts(
             &mut store,
             graph.user,
             &slug.clone(),

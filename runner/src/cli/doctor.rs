@@ -25,7 +25,7 @@ pub struct Args {
 // (PDASHOSS01-158) because the IPC `Response::Doctor` variant carries a
 // `Report`. Re-exported here so `cli::doctor::{Report, Check}` call sites are
 // unchanged.
-pub use pidash_ipc::dto::{Check, Report};
+pub use opendash_ipc::dto::{Check, Report};
 
 pub async fn run(args: Args, paths: &Paths) -> Result<()> {
     // Agent auth depends on the environment the agent is spawned from, which
@@ -2899,7 +2899,7 @@ mod tests {
     #[tokio::test]
     async fn doctor_uses_running_daemon_report() {
         let dir = tempfile::tempdir().unwrap();
-        let sock = pidash_ipc::socket_path(dir.path());
+        let sock = opendash_ipc::socket_path(dir.path());
         // No daemon: caller falls back to a local check.
         assert!(matches!(
             report_from_daemon(&sock, None, dir.path(), DAEMON_DOCTOR_TIMEOUT).await,
@@ -3169,7 +3169,7 @@ mod tests {
     #[tokio::test]
     async fn legacy_daemon_report_asks_for_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let sock = pidash_ipc::socket_path(dir.path());
+        let sock = opendash_ipc::socket_path(dir.path());
         let server = fake_daemon(
             &sock,
             Some(crate::ipc::protocol::Response::Doctor(Report {
@@ -3188,7 +3188,7 @@ mod tests {
     #[tokio::test]
     async fn slow_daemon_is_a_timeout_not_a_missing_daemon() {
         let dir = tempfile::tempdir().unwrap();
-        let sock = pidash_ipc::socket_path(dir.path());
+        let sock = opendash_ipc::socket_path(dir.path());
         let _server = fake_daemon(&sock, None);
         match report_from_daemon(
             &sock,
@@ -3207,7 +3207,7 @@ mod tests {
     #[tokio::test]
     async fn daemon_on_another_config_dir_is_not_used() {
         let dir = tempfile::tempdir().unwrap();
-        let sock = pidash_ipc::socket_path(dir.path());
+        let sock = opendash_ipc::socket_path(dir.path());
         let server = fake_daemon(
             &sock,
             Some(crate::ipc::protocol::Response::Error(
@@ -3510,7 +3510,7 @@ mod tests {
         // A relative `--config-dir` must not be resolved against the
         // daemon's working directory.
         let dir = tempfile::tempdir().unwrap();
-        let sock = pidash_ipc::socket_path(dir.path());
+        let sock = opendash_ipc::socket_path(dir.path());
         let server = fake_daemon(
             &sock,
             Some(crate::ipc::protocol::Response::Doctor(Report {

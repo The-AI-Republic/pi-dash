@@ -22,7 +22,7 @@ use super::error::DomainError;
 type CommitStep =
     Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static>;
 
-/// The deferred-step queue. The [`pidash_db::tx::AfterCommit`] semantics —
+/// The deferred-step queue. The [`opendash_db::tx::AfterCommit`] semantics —
 /// steps run in order, exactly once, after a successful commit; a rollback
 /// or a dropped queue runs nothing — with async steps (see the
 /// [`super`] module doc for why the drain is awaited).
@@ -198,7 +198,7 @@ impl WriteTxn {
     /// [`TxnConn`] deliberately omits [`TransactionTrait`], so a nested
     /// `begin()` (a savepoint the [`CommitQueue`] could not observe) is a
     /// compile error. Panics once the transaction has finished, like
-    /// [`pidash_db::tx::Transaction::inner`].
+    /// [`opendash_db::tx::Transaction::inner`].
     pub fn connection(&self) -> TxnConn<'_> {
         TxnConn {
             inner: self.txn.as_ref().expect("transaction already finished"),
@@ -365,7 +365,7 @@ mod tests {
             .connect(&url)
             .await
             .expect("connect to scratch DATABASE_URL");
-        Some(pidash_db::sea_orm_connection(&pool))
+        Some(opendash_db::sea_orm_connection(&pool))
     }
 
     #[tokio::test]

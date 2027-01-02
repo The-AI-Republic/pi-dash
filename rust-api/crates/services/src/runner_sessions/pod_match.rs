@@ -30,7 +30,7 @@ use std::sync::Arc;
 use sea_orm::{ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use pidash_db::entity::{dev_machine, issue_assignees, issues, runner};
+use opendash_db::entity::{dev_machine, issue_assignees, issues, runner};
 
 use crate::orchestration::dispatch::{DispatchError, PodRunnerMatcher};
 

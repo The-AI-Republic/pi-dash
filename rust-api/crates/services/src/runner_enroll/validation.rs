@@ -19,7 +19,7 @@
 //! handler issues exactly the reads Python issues, in the same order.
 //!
 //! Membership goes through the kernel
-//! ([`pidash_auth::permissions::membership::is_workspace_member`]), never
+//! ([`opendash_auth::permissions::membership::is_workspace_member`]), never
 //! re-ported: the store fetches the role ([`WORKSPACE_ROLE_SQL`], the
 //! `workspace_role` read the kernel's contract names) and the kernel
 //! decides. Python's `is_workspace_member` uses `.exists()` where the port
@@ -74,8 +74,8 @@
 //!   `columns.rs` is outside this issue's paths, so that const is left
 //!   for its owner.
 
-use pidash_auth::permissions::membership;
-use pidash_db::runner_runs::pod::Pod;
+use opendash_auth::permissions::membership;
+use opendash_db::runner_runs::pod::Pod;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------

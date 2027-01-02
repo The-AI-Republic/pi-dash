@@ -26,7 +26,7 @@
 //! `input_tokens` / `output_tokens` / `total_tokens` are model `@property`
 //! projections over the `usage` blob, computed at render time exactly as
 //! DRF renders the properties via `ReadOnlyField`, through the canonical
-//! D-15 usage kernel (`pidash_types::runner_runs::flat_token_fields`,
+//! D-15 usage kernel (`opendash_types::runner_runs::flat_token_fields`,
 //! `runner/services/usage.py:165-173` — never forked here). Inherited
 //! limit: usage-counter strings parse ASCII-only (no provider emits `Nd`).
 //!
@@ -63,8 +63,8 @@
 //! writes, of which this port has none; the enroll request serializer is
 //! the only write shape here.
 
-use pidash_compat::validate::push_error;
-use pidash_types::runner_runs::flat_token_fields;
+use opendash_compat::validate::push_error;
+use opendash_types::runner_runs::flat_token_fields;
 use serde::Serialize;
 use serde_json::Value;
 

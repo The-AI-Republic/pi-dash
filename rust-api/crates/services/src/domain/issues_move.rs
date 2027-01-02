@@ -31,8 +31,8 @@ use crate::app_issues::issue_move::{
 };
 use crate::domain::issue_create_sql::{create_save_state_select, create_seq_scan_select};
 use crate::orchestration::blockers::{has_open_blockers_statement, summary_statement, BlockerRow};
-use pidash_db::app_project::models::project::ProjectLookup;
-use pidash_db::entity::{
+use opendash_db::app_project::models::project::ProjectLookup;
+use opendash_db::entity::{
     agent_run, issue_assignees, issue_relations, issue_sequences, issues, project_members,
 };
 
@@ -511,7 +511,7 @@ pub(crate) fn repoint_update(
     target_project_id: Uuid,
     target_workspace_id: Uuid,
 ) -> UpdateStatement {
-    use pidash_db::entity::{
+    use opendash_db::entity::{
         comment_reactions as cr, descriptions as d, file_assets as fa, issue_activities as ia,
         issue_comments as ic, issue_description_versions as idv, issue_links as il,
         issue_mentions as im, issue_reactions as ir, issue_subscribers as is, issue_versions as iv,
@@ -641,7 +641,7 @@ fn map_handoff_row(row: &QueryResult) -> Result<HandoffRunRow, StoreError> {
     let run_config: Option<Value> = get(row, "run_config")?;
     Ok(HandoffRunRow {
         id: get(row, "id")?,
-        status: pidash_db::agent_runs::AgentRunStatus::from_value(&status).ok_or_else(|| {
+        status: opendash_db::agent_runs::AgentRunStatus::from_value(&status).ok_or_else(|| {
             StoreError(format!("move store: unknown agent_run.status {status:?}"))
         })?,
         runner_id: get(row, "runner_id")?,
@@ -808,7 +808,7 @@ impl MoveStore for SeaMoveStore<'_> {
         let Some(runner_id) = runner_id else {
             return Ok(None);
         };
-        let Some(runner) = pidash_db::entity::runner::Entity::find_by_id(runner_id)
+        let Some(runner) = opendash_db::entity::runner::Entity::find_by_id(runner_id)
             .one(&self.conn)
             .await
             .map_err(store_error)?
@@ -990,7 +990,7 @@ impl MoveStore for SeaMoveStore<'_> {
         issue_id: Uuid,
         now: &DateTime<Utc>,
     ) -> Result<u64, StoreError> {
-        use pidash_db::entity::issue_labels as l;
+        use opendash_db::entity::issue_labels as l;
         execute(
             &self.conn,
             &soft_wipe(
@@ -1009,7 +1009,7 @@ impl MoveStore for SeaMoveStore<'_> {
         issue_id: Uuid,
         now: &DateTime<Utc>,
     ) -> Result<u64, StoreError> {
-        use pidash_db::entity::cycle_issues as c;
+        use opendash_db::entity::cycle_issues as c;
         execute(
             &self.conn,
             &soft_wipe(
@@ -1028,7 +1028,7 @@ impl MoveStore for SeaMoveStore<'_> {
         issue_id: Uuid,
         now: &DateTime<Utc>,
     ) -> Result<u64, StoreError> {
-        use pidash_db::entity::module_issues as m;
+        use opendash_db::entity::module_issues as m;
         execute(
             &self.conn,
             &soft_wipe(
@@ -1799,7 +1799,7 @@ mod tests {
         let Some(pool) = live_pool().await else {
             return;
         };
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let actor = Uuid::new_v4();
         let ctx = WriteCtx::new(WriteActor {
             user_id: actor,
@@ -1859,7 +1859,7 @@ mod tests {
         let Some(pool) = live_pool().await else {
             return;
         };
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let actor = Uuid::new_v4();
         let ctx = WriteCtx::new(WriteActor {
             user_id: actor,
@@ -2048,7 +2048,7 @@ mod tests {
         .await
         .expect("seed issue");
 
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = WriteCtx::new(WriteActor {
             user_id: actor,
             timezone: Some("UTC".to_owned()),

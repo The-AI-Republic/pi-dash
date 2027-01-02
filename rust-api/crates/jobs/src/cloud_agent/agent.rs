@@ -241,7 +241,7 @@ pub enum TurnLoopError {
     /// never text-classified (`_hit_output_limit`, `tasks.py:489-499`).
     OutputTruncated,
     /// Any other failure, worded by the
-    /// [`TurnSeam::turn_error_for_user`][pidash_jobs::assistant::run_turn::TurnSeam::turn_error_for_user]
+    /// [`TurnSeam::turn_error_for_user`][opendash_jobs::assistant::run_turn::TurnSeam::turn_error_for_user]
     /// hook (the typed-first walk has no counterpart here: pydantic-ai
     /// raises untyped errors, and an ee provider's typed error crosses
     /// the seam). `body_detail` is the provider's own one-line

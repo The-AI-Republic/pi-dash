@@ -18,7 +18,7 @@
 //!   enroll, create, ticket, redeem, health, invite/revive 410s —
 //!   fixture ids D13-F2 + D13-F3 + D13-F4 + D13-F5 + D13-F7.
 //!
-//! Kernel reuse only (`pidash_auth`, `pidash_types`), plus this module's own
+//! Kernel reuse only (`opendash_auth`, `opendash_types`), plus this module's own
 //! SQL: no cross-domain code dependency.
 //!
 //! - [`manage`]: the web runners/machines/pods endpoints
@@ -62,7 +62,7 @@ use crate::v1_cycles_modules::json;
 use crate::v1_cycles_modules::json::JObject;
 use crate::v1_cycles_modules::json::JVal;
 use crate::v1_cycles_modules::json::JsonFail;
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 
 // ---------------------------------------------------------------------------
 // Request bodies (the `manage.rs` envelope over `json`, PIDASHCONV-591)
@@ -203,7 +203,7 @@ pub(crate) fn or_empty_clean(value: Option<&JVal>) -> Result<String, Response> {
     }
 }
 
-pub(crate) use pidash_compat::http::query_param;
+pub(crate) use opendash_compat::http::query_param;
 
 /// UUID-typed query/body strings: Django's `UUIDField.get_prep_value`
 /// raises `ValidationError` (an unhandled 500) on garbage — the

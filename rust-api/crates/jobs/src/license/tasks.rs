@@ -43,11 +43,11 @@ use serde_json::Map;
 
 use crate::task_message::TaskMessage;
 use crate::worker::{Handler, Registry, Verdict};
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues, cycles, issues, module_issues, modules, pages, projects, users,
     workspace_members, workspaces,
 };
-use pidash_db::pool::sea_orm_connection;
+use opendash_db::pool::sea_orm_connection;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 /// Celery wire name, exactly as the beat schedule and `.delay()` call it.
@@ -413,67 +413,67 @@ impl PgTraceDb {
                 if soft_deleted {
                     q = q.filter(workspaces::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "users" => users::Entity::find()
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "projects" => {
                 let mut q = projects::Entity::find();
                 if soft_deleted {
                     q = q.filter(projects::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "issues" => {
                 let mut q = issues::Entity::find();
                 if soft_deleted {
                     q = q.filter(issues::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "modules" => {
                 let mut q = modules::Entity::find();
                 if soft_deleted {
                     q = q.filter(modules::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "cycles" => {
                 let mut q = cycles::Entity::find();
                 if soft_deleted {
                     q = q.filter(cycles::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "cycle_issues" => {
                 let mut q = cycle_issues::Entity::find();
                 if soft_deleted {
                     q = q.filter(cycle_issues::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "module_issues" => {
                 let mut q = module_issues::Entity::find();
                 if soft_deleted {
                     q = q.filter(module_issues::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "pages" => {
                 let mut q = pages::Entity::find();
                 if soft_deleted {
                     q = q.filter(pages::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             "workspace_members" => {
                 let mut q = workspace_members::Entity::find();
                 if soft_deleted {
                     q = q.filter(workspace_members::Column::DeletedAt.is_null());
                 }
-                q.count(&db).await.map_err(pidash_db::orm_tx::into_sqlx)?
+                q.count(&db).await.map_err(opendash_db::orm_tx::into_sqlx)?
             }
             _ => {
                 return Err(sqlx::Error::Protocol(format!(
@@ -500,49 +500,49 @@ impl PgTraceDb {
                 .filter(projects::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "issues" => issues::Entity::find()
                 .filter(issues::Column::DeletedAt.is_null())
                 .filter(issues::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "modules" => modules::Entity::find()
                 .filter(modules::Column::DeletedAt.is_null())
                 .filter(modules::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "cycles" => cycles::Entity::find()
                 .filter(cycles::Column::DeletedAt.is_null())
                 .filter(cycles::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "cycle_issues" => cycle_issues::Entity::find()
                 .filter(cycle_issues::Column::DeletedAt.is_null())
                 .filter(cycle_issues::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "module_issues" => module_issues::Entity::find()
                 .filter(module_issues::Column::DeletedAt.is_null())
                 .filter(module_issues::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "pages" => pages::Entity::find()
                 .filter(pages::Column::DeletedAt.is_null())
                 .filter(pages::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             "workspace_members" => workspace_members::Entity::find()
                 .filter(workspace_members::Column::DeletedAt.is_null())
                 .filter(workspace_members::Column::WorkspaceId.eq(workspace_id))
                 .count(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)?,
+                .map_err(opendash_db::orm_tx::into_sqlx)?,
             _ => {
                 return Err(sqlx::Error::Protocol(format!(
                     "PgTraceDb::count_for_workspace: unknown table {table}"
@@ -556,15 +556,15 @@ impl PgTraceDb {
 impl TraceDb for PgTraceDb {
     async fn instance_first(&self) -> Result<Option<InstanceSnapshot>, String> {
         let db = sea_orm_connection(&self.pool);
-        let m = pidash_db::entity::instances::Entity::find()
-            .filter(pidash_db::entity::instances::Column::DeletedAt.is_null())
-            .order_by_desc(pidash_db::entity::instances::Column::CreatedAt)
+        let m = opendash_db::entity::instances::Entity::find()
+            .filter(opendash_db::entity::instances::Column::DeletedAt.is_null())
+            .order_by_desc(opendash_db::entity::instances::Column::CreatedAt)
             .limit(1)
             .one(&db)
             .await
             .map_err(|e| e.to_string())?;
         Ok(m.map(|m| {
-            let row = pidash_db::license::models::instance::Instance {
+            let row = opendash_db::license::models::instance::Instance {
                 id: m.id,
                 created_at: m.created_at.with_timezone(&chrono::Utc),
                 updated_at: m.updated_at.with_timezone(&chrono::Utc),
@@ -680,8 +680,8 @@ impl TraceDb for PgTraceDb {
     }
 }
 
-impl From<pidash_db::license::models::instance::Instance> for InstanceSnapshot {
-    fn from(row: pidash_db::license::models::instance::Instance) -> Self {
+impl From<opendash_db::license::models::instance::Instance> for InstanceSnapshot {
+    fn from(row: opendash_db::license::models::instance::Instance) -> Self {
         Self {
             instance_id: row.instance_id,
             instance_name: row.instance_name,

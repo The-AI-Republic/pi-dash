@@ -808,7 +808,7 @@ pub fn workspace_page_sql(search: Option<&str>, page: i64, per_page: i64) -> Str
 /// (`f"{value}:{offset}:{int(is_prev)}"`), the F-07 kernel
 /// (`next_cursor(50, 0, true) == "50:1:0"`), and the live Django behavior —
 /// a fixture-recording erratum, not a ported bug. The canonical cursor
-/// owner is `pidash_api::paginator`; these helpers only project the same
+/// owner is `opendash_api::paginator`; these helpers only project the same
 /// math into the db layer and are tested against the kernel's vectors.
 pub fn workspace_next_cursor(limit: i64, page: i64) -> String {
     format!("{limit}:{}:0", page.saturating_add(1))
@@ -847,7 +847,7 @@ pub struct WorkspaceListRow {
 /// `per_page` here is already resolved by the caller through
 /// `get_per_page` semantics (`WORKSPACE_DEFAULT_PER_PAGE` /
 /// [`WORKSPACE_MAX_PER_PAGE`]); cursor parsing stays with the paginator
-/// kernel (`pidash_api::paginator`) and the handler layer.
+/// kernel (`opendash_api::paginator`) and the handler layer.
 ///
 /// One grouped project count: [`PROJECT_COUNT_SUBQUERY`] without the
 /// per-row correlated scope (the page ids scope it instead).

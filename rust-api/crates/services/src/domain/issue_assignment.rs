@@ -13,7 +13,7 @@
 //! so there is no executor arm here; the E6/`executor_not_local` code is
 //! gone with I2. The engine rules this module composes (`runner_may_take`,
 //! `locality_pin_allowed`, `pidash_agent_takes_pod_work`, `can_use_runner`) live
-//! in `pidash_auth::permissions::runner` (NEWPIDASH-49 port of #2903) and
+//! in `opendash_auth::permissions::runner` (NEWPIDASH-49 port of #2903) and
 //! are reused, never re-implemented.
 
 use std::borrow::Cow;
@@ -28,15 +28,15 @@ use sea_query::LockType;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use pidash_auth::permissions::runner::{
+use opendash_auth::permissions::runner::{
     can_use_runner as auth_can_use_runner, locality_pin_allowed as auth_locality_pin_allowed,
     runner_may_take as auth_runner_may_take, RunnerFacts,
 };
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, dev_machine, issue_activities, issue_assignees, issue_comments, issues, pod,
     project_members, projects, runner, users,
 };
-use pidash_types::runner_runs::{AgentRunStatus, AgentRunTrigger, HUMAN_TRIGGERS};
+use opendash_types::runner_runs::{AgentRunStatus, AgentRunTrigger, HUMAN_TRIGGERS};
 
 use crate::runner_sessions::guards::{alive_threshold, BUSY_STATUSES};
 
@@ -141,7 +141,7 @@ pub fn runner_paused_reason<'a>(
         return Some(Cow::Borrowed("dispatch_paused"));
     }
     if runner.provisioning
-        == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED
+        == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED
     {
         if let Some(machine) = machine {
             if machine.engine_paused_by_owner {
@@ -275,7 +275,7 @@ pub async fn check_assignment_code(
 ) -> Result<(&'static str, &'static str), sea_orm::DbErr> {
     // E1: the requester can use the runner (today: owns it).
     let facts = RunnerFacts {
-        workspace: pidash_types::WorkspaceId(runner_row.workspace_id.to_string()),
+        workspace: opendash_types::WorkspaceId(runner_row.workspace_id.to_string()),
         authenticated: check.user_id.is_some(),
         visibility: i32::from(runner_row.visibility),
         owned_by_requester: check.user_id == Some(runner_row.owner_id),
@@ -728,7 +728,7 @@ pub struct RunnerListRow {
     pub pod_project_id: Uuid,
     pub project_identifier: String,
     pub dev_machine: Option<crate::runner_enroll::queries::manage_reads::RunnerJoinRow>,
-    pub live_state: Option<pidash_db::entity::runner_live_state::Model>,
+    pub live_state: Option<opendash_db::entity::runner_live_state::Model>,
     // eligibility
     pub assignable: Option<bool>,
     pub not_assignable_code: Option<&'static str>,
@@ -844,7 +844,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
     };
 
     let is_pidash_agent = row.runner.provisioning
-        == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
+        == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let dispatch_paused = row.runner.paused_at.is_some();
     // machine display: dev_machine display_name or host_label or name
     let machine_display = match &row.dev_machine {
@@ -922,7 +922,7 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
         dm_expires_at,
         Utc::now(),
     );
-    let dm_expires = dm_expires_at.map(|d| pidash_compat::datetime::render_datetime(&d));
+    let dm_expires = dm_expires_at.map(|d| opendash_compat::datetime::render_datetime(&d));
     let dm_engine_paused_by_owner = row
         .dev_machine
         .as_ref()
@@ -947,27 +947,27 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
     let id_str = row.runner.id.to_string();
     let owner_str = row.runner.owner_id.to_string();
     let pod_str = row.pod_id.to_string();
-    // Datetimes through the DRF kernel (`pidash_compat::datetime::render_datetime`).
+    // Datetimes through the DRF kernel (`opendash_compat::datetime::render_datetime`).
     let last_hb = row.runner.last_heartbeat_at.map(|d| {
         let utc = d.with_timezone(&Utc);
-        pidash_compat::datetime::render_datetime(&utc)
+        opendash_compat::datetime::render_datetime(&utc)
     });
     let enrolled = row
         .runner
         .enrolled_at
-        .map(|d| pidash_compat::datetime::render_datetime(&d.with_timezone(&Utc)));
+        .map(|d| opendash_compat::datetime::render_datetime(&d.with_timezone(&Utc)));
     let revoked = row
         .runner
         .revoked_at
-        .map(|d| pidash_compat::datetime::render_datetime(&d.with_timezone(&Utc)));
+        .map(|d| opendash_compat::datetime::render_datetime(&d.with_timezone(&Utc)));
     let paused = row
         .runner
         .paused_at
-        .map(|d| pidash_compat::datetime::render_datetime(&d.with_timezone(&Utc)));
+        .map(|d| opendash_compat::datetime::render_datetime(&d.with_timezone(&Utc)));
     let created =
-        pidash_compat::datetime::render_datetime(&row.runner.created_at.with_timezone(&Utc));
+        opendash_compat::datetime::render_datetime(&row.runner.created_at.with_timezone(&Utc));
     let updated =
-        pidash_compat::datetime::render_datetime(&row.runner.updated_at.with_timezone(&Utc));
+        opendash_compat::datetime::render_datetime(&row.runner.updated_at.with_timezone(&Utc));
     let live_observed = row
         .live_state
         .as_ref()
@@ -975,17 +975,17 @@ pub fn runner_list_row_to_value(row: &RunnerListRow) -> serde_json::Value {
     let live_last_event_at = row.live_state.as_ref().and_then(|m| {
         m.last_event_at
             .as_ref()
-            .map(|d| pidash_compat::datetime::render_datetime(&d.with_timezone(&Utc)))
+            .map(|d| opendash_compat::datetime::render_datetime(&d.with_timezone(&Utc)))
     });
     let live_agent_activity = row.live_state.as_ref().and_then(|m| {
         m.agent_last_activity_at
             .as_ref()
-            .map(|d| pidash_compat::datetime::render_datetime(&d.with_timezone(&Utc)))
+            .map(|d| opendash_compat::datetime::render_datetime(&d.with_timezone(&Utc)))
     });
     let live_updated = row
         .live_state
         .as_ref()
-        .map(|m| pidash_compat::datetime::render_datetime(&m.updated_at.with_timezone(&Utc)));
+        .map(|m| opendash_compat::datetime::render_datetime(&m.updated_at.with_timezone(&Utc)));
     let live_row: Option<LiveStateRow> = row.live_state.as_ref().map(|m| LiveStateRow {
         observed_run_id: live_observed.as_deref(),
         last_event_at: live_last_event_at.as_deref(),
@@ -1062,7 +1062,7 @@ pub async fn runner_may_take_run(
     let owner = runner_row.owner_id;
     let created_by_owner = created_by_id == Some(owner);
     let is_pidash_agent = runner_row.provisioning
-        == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
+        == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let team_runs = if is_pidash_agent {
         match runner_row.dev_machine_id {
             Some(machine_id) => dev_machine::Entity::find_by_id(machine_id)
@@ -1154,7 +1154,7 @@ pub async fn locality_runner_for(
         }
     }
     let is_pidash_agent = candidate.provisioning
-        == pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
+        == opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED;
     let machine = match candidate.dev_machine_id {
         Some(machine_id) => dev_machine::Entity::find_by_id(machine_id).one(db).await?,
         None => None,
@@ -1993,13 +1993,13 @@ pub async fn flight_pin(
     waiting_actor: Uuid,
 ) -> Result<crate::orchestration::creation::PinOutcome, sea_orm::DbErr> {
     use crate::orchestration::creation::{NewSystemComment, PinOutcome};
-    use pidash_db::entity::{agent_run as run_entity, dev_machine, issues, runner};
+    use opendash_db::entity::{agent_run as run_entity, dev_machine, issues, runner};
     use sea_orm::EntityTrait;
     let Some(issue) = issues::Entity::find_by_id(args.issue_id).one(db).await? else {
         return Err(sea_orm::DbErr::RecordNotFound("issue".to_owned()));
     };
-    let human = pidash_types::runner_runs::enums::AgentRunTrigger::from_value(args.trigger)
-        .map(|trigger| pidash_types::runner_runs::enums::HUMAN_TRIGGERS.contains(&trigger))
+    let human = opendash_types::runner_runs::enums::AgentRunTrigger::from_value(args.trigger)
+        .map(|trigger| opendash_types::runner_runs::enums::HUMAN_TRIGGERS.contains(&trigger))
         .unwrap_or(false);
     let refusal = dedicated_run_refusal(db, &issue, human, args.creator_id, args.pod_once).await?;
     let actor_id = args.actor_id;
@@ -2037,8 +2037,8 @@ pub async fn flight_pin(
         Some(parent) => run_entity::Entity::find_by_id(parent.id).one(db).await?,
         None => None,
     };
-    let trigger = pidash_types::runner_runs::enums::AgentRunTrigger::from_value(args.trigger)
-        .unwrap_or(pidash_types::runner_runs::enums::AgentRunTrigger::Tick);
+    let trigger = opendash_types::runner_runs::enums::AgentRunTrigger::from_value(args.trigger)
+        .unwrap_or(opendash_types::runner_runs::enums::AgentRunTrigger::Tick);
     let resolved = resolve_run_pin(
         db,
         &ResolvePinArgs {
@@ -2480,7 +2480,7 @@ async fn fail_queued_run(
         // row carries a canonical `failure_reason`, classified from the
         // cloud-side error + code like the Django writers these mirror.
         failure_reason: sea_orm::Set(
-            pidash_types::runner_runs::classify_failure(error, "", error_code)
+            opendash_types::runner_runs::classify_failure(error, "", error_code)
                 .value()
                 .to_owned(),
         ),
@@ -3058,7 +3058,7 @@ async fn is_ticking_issue(
     let Some(state_id) = issue.state_id else {
         return Ok(false);
     };
-    let Some(state) = pidash_db::entity::states::Entity::find_by_id(state_id)
+    let Some(state) = opendash_db::entity::states::Entity::find_by_id(state_id)
         .one(db)
         .await?
     else {
@@ -3066,8 +3066,8 @@ async fn is_ticking_issue(
     };
     let switches =
         crate::domain::project_settings::stage_switches_for_project(db, issue.project_id).await?;
-    Ok(pidash_types::orchestration::stage_runs_automatically(
-        Some(&pidash_types::orchestration::StateRef {
+    Ok(opendash_types::orchestration::stage_runs_automatically(
+        Some(&opendash_types::orchestration::StateRef {
             group: state.group.as_str(),
             name: state.name.as_str(),
         }),
@@ -3171,7 +3171,7 @@ mod tests {
     fn paused_reason_owner_pause_and_auto() {
         let mut runner = runner_fixture();
         runner.provisioning =
-            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED
+            opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED
                 .to_owned();
         let mut machine = machine_fixture();
         machine.engine_paused_by_owner = true;
@@ -3537,7 +3537,7 @@ mod tests {
             pod_updated_at: Utc::now(),
             project_identifier: "WEB".to_owned(),
         };
-        let live = pidash_db::entity::runner_live_state::Model {
+        let live = opendash_db::entity::runner_live_state::Model {
             runner_id: runner.id,
             observed_run_id: Some(Uuid::new_v4()),
             last_event_at: Some(Utc::now().into()),
@@ -3606,7 +3606,7 @@ mod tests {
     #[test]
     fn pod_once_pure_follows_issue_run_policy() {
         use crate::domain::project_settings::IssueRunPolicy;
-        use pidash_auth::permissions::{
+        use opendash_auth::permissions::{
             ROLE_ADMIN as ADMIN, ROLE_GUEST as GUEST, ROLE_MEMBER as MEMBER,
         };
         // Default: creator/assignee only (old three-owner rule).

@@ -35,9 +35,9 @@
 //! loop-scan fan-out precedent: wire-identical whichever plane serves it).
 //!
 //! Reused, not forked: L4 finalization planners (the expiry cancel runs
-//! [`plan_finalize_values`][pidash_services::runner_runs::finalization::plan_finalize_values]
+//! [`plan_finalize_values`][opendash_services::runner_runs::finalization::plan_finalize_values]
 //! plus the lock/update/terminal-event SQL), the L4
-//! [`TERMINAL_EFFECTS_TASK`][pidash_services::runner_runs::finalization::TERMINAL_EFFECTS_TASK]
+//! [`TERMINAL_EFFECTS_TASK`][opendash_services::runner_runs::finalization::TERMINAL_EFFECTS_TASK]
 //! wire name, L2 column lists (`agent_run`, `agent_run_approval`), L1
 //! status enums, and the D-13 `RUNNER_STATUS_*` values.
 //!
@@ -95,17 +95,17 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::runner_enroll::columns::enums::{
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::runner_enroll::columns::enums::{
     RUNNER_STATUS_BUSY, RUNNER_STATUS_OFFLINE, RUNNER_STATUS_ONLINE,
 };
-use pidash_services::runner_runs::finalization::{
+use opendash_services::runner_runs::finalization::{
     self, plan_finalize_values, TERMINAL_EFFECTS_TASK,
 };
-use pidash_services::runner_sessions::guards::BUSY_STATUSES;
-use pidash_types::runner_runs::{AgentRunStatus, ApprovalStatus};
+use opendash_services::runner_sessions::guards::BUSY_STATUSES;
+use opendash_types::runner_runs::{AgentRunStatus, ApprovalStatus};
 
 use crate::queue::{self, JobRow, NewJob};
 use crate::task_message::TaskMessage;
@@ -358,7 +358,7 @@ pub fn idle_sessions_select(
 }
 
 // NOTE: the idle-session revoke builder lived here; the statement moved
-// to `pidash_services::domain::tokens::revoke_runner_sessions_by_ids`
+// to `opendash_services::domain::tokens::revoke_runner_sessions_by_ids`
 // (PIDASHCONV-1520), whose tests carry the pins (including the
 // empty-set early return).
 
@@ -480,7 +480,7 @@ impl From<sqlx::Error> for SweepsError {
 
 impl From<sea_orm::DbErr> for SweepsError {
     fn from(error: sea_orm::DbErr) -> Self {
-        Self(pidash_db::orm_tx::into_sqlx(error).to_string())
+        Self(opendash_db::orm_tx::into_sqlx(error).to_string())
     }
 }
 
@@ -975,8 +975,8 @@ impl SweepsRunsStore for LiveSweepsRunsStore {
         session_ids: &[Uuid],
         now: DateTime<Utc>,
     ) -> Result<u64, SweepsError> {
-        pidash_services::domain::tokens::revoke_runner_sessions_by_ids(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+        opendash_services::domain::tokens::revoke_runner_sessions_by_ids(
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             session_ids,
             now,
             REVOKED_REASON_IDLE,
@@ -1040,17 +1040,17 @@ async fn expire_approval_locked(
         &[
             (
                 "error_code",
-                pidash_services::runner_runs::SetValue::Text(
+                opendash_services::runner_runs::SetValue::Text(
                     CANCEL_REASON_APPROVAL_TIMEOUT.to_owned(),
                 ),
             ),
             (
                 "error",
-                pidash_services::runner_runs::SetValue::Text(APPROVAL_TIMEOUT_ERROR.to_owned()),
+                opendash_services::runner_runs::SetValue::Text(APPROVAL_TIMEOUT_ERROR.to_owned()),
             ),
             (
                 "cancel_reason",
-                pidash_services::runner_runs::SetValue::Text(
+                opendash_services::runner_runs::SetValue::Text(
                     CANCEL_REASON_APPROVAL_TIMEOUT.to_owned(),
                 ),
             ),
@@ -1585,7 +1585,7 @@ mod tests {
              ORDER BY \"runner_session\".\"created_at\" DESC"
         );
         // (The revoke-update pins moved with the statement to
-        // `pidash_services::domain::tokens`.)
+        // `opendash_services::domain::tokens`.)
     }
 
     #[test]

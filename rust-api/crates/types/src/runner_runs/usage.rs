@@ -31,7 +31,7 @@
 //!
 //! Ported bugs: none found in this unit on read-through.
 
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

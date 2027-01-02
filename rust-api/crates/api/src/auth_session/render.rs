@@ -2,7 +2,7 @@
 
 //! D-16 authentication HTTP rendering (stage 5, PIDASHCONV-340).
 //!
-//! Thin HTTP shell over the `pidash_services::auth_session` kernel:
+//! Thin HTTP shell over the `opendash_services::auth_session` kernel:
 //! JSON 400 bodies, 302 redirect locations, and the `csrf_failure`
 //! page (`authentication/views/common.py:37-45`). No logic lives here
 //! beyond status codes and byte layout; sibling D-16 handler issues
@@ -16,7 +16,7 @@
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pidash_services::auth_session::{error_dict_json, get_safe_redirect_url, ParamValue};
+use opendash_services::auth_session::{error_dict_json, get_safe_redirect_url, ParamValue};
 use serde_json::{Map, Value};
 
 /// `Response(exc.get_error_dict(), 400)` status.
@@ -59,9 +59,9 @@ pub fn redirect_location(
 /// `MAX_URL_REDIRECT_LENGTH` characters, so `HttpResponseRedirectBase`
 /// raises (`django/http/response.py:621-625`) and Django serves its
 /// stock 400 page. Canonical bytes moved to
-/// `pidash_compat::response::DJANGO_BAD_REQUEST_400_BODY`
+/// `opendash_compat::response::DJANGO_BAD_REQUEST_400_BODY`
 /// (PIDASHCONV-1707); this re-export keeps the old path working.
-pub use pidash_compat::response::DJANGO_BAD_REQUEST_400_BODY as DISALLOWED_REDIRECT_400_BODY;
+pub use opendash_compat::response::DJANGO_BAD_REQUEST_400_BODY as DISALLOWED_REDIRECT_400_BODY;
 
 /// 400 for an over-long redirect `Location` (see
 /// [`DISALLOWED_REDIRECT_400_BODY`]).
@@ -74,9 +74,9 @@ pub fn disallowed_redirect() -> Response {
         .into_response()
 }
 
-/// Canonical Django autoescape, moved to `pidash_compat::html`
+/// Canonical Django autoescape, moved to `opendash_compat::html`
 /// (PIDASHCONV-1623); this re-export keeps the old path working.
-pub use pidash_compat::html::html_escape;
+pub use opendash_compat::html::html_escape;
 
 /// `apps/api/templates/csrf_failure.html`, verbatim except the
 /// `{{ root_url }}` marker (replaced by [`render_csrf_failure`]).
@@ -158,7 +158,7 @@ pub fn render_csrf_failure(root_url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::auth_session::{csrf_context, error_pairs};
+    use opendash_services::auth_session::{csrf_context, error_pairs};
 
     #[test]
     fn json_body_preserves_error_dict_order() {

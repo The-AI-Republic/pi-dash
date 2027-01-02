@@ -3,7 +3,7 @@
 //! Ports the queries behind `ensure_project_pods.py:30-83` and
 //! `dry_run_scheduler_migration.py:71-117`. `configure_instance` and
 //! `register_instance` reuse the D-01 stores
-//! (`pidash_jobs::license::commands::{PgSeedStore, PgInstanceStore}`),
+//! (`opendash_jobs::license::commands::{PgSeedStore, PgInstanceStore}`),
 //! so no `InstanceConfiguration`/`Instance` SQL lives here.
 //!
 //! Every executor is SeaORM over `sea_orm_connection(pool)` with the

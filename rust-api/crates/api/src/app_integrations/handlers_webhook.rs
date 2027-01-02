@@ -22,9 +22,9 @@
 //!
 //! Layering (all sibling layers merged — PIDASHCONV-365/380/428/436/439):
 //! field + guard validation in
-//! [`pidash_services::app_integrations::serializers`], SQL in
-//! [`pidash_db::app_integrations::queries_webhook`], row types in
-//! [`pidash_db::app_integrations::models_webhook`], the gate table in
+//! [`opendash_services::app_integrations::serializers`], SQL in
+//! [`opendash_db::app_integrations::queries_webhook`], row types in
+//! [`opendash_db::app_integrations::models_webhook`], the gate table in
 //! [`super::gates`]. This module owns the HTTP shell (routes, session
 //! auth, the `@allow_permission([ADMIN], WORKSPACE)` gate), the DRF
 //! body-validation mirrors for the non-URL fields, and the row rendering.
@@ -40,7 +40,7 @@
 //!   `self.context.get("request")` is always `None` on update and the
 //!   request host is never appended to the disallowed list. Ported as-is:
 //!   [`validate_update_url`] is called with `request_host = None`
-//!   ([`pidash_services::app_integrations::serializers`] pins this).
+//!   ([`opendash_services::app_integrations::serializers`] pins this).
 //! * `fields=(...)` (`base.py:42-57,81-85`): accepted, then discarded —
 //!   `DynamicBaseSerializer.__init__` overwrites it with `self.expand`
 //!   (empty), so every read renders the full `__all__` shape, `secret_key`
@@ -61,7 +61,7 @@
 //! `serve` carries no AMQP publisher (only the worker does), so the
 //! `soft_delete_related_objects.delay("db", "webhook", pk, "default")`
 //! call on delete (`db/mixins.py:77-78`) enqueues a
-//! [`pidash_jobs::queue::NewJob`] into `rust_job_queue`; the worker
+//! [`opendash_jobs::queue::NewJob`] into `rust_job_queue`; the worker
 //! forwards the Python-owned name to the broker. Enqueue is best-effort
 //! after commit: a missing queue table must not turn the 204 into a 500,
 //! so failures are traced and the response stands (the D-02 `space`
@@ -76,10 +76,10 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::app_integrations::models_webhook::webhook::Webhook;
-use pidash_db::app_integrations::models_webhook::webhook_log::WebhookLog;
-use pidash_db::app_integrations::queries_webhook;
-use pidash_services::app_integrations::serializers::{
+use opendash_db::app_integrations::models_webhook::webhook::Webhook;
+use opendash_db::app_integrations::models_webhook::webhook_log::WebhookLog;
+use opendash_db::app_integrations::queries_webhook;
+use opendash_services::app_integrations::serializers::{
     validate_create_url, validate_update_url, SystemResolver, WebhookUrlError,
 };
 
@@ -88,7 +88,7 @@ use super::{json_response, Denial};
 use crate::edge;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::datetime::render_uuid_opt as opt_uuid;
+use opendash_compat::datetime::render_uuid_opt as opt_uuid;
 
 /// Gate-table paths for the four webhook routes, in
 /// [`super::gates::GATES`] spelling.
@@ -194,7 +194,7 @@ async fn list_webhooks(
         Err(denial) => return denial.into_response(),
     };
     let rows = match queries_webhook::fetch_webhook_list(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &slug,
     )
     .await
@@ -273,7 +273,7 @@ async fn create_webhook(
         // off, `version` "v1".
         is_active: input.is_active.unwrap_or(true),
         // Read-only: the model default fires (`generate_token`).
-        secret_key: pidash_db::app_integrations::models_webhook::generate_secret_key(),
+        secret_key: opendash_db::app_integrations::models_webhook::generate_secret_key(),
         project: input.project.unwrap_or(false),
         issue: input.issue.unwrap_or(false),
         module: input.module.unwrap_or(false),
@@ -283,7 +283,7 @@ async fn create_webhook(
         version: input.version.unwrap_or_else(|| "v1".to_owned()),
     };
     if let Err(error) =
-        queries_webhook::create_webhook(&pidash_db::pool::sea_orm_connection(pool), &row).await
+        queries_webhook::create_webhook(&opendash_db::pool::sea_orm_connection(pool), &row).await
     {
         return insert_error(error);
     }
@@ -314,7 +314,7 @@ async fn retrieve_webhook(
         Err(response) => return response,
     };
     let row = match queries_webhook::fetch_webhook_detail(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         pk,
         &slug,
     )
@@ -356,7 +356,7 @@ async fn partial_update_webhook(
         Err(response) => return response,
     };
     let row = match queries_webhook::fetch_webhook_detail(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         pk,
         &slug,
     )
@@ -413,7 +413,8 @@ async fn partial_update_webhook(
     row.updated_at = Utc::now();
     row.updated_by_id = Some(ctx.actor_id);
     if let Err(error) =
-        queries_webhook::update_webhook_full(&pidash_db::pool::sea_orm_connection(pool), &row).await
+        queries_webhook::update_webhook_full(&opendash_db::pool::sea_orm_connection(pool), &row)
+            .await
     {
         return update_error(error);
     }
@@ -445,7 +446,7 @@ async fn destroy_webhook(
         Err(response) => return response,
     };
     let row = match queries_webhook::fetch_webhook_detail(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         pk,
         &slug,
     )
@@ -462,7 +463,8 @@ async fn destroy_webhook(
     // exactly like a patch (`db/models/base.py:41-42`).
     row.updated_by_id = Some(ctx.actor_id);
     if let Err(error) =
-        queries_webhook::update_webhook_full(&pidash_db::pool::sea_orm_connection(pool), &row).await
+        queries_webhook::update_webhook_full(&opendash_db::pool::sea_orm_connection(pool), &row)
+            .await
     {
         return update_error(error);
     }
@@ -493,7 +495,7 @@ async fn regenerate_secret(
         Err(response) => return response,
     };
     let row = match queries_webhook::fetch_webhook_detail(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         pk,
         &slug,
     )
@@ -509,7 +511,8 @@ async fn regenerate_secret(
     // `save()` stamps `updated_by` through CRUM, like every update.
     row.updated_by_id = Some(ctx.actor_id);
     if let Err(error) =
-        queries_webhook::update_webhook_full(&pidash_db::pool::sea_orm_connection(pool), &row).await
+        queries_webhook::update_webhook_full(&opendash_db::pool::sea_orm_connection(pool), &row)
+            .await
     {
         return update_error(error);
     }
@@ -541,7 +544,7 @@ async fn list_webhook_logs(
         Err(response) => return response,
     };
     let rows = match queries_webhook::fetch_webhook_logs(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &slug,
         webhook_id,
     )
@@ -825,7 +828,7 @@ fn validate_url_presence(
         if partial {
             return None;
         }
-        match pidash_services::app_integrations::serializers::validate_url_field(None) {
+        match opendash_services::app_integrations::serializers::validate_url_field(None) {
             Ok(_) => return None,
             Err(messages) => {
                 errors.insert(
@@ -837,7 +840,7 @@ fn validate_url_presence(
         }
     };
     if value.is_null() {
-        match pidash_services::app_integrations::serializers::validate_url_field(Some(None)) {
+        match opendash_services::app_integrations::serializers::validate_url_field(Some(None)) {
             Ok(_) => return None,
             Err(messages) => {
                 errors.insert(
@@ -858,7 +861,7 @@ fn validate_url_presence(
             return None;
         }
     };
-    match pidash_services::app_integrations::serializers::validate_url_field(Some(Some(&text))) {
+    match opendash_services::app_integrations::serializers::validate_url_field(Some(Some(&text))) {
         Ok(trimmed) => Some(trimmed),
         Err(messages) => {
             errors.insert(
@@ -949,7 +952,7 @@ fn is_duplicate_url(error: &sqlx::Error) -> bool {
 /// there — the fixture's "500" note contradicts the code); transport
 /// failures → 500.
 fn insert_error(error: sea_orm::DbErr) -> Response {
-    let error = pidash_db::orm_tx::into_sqlx(error);
+    let error = opendash_db::orm_tx::into_sqlx(error);
     if is_duplicate_url(&error) {
         return Denial::Conflict.into_response();
     }
@@ -961,7 +964,7 @@ fn insert_error(error: sea_orm::DbErr) -> Response {
 /// valid"}`; anything else → the 500 envelope (the D-02 `space`
 /// `db_error` precedent).
 fn update_error(error: sea_orm::DbErr) -> Response {
-    let error = pidash_db::orm_tx::into_sqlx(error);
+    let error = opendash_db::orm_tx::into_sqlx(error);
     update_error_internal(&error)
 }
 
@@ -1095,11 +1098,11 @@ fn render_webhook_log(row: &WebhookLog, zone: &chrono_tz::Tz) -> Value {
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(webhook_id: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(webhook_id: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("webhook".to_owned()),
@@ -1112,12 +1115,12 @@ fn soft_delete_message(webhook_id: &Uuid) -> pidash_jobs::TaskMessage {
 /// Best-effort after commit — without it the response still stands.
 async fn enqueue_soft_delete(pool: &PgPool, webhook_id: &Uuid) {
     let message = soft_delete_message(webhook_id);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1132,7 +1135,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,

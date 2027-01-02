@@ -28,11 +28,11 @@
 //!   updates, the platform insert / overwrite / sync /
 //!   no-stamp-deactivate shapes, the bulk workspace deactivations,
 //!   the slug rename and the name sync all run on the caller's pool
-//!   (`pidash_db::pool::sea_orm_connection`) or on the caller's
-//!   existing `sqlx` transaction (`pidash_db::orm_tx::TxConn`; the
+//!   (`opendash_db::pool::sea_orm_connection`) or on the caller's
+//!   existing `sqlx` transaction (`opendash_db::orm_tx::TxConn`; the
 //!   join-request approve path holds one, the overlay platform
 //!   ensure holds one) with no restructuring. Errors stay
-//!   [`sqlx::Error`] through [`pidash_db::orm_tx::into_sqlx`], so the
+//!   [`sqlx::Error`] through [`opendash_db::orm_tx::into_sqlx`], so the
 //!   callers' 23505 / 400 / 409 arms classify as before.
 //!
 //! Per-caller deltas (design D6) ride on the input structs. Two Rust-side
@@ -46,8 +46,8 @@
 //!   (`db_now`; same failure-arm-only window as the Part-1 stamps).
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{workspace_members, workspaces};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{workspace_members, workspaces};
+use opendash_db::orm_tx::into_sqlx;
 use sea_orm::sea_query::{Alias, Expr, Func, InsertStatement, OnConflict, Query, SimpleExpr};
 use sea_orm::{ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, UpdateMany};
 use uuid::Uuid;
@@ -198,7 +198,7 @@ pub async fn create(
     pool: &sqlx::PgPool,
     ws: &NewWorkspace<'_>,
 ) -> Result<Option<WorkspaceStamps>, sqlx::Error> {
-    let stamps = insert(&pidash_db::pool::sea_orm_connection(pool), ws).await?;
+    let stamps = insert(&opendash_db::pool::sea_orm_connection(pool), ws).await?;
     // `post_save` on `Workspace` (`scheduler/signals.py:28-39`) fires
     // during the save above, before the member row below. The receiver
     // swallows every failure, so this never fails the request.
@@ -1141,10 +1141,10 @@ pub mod members {
 mod tests {
     use super::members::*;
     use super::*;
-    use pidash_db::orm_tx::TxConn;
+    use opendash_db::orm_tx::TxConn;
 
     fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-        pidash_db::pool::sea_orm_connection(pool)
+        opendash_db::pool::sea_orm_connection(pool)
     }
 
     fn uid(n: u128) -> Uuid {

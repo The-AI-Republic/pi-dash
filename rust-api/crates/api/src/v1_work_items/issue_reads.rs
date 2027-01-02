@@ -3,7 +3,7 @@
 //! joins, the four list annotations, the compiled `work_item_list_filters`
 //! predicates, the ordering chain (`views/issue.py:404-437`) and the
 //! inline `.get()` lookups that
-//! [`pidash_services::v1_work_items::queries_core`] documents as SQL text.
+//! [`opendash_services::v1_work_items::queries_core`] documents as SQL text.
 //! Same statements, built with the query builder (no SQL text, no
 //! `:named` splicing) and decoded by name into [`DecodedIssue`].
 //!
@@ -24,15 +24,15 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use pidash_compat::datetime::render_datetime_in;
-use pidash_db::entity::{
+use opendash_compat::datetime::render_datetime_in;
+use opendash_db::entity::{
     cycle_issues, file_assets, issue_assignees, issue_labels, issue_links, issues, labels,
     projects, states, users, workspaces,
 };
-use pidash_db::issue_filters::{FilterValue, IssueFilter};
-use pidash_services::app_issues::ordering::{PRIORITY_ORDER, STATE_ORDER};
-use pidash_services::read::DecodedIssue;
-use pidash_services::v1_work_items::queries_core as core_queries;
+use opendash_db::issue_filters::{FilterValue, IssueFilter};
+use opendash_services::app_issues::ordering::{PRIORITY_ORDER, STATE_ORDER};
+use opendash_services::read::DecodedIssue;
+use opendash_services::v1_work_items::queries_core as core_queries;
 
 // ---------------------------------------------------------------------------
 // Builder helpers
@@ -1605,7 +1605,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect(&sql);
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let tz: Tz = "Asia/Tokyo".parse().expect("tz");
 
         // Default page: manager scope keeps parent + child only (triage,

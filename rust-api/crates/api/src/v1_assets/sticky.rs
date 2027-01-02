@@ -34,16 +34,16 @@
 //! `fx-model-sticky` (columns + save rules), `fx-perm` (gates).
 //! Layer map (foundation crates are read-only):
 //!
-//! - validation kernel: `pidash_types::v1_assets::sticky`
+//! - validation kernel: `opendash_types::v1_assets::sticky`
 //!   (`validate_sticky_descriptions`, `strip_ignored_sticky_keys`);
-//! - list SQL: `pidash_db::v1_assets::sticky_queries`
+//! - list SQL: `opendash_db::v1_assets::sticky_queries`
 //!   (`sticky_list`, `sticky_list_count`, `icontains_pattern`);
-//! - columns/defaults/save rules: `pidash_db::v1_assets::model::sticky`
+//! - columns/defaults/save rules: `opendash_db::v1_assets::model::sticky`
 //!   (`COLUMNS`, `stripped_description`, `sort_order_on_create`);
 //! - gates/denial bodies: [`super::permissions`]
 //!   (`decide_sticky_gate`, `CLASS_DENIAL_BODY`);
 //! - paginator envelope math: [`crate::paginator`]; envelope text:
-//!   `pidash_services::app_issues::envelope` (the same 12-key
+//!   `opendash_services::app_issues::envelope` (the same 12-key
 //!   `BasePaginator.paginate` shape every list path renders).
 //!
 //! # Ported bugs (translate, don't redesign — also listed in the PR)
@@ -137,24 +137,24 @@ use sea_orm::{
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_auth::permissions::workspace::WorkspaceFacts;
-use pidash_auth::scope::TenantScope;
-use pidash_auth::token as token_kernel;
-use pidash_db::entity::{
+use opendash_auth::permissions::workspace::WorkspaceFacts;
+use opendash_auth::scope::TenantScope;
+use opendash_auth::token as token_kernel;
+use opendash_db::entity::{
     api_tokens, dev_machine, machine_token, stickies, users, workspace_members, workspaces,
 };
-use pidash_db::v1_assets::{model::sticky as sticky_model, sticky_queries};
-use pidash_types::v1_assets::sticky as sticky_types;
-use pidash_types::WorkspaceId;
+use opendash_db::v1_assets::{model::sticky as sticky_model, sticky_queries};
+use opendash_types::v1_assets::sticky as sticky_types;
+use opendash_types::WorkspaceId;
 
 use super::permissions as v1_perm;
 use crate::assistant::common::py_repr;
 use crate::license::form_body::{self, BodyFail, BodyKind};
 use crate::state::AppState;
-use pidash_compat::datetime::render_uuid_opt as opt_uuid;
-use pidash_compat::py::py_strip;
-pub(crate) use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::datetime::render_uuid_opt as opt_uuid;
+use opendash_compat::py::py_strip;
+pub(crate) use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -359,7 +359,7 @@ async fn live_api_token(
     pool: &sqlx::PgPool,
     presented: &str,
 ) -> Result<Option<ApiTokenLookup>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     api_tokens::Entity::find()
         .select_only()
         .columns([
@@ -400,14 +400,14 @@ async fn authenticate_api(pool: &sqlx::PgPool, presented: &str) -> Result<Uuid, 
             return Err(Denial::InvalidToken);
         }
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
         return Err(Denial::InvalidToken);
     }
-    pidash_services::domain::tokens::touch_api_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         now,
     )
@@ -441,7 +441,7 @@ async fn machine_token_with_device(
     pool: &sqlx::PgPool,
     token_hash: &str,
 ) -> Result<Option<MachineTokenLookup>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     machine_token::Entity::find()
         .select_only()
         .columns([
@@ -481,7 +481,7 @@ async fn is_active_workspace_member(
     workspace_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit: Option<Uuid> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Id)
@@ -542,15 +542,15 @@ async fn authenticate_machine(
             return Err(Denial::InvalidToken);
         }
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Denial::ServerError)?
     {
         return Err(Denial::InvalidToken);
     }
     if !is_active_workspace_member(pool, workspace_id, user_id).await? {
-        pidash_services::domain::tokens::revoke_machine_token_by_id(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_id(
+            &opendash_db::pool::sea_orm_connection(pool),
             id,
             now,
         )
@@ -558,8 +558,8 @@ async fn authenticate_machine(
         .map_err(|_| Denial::ServerError)?;
         return Err(Denial::InvalidToken);
     }
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         now,
     )
@@ -601,7 +601,7 @@ async fn member_role(
     slug: &str,
     user_id: &Uuid,
 ) -> Result<Option<i16>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     member_role_select(slug, user_id)
         .into_tuple()
         .one(&db)
@@ -639,7 +639,7 @@ async fn require_workspace_user(
 /// `user_timezone`), loaded but NOT parsed — parsing happens in
 /// [`activate_timezone`].
 async fn load_timezone_name(pool: &sqlx::PgPool, user_id: &Uuid) -> Result<Option<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let zone: Option<String> = users::Entity::find()
         .select_only()
         .column(users::Column::UserTimezone)
@@ -1555,7 +1555,7 @@ async fn resolve_pk_lookups(
     write: &mut StickyWrite,
     pending: &[PendingPk],
 ) -> Result<Vec<(String, Vec<String>)>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut errors = Vec::new();
     for item in pending {
         // `User.objects.get(pk=...)`: the plain `UserManager`, no
@@ -1599,7 +1599,7 @@ struct MaxSortRow {
 /// Workspace lookup for create (`Workspace.objects.get(slug=slug)` through
 /// the default manager: `deleted_at IS NULL`; miss is the 404).
 async fn workspace_id_by_slug(pool: &sqlx::PgPool, slug: &str) -> Result<Option<Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -1636,7 +1636,7 @@ async fn get_sticky(
     owner_id: &Uuid,
     pk: &Uuid,
 ) -> Result<StickyRow, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = sticky_get_select(slug, owner_id, pk)
         .one(&db)
         .await
@@ -1657,7 +1657,7 @@ fn sticky_by_pk_select(pk: &Uuid) -> sea_orm::Select<stickies::Entity> {
 }
 
 async fn get_sticky_by_pk(pool: &sqlx::PgPool, pk: &Uuid) -> Result<StickyRow, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = sticky_by_pk_select(pk)
         .one(&db)
         .await
@@ -1670,7 +1670,7 @@ async fn get_sticky_by_pk(pool: &sqlx::PgPool, pk: &Uuid) -> Result<StickyRow, D
 /// the default manager: soft-deleted rows do not count). `None` when the
 /// workspace has no live rows.
 async fn max_sort_order(pool: &sqlx::PgPool, workspace_id: Uuid) -> Result<Option<f64>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = stickies::Entity::find()
         .select_only()
         .column_as(
@@ -1897,7 +1897,7 @@ async fn create_inner(
         sort_order: Set(sort_order),
     };
     record
-        .insert(&pidash_db::pool::sea_orm_connection(&ctx.pool))
+        .insert(&opendash_db::pool::sea_orm_connection(&ctx.pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     // Re-read the stored row (never render the pre-insert values: the
@@ -1934,7 +1934,7 @@ async fn list_inner(
     use crate::paginator::{
         apply_offset_window, max_hits, next_cursor, offset_window, prev_cursor, Cursor,
     };
-    use pidash_services::app_issues::envelope;
+    use opendash_services::app_issues::envelope;
 
     let ctx = context(state, headers, slug).await?;
     // `request.query_params.get("query", False)` + `if query:` — absent and
@@ -1950,7 +1950,7 @@ async fn list_inner(
     let limit = per_page.min(1000);
     let window = offset_window(limit, cursor.offset, cursor.value, cursor.is_prev, None)
         .map_err(page_denial)?;
-    let db = pidash_db::pool::sea_orm_connection(&ctx.pool);
+    let db = opendash_db::pool::sea_orm_connection(&ctx.pool);
     let mut list = sticky_queries::sticky_list(slug, ctx.user_id, query_filter);
     list.limit((window.stop - window.offset) as u64)
         .offset(window.offset as u64);
@@ -2148,7 +2148,7 @@ async fn detail_inner(
                     Expr::value(Some(ctx.user_id)),
                 )
                 .filter(stickies::Column::Id.eq(pk))
-                .exec(&pidash_db::pool::sea_orm_connection(&ctx.pool))
+                .exec(&opendash_db::pool::sea_orm_connection(&ctx.pool))
                 .await
                 .map_err(|_| Denial::ServerError)?;
             enqueue_soft_delete(&ctx.pool, &pk).await;
@@ -2229,7 +2229,7 @@ async fn detail_inner(
                     ),
                 )
                 .filter(stickies::Column::Id.eq(pk))
-                .exec(&pidash_db::pool::sea_orm_connection(&ctx.pool))
+                .exec(&opendash_db::pool::sea_orm_connection(&ctx.pool))
                 .await
                 .map_err(|_| Denial::ServerError)?;
             // Unscoped: Django renders the saved instance even when a
@@ -2251,11 +2251,11 @@ async fn detail_inner(
 /// (`db/mixins.py:78`): `soft_delete_related_objects.delay("db",
 /// "sticky", pk, using=None)` — three positional args, `using` as a null
 /// kwarg (the view calls `.delete()` with no `using`).
-fn soft_delete_message(sticky_id: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(sticky_id: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("sticky".to_owned()),
@@ -2269,12 +2269,12 @@ fn soft_delete_message(sticky_id: &Uuid) -> pidash_jobs::TaskMessage {
 /// shape as the webhook precedent: without it the 204 still stands).
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, sticky_id: &Uuid) {
     let message = soft_delete_message(sticky_id);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }

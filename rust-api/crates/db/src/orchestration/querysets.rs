@@ -8,7 +8,7 @@
 //! `check_project_role`, `:73-119`).
 //!
 //! Decisions stay in the merged F-06 kernel
-//! (`pidash_auth::permissions::membership`, which this crate cannot
+//! (`opendash_auth::permissions::membership`, which this crate cannot
 //! import): [`fetch_workspace_role`] feeds `is_workspace_member` /
 //! `is_workspace_admin` / `is_at_least_member` (each takes the fetched
 //! role), and the three project-fact fetchers feed

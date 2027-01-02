@@ -4,7 +4,7 @@
 //! two scopes authorize each other only when their workspace ids match
 //! exactly. There is no "global" scope that passes every check.
 
-use pidash_types::WorkspaceId;
+use opendash_types::WorkspaceId;
 use thiserror::Error as ThisError;
 
 /// The workspace a request is scoped to.

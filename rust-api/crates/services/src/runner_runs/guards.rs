@@ -13,14 +13,14 @@
 //!
 //! * `can_view` / `can_use` (runner + dev machine) and `can_manage_runner`
 //!   (`permissions.py:57-80,126-137`) →
-//!   [`pidash_auth::permissions::runner`]. The `#[cfg(test)]` suite below
+//!   [`opendash_auth::permissions::runner`]. The `#[cfg(test)]` suite below
 //!   replays the FX-RUN-04 `runner_machine_matrix` through those kernels.
 //! * `is_workspace_member` / `is_workspace_admin` (`core/permissions.py`,
 //!   re-exported by `permissions.py:23-31`) →
-//!   [`pidash_auth::permissions::membership`]. [`can_view_run`] takes them
+//!   [`opendash_auth::permissions::membership`]. [`can_view_run`] takes them
 //!   as caller-resolved facts, exactly like the intake guards precedent.
 //! * `DEFAULT_PER_PAGE` / `MAX_PER_PAGE` (`runs.py:36-37`) →
-//!   [`pidash_types::runner_runs::consts`].
+//!   [`opendash_types::runner_runs::consts`].
 //!
 //! What this module adds is the D-15-owned surface the foundation kernels
 //! do not carry: the `_can_view_run` involvement chain over caller facts,
@@ -59,7 +59,7 @@
 //!   and execution yields `[]`. [`runs_usable_by_runner_predicate`]
 //!   returns `None` for that arm — the caller applies match-nothing.
 
-use pidash_types::runner_runs::{DEFAULT_PER_PAGE, MAX_PER_PAGE};
+use opendash_types::runner_runs::{DEFAULT_PER_PAGE, MAX_PER_PAGE};
 use sea_query::extension::postgres::PgExpr;
 use sea_query::{Alias, Condition, Expr, JoinType, Query, SimpleExpr};
 use serde_json::{json, Value};
@@ -162,7 +162,7 @@ fn py_int_saturated(text: &str) -> Option<i128> {
 ///
 /// `visible_to_requester` is `can_view_runner(user, run.runner)`
 /// (`runs.py:105`) — the caller computes it through the foundation kernel
-/// (`pidash_auth::permissions::runner::can_view_runner`), which owns that
+/// (`opendash_auth::permissions::runner::can_view_runner`), which owns that
 /// rule. `None` (no runner: queued local work, Cloud Agent runs) falls
 /// through to the involvement grants below.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -448,14 +448,14 @@ pub fn runs_usable_by_runner_predicate(
     is_pidash_agent: bool,
     team_runs: bool,
 ) -> Option<Condition> {
-    if visibility != pidash_auth::permissions::runner::VISIBILITY_PRIVATE {
+    if visibility != opendash_auth::permissions::runner::VISIBILITY_PRIVATE {
         return None;
     }
     let issue = runner_visible_issue_exists(owner_id, run_alias);
     let sched = runner_visible_scheduler_exists(owner_id, run_alias);
     let triggerer = issue_triggerer_admitted(run_alias);
     if is_pidash_agent && !team_runs {
-        let triggers: Vec<SimpleExpr> = pidash_types::runner_runs::enums::HUMAN_TRIGGERS
+        let triggers: Vec<SimpleExpr> = opendash_types::runner_runs::enums::HUMAN_TRIGGERS
             .iter()
             .map(|trigger| trigger.value().into())
             .collect();
@@ -526,8 +526,8 @@ pub fn run_not_found() -> Denial {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_auth::permissions::runner as auth_runner;
-    use pidash_types::{UserId, WorkspaceId};
+    use opendash_auth::permissions::runner as auth_runner;
+    use opendash_types::{UserId, WorkspaceId};
 
     static FX04: &str =
         include_str!("../../../../fixtures/runner_runs/fx-run-04-guards.golden.json");
@@ -784,7 +784,7 @@ mod tests {
         let v = fx04();
         let matrix = &v["runner_machine_matrix"];
         // Fixture runner + machine are private, owned by `owner`.
-        let scope = pidash_auth::TenantScope::new(WorkspaceId::from("ws"));
+        let scope = opendash_auth::TenantScope::new(WorkspaceId::from("ws"));
         for user in [
             "admin", "owner", "creator", "assignee", "stale", "member", "outsider", "anon", "none",
         ] {

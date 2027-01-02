@@ -67,7 +67,7 @@ python3 scripts/test_layering_guard.py
 ```
 
 The write guard (ORM-09, design D7) fails when raw SQL or sea-query writes
-to the ORM-covered tables appear outside `pidash_services::domain`. New
+to the ORM-covered tables appear outside `opendash_services::domain`. New
 sites must move into `domain/`; the allowlist only shrinks.
 
 The raw-SQL guard enforces SeaORM for reads and writes. It counts each
@@ -89,9 +89,9 @@ types. It counts, per production file in the handler modules of
 `crates/api/src` (every module except `surface/`, `middleware/`, `startup/`
 and `ops/`), the constructs that break the layering: direct entity, query
 and transaction access (`Entity::`, `ActiveModel`, `sea_orm_connection(`,
-`TxConn::new(`, `.begin()`, `sqlx::query`); direct `pidash_services::domain`
-access; direct calls to `pidash_services::read` loaders (naming a type from
-`read::` is allowed); and `pidash_storage::`, `pidash_db::redis::` or task
+`TxConn::new(`, `.begin()`, `sqlx::query`); direct `opendash_services::domain`
+access; direct calls to `opendash_services::read` loaders (naming a type from
+`read::` is allowed); and `opendash_storage::`, `opendash_db::redis::` or task
 enqueue calls. It also tracks as one total the per-file plumbing helpers
 (`struct Denial` / `enum Denial`, `fn pool_of`, `fn actor`, `fn preamble`)
 and role-constant definitions. The counts are compared with
@@ -275,9 +275,9 @@ The builder lives in the library so a private crate's own `main.rs` can use
 it — the binary is only a thin wrapper:
 
 ```rust
-let settings = pidash_db::config::Settings::from_env()?;
-let state = pidash_api::AppState::with_settings(env!("CARGO_PKG_VERSION"), settings);
-let app = pidash_api::build_app(state, Some(private_routes()));
+let settings = opendash_db::config::Settings::from_env()?;
+let state = opendash_api::AppState::with_settings(env!("CARGO_PKG_VERSION"), settings);
+let app = opendash_api::build_app(state, Some(private_routes()));
 ```
 
 With an overlay: implement `SettingsOverlay` (`env_keys` to force keys to
@@ -341,12 +341,12 @@ same builders:
 
 ```rust
 // serve: resolve, pool, schema, Redis, ORM, state, app, bind, graceful stop.
-pidash_api::startup::ServeBuilder::from_env()?
+opendash_api::startup::ServeBuilder::from_env()?
     .with_bind(addr)
     .run()
     .await?;
 // worker: pools, schema, registry, turn handler, loops, bounded drain.
-pidash_api::startup::WorkerBuilder::from_env()
+opendash_api::startup::WorkerBuilder::from_env()
     .await?
     .with_concurrency(4)
     .run()
@@ -394,16 +394,16 @@ Both builders re-export through `pidash-sdk` as `startup` (OVL-02).
 
 ## Domain write services (ORM-02)
 
-`pidash_services::domain` is the one public surface for writes to the
+`opendash_services::domain` is the one public surface for writes to the
 covered tables (design `.ai_design/rust_orm/design.md` D3, §4). Overlays
 call it; they never execute OSS SQL text themselves:
 
 ```rust
-pidash_services::domain::run(&ctx, &db, |txn| {
+opendash_services::domain::run(&ctx, &db, |txn| {
     Box::pin(async move {
         txn.advisory_xact_lock(key).await?;
         txn.on_commit(|| async move { /* post-commit effects */ });
-        Ok::<(), pidash_services::domain::DomainError>(())
+        Ok::<(), opendash_services::domain::DomainError>(())
     })
 })
 .await?;
@@ -418,7 +418,7 @@ pidash_services::domain::run(&ctx, &db, |txn| {
   `SELECT … FOR UPDATE`) through `exec_raw`. A SeaORM transaction cannot
   adopt an `sqlx::Transaction`, so domain writes never mix in sqlx
   transactions (D5). Reads stay on sqlx.
-- After-commit queue — the `pidash_db::tx::AfterCommit` semantics
+- After-commit queue — the `opendash_db::tx::AfterCommit` semantics
   (in order, exactly once, after a successful commit; errors roll back
   and drop the queue) with async steps, awaited by `run()` after the
   commit. Django timing correspondence: pi-dash sets no
@@ -438,7 +438,7 @@ pidash_services::domain::run(&ctx, &db, |txn| {
   re-export.
 - Issue post-save orchestration — the pre-save snapshot lives in
   `domain::transition`, the completion comment and the transition fire
-  core in `pidash_jobs::issue_transition`; the api module keeps
+  core in `opendash_jobs::issue_transition`; the api module keeps
   same-path wrappers over its own drains.
 
 ## SeaORM entities (ORM-01)
@@ -462,7 +462,7 @@ primary sqlx pool and opens no connections of its own. The binary builds
 it once per process:
 
 ```rust
-let orm = pidash_db::sea_orm_connection(pools.primary());
+let orm = opendash_db::sea_orm_connection(pools.primary());
 ```
 
 It travels on the request and worker contexts next to the pools:
@@ -470,7 +470,7 @@ It travels on the request and worker contexts next to the pools:
 - HTTP: `AppState::with_orm(orm)` at serve boot, read with
   `state.orm()` (`Option<&DatabaseConnection>`, `None` until the binary
   connects, like `pools()`). The shadow clone shares the handle.
-- Worker: the `orm` field of `pidash_jobs::OssWorkerCtx`, read with
+- Worker: the `orm` field of `opendash_jobs::OssWorkerCtx`, read with
   `ctx.orm()`. The overlay binary sets it the same way when it builds
   its context for `register_oss_handlers`.
 

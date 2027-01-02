@@ -29,7 +29,7 @@ pub const TRACK_PAGE_VERSION_TASK: &str = "open_dash.bgtasks.page_version_task.t
 /// boxed futures, no generics). `pidash-services` cannot depend on
 /// `pidash-jobs` (the crate graph is `types` → `db` → `services`, and jobs
 /// sits above services), so the binary that owns the queue implements this
-/// over `pidash_jobs::queue::enqueue`, the driver registers it on the
+/// over `opendash_jobs::queue::enqueue`, the driver registers it on the
 /// [`HookRegistry`](super::HookRegistry), and domain chains call it from
 /// their after-commit steps. Infallible like the handler-local
 /// `enqueue_task` it replaces: failures warn inside the implementation

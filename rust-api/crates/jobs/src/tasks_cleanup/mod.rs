@@ -36,12 +36,12 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{Map, Value};
 
 use crate::task_message::TaskMessage;
-use pidash_types::tasks_cleanup::exports_dto::{
+use opendash_types::tasks_cleanup::exports_dto::{
     ANALYTIC_EXPORT_TASK_NAME, DELETE_OLD_S3_LINK_TASK_NAME, EXPIRY_DAYS,
     EXPORT_ANALYTICS_CSV_TASK_NAME, ISSUE_EXPORT_TASK_NAME,
 };
 
-pub use pidash_types::tasks_cleanup::exports_dto::EXPORT_TASK_NAMES;
+pub use opendash_types::tasks_cleanup::exports_dto::EXPORT_TASK_NAMES;
 
 // D-09 cleanup retention + mongo flush handlers (PIDASHCONV-185):
 // port of the `@shared_task` entry points of cleanup_task.py (`:422-:479`).

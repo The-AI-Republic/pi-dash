@@ -91,16 +91,16 @@ use http_body_util::BodyExt as _;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_db::entity::dev_machine;
-use pidash_db::entity::machine_token;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::redis::client_from_settings;
-use pidash_db::runner_sessions::machine_outbox;
-use pidash_db::runner_sessions::models::machine_session;
-use pidash_db::runner_sessions::models::machine_session::machine_session_from_model;
-use pidash_services::runner_enroll::machine_identity::{self, ClaimFingerprintOutcome};
-use pidash_types::runner_sessions::keys::machine as machine_keys;
-use pidash_types::runner_sessions::{
+use opendash_db::entity::dev_machine;
+use opendash_db::entity::machine_token;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::redis::client_from_settings;
+use opendash_db::runner_sessions::machine_outbox;
+use opendash_db::runner_sessions::models::machine_session;
+use opendash_db::runner_sessions::models::machine_session::machine_session_from_model;
+use opendash_services::runner_enroll::machine_identity::{self, ClaimFingerprintOutcome};
+use opendash_types::runner_sessions::keys::machine as machine_keys;
+use opendash_types::runner_sessions::{
     dev_machine_merged_drf, dev_machine_merged_poll, dev_machine_mismatch_drf,
     dev_machine_mismatch_poll, invalid_machine_fingerprint_drf, json_parse_error_poll,
     machine_open_201, poll_200, session_evicted_poll, unauthorized_drf, unauthorized_poll,
@@ -114,7 +114,7 @@ use crate::runner_enroll::auth::{
 };
 use crate::runner_runs::{is_uuid_path_segment, json_response, pool_of, server_error};
 use crate::state::AppState;
-use pidash_compat::py::py_truthy;
+use opendash_compat::py::py_truthy;
 
 /// Long-poll wait slice (`_POLL_SLICE_MS`, `machine_sessions.py:49`).
 const POLL_SLICE_MS: u64 = 1000;
@@ -216,7 +216,7 @@ async fn mismatch_or_merged_response(
     is_poll: bool,
 ) -> Response {
     if let Some(bound_id) = auth.and_then(|a| a.token.dev_machine_id) {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         if let Ok(Some(survivor_id)) = machine_identity::merged_survivor_id(&db, url_id).await {
             if survivor_id == bound_id {
                 let sid = survivor_id.to_string();
@@ -461,7 +461,7 @@ pub async fn machine_session_open(
             None => return render(dev_machine_mismatch_drf()),
         };
         let system_actor =
-            match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+            match opendash_services::domain::identity::agent_system_user_id(&pool).await {
                 Ok(actor) => actor,
                 Err(_) => return server_error(),
             };
@@ -542,7 +542,7 @@ pub async fn machine_session_open(
     let last_seen_at = Utc::now();
     let created_at = Utc::now();
     let opened_token_id = auth.as_ref().map(|auth| auth.token.id);
-    if pidash_db::entity::machine_session::Entity::insert(machine_session::open_insert_row(
+    if opendash_db::entity::machine_session::Entity::insert(machine_session::open_insert_row(
         new_sid,
         dev_machine_id,
         created_at,
@@ -651,7 +651,7 @@ pub async fn machine_session_delete(
     // Canonical (lowercase) rendering: the marker key must match what
     // the open/poll paths write however the URL spelled the id.
     let sid_str = sid.to_string();
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let row = match machine_session::delete_get_select(dev_machine_id, sid)
         .one(&db)
         .await
@@ -882,7 +882,7 @@ pub async fn machine_session_poll(
     // the ack parse run before any write, the session and machine
     // touches share one timestamp, and the plan derives from the PEL
     // marker.
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let row = match machine_session::poll_get_select(dev_machine_id, sid)
         .one(&db)
         .await
@@ -904,7 +904,7 @@ pub async fn machine_session_poll(
     // `opened_with is not None` guard. A deleted-then-null token id reads
     // as no opening token here too (the row is gone in both cases).
     if let Some(token_id) = opened_token_id {
-        let sea = pidash_db::pool::sea_orm_connection(&pool);
+        let sea = opendash_db::pool::sea_orm_connection(&pool);
         let opened = match machine_token::Entity::find_by_id(token_id).one(&sea).await {
             Ok(opened) => opened,
             Err(_) => return server_error(),
@@ -921,17 +921,17 @@ pub async fn machine_session_poll(
                 // session closed concurrently in between is not
                 // re-revoked under a new reason. SeaORM carries the
                 // same guard (no extra raw SQL site).
-                let revoked = pidash_db::entity::machine_session::Entity::update_many()
+                let revoked = opendash_db::entity::machine_session::Entity::update_many()
                     .col_expr(
-                        pidash_db::entity::machine_session::Column::RevokedAt,
+                        opendash_db::entity::machine_session::Column::RevokedAt,
                         sea_orm::sea_query::Expr::value(Utc::now().fixed_offset()),
                     )
                     .col_expr(
-                        pidash_db::entity::machine_session::Column::RevokedReason,
+                        opendash_db::entity::machine_session::Column::RevokedReason,
                         sea_orm::sea_query::Expr::value(reason),
                     )
-                    .filter(pidash_db::entity::machine_session::Column::Id.eq(sid))
-                    .filter(pidash_db::entity::machine_session::Column::RevokedAt.is_null())
+                    .filter(opendash_db::entity::machine_session::Column::Id.eq(sid))
+                    .filter(opendash_db::entity::machine_session::Column::RevokedAt.is_null())
                     .exec(&sea)
                     .await;
                 if revoked.is_err() {
@@ -964,8 +964,8 @@ pub async fn machine_session_poll(
     // heartbeat's engine report; a bad report logs and never fails the
     // poll that delivers the machine's control messages.
     if let Some(Value::Object(report)) = body.get("engine_state") {
-        let sea = pidash_db::pool::sea_orm_connection(&pool);
-        match pidash_services::domain::pidash_agent_state::record_pidash_agent_state_report(
+        let sea = opendash_db::pool::sea_orm_connection(&pool);
+        match opendash_services::domain::pidash_agent_state::record_pidash_agent_state_report(
             &sea,
             dev_machine_id,
             report,
@@ -979,7 +979,7 @@ pub async fn machine_session_poll(
                     // pause drains pods, resume drains each engine runner.
                     let redis = client_from_settings(state.settings());
                     for pod_id in &effects.drain_pod_ids {
-                        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+                        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                             &pool,
                             redis.as_ref(),
                             &state.settings().runner,
@@ -989,7 +989,7 @@ pub async fn machine_session_poll(
                     }
                     for runner_id in &effects.drain_runner_ids {
                         let _ =
-                            pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+                            opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
                                 &pool,
                                 redis.as_ref(),
                                 &state.settings().runner,

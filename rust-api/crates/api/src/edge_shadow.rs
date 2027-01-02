@@ -593,7 +593,7 @@ pub(crate) fn precheck(state: &AppState, req: &Request) -> Option<ShadowPlan> {
     // machine-token path can revoke); a shadow re-dispatch would write.
     if req
         .headers()
-        .contains_key(pidash_auth::token::API_KEY_HEADER)
+        .contains_key(opendash_auth::token::API_KEY_HEADER)
     {
         return reject(Outcome::Skipped);
     }

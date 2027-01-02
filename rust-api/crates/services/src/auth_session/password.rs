@@ -3,7 +3,7 @@
 //! D-16 password-management + CSRF pure kernel (stage 5, PIDASHCONV-434).
 //!
 //! Ports the decision half of the password/CSRF closure; the HTTP shell
-//! lives in `pidash_api::auth_session::password`:
+//! lives in `opendash_api::auth_session::password`:
 //!
 //! * `ChangePasswordEndpoint` (`authentication/views/common.py:47-96`):
 //!   old-password skip for `is_password_autoset` (`:52`), `MISSING_PASSWORD`
@@ -31,7 +31,7 @@
 //!   so its EXPIRED branch is dead; the space view has no decode guard at
 //!   all).
 //! * `CSRFTokenEndpoint` (`common.py:28-35`) + `csrf_failure`
-//!   (`common.py:38-44`): bodies reuse `pidash_auth::csrf` and
+//!   (`common.py:38-44`): bodies reuse `opendash_auth::csrf` and
 //!   [`super::shapes::csrf_context`]; only the cookie rendering lives here.
 //!
 //! Fixtures: `rust-api/fixtures/auth_session/FX-AUTH-08.handlers_magic_password.json`

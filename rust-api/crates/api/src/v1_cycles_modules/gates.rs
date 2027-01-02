@@ -9,7 +9,7 @@
 //!
 //! Shape of the port: the module is pure, like the F-06 kernel it sits on.
 //! Membership facts are caller inputs
-//! ([`pidash_auth::permissions::project::ProjectFacts`]); row fetching (the
+//! ([`opendash_auth::permissions::project::ProjectFacts`]); row fetching (the
 //! `ProjectMember ...exists()` queries with their `workspace__slug=` /
 //! `project_id=` / `is_active=True` filters) stays with the handlers, which
 //! fetch through the workspace-scoped handle — the `tenant_context` half of
@@ -84,10 +84,10 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use pidash_auth::permissions::project;
-use pidash_auth::scope::TenantScope;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::project;
+use opendash_auth::scope::TenantScope;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_types::WorkspaceId;
 
 /// Exact bytes of the anonymous denial on every D-20 route: the class
 /// returns `False` for anonymous callers, which DRF renders as
@@ -361,7 +361,7 @@ pub fn exception_envelope(kind: ExceptionKind) -> (u16, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::ProjectId;
+    use opendash_types::ProjectId;
     use serde_json::Value;
 
     const CYCLES: &str = "workspaces/<slug>/projects/<id>/cycles/";

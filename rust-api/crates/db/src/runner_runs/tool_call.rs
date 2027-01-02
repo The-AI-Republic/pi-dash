@@ -5,7 +5,7 @@
 //! Ports `AgentRunToolCall`
 //! (`apps/api/pi_dash/runner/models.py:1187-1216`): row struct +
 //! column list. `status` reuses the L1
-//! [`pidash_types::runner_runs::ToolCallStatus`]. D-11's
+//! [`opendash_types::runner_runs::ToolCallStatus`]. D-11's
 //! `db::agent_runs::tool_call` keeps its own read shape of this table;
 //! this is the runner-domain full port.
 //!
@@ -17,7 +17,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::OnDelete;
-use pidash_types::runner_runs::ToolCallStatus;
+use opendash_types::runner_runs::ToolCallStatus;
 
 /// Physical table (`Meta.db_table`, `models.py:1209`).
 pub const TABLE: &str = "agent_run_tool_call";

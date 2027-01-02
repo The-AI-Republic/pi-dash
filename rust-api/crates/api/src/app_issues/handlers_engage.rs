@@ -12,13 +12,13 @@
 //! every behavior below; FX-ISS-21 (`guards/`) pins the enqueue payloads.
 //!
 //! Layering: the gates, single-table leaves, scoped lookups and every
-//! write run on SeaORM (entities in `pidash_db::entity`, decoded by name;
-//! comment writes through `pidash_services::domain::comments`). The
+//! write run on SeaORM (entities in `opendash_db::entity`, decoded by name;
+//! comment writes through `opendash_services::domain::comments`). The
 //! history / comment-list / comment-reaction-list joins are still the
 //! `super::queries_engage` builders decoded positionally (the builder
 //! columns are unaliased); activity / subscriber
 //! / reaction-lite shapes plus the sync predicates are
-//! `pidash_services::app_issues::serializers_engage`; the member roster
+//! `opendash_services::app_issues::serializers_engage`; the member roster
 //! renders through D-25's `app_project::ser_shared`
 //! (`ProjectMemberLiteSerializer`); user / project / workspace lite nests
 //! reuse `ser_shared` / `ser_member`. The app comment shape (33 keys with
@@ -31,7 +31,7 @@
 //!
 //! Enqueues (`issue_activity`, `model_activity` by Celery wire name, plus
 //! the `soft_delete_related_objects` every instance `.delete()` fires)
-//! publish best-effort through `pidash_jobs::queue`; without a queue the
+//! publish best-effort through `opendash_jobs::queue`; without a queue the
 //! response still stands (the cycles-handler precedent). Subscriber paths
 //! enqueue nothing (no task imports in `subscriber.py`).
 //!
@@ -85,22 +85,22 @@ use crate::edge;
 use crate::middleware::body_limit::read_request_bytes;
 use crate::state::AppState;
 use crate::v1_cycles_modules::body as shared_body;
-use pidash_compat::datetime::{render_date, render_datetime_in};
-use pidash_compat::py::{py_float_repr_probed, py_str_value, python_dumps};
-use pidash_compat::response::{empty_response, json_response};
-use pidash_compat::validate::uuid_from_json_int;
-use pidash_db::app_pages::strip::ml_strip_tags;
-use pidash_db::entity::comment_hooks::description_stripped_for;
-use pidash_db::entity::{
+use opendash_compat::datetime::{render_date, render_datetime_in};
+use opendash_compat::py::{py_float_repr_probed, py_str_value, python_dumps};
+use opendash_compat::response::{empty_response, json_response};
+use opendash_compat::validate::uuid_from_json_int;
+use opendash_db::app_pages::strip::ml_strip_tags;
+use opendash_db::entity::comment_hooks::description_stripped_for;
+use opendash_db::entity::{
     comment_reactions, descriptions, file_assets, intake_issues, issue_activities, issue_assignees,
     issue_comments, issue_reactions, issue_subscribers, issue_worklogs, issues, project_members,
     projects, users, workspaces,
 };
-use pidash_db::orm_tx::is_integrity_violation;
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::scope as scope_domain;
-use pidash_services::domain::social as social_domain;
-use pidash_services::v1_projects::tasks::model_activity_kwargs;
+use opendash_db::orm_tx::is_integrity_violation;
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::scope as scope_domain;
+use opendash_services::domain::social as social_domain;
+use opendash_services::v1_projects::tasks::model_activity_kwargs;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -391,7 +391,7 @@ fn integrity_denial_orm(error: DbErr) -> Denial {
 
 /// A SeaORM connection over the request pool (no I/O).
 fn orm(pool: &sqlx::PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Any read failure is the generic 500.
@@ -1078,26 +1078,26 @@ fn normalize_parse_floats(value: &mut Value) {
 // Tasks: best-effort publishing through the queue
 // ---------------------------------------------------------------------------
 
-/// Re-exports of the canonical [`pidash_services::domain::activity`] task names.
-pub use pidash_services::domain::activity::{ISSUE_ACTIVITY_TASK, MODEL_ACTIVITY_TASK};
+/// Re-exports of the canonical [`opendash_services::domain::activity`] task names.
+pub use opendash_services::domain::activity::{ISSUE_ACTIVITY_TASK, MODEL_ACTIVITY_TASK};
 
 /// Enqueue a worker message for the worker to forward to the broker
 /// (Python-owned task). Best-effort: without a queue the response still
 /// stands (the intake-handler precedent).
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
 
 /// Best-effort kwargs-only publish (every `.delay(...)` call below).
 async fn enqueue_kwargs(pool: &sqlx::PgPool, task: &str, kwargs: Map<String, Value>) {
-    let message = pidash_jobs::TaskMessage::new(task, vec![], kwargs);
+    let message = opendash_jobs::TaskMessage::new(task, vec![], kwargs);
     enqueue_message(pool, message).await;
 }
 
@@ -1107,8 +1107,8 @@ async fn enqueue_kwargs(pool: &sqlx::PgPool, task: &str, kwargs: Map<String, Val
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, pk: &uuid::Uuid) {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    let message = pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    let message = opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -1255,7 +1255,7 @@ pub(crate) struct UserLiteOwned {
 }
 
 pub(crate) fn user_lite_value(row: &UserLiteOwned) -> Result<Value, Denial> {
-    use pidash_services::app_project::ser_shared::{user_lite_to_representation, UserLiteRow};
+    use opendash_services::app_project::ser_shared::{user_lite_to_representation, UserLiteRow};
     let input = UserLiteRow {
         id: &row.id,
         first_name: &row.first_name,
@@ -1335,7 +1335,7 @@ pub(crate) struct ProjectLiteOwned {
 }
 
 pub(crate) fn project_lite_value(row: &ProjectLiteOwned) -> Result<Value, Denial> {
-    use pidash_services::app_project::ser_member::{
+    use opendash_services::app_project::ser_member::{
         project_lite_to_representation, ProjectLiteRow,
     };
     let input = ProjectLiteRow {
@@ -1421,7 +1421,7 @@ pub(crate) struct WorkspaceLiteOwned {
 }
 
 pub(crate) fn workspace_lite_value(row: &WorkspaceLiteOwned) -> Result<Value, Denial> {
-    use pidash_services::app_project::ser_member::{
+    use opendash_services::app_project::ser_member::{
         workspace_lite_to_representation, WorkspaceLiteRow,
     };
     let input = WorkspaceLiteRow {
@@ -1499,7 +1499,7 @@ struct IssueFlatOwned {
 }
 
 fn issue_flat_value(row: &IssueFlatOwned) -> Result<Value, Denial> {
-    use pidash_services::app_issues::serializers_engage::{
+    use opendash_services::app_issues::serializers_engage::{
         app_issue_flat_to_representation, AppIssueFlatRow,
     };
     let input = AppIssueFlatRow {
@@ -1725,7 +1725,7 @@ async fn comment_is_synced(
     external_source: Option<&str>,
     comment_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    use pidash_services::app_issues::serializers_engage::git_comment_synced;
+    use opendash_services::app_issues::serializers_engage::git_comment_synced;
     if external_source.unwrap_or("").is_empty() {
         return Ok(false);
     }
@@ -1741,7 +1741,7 @@ async fn comment_has_sync_row(
     pool: &sqlx::PgPool,
     comment_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    use pidash_services::app_issues::serializers_engage::git_comment_synced;
+    use opendash_services::app_issues::serializers_engage::git_comment_synced;
     let db = orm(pool);
     git_comment_synced(&db, *comment_id)
         .await
@@ -3530,7 +3530,7 @@ async fn render_history_activity(
     tz: &Tz,
     intake: Option<IntakeOwned>,
 ) -> Result<Value, Denial> {
-    use pidash_services::app_issues::serializers_engage::{
+    use opendash_services::app_issues::serializers_engage::{
         issue_activity_to_representation, ActivitySourceData, IssueActivityRow,
     };
     let (project, workspace, issue) = row.nests.into_owned(pool).await?;
@@ -3565,13 +3565,13 @@ async fn render_history_activity(
         issue_comment_id: a.issue_comment_id.map(|id| id.to_string()),
         actor_id: a.actor_id.map(|id| id.to_string()),
     };
-    use pidash_services::app_issues::serializers_engage::app_issue_flat_to_representation;
-    use pidash_services::app_issues::serializers_engage::AppIssueFlatRow;
-    use pidash_services::app_project::ser_member::{
+    use opendash_services::app_issues::serializers_engage::app_issue_flat_to_representation;
+    use opendash_services::app_issues::serializers_engage::AppIssueFlatRow;
+    use opendash_services::app_project::ser_member::{
         project_lite_to_representation, workspace_lite_to_representation, ProjectLiteRow,
         WorkspaceLiteRow,
     };
-    use pidash_services::app_project::ser_shared::{user_lite_to_representation, UserLiteRow};
+    use opendash_services::app_project::ser_shared::{user_lite_to_representation, UserLiteRow};
     let actor_row = render.actor.as_ref().map(|row| UserLiteRow {
         id: &row.id,
         first_name: &row.first_name,
@@ -3758,7 +3758,7 @@ struct SubscriberOwned {
 /// Render one subscriber through the services
 /// `IssueSubscriberSerializer` port.
 fn render_subscriber(base: &SubscriberOwned, tz: &Tz) -> Result<Value, Denial> {
-    use pidash_services::app_issues::serializers_engage::{
+    use opendash_services::app_issues::serializers_engage::{
         issue_subscriber_to_representation, IssueSubscriberRow,
     };
     let id = base.id.to_string();
@@ -4115,7 +4115,7 @@ async fn save_comment_update(
             html: &html,
             stripped: desc_stripped.as_deref(),
         };
-        comment_domain::insert_description_values(&pidash_db::orm_tx::TxConn::new(tx), &desc)
+        comment_domain::insert_description_values(&opendash_db::orm_tx::TxConn::new(tx), &desc)
             .await
             .map_err(integrity_denial)?;
         Some(desc.id)
@@ -4129,7 +4129,7 @@ async fn save_comment_update(
             if html_changed || json_changed || stripped_changed {
                 if html_changed {
                     comment_domain::sync_description_html(
-                        &pidash_db::orm_tx::TxConn::new(tx),
+                        &opendash_db::orm_tx::TxConn::new(tx),
                         desc_id,
                         &html,
                     )
@@ -4138,7 +4138,7 @@ async fn save_comment_update(
                 }
                 if stripped_changed {
                     comment_domain::sync_description_stripped(
-                        &pidash_db::orm_tx::TxConn::new(tx),
+                        &opendash_db::orm_tx::TxConn::new(tx),
                         desc_id,
                         &stripped,
                     )
@@ -4147,7 +4147,7 @@ async fn save_comment_update(
                 }
                 if json_changed {
                     comment_domain::sync_description_json(
-                        &pidash_db::orm_tx::TxConn::new(tx),
+                        &opendash_db::orm_tx::TxConn::new(tx),
                         desc_id,
                         &json,
                     )
@@ -4155,7 +4155,7 @@ async fn save_comment_update(
                     .map_err(|_| Denial::ServerError)?;
                 }
                 comment_domain::touch_synced_description(
-                    &pidash_db::orm_tx::TxConn::new(tx),
+                    &opendash_db::orm_tx::TxConn::new(tx),
                     desc_id,
                     Some(*user_id),
                     *now,
@@ -4193,7 +4193,7 @@ async fn save_comment_update(
         parent_id: parent.unwrap_or(stored.parent_id),
     };
     comment_domain::save_app_comment_update(
-        &pidash_db::orm_tx::TxConn::new(tx),
+        &opendash_db::orm_tx::TxConn::new(tx),
         &comment_domain::AppCommentUpdate {
             id: base.id,
             updated_at: base.updated_at,
@@ -4559,7 +4559,7 @@ async fn comment_create(
         edited_at: base.edited_at,
     };
     if let Err(error) =
-        comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &rows).await
+        comment_domain::insert_comment_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &rows).await
     {
         return integrity_denial(error).into_response();
     }
@@ -4576,7 +4576,7 @@ async fn comment_create(
         stripped: rows.desc_stripped,
     };
     if let Err(error) =
-        comment_domain::insert_description_values(&pidash_db::orm_tx::TxConn::new(&mut tx), &desc)
+        comment_domain::insert_description_values(&opendash_db::orm_tx::TxConn::new(&mut tx), &desc)
             .await
     {
         return integrity_denial(error).into_response();
@@ -4586,7 +4586,7 @@ async fn comment_create(
     // well-known `update_fields` gotcha), while `BaseModel.save` still
     // assigns `updated_by` on the in-memory instance.
     if comment_domain::link_comment_description(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         base.id,
         rows.description_id,
     )
@@ -6036,7 +6036,7 @@ async fn subscriber_list(
         let id_string = id.to_string();
         let member_row =
             member.as_ref().map(
-                |row| pidash_services::app_project::ser_shared::UserLiteRow {
+                |row| opendash_services::app_project::ser_shared::UserLiteRow {
                     id: &row.id,
                     first_name: &row.first_name,
                     last_name: &row.last_name,
@@ -6046,13 +6046,15 @@ async fn subscriber_list(
                     display_name: &row.display_name,
                 },
             );
-        let input = pidash_services::app_project::ser_shared::ProjectMemberLiteRow {
+        let input = opendash_services::app_project::ser_shared::ProjectMemberLiteRow {
             id: &id_string,
             member: member_row,
             is_subscribed: None,
         };
         let view =
-            pidash_services::app_project::ser_shared::project_member_lite_to_representation(&input);
+            opendash_services::app_project::ser_shared::project_member_lite_to_representation(
+                &input,
+            );
         match serde_json::to_value(&view) {
             Ok(value) => out.push(value),
             Err(_) => return Denial::ServerError.into_response(),
@@ -7578,7 +7580,7 @@ mod tests {
     use serde_json::json;
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)
@@ -7636,7 +7638,7 @@ mod tests {
         }
     }
 
-    // The `str`/`repr` asserts moved to `pidash_compat::py` with
+    // The `str`/`repr` asserts moved to `opendash_compat::py` with
     // `py_str_value` (PIDASHCONV-1623); the equality asserts stay.
     #[test]
     fn py_json_eq_matches_cpython() {

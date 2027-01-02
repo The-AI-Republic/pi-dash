@@ -3,7 +3,7 @@
 //! App cycles query seam (D-27, stage 5).
 //!
 //! Re-exports the services-layer queryset builders
-//! (`pidash_services::app_cycles::queries`) and records which filter
+//! (`opendash_services::app_cycles::queries`) and records which filter
 //! backends each cycle endpoint applies, so the handler issues build on
 //! one contract:
 //!
@@ -12,7 +12,7 @@
 //! - `CycleIssueViewSet`: `ComplexFilterBackend` + `IssueFilterSet`
 //!   restricted to [`CYCLE_ISSUE_FILTERSET_FIELDS`]
 //!   (`app/views/cycle/issue.py:43-49`, F-C27-05). Leaf resolution is the
-//!   shared F-04 `pidash_db::filterset` kernel (pilot-2 `app_issues`
+//!   shared F-04 `opendash_db::filterset` kernel (pilot-2 `app_issues`
 //!   pattern).
 //! - `CycleFavoriteViewSet`: `filter_queryset` over the favorites scope
 //!   (`app/views/cycle/base.py:562-570`, F-C27-10).
@@ -64,7 +64,7 @@ pub fn routes() -> Router<AppState> {
         .merge(handlers_cycles::routes())
 }
 
-pub use pidash_services::app_cycles::queries;
+pub use opendash_services::app_cycles::queries;
 
 /// Re-exported `IssueFilterSet` surface for the cycle-issue endpoint
 /// (`app/views/cycle/issue.py:49`).

@@ -107,7 +107,7 @@ pub fn beat_entries() -> Vec<BeatEntry> {
 /// OR used < pool + granted + waited)`, soft-delete scoped, ordered by
 /// `next_run_at`. The cap arm is the SQL mirror of
 /// `IssueAgentTicker.effective_max_ticks` (pool + granted + waited, `-1`
-/// infinite — [`pidash_db::tasks_ticker::models::INFINITE_MAX_TICKS`]); the
+/// infinite — [`opendash_db::tasks_ticker::models::INFINITE_MAX_TICKS`]); the
 /// two must agree or a waited issue is admitted here and refused in
 /// `fire_tick`. A row owing a pending entry is admitted regardless of cap.
 pub fn due_tickers_stmt(now: &DateTime<Utc>) -> SelectStatement {
@@ -133,7 +133,7 @@ pub fn due_tickers_stmt(now: &DateTime<Utc>) -> SelectStatement {
                 .add(Expr::col(("issue_agent_ticker", "pending_entry")).eq(true))
                 .add(
                     Expr::col(("projects", "agent_default_max_ticks"))
-                        .eq(pidash_db::tasks_ticker::models::INFINITE_MAX_TICKS),
+                        .eq(opendash_db::tasks_ticker::models::INFINITE_MAX_TICKS),
                 )
                 .add(
                     Expr::col(("issue_agent_ticker", "used")).lt(Expr::col((
@@ -245,7 +245,7 @@ fn sea_err_to_sqlx(error: sea_orm::DbErr) -> sqlx::Error {
 /// id, return the fan-out count (mirrors the Python `return len(due_ids)`,
 /// including the log line only when something fired).
 async fn run_scan(pool: &PgPool, stmt: &SelectStatement, fire_task: &str) -> Result<usize, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(stmt))
         .await
@@ -718,7 +718,7 @@ mod tests {
         let pool = sqlx::PgPool::connect(&url)
             .await
             .expect("connect to scratch DATABASE_URL");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         for stmt in [due_tickers_stmt(&frozen()), due_bindings_stmt(&frozen())] {
             let built = DbBackend::Postgres.build(&stmt);
             let result = db.query_all(built).await;

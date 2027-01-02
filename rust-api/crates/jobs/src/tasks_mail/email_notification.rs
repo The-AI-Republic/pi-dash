@@ -15,7 +15,7 @@ use crate::task_message::TaskMessage;
 use crate::worker::{Handler, Registry, Verdict};
 
 use super::bs_normalize::{normalize_bs, NormalizedMention, RejectedMarkup};
-use pidash_db::entity::email_notification_logs as logs_entity;
+use opendash_db::entity::email_notification_logs as logs_entity;
 
 /// Value stored under every mail lock (`acquire_lock` passes the literal
 /// `"true"`; `email_notification_task.py:38`).
@@ -670,7 +670,7 @@ impl SqlStackStore {
 impl StackStore for SqlStackStore {
     async fn unprocessed_logs(&self) -> Result<Vec<StackRow>, StackError> {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let models = logs_entity::Entity::find()
             .filter(logs_entity::Column::ProcessedAt.is_null())
             .filter(logs_entity::Column::DeletedAt.is_null())
@@ -703,7 +703,7 @@ impl StackStore for SqlStackStore {
         if ids.is_empty() {
             return Ok(());
         }
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let now = chrono::Utc::now();
         let now_tz = sea_orm::prelude::DateTimeWithTimeZone::from(now);
         logs_entity::Entity::update_many()

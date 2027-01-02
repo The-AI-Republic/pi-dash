@@ -39,7 +39,7 @@
 //!   `rrule_validator: &dyn Fn(&str) -> Result<(), String>` closure; only
 //!   the message string crosses the seam (all Python uses is `str(e)`).
 //!   The bindings handlers pass a closure over
-//!   `pidash_jobs::tasks_ticker::rrule::validate_rrule_string` with
+//!   `opendash_jobs::tasks_ticker::rrule::validate_rrule_string` with
 //!   Django's `dtstart or now(utc)` anchor bound in
 //!   (`bgtasks/_rrule.py:238`): the request time for field validation,
 //!   the binding's dtstart for the cross-field re-check. The anchor
@@ -75,7 +75,7 @@
 //!    date/time separator — reproduced, not sanitized.
 
 use chrono::{NaiveDate, NaiveDateTime};
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 use serde_json::Value;
 use uuid::Uuid;
 

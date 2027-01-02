@@ -29,11 +29,11 @@ use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use sea_orm::EntityTrait;
 
-use pidash_compat::response::json_response;
-use pidash_services::auth_session::shapes::base_host;
-use pidash_services::auth_session::shapes::HostSettings;
-use pidash_services::domain::desktop_handoff;
-use pidash_services::domain::identity;
+use opendash_compat::response::json_response;
+use opendash_services::auth_session::shapes::base_host;
+use opendash_services::auth_session::shapes::HostSettings;
+use opendash_services::domain::desktop_handoff;
+use opendash_services::domain::identity;
 
 use crate::assistant::common::{
     body_get, parse_body, pool_of, request_content_type, Failure, ParsedBody,
@@ -52,7 +52,8 @@ pub const HANDOFF_AUTH_REDEEM_PATH: &str = "/auth/desktop-handoff/redeem/";
 const CSRF_COOKIE_NAME: &str = "csrftoken";
 const CSRF_COOKIE_MAX_AGE: i64 = 31_449_600;
 const LOGIN_BACKEND: &str = "django.contrib.auth.backends.ModelBackend";
-const DESKTOP_SESSION_KEY: &str = pidash_auth::permissions::desktop::DESKTOP_SESSION_KEY_OPEN_DASH;
+const DESKTOP_SESSION_KEY: &str =
+    opendash_auth::permissions::desktop::DESKTOP_SESSION_KEY_OPEN_DASH;
 const DESKTOP_CLIENT_VALUE: &str = "desktop";
 
 /// An owned POST path: the write serves from Rust, every other method
@@ -83,7 +84,7 @@ pub fn auth_routes() -> Router<AppState> {
     Router::new().route(HANDOFF_AUTH_REDEEM_PATH, owned_post(post(post_redeem)))
 }
 
-fn host_settings(settings: &pidash_db::config::Settings) -> HostSettings<'_> {
+fn host_settings(settings: &opendash_db::config::Settings) -> HostSettings<'_> {
     let urls = &settings.urls;
     HostSettings {
         web_url: urls.web_url.as_deref(),
@@ -157,9 +158,9 @@ async fn post_issue(
     }
     // The machine: the token's bound computer.
     let machine_id = {
-        use pidash_db::entity::machine_token;
+        use opendash_db::entity::machine_token;
         use sea_orm::EntityTrait;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         match machine_token::Entity::find_by_id(token_id).one(&db).await {
             Ok(Some(token)) => token.dev_machine_id,
             Ok(None) => return Failure::server_error().into_response(),
@@ -178,7 +179,7 @@ async fn post_issue(
     };
     let settings = state.settings().clone();
     let enabled = settings.desktop_session_handoff_enabled;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     match desktop_handoff::issue_handoff(
         &db,
         settings.secret_key.as_bytes(),
@@ -301,7 +302,7 @@ async fn post_redeem(
         Err(_) => return Failure::server_error().into_response(),
     };
     let redeemed = {
-        let tx_conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let tx_conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         desktop_handoff::redeem_handoff(
             &tx_conn,
             settings.secret_key.as_bytes(),
@@ -327,9 +328,9 @@ async fn post_redeem(
     };
     // Same session a desktop browser sign-in creates, marked desktop.
     let user = {
-        use pidash_db::entity::users;
+        use opendash_db::entity::users;
         use sea_orm::EntityTrait;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         match users::Entity::find_by_id(redeemed.user_id).one(&db).await {
             Ok(Some(user)) => user,
             Ok(None) => {
@@ -374,9 +375,9 @@ async fn post_redeem(
 /// persists the mutated session and sets the `session-id` cookie.
 async fn stamp_session(
     pool: &sqlx::PgPool,
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     extension: Option<Extension<SessionHandle>>,
-    user: &pidash_db::entity::users::Model,
+    user: &opendash_db::entity::users::Model,
     headers: &HeaderMap,
     peer: std::net::SocketAddr,
     now: DateTime<Utc>,
@@ -385,7 +386,7 @@ async fn stamp_session(
         return Err(());
     };
     let session_hash =
-        pidash_compat::http::session_auth_hash(&user.password, settings.secret_key.as_bytes());
+        opendash_compat::http::session_auth_hash(&user.password, settings.secret_key.as_bytes());
     let user_id = user.id.to_string();
     let current: Option<String> = handle
         .lock()
@@ -396,8 +397,8 @@ async fn stamp_session(
         let old: Option<String> = handle.lock().key.clone();
         handle.lock().clear();
         if let Some(old) = old {
-            use pidash_db::entity::sessions;
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            use opendash_db::entity::sessions;
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let deleted = sessions::Entity::delete_by_id(old).exec(&db).await;
             let _ = deleted;
             if deleted.is_err() {
@@ -440,26 +441,27 @@ async fn stamp_session(
             }),
         );
     }
-    if identity::stamp_last_login(&pidash_db::pool::sea_orm_connection(pool), user.id, now)
+    if identity::stamp_last_login(&opendash_db::pool::sea_orm_connection(pool), user.id, now)
         .await
         .is_err()
     {
         return Err(());
     }
-    let secret = pidash_auth::csrf::new_secret();
-    let set_cookie = pidash_auth::session::render_set_cookie(&pidash_auth::session::SetCookie {
-        name: CSRF_COOKIE_NAME.to_owned(),
-        value: secret,
-        expires: Some(pidash_auth::session::http_date(
-            now.timestamp() + CSRF_COOKIE_MAX_AGE,
-        )),
-        max_age: Some(CSRF_COOKIE_MAX_AGE),
-        domain: settings.session.cookie_domain.clone(),
-        path: "/".to_owned(),
-        secure: settings.session.cookie_secure,
-        httponly: true,
-        samesite: "Lax".to_owned(),
-    });
+    let secret = opendash_auth::csrf::new_secret();
+    let set_cookie =
+        opendash_auth::session::render_set_cookie(&opendash_auth::session::SetCookie {
+            name: CSRF_COOKIE_NAME.to_owned(),
+            value: secret,
+            expires: Some(opendash_auth::session::http_date(
+                now.timestamp() + CSRF_COOKIE_MAX_AGE,
+            )),
+            max_age: Some(CSRF_COOKIE_MAX_AGE),
+            domain: settings.session.cookie_domain.clone(),
+            path: "/".to_owned(),
+            secure: settings.session.cookie_secure,
+            httponly: true,
+            samesite: "Lax".to_owned(),
+        });
     Ok(Some(set_cookie))
 }
 

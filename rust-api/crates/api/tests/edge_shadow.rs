@@ -22,7 +22,7 @@ use std::sync::{
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
-use pidash_api::{with_routes, AppState, EdgeHandle, ShadowConfig, SHADOW_METRICS_PATH};
+use opendash_api::{with_routes, AppState, EdgeHandle, ShadowConfig, SHADOW_METRICS_PATH};
 
 const STUB_BODY: &[u8] = b"{\"status\": \"STUB\"}";
 const RUST_BODY: &[u8] = b"{\"status\": \"OK\"}";
@@ -157,14 +157,14 @@ async fn stub_app() -> axum::Router {
 /// without the encoding skip the shadow would compare gzipped bytes
 /// against this plain side B and false-mismatch.
 async fn encoded_probe(State(state): State<AppState>, req: Request) -> Response {
-    if state.edge().flags().is_rust(pidash_api::Prefix::Web) {
+    if state.edge().flags().is_rust(opendash_api::Prefix::Web) {
         (
             [(axum::http::header::CONTENT_TYPE, "application/json")],
             RUST_BODY,
         )
             .into_response()
     } else {
-        pidash_api::edge::proxy(State(state), req).await
+        opendash_api::edge::proxy(State(state), req).await
     }
 }
 
@@ -172,14 +172,14 @@ async fn encoded_probe(State(state): State<AppState>, req: Request) -> Response 
 /// web flag is off it proxies (the real router), while on it serves side B
 /// (the shadow router, whose state has all flags on).
 async fn secret_probe(State(state): State<AppState>, req: Request) -> Response {
-    if state.edge().flags().is_rust(pidash_api::Prefix::Web) {
+    if state.edge().flags().is_rust(opendash_api::Prefix::Web) {
         (
             [(axum::http::header::CONTENT_TYPE, "application/json")],
             r#"{"token": "sk-probe-BBB-822", "download": "https://files.test/dl?X-Amz-Date=t2&X-Amz-Signature=sigBBB&key=k"}"#,
         )
             .into_response()
     } else {
-        pidash_api::edge::proxy(State(state), req).await
+        opendash_api::edge::proxy(State(state), req).await
     }
 }
 
@@ -465,10 +465,10 @@ async fn secrets_are_redacted() {
 #[tokio::test]
 async fn shadow_defaults_off_end_to_end() {
     for var in [
-        pidash_api::edge_shadow::SHADOW_ENV,
-        pidash_api::edge_shadow::SHADOW_MAX_INFLIGHT_ENV,
-        pidash_api::edge_shadow::SHADOW_SAMPLE_ENV,
-        pidash_api::edge_shadow::METRICS_TOKEN_ENV,
+        opendash_api::edge_shadow::SHADOW_ENV,
+        opendash_api::edge_shadow::SHADOW_MAX_INFLIGHT_ENV,
+        opendash_api::edge_shadow::SHADOW_SAMPLE_ENV,
+        opendash_api::edge_shadow::METRICS_TOKEN_ENV,
     ] {
         std::env::remove_var(var);
     }
@@ -671,7 +671,7 @@ static SLOW_MAX: AtomicUsize = AtomicUsize::new(0);
 /// dropped — an abort — and only then: a detached task keeps sleeping and
 /// keeps its count.
 async fn slow_probe(State(state): State<AppState>, req: Request) -> Response {
-    if state.edge().flags().is_rust(pidash_api::Prefix::Web) {
+    if state.edge().flags().is_rust(opendash_api::Prefix::Web) {
         struct LiveGuard;
         impl Drop for LiveGuard {
             fn drop(&mut self) {
@@ -689,7 +689,7 @@ async fn slow_probe(State(state): State<AppState>, req: Request) -> Response {
         )
             .into_response()
     } else {
-        pidash_api::edge::proxy(State(state), req).await
+        opendash_api::edge::proxy(State(state), req).await
     }
 }
 

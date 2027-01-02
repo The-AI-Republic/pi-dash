@@ -34,7 +34,7 @@
 //! skips the read-only field), and the app `ProjectLite` nest
 //! (`cover_image_url`/`logo_props`/`is_default` instead of the space
 //! `icon_prop`/`emoji`). The identical nests (state/label/user/
-//! intake-lite) reuse `pidash_services::space::serializers` views.
+//! intake-lite) reuse `opendash_services::space::serializers` views.
 //!
 //! `get_queryset` (`:37-54`) is NOT served: it resolves the board from
 //! `slug`/`project_id` kwargs, but the routes only supply
@@ -70,7 +70,7 @@
 //!   that DO fire are implemented).
 //!
 //! Task delivery: `serve` carries no AMQP publisher (only the worker
-//! does), so `.delay()` calls enqueue a [`pidash_jobs::queue::NewJob`]
+//! does), so `.delay()` calls enqueue a [`opendash_jobs::queue::NewJob`]
 //! into `rust_job_queue`; the worker forwards Python-owned names to the
 //! broker. Enqueue is best-effort after commit: a missing queue table (or
 //! broker outage on Django's side) must not turn user-visible writes into
@@ -87,17 +87,17 @@ use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     deploy_boards, file_assets, git_issue_syncs, intake_issues, issues, projects, states,
     workspaces,
 };
-use pidash_services::domain::activity::TaskEnqueueHook;
-use pidash_services::domain::issues as domain_issues;
-use pidash_services::domain::issues::IssueFieldSet;
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
-use pidash_services::space::guards::{self, AnchorLookup, ExceptionKind};
-use pidash_services::space::queries::intake_assets as queries;
+use opendash_services::domain::activity::TaskEnqueueHook;
+use opendash_services::domain::issues as domain_issues;
+use opendash_services::domain::issues::IssueFieldSet;
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::domain::{self, WriteActor, WriteCtx, WriteScope};
+use opendash_services::space::guards::{self, AnchorLookup, ExceptionKind};
+use opendash_services::space::queries::intake_assets as queries;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
@@ -110,8 +110,8 @@ use super::{
     filters::{self, FilterValue},
     guards_error, owned, raw_json_response, Denial, QueryMap,
 };
-use pidash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
-use pidash_compat::validate::char_internal;
+use opendash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
+use opendash_compat::validate::char_internal;
 
 /// Owned intake routes: the collection (both aliases share the viewset)
 /// and the detail. Every other method proxies to Django.
@@ -195,7 +195,7 @@ struct Board {
 /// (verified live: 404 + body, the dispatch-computed response).
 #[allow(clippy::result_large_err)]
 async fn load_board(pool: &PgPool, anchor: &str) -> Result<Board, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = deploy_boards::Entity::find()
         .filter(deploy_boards::Column::Anchor.eq(anchor))
         .filter(deploy_boards::Column::EntityName.eq("project"))
@@ -433,14 +433,14 @@ async fn fetch_issue(
     issue_id: &Uuid,
     board: &Board,
 ) -> Result<Option<IssueRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = issues::Entity::find_by_id(*issue_id)
         .filter(issues::Column::WorkspaceId.eq(board.workspace_id))
         .filter(issues::Column::ProjectId.eq(board.project_id))
         .filter(issues::Column::DeletedAt.is_null())
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     model
         .map(|m| {
             Ok(IssueRow {
@@ -496,11 +496,11 @@ struct StateLite {
 }
 
 async fn fetch_state(pool: &PgPool, state_id: &Uuid) -> Result<Option<StateLite>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = states::Entity::find_by_id(*state_id)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(model.map(|m| StateLite {
         id: m.id,
         name: m.name,
@@ -527,11 +527,11 @@ async fn fetch_project(
     pool: &PgPool,
     project_id: &Uuid,
 ) -> Result<Option<ProjectRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = projects::Entity::find_by_id(*project_id)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(model.map(|m| ProjectRow {
         id: m.id,
         identifier: m.identifier,
@@ -562,11 +562,11 @@ async fn cover_image_url(
 /// `PROJECT_COVER` (`/api/assets/v2/static/<id>/`); the sibling branches
 /// are ported so any asset kind resolves exactly.
 async fn asset_url(pool: &PgPool, asset_id: &Uuid) -> Result<Option<String>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let asset = file_assets::Entity::find_by_id(*asset_id)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let Some(asset) = asset else {
         return Ok(None);
     };
@@ -583,7 +583,7 @@ async fn asset_url(pool: &PgPool, asset_id: &Uuid) -> Result<Option<String>, sql
                 Some(wid) => workspaces::Entity::find_by_id(wid)
                     .one(&db)
                     .await
-                    .map_err(pidash_db::orm_tx::into_sqlx)?
+                    .map_err(opendash_db::orm_tx::into_sqlx)?
                     .map(|w| w.slug),
                 None => None,
             };
@@ -604,7 +604,7 @@ async fn asset_url(pool: &PgPool, asset_id: &Uuid) -> Result<Option<String>, sql
                 Some(wid) => workspaces::Entity::find_by_id(wid)
                     .one(&db)
                     .await
-                    .map_err(pidash_db::orm_tx::into_sqlx)?
+                    .map_err(opendash_db::orm_tx::into_sqlx)?
                     .map(|w| w.slug),
                 None => None,
             };
@@ -632,13 +632,13 @@ async fn fetch_labels(
     pool: &PgPool,
     issue_id: &Uuid,
 ) -> Result<(Vec<Uuid>, Vec<LabelRow>), sqlx::Error> {
-    use pidash_db::entity::{issue_labels as issue_labels_entity, labels as labels_entity};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{issue_labels as issue_labels_entity, labels as labels_entity};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let links = issue_labels_entity::Entity::find()
         .filter(issue_labels_entity::Column::IssueId.eq(*issue_id))
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     if links.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -649,7 +649,7 @@ async fn fetch_labels(
         .order_by_desc(labels_entity::Column::CreatedAt)
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let mut ids = Vec::with_capacity(models.len());
     let mut details = Vec::with_capacity(models.len());
     for m in models {
@@ -679,13 +679,13 @@ async fn fetch_assignees(
     pool: &PgPool,
     issue_id: &Uuid,
 ) -> Result<(Vec<Uuid>, Vec<AssigneeRow>), sqlx::Error> {
-    use pidash_db::entity::{issue_assignees as issue_assignees_entity, users as users_entity};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{issue_assignees as issue_assignees_entity, users as users_entity};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let links = issue_assignees_entity::Entity::find()
         .filter(issue_assignees_entity::Column::IssueId.eq(*issue_id))
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     if links.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -695,7 +695,7 @@ async fn fetch_assignees(
         .order_by_desc(users_entity::Column::CreatedAt)
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let mut ids = Vec::with_capacity(models.len());
     let mut details = Vec::with_capacity(models.len());
     for u in models {
@@ -742,7 +742,7 @@ async fn fetch_bridges(
     if issue_ids.is_empty() {
         return Ok(map);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // SeaORM IN list replaces the hand-built placeholder string.
     let models = intake_issues::Entity::find()
         .filter(intake_issues::Column::DeletedAt.is_null())
@@ -750,7 +750,7 @@ async fn fetch_bridges(
         .order_by_desc(intake_issues::Column::CreatedAt)
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     for m in models {
         map.entry(m.issue_id).or_default().push(BridgeRow {
             id: m.id,
@@ -790,12 +790,12 @@ async fn fetch_states(
     if state_ids.is_empty() {
         return Ok(map);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let models = states::Entity::find()
         .filter(states::Column::Id.is_in(state_ids.iter().copied()))
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     for m in models {
         map.insert(
             m.id,
@@ -820,12 +820,12 @@ async fn fetch_projects(
     if project_ids.is_empty() {
         return Ok(map);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let models = projects::Entity::find()
         .filter(projects::Column::Id.is_in(project_ids.iter().copied()))
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     for m in models {
         map.insert(
             m.id,
@@ -874,12 +874,12 @@ async fn fetch_asset_urls(
         project_id: Option<Uuid>,
         issue_id: Option<Uuid>,
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let models = file_assets::Entity::find()
         .filter(file_assets::Column::Id.is_in(asset_ids.iter().copied()))
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let mut assets: HashMap<Uuid, AssetLite> = HashMap::new();
     for m in models {
         let entity_type = m.entity_type.unwrap_or_default();
@@ -912,7 +912,7 @@ async fn fetch_asset_urls(
             .filter(workspaces::Column::Id.is_in(workspace_ids.iter().copied()))
             .all(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)?;
+            .map_err(opendash_db::orm_tx::into_sqlx)?;
         for w in wmodels {
             slugs.insert(w.id, w.slug);
         }
@@ -960,14 +960,14 @@ async fn fetch_labels_batched(
     if issue_ids.is_empty() {
         return Ok(map);
     }
-    use pidash_db::entity::{issue_labels as issue_labels_entity, labels as labels_entity};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{issue_labels as issue_labels_entity, labels as labels_entity};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let links = issue_labels_entity::Entity::find()
         .filter(issue_labels_entity::Column::IssueId.is_in(issue_ids.iter().copied()))
         .order_by_desc(issue_labels_entity::Column::CreatedAt)
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     if links.is_empty() {
         return Ok(map);
     }
@@ -977,7 +977,7 @@ async fn fetch_labels_batched(
         .filter(labels_entity::Column::DeletedAt.is_null())
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let label_by_id: HashMap<Uuid, labels_entity::Model> =
         label_models.into_iter().map(|m| (m.id, m)).collect();
     // Preserve order by issue_labels creation order (newest first) and group per issue.
@@ -1043,14 +1043,14 @@ async fn fetch_assignee_rows(
     if issue_ids.is_empty() {
         return Ok(map);
     }
-    use pidash_db::entity::{issue_assignees as issue_assignees_entity, users as users_entity};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::{issue_assignees as issue_assignees_entity, users as users_entity};
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let links = issue_assignees_entity::Entity::find()
         .filter(issue_assignees_entity::Column::IssueId.is_in(issue_ids.iter().copied()))
         .order_by_desc(issue_assignees_entity::Column::CreatedAt)
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     if links.is_empty() {
         return Ok(map);
     }
@@ -1059,7 +1059,7 @@ async fn fetch_assignee_rows(
         .filter(users_entity::Column::Id.is_in(user_ids.iter().copied()))
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?
+        .map_err(opendash_db::orm_tx::into_sqlx)?
         .into_iter()
         .map(|u| (u.id, u))
         .collect::<HashMap<Uuid, users_entity::Model>>();
@@ -1734,14 +1734,14 @@ async fn is_synced(pool: &PgPool, issue: &IssueRow) -> Result<bool, sqlx::Error>
     if source.is_empty() {
         return Ok(false);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let git = git_issue_syncs::Entity::find()
         .filter(git_issue_syncs::Column::DeletedAt.is_null())
         .filter(git_issue_syncs::Column::IssueId.eq(issue.id))
         .limit(1)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(git.is_some())
 }
 
@@ -1755,7 +1755,7 @@ async fn fetch_is_epic(pool: &PgPool, type_id: Option<Uuid>) -> Result<bool, Den
     let Some(id) = type_id else {
         return Ok(false);
     };
-    crate::app_issues::access::issue_type_is_epic(&pidash_db::pool::sea_orm_connection(pool), id)
+    crate::app_issues::access::issue_type_is_epic(&opendash_db::pool::sea_orm_connection(pool), id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)
@@ -1768,13 +1768,13 @@ async fn fetch_is_epic(pool: &PgPool, type_id: Option<Uuid>) -> Result<bool, Den
 /// Enqueue a worker message for the worker to forward to the broker
 /// (Python-owned task). Best-effort after commit: without it the response
 /// still stands (see the module docs).
-async fn enqueue_message(pool: &PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1783,11 +1783,11 @@ async fn enqueue_message(pool: &PgPool, message: pidash_jobs::TaskMessage) {
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it.
-fn soft_delete_message(intake_issue_id: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(intake_issue_id: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), serde_json::Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             serde_json::Value::String("db".to_string()),
             serde_json::Value::String("intakeissue".to_string()),
@@ -2165,7 +2165,7 @@ async fn collection_create(
     // runs over `State.objects` — live, non-triage, non-hidden project
     // states (`db/models/state.py:104-110,159-166`; PIDASHCONV-1638).
     // SeaORM triage lookup replaces the raw builder.
-    let db_triage = pidash_db::pool::sea_orm_connection(pool);
+    let db_triage = opendash_db::pool::sea_orm_connection(pool);
     let triage_id: Option<Uuid> = match states::Entity::find()
         .filter(states::Column::ProjectId.eq(board.project_id))
         .filter(states::Column::WorkspaceId.eq(board.workspace_id))
@@ -2186,7 +2186,7 @@ async fn collection_create(
         None => {
             let max_sequence: Option<f64> = {
                 use sea_orm::sea_query::Func;
-                let db2 = pidash_db::pool::sea_orm_connection(pool);
+                let db2 = opendash_db::pool::sea_orm_connection(pool);
                 #[derive(Debug, sea_orm::FromQueryResult)]
                 struct MaxRow {
                     max_seq: Option<f64>,
@@ -2213,8 +2213,8 @@ async fn collection_create(
             // emits only the explicit create kwargs, so the ORM-filled
             // columns (`description=""`, `slug="triage"` from `save()`,
             // `is_triage=False`) are set here (foundation read-only).
-            match pidash_services::domain::projects::states::add_triage(
-                &pidash_db::pool::sea_orm_connection(pool),
+            match opendash_services::domain::projects::states::add_triage(
+                &opendash_db::pool::sea_orm_connection(pool),
                 board.project_id,
                 board.workspace_id,
                 sequence,
@@ -2356,7 +2356,7 @@ async fn collection_create(
     // `issue_activity.delay` (`:155-163`): `requested_data` is the full
     // `request.data` dump, `current_instance` is `None`.
     let epoch = Utc::now().timestamp();
-    let publish = pidash_jobs::space::intake_created(
+    let publish = opendash_jobs::space::intake_created(
         super::python_dumps(&data),
         actor.id.to_string(),
         issue_id.to_string(),
@@ -2368,7 +2368,7 @@ async fn collection_create(
     // workspace is backfilled from the project (`:165`).
     let bridge_id = Uuid::new_v4();
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_fo = now.fixed_offset();
         let model = intake_issues::ActiveModel {
             id: sea_orm::Set(bridge_id),
@@ -2391,7 +2391,7 @@ async fn collection_create(
             extra: sea_orm::Set(serde_json::json!({})),
         };
         if let Err(e) = model.insert(&db).await {
-            return db_error(pidash_db::orm_tx::into_sqlx(e));
+            return db_error(opendash_db::orm_tx::into_sqlx(e));
         }
     }
     let issue = match fetch_issue(pool, &issue_id, &board).await {
@@ -2433,7 +2433,7 @@ async fn fetch_bridge(
     intake_id: &Uuid,
     board: &Board,
 ) -> Result<Option<(Uuid, Option<Uuid>, Uuid)>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = intake_issues::Entity::find_by_id(*bridge_id)
         .filter(intake_issues::Column::IntakeId.eq(*intake_id))
         .filter(intake_issues::Column::WorkspaceId.eq(board.workspace_id))
@@ -2441,7 +2441,7 @@ async fn fetch_bridge(
         .filter(intake_issues::Column::DeletedAt.is_null())
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(model.map(|m| (m.id, m.created_by_id, m.issue_id)))
 }
 
@@ -2694,7 +2694,7 @@ async fn detail_partial_update(
     );
     subset.insert("description_json".to_string(), json_raw.clone());
     let epoch = Utc::now().timestamp();
-    let publish = pidash_jobs::space::intake_updated(
+    let publish = opendash_jobs::space::intake_updated(
         super::python_dumps(&serde_json::Value::Object(subset)),
         actor.id.to_string(),
         issue_id.to_string(),
@@ -2826,7 +2826,7 @@ async fn detail_destroy(
     // objects task.
     let now = Utc::now();
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_fo = now.fixed_offset();
         let res = intake_issues::Entity::update_many()
             .col_expr(intake_issues::Column::DeletedAt, Expr::value(now_fo))
@@ -2839,7 +2839,7 @@ async fn detail_destroy(
             .exec(&db)
             .await;
         if let Err(e) = res {
-            return db_error(pidash_db::orm_tx::into_sqlx(e));
+            return db_error(opendash_db::orm_tx::into_sqlx(e));
         }
     }
     enqueue_soft_delete(pool, &pk).await;
@@ -2856,7 +2856,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,

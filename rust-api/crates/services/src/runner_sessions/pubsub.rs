@@ -9,7 +9,7 @@
 //! [`send_connection_revoke`] back-compat alias (`:176`), plus the
 //! [`runner_group`] legacy name helper (`:34-36`, re-exported from
 //! types). `_ensure_envelope` (`:39-42`) is reused from types
-//! ([`pidash_types::runner_sessions::ensure_envelope`]), never re-ported.
+//! ([`opendash_types::runner_sessions::ensure_envelope`]), never re-ported.
 //!
 //! # Layering: a seam, not direct calls
 //!
@@ -63,10 +63,10 @@
 //! * Revoke/remove frames carry no `mid`: `_serialize` inside the
 //!   outbox mints it (fixture payloads show `mid` appended last).
 
-use pidash_db::runner_sessions::machine_outbox::MachineOutboxError;
-use pidash_db::runner_sessions::outbox::OutboxError;
-use pidash_db::runner_sessions::RunnerSession;
-use pidash_types::runner_sessions::{ensure_envelope, remove_runner_frame, revoke_frame};
+use opendash_db::runner_sessions::machine_outbox::MachineOutboxError;
+use opendash_db::runner_sessions::outbox::OutboxError;
+use opendash_db::runner_sessions::RunnerSession;
+use opendash_types::runner_sessions::{ensure_envelope, remove_runner_frame, revoke_frame};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -75,7 +75,7 @@ use uuid::Uuid;
 /// from types (PIDASHCONV-547 owns the shape); this module keeps the
 /// Python surface so callers import it from here as they did from
 /// `pubsub`.
-pub use pidash_types::runner_sessions::keys::runner::runner_group;
+pub use opendash_types::runner_sessions::keys::runner::runner_group;
 
 /// Default `code` for [`close_runner_session`] (`pubsub.py:81`).
 /// Accepted and ignored, verbatim — the Python body never reads it.
@@ -89,7 +89,7 @@ pub const FORCE_CLOSE_REASON: &str = "force_close";
 /// full-row projection, default `-created_at` ordering, no `LIMIT`
 /// (unlike the open/delete/poll lookups). `$1` is the runner id. The
 /// pool implementation executes this text verbatim and maps rows with
-/// [`pidash_db::runner_sessions::models::runner_session::runner_session_from_row`].
+/// [`opendash_db::runner_sessions::models::runner_session::runner_session_from_row`].
 ///
 /// NEWPIDASH-241 T1: the projection appends the native-owned
 /// `capabilities` column (last in field order) beyond the Django
@@ -98,14 +98,14 @@ pub const CLOSE_ACTIVE_SESSIONS_SQL: &str = "SELECT \"runner_session\".\"id\", \
 
 /// [`CLOSE_ACTIVE_SESSIONS_SQL`] on SeaORM: the runner's active
 /// sessions, full rows, newest first, no `LIMIT`
-/// ([`pidash_db::runner_sessions::models::runner_session::active_select`]).
+/// ([`opendash_db::runner_sessions::models::runner_session::active_select`]).
 /// The pool and transaction [`PubsubStore`] implementations call this
 /// for [`PubsubStore::active_runner_sessions`].
 pub async fn active_runner_sessions(
     db: &impl sea_orm::ConnectionTrait,
     runner_id: Uuid,
 ) -> Result<Vec<RunnerSession>, sea_orm::DbErr> {
-    use pidash_db::runner_sessions::models::runner_session;
+    use opendash_db::runner_sessions::models::runner_session;
     Ok(runner_session::active_select(runner_id)
         .all(db)
         .await?
@@ -131,7 +131,7 @@ pub struct SendOutcome {
 ///
 /// Methods mirror the `db` calls in `pubsub.py`, one per effect; the
 /// pool implementation calls the named
-/// [`pidash_db::runner_sessions`](pidash_db::runner_sessions) function
+/// [`opendash_db::runner_sessions`](opendash_db::runner_sessions) function
 /// (or executes the named SQL text) verbatim. Uuids arrive typed; the
 /// implementation stringifies where the `db` signature takes `&str`
 /// (session ids, channel/consumer fragments).
@@ -271,7 +271,7 @@ pub async fn close_runner_session<S: PubsubStore>(
 
 /// Enqueue a `revoke` control frame for the runner
 /// (`pubsub.py:110-127`). Callers pass
-/// [`REVOKE_DEFAULT_REASON`](pidash_types::runner_sessions::REVOKE_DEFAULT_REASON)
+/// [`REVOKE_DEFAULT_REASON`](opendash_types::runner_sessions::REVOKE_DEFAULT_REASON)
 /// for the Python default.
 ///
 /// `revoke` is in the offline-allowed set, so the offline arm cannot
@@ -303,7 +303,7 @@ pub async fn send_runner_revoke<S: PubsubStore>(
 /// (`pubsub.py:130-171`): the cascade-delete verb (the daemon cancels
 /// the in-flight run, drops the runner from its live maps, deletes
 /// the data dir and strips the `config.toml` block). Callers pass
-/// [`REMOVE_RUNNER_DEFAULT_REASON`](pidash_types::runner_sessions::REMOVE_RUNNER_DEFAULT_REASON)
+/// [`REMOVE_RUNNER_DEFAULT_REASON`](opendash_types::runner_sessions::REMOVE_RUNNER_DEFAULT_REASON)
 /// for the Python default. For a cloud-only delete that leaves the
 /// local install in place, call [`send_runner_revoke`] instead.
 ///
@@ -850,8 +850,8 @@ mod tests {
         let fx = fixture();
         let rid = Uuid::parse_str("7b1bf059-c24d-4a55-ae1a-20b8b05a160b").expect("rid");
         let store = FakeStore::new(Vec::new());
-        let default_revoke = pidash_types::runner_sessions::REVOKE_DEFAULT_REASON;
-        let default_remove = pidash_types::runner_sessions::REMOVE_RUNNER_DEFAULT_REASON;
+        let default_revoke = opendash_types::runner_sessions::REVOKE_DEFAULT_REASON;
+        let default_remove = opendash_types::runner_sessions::REMOVE_RUNNER_DEFAULT_REASON;
         assert!(send_runner_revoke(&store, rid, default_revoke)
             .await
             .warnings

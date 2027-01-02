@@ -41,8 +41,8 @@ use sea_query::{Expr, Query as SeaQuery};
 use serde_json::Value;
 
 use crate::state::AppState;
-use pidash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
-use pidash_db::entity::{
+use opendash_compat::datetime::{render_uuid as uuid_string, render_uuid_opt as opt_uuid};
+use opendash_db::entity::{
     agent_run, issue_comments, issues, pod, project_members, projects, scheduler_bindings,
     schedulers, workspaces,
 };
@@ -691,7 +691,7 @@ pub async fn expand_workspace_lite(
     pool: &sqlx::PgPool,
     workspace_id: &uuid::Uuid,
 ) -> Result<Value, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     #[derive(FromQueryResult)]
     struct WorkspaceLiteRow {
         name: String,
@@ -766,7 +766,7 @@ async fn fetch_workspace_schedulers(
     pool: &sqlx::PgPool,
     slug: &str,
 ) -> Result<Vec<SchedulerRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspace_schedulers_select(slug)
         .into_model::<SchedulerRow>()
         .all(&db)
@@ -779,7 +779,7 @@ async fn fetch_project_schedulers(
     slug: &str,
     project_id: &uuid::Uuid,
 ) -> Result<Vec<SchedulerRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     project_schedulers_select(slug, *project_id)
         .into_model::<SchedulerRow>()
         .all(&db)
@@ -792,7 +792,7 @@ async fn fetch_workspace_bindings(
     scheduler_ids: &[uuid::Uuid],
     actor_id: &uuid::Uuid,
 ) -> Result<Vec<BindingRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspace_bindings_select(scheduler_ids, *actor_id)
         .into_model::<BindingRow>()
         .all(&db)
@@ -805,7 +805,7 @@ async fn fetch_project_bindings(
     scheduler_ids: &[uuid::Uuid],
     project_id: &uuid::Uuid,
 ) -> Result<Vec<BindingRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     project_bindings_select(scheduler_ids, *project_id)
         .into_model::<BindingRow>()
         .all(&db)
@@ -827,7 +827,7 @@ async fn fetch_runs(
     scheduler_id: &uuid::Uuid,
     project_id: &uuid::Uuid,
 ) -> Result<Vec<RunRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = runs_select(slug, *scheduler_id, *project_id)
         .into_model::<RunQueryRow>()
         .all(&db)
@@ -872,7 +872,7 @@ async fn fetch_issues_by_run(
     if run_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let query_rows = issues_by_run_select(run_ids, *actor_id)
         .into_model::<IssueTouchQueryRow>()
         .all(&db)
@@ -1175,7 +1175,7 @@ pub(crate) async fn project_scheduler_detail_core(
     scheduler_id: &uuid::Uuid,
     timezone: &Tz,
 ) -> Result<Response, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = scheduler_detail_select(slug, *scheduler_id, *project_id)
         .into_model::<SchedulerRow>()
         .one(&db)
@@ -1265,7 +1265,7 @@ pub(crate) async fn project_scheduler_runs_core(
 ) -> Result<Response, Denial> {
     // 404 (not an empty page) for a scheduler that isn't installed on
     // this project, matching the detail endpoint.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let installed = runs_guard_select(*scheduler_id, *project_id, slug)
         .exists(&db)
         .await
@@ -1658,7 +1658,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed workspace");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let miss = runs_guard_select(scheduler_id, project_id, "acme")
             .exists(&db)
             .await
@@ -1801,9 +1801,9 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed binding");
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let row = binding_select()
-            .filter(pidash_db::entity::scheduler_bindings::Column::Id.eq(binding_id))
+            .filter(opendash_db::entity::scheduler_bindings::Column::Id.eq(binding_id))
             .into_model::<BindingRow>()
             .one(&db)
             .await

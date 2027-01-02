@@ -17,7 +17,7 @@ use chrono::{DateTime, Utc};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use uuid::Uuid;
 
-use pidash_db::entity::{comment_reactions, issue_reactions, issue_subscribers, issue_votes};
+use opendash_db::entity::{comment_reactions, issue_reactions, issue_subscribers, issue_votes};
 
 use super::scope::{ScopedComment, ScopedIssue};
 

@@ -6,7 +6,7 @@
 //! setup in `apps/api/pi_dash/celery.py`:
 //!
 //! - [`queue`]: the `rust_job_queue` table with transactional enqueue
-//!   (inside the F-04 [`Transaction`][pidash_db::tx::Transaction]) and
+//!   (inside the F-04 [`Transaction`][opendash_db::tx::Transaction]) and
 //!   `SKIP LOCKED` claiming.
 //! - [`worker`]: the poll loop with a handler registry. Every Open Dash task
 //!   name has a registered handler; an unknown name parks as failed

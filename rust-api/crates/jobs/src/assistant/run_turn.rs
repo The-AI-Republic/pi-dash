@@ -619,7 +619,7 @@ pub fn thread_lock_select() -> String {
 }
 
 // (complete/fail/finalize/error/event/prune builders moved to
-// `pidash_services::domain::assistant`; cancel/clear/locks stay.)
+// `opendash_services::domain::assistant`; cancel/clear/locks stay.)
 
 // --------------------------------------------------------------------------- //
 // Seam boundary + turn driver (`tasks.py:299-367`)
@@ -1557,7 +1557,7 @@ mod tests {
         assert!(lock_turn_select().contains("FOR UPDATE"));
 
         // (complete/fail/finalize/error/event/prune pins moved to
-        // `pidash_services::domain::assistant` with their SQL.)
+        // `opendash_services::domain::assistant` with their SQL.)
         let clear = clear_active_turn_update();
         assert!(clear.contains("active_turn_id = NULL"));
         assert!(
@@ -1583,7 +1583,7 @@ mod tests {
     #[test]
     fn terminal_updates_guard_running() {
         // (complete/fail guards pinned in full text by
-        // `pidash_services::domain::assistant`.)
+        // `opendash_services::domain::assistant`.)
         let sql = cancel_turn_update();
         assert!(
             sql.contains("AND status = 'running'"),

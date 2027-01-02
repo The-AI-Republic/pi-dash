@@ -24,12 +24,12 @@
 //! Updates run as bare entity statements (no `ActiveModel` hooks —
 //! `update_many` never fires `after_save`, matching the hand-written
 //! `UPDATE` exactly). Errors stay [`sqlx::Error`] (through
-//! [`pidash_db::orm_tx::into_sqlx`]), so the handlers' SQLSTATE
+//! [`opendash_db::orm_tx::into_sqlx`]), so the handlers' SQLSTATE
 //! classification is unchanged.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{profiles, users, workspace_members};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{profiles, users, workspace_members};
+use opendash_db::orm_tx::into_sqlx;
 use sea_orm::entity::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
@@ -331,7 +331,7 @@ mod tests {
         seed_user(&mut tx, user, "ada@x.io").await;
         let now: DateTime<Utc> = "2026-10-03T12:00:00+00:00".parse().expect("T0");
         save_email(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             user,
             "new@x.io",
             now,
@@ -370,7 +370,7 @@ mod tests {
         assert!(row.try_get::<bool, _>("is_staff").expect("staff"));
 
         deactivate_user_save(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             user,
             "new@x.io",
             "pbkdf2_sha256$600000$s$h",
@@ -431,7 +431,7 @@ mod tests {
         )
         .expect("step json");
         deactivate_profile_reset(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             profile,
             &step,
             now,
@@ -459,7 +459,7 @@ mod tests {
         );
 
         patch_profile_flag(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             profile,
             ProfileFlag::Onboarded,
             Some(true),
@@ -474,7 +474,7 @@ mod tests {
             .expect("read back");
         assert!(onboarded);
         patch_profile_flag(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             profile,
             ProfileFlag::TourCompleted,
             Some(false),
@@ -505,10 +505,10 @@ mod tests {
                 .await
                 .expect("seed member");
         }
-        bulk_deactivate_workspace_members(&pidash_db::orm_tx::TxConn::new(&mut tx), &[a, b])
+        bulk_deactivate_workspace_members(&opendash_db::orm_tx::TxConn::new(&mut tx), &[a, b])
             .await
             .expect("bulk deactivate");
-        bulk_deactivate_workspace_members(&pidash_db::orm_tx::TxConn::new(&mut tx), &[])
+        bulk_deactivate_workspace_members(&opendash_db::orm_tx::TxConn::new(&mut tx), &[])
             .await
             .expect("empty bulk issues no statement");
         for id in [a, b] {

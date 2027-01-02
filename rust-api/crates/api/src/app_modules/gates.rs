@@ -121,13 +121,15 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::project::{decide_project_entity, decide_project_lite, ProjectFacts};
-use pidash_auth::permissions::{scope_allows, ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::project::{
+    decide_project_entity, decide_project_lite, ProjectFacts,
+};
+use opendash_auth::permissions::{scope_allows, ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_types::WorkspaceId;
 
 /// Exact bytes of the `@allow_permission` 403
 /// (`app/permissions/base.py`). Alias of
@@ -521,7 +523,7 @@ fn scope_allows_scope(scope: &TenantScope, facts: &AllowFacts) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::ProjectId;
+    use opendash_types::ProjectId;
 
     fn scope() -> TenantScope {
         tenant_context("acme")

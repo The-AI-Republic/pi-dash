@@ -29,10 +29,10 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::agent_chat_event;
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::runner_runs::chat::{dumps_value, serialize_event_json, EventParts};
-use pidash_types::runner_runs::consts::event_channel;
+use opendash_db::entity::agent_chat_event;
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::runner_runs::chat::{dumps_value, serialize_event_json, EventParts};
+use opendash_types::runner_runs::consts::event_channel;
 
 use super::chat::{can_read_session, fetch_session_with_runner};
 use super::run_endpoints::py_int;

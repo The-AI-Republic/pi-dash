@@ -24,7 +24,7 @@
 //! * Error mapping ([`classify_provider_error`]): the D-11
 //!   [`ProviderError`][provider::ProviderError] message plus its HTTP
 //!   status, structured-body one-liner and lane model name into
-//!   [`classify_provider_error`][pidash_jobs::assistant::classify_provider_error]
+//!   [`classify_provider_error`][opendash_jobs::assistant::classify_provider_error]
 //!   (`tasks.py` `_classify_error`), so 401/402/429/timeout failures
 //!   record the same codes Django records.
 //! * Usage accounting ([`add_request_usage`] plus the per-lane
@@ -63,7 +63,7 @@ use crate::cloud_agent::provider::{
     ANTHROPIC_VERSION, USER_AGENT,
 };
 use crate::cloud_agent::usage::{ProviderTable, RequestUsage};
-use pidash_services::assistant::retry::{should_retry_status, sleep_for_retry, MAX_RETRIES};
+use opendash_services::assistant::retry::{should_retry_status, sleep_for_retry, MAX_RETRIES};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 
@@ -1717,7 +1717,7 @@ async fn post_stream(
 }
 
 // The stainless retry contract (`openai/_constants.py:10-14`) lives in
-// the canonical [`pidash_services::assistant::retry`] policy (OVL-07
+// the canonical [`opendash_services::assistant::retry`] policy (OVL-07
 // moved the former private copy there; the D-11 send loop shares it).
 
 // ---------------------------------------------------------------------------
@@ -1729,7 +1729,7 @@ async fn post_stream(
 /// `ModelHTTPError` / `ModelAPIError` text), the HTTP status and the
 /// structured-body one-liner when the failure carries them, and the
 /// lane's model name, through
-/// [`classify_provider_error`][pidash_jobs::assistant::classify_provider_error]
+/// [`classify_provider_error`][opendash_jobs::assistant::classify_provider_error]
 /// with the BYOK connection (`tasks.py` `_classify_error:447-486`).
 /// Only `Http` carries a `status_code` attribute and a body —
 /// timeouts, connections, mid-stream errors, and malformed payloads

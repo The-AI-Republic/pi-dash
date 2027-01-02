@@ -20,18 +20,18 @@
 //!   anonymous — DRF reports `NotAuthenticated`, and the project's
 //!   `auth_exception_handler` forces it back to 401), then the desktop
 //!   verdict via the [`crate::desktop_gate`] seam (CE default in the
-//!   [`pidash_auth::permissions::desktop`] kernel; 403 with the exact
+//!   [`opendash_auth::permissions::desktop`] kernel; 403 with the exact
 //!   `IsDesktopSession.message` body otherwise). The contract
 //!   suite pins bothShapes byte for byte (`test_daemon_projects.py`).
 //! * SQL text comes from the merged queries builders
-//!   ([`catalog_reads`](pidash_services::runner_enroll::queries::catalog_reads)
+//!   ([`catalog_reads`](opendash_services::runner_enroll::queries::catalog_reads)
 //!   K-series); this module binds the documented `$N` params positionally
 //!   and owns the `BEGIN`/`COMMIT` boundaries, plus the two unpinned
 //!   statements the queries layer did not cover (workspace-by-slug, the
 //!   `is_workspace_member` probe — same semantics as the fixtures' J2
 //!   spellings).
 //! * Token mints go through the merged services-A
-//!   [`mint_machine_token`](pidash_services::runner_enroll::tokens::mint_machine_token);
+//!   [`mint_machine_token`](opendash_services::runner_enroll::tokens::mint_machine_token);
 //!   `now()` values are truncated to microseconds before bind (Django
 //!   datetimes are microsecond-exact, while `chrono::Utc::now()` carries
 //!   nanos that Postgres would *round* on store).
@@ -84,8 +84,8 @@ use axum::Router;
 use serde::Serialize;
 use uuid::Uuid;
 
-use pidash_services::runner_enroll::queries::catalog_reads;
-use pidash_services::runner_enroll::tokens;
+use opendash_services::runner_enroll::queries::catalog_reads;
+use opendash_services::runner_enroll::tokens;
 
 use crate::desktop_gate::header_value;
 use crate::desktop_gate::PidashAgentDesktopCredential;
@@ -427,9 +427,9 @@ async fn post_desktop_enroll(
     let machine_fingerprint = match fingerprint_raw {
         None | Some(JVal::Null) => String::new(),
         Some(JVal::Str(text)) => {
-            match pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint(Some(
-                &text.to_lossy_string(),
-            )) {
+            match opendash_services::runner_enroll::machine_identity::parse_machine_fingerprint(
+                Some(&text.to_lossy_string()),
+            ) {
                 Ok(fp) => fp,
                 Err(_) => {
                     return json_response(
@@ -496,7 +496,7 @@ async fn post_desktop_enroll(
         Ok(slug) => slug,
         Err(failure) => return failure,
     };
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let workspace = match catalog_reads::workspace_by_slug(&db, &workspace_slug).await {
         Ok(row) => row,
         Err(_) => return server_error(),
@@ -523,7 +523,7 @@ async fn post_desktop_enroll(
         };
     let use_shared_resolver = !machine_fingerprint.is_empty() || requested_dev_machine_id.is_some();
     let system_actor = if use_shared_resolver {
-        match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+        match opendash_services::domain::identity::agent_system_user_id(&pool).await {
             Ok(actor) => Some(actor),
             Err(_) => return server_error(),
         }
@@ -537,7 +537,7 @@ async fn post_desktop_enroll(
     let mut merge_outcomes = Vec::new();
     // K1 lookup / shared resolver on the transaction.
     let dev_machine_id = if use_shared_resolver {
-        use pidash_services::runner_enroll::machine_identity::{
+        use opendash_services::runner_enroll::machine_identity::{
             resolve_dev_machine, ResolveError, ResolveMachineInput,
         };
         match resolve_dev_machine(
@@ -548,7 +548,7 @@ async fn post_desktop_enroll(
                 host_label: &host_label,
                 fingerprint: &machine_fingerprint,
                 provisioning: Some(
-                    pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+                    opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
                 ),
                 actor_id: system_actor.expect("resolved above"),
                 now: now_micros(),
@@ -570,13 +570,13 @@ async fn post_desktop_enroll(
             Err(ResolveError::Db(_)) => return server_error(),
         }
     } else {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let found = match catalog_reads::bundled_machine_for_update(
             &conn,
             &host_label,
             workspace_id,
             user_id,
-            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+            opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
         )
         .await
         {
@@ -602,7 +602,7 @@ async fn post_desktop_enroll(
                     id,
                     user_id,
                     &host_label,
-                    pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+                    opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
                     now_micros(),
                 )
                 .await
@@ -616,8 +616,8 @@ async fn post_desktop_enroll(
     };
 
     // K2 rotate (`:134-138`): `$1` revoked_at, `$2` machine, `$3` workspace.
-    if pidash_services::domain::tokens::revoke_tokens_for_machine_in_workspace(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    if opendash_services::domain::tokens::revoke_tokens_for_machine_in_workspace(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         dev_machine_id,
         workspace_id,
         now_micros(),
@@ -630,9 +630,9 @@ async fn post_desktop_enroll(
     let minted = tokens::mint_machine_token(&secret_key);
     // K2 mint (`:139-149`): `$1..$12` in column order.
     let token_label = catalog_reads::desktop_token_label(&host_label);
-    if pidash_services::domain::tokens::insert_machine_token(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
-        &pidash_services::domain::tokens::NewMachineToken {
+    if opendash_services::domain::tokens::insert_machine_token(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_services::domain::tokens::NewMachineToken {
             id: Uuid::new_v4(),
             user_id,
             dev_machine_id: Some(dev_machine_id),
@@ -720,12 +720,12 @@ async fn delete_desktop_enroll(
     };
     // The empty selection short-circuits to 204 with no transaction
     // (`:179-180`).
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let machine_ids: Vec<Uuid> = if host_label.is_empty() {
         match catalog_reads::bundled_machine_ids(
             &db,
             user_id,
-            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+            opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
             None,
         )
         .await
@@ -749,7 +749,7 @@ async fn delete_desktop_enroll(
         match catalog_reads::bundled_machine_ids(
             &db,
             user_id,
-            pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+            opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
             Some(&host_label),
         )
         .await
@@ -767,8 +767,8 @@ async fn delete_desktop_enroll(
         Err(_) => return server_error(),
     };
     // `$1` revoked_at, `$2..` machine ids in list order.
-    if pidash_services::domain::tokens::revoke_tokens_for_dev_machines(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    if opendash_services::domain::tokens::revoke_tokens_for_dev_machines(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         &machine_ids,
         now_micros(),
     )
@@ -778,9 +778,9 @@ async fn delete_desktop_enroll(
         return server_error();
     }
     if catalog_reads::signout_offline_runners(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         &machine_ids,
-        pidash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
+        opendash_db::runner_enroll::columns::enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED,
         STATUS_OFFLINE,
         STATUS_REVOKED,
     )
@@ -830,7 +830,7 @@ mod tests {
     fn extension_with(value: &str) -> Option<Extension<SessionHandle>> {
         let mut session = crate::middleware::RequestSession::empty();
         session.set(
-            pidash_auth::permissions::desktop::DESKTOP_SESSION_KEY.to_owned(),
+            opendash_auth::permissions::desktop::DESKTOP_SESSION_KEY.to_owned(),
             serde_json::json!(value),
         );
         Some(Extension(crate::middleware::SessionHandle::new(session)))

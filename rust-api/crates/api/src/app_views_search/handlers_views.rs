@@ -46,7 +46,7 @@ use serde_json::{Map, Value};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_db::entity::{
+use opendash_db::entity::{
     issue_views, project_members, projects, user_favorites, workspace_members, workspaces,
 };
 use sea_orm::sea_query::{Alias, Expr, Func, Query as SeaQuery, SelectStatement, SimpleExpr};
@@ -55,9 +55,9 @@ use sea_orm::{
     IntoActiveModel, JoinType, QueryFilter, QuerySelect, RelationTrait, Set,
 };
 
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_services::app_views_search::{permissions, queries_views};
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_services::app_views_search::{permissions, queries_views};
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -298,12 +298,12 @@ fn page_denial(error: crate::paginator::PageError) -> Denial {
     }
 }
 
-/// Map a kernel [`pidash_db::filter::FilterError`] to the exact
+/// Map a kernel [`opendash_db::filter::FilterError`] to the exact
 /// `{"message", "code"}` 400 the Python backend renders. Same contract as
 /// the app_issues precedent; messages that embed runtime values the kernel
 /// does not carry fall back to the kernel's own text with the Python code.
-fn filter_denial(error: pidash_db::filter::FilterError) -> Denial {
-    use pidash_db::filter::FilterError as E;
+fn filter_denial(error: opendash_db::filter::FilterError) -> Denial {
+    use opendash_db::filter::FilterError as E;
     let (message, code) = match &error {
         E::InvalidJson => (
             "Invalid JSON for 'filter'. Expected a valid JSON object.".to_owned(),
@@ -420,7 +420,7 @@ async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = views_resolve_query(slug, &upper)
         .into_tuple()
         .one(&db)
@@ -432,7 +432,7 @@ async fn resolve_project_id(
 /// Load the workspace row by slug. A miss raises `DoesNotExist`
 /// (`perform_create`'s `Workspace.objects.get`).
 async fn workspace_by_slug(pool: &sqlx::PgPool, slug: &str) -> Result<uuid::Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -454,7 +454,7 @@ async fn membership(
     project_id: Option<&uuid::Uuid>,
     user_id: &uuid::Uuid,
 ) -> Result<permissions::Membership, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let workspace_role: Option<i16> = workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::Role)
@@ -506,7 +506,7 @@ async fn is_view_creator(
     pk: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = issue_views::Entity::find()
         .select_only()
         .column(issue_views::Column::Id)
@@ -555,7 +555,7 @@ async fn fetch_view_rows(
     struct JsonRow {
         __row: String,
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = db
         .query_all(DbBackend::Postgres.build(&wrapper))
         .await
@@ -638,7 +638,7 @@ async fn fetch_view_by_id(
     id: &uuid::Uuid,
     timezone: &Tz,
 ) -> Result<Option<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = issue_views::Entity::find_by_id(*id)
         .filter(issue_views::Column::DeletedAt.is_null())
         .one(&db)
@@ -1608,7 +1608,8 @@ fn validate_name(body: &Map<String, Value>, partial: bool) -> Result<Option<Stri
             r#"{"name":["This field may not be blank."]}"#.to_owned(),
         ));
     }
-    if stripped.chars().count() > pidash_db::app_views_search::models::issue_view::NAME_MAX_LENGTH {
+    if stripped.chars().count() > opendash_db::app_views_search::models::issue_view::NAME_MAX_LENGTH
+    {
         return Err(Denial::Raw(
             StatusCode::BAD_REQUEST,
             r#"{"name":["Ensure this field has no more than 255 characters."]}"#.to_owned(),
@@ -1738,7 +1739,8 @@ fn validate_anchor(body: &Map<String, Value>) -> Result<Option<Option<String>>, 
             r#"{"anchor":["This field may not be blank."]}"#.to_owned(),
         ));
     }
-    if stripped.chars().count() > pidash_db::app_views_search::models::issue_view::ANCHOR_MAX_LENGTH
+    if stripped.chars().count()
+        > opendash_db::app_views_search::models::issue_view::ANCHOR_MAX_LENGTH
     {
         return Err(Denial::Raw(
             StatusCode::BAD_REQUEST,
@@ -1791,11 +1793,11 @@ fn reject_null_json(body: &Map<String, Value>) -> Result<(), Denial> {
 
 /// Compute the stored `query` for a create: `issue_filters(filters,
 /// "POST")` when filters are truthy, else `{}` (`view.py:71-77` via
-/// [`pidash_services::app_views_search::serializers::resolve_create_query`]).
+/// [`opendash_services::app_views_search::serializers::resolve_create_query`]).
 /// The `IssueView.save()` recompute (`db/models/view.py:79-81`) agrees on
 /// both branches, so one computation serves.
 fn create_query(filters: Option<&Value>) -> Result<Value, Denial> {
-    use pidash_services::app_views_search::serializers::is_truthy_json;
+    use opendash_services::app_views_search::serializers::is_truthy_json;
     match filters {
         // Missing or falsy: the `bool(query_params)` gate skips the
         // mapping (note falsy non-dicts never reach the key loop).
@@ -1839,7 +1841,7 @@ fn empty_query() -> Value {
 /// non-mapping (`AttributeError`, generic 500); a miss stores `{}`.
 /// Anything else (`TypeError` on `in`) is the generic 500 too.
 fn lookup_non_dict(params: Option<&Value>) -> Result<Value, Denial> {
-    use pidash_db::issue_filters::ISSUE_FILTER_KEYS;
+    use opendash_db::issue_filters::ISSUE_FILTER_KEYS;
     let hit = match params {
         Some(Value::String(text)) => ISSUE_FILTER_KEYS.iter().any(|key| text.contains(*key)),
         Some(Value::Array(items)) => items.iter().any(|item| match item {
@@ -1858,8 +1860,8 @@ fn lookup_non_dict(params: Option<&Value>) -> Result<Value, Denial> {
 /// lookup-dict JSON the `query` column stores. Predicate names are already
 /// Django lookup strings; values mirror the Python objects
 /// (`DjangoJSONEncoder`: UUIDs and dates as strings).
-fn predicates_to_query(predicates: &[(String, pidash_db::issue_filters::FilterValue)]) -> Value {
-    use pidash_db::issue_filters::FilterValue as F;
+fn predicates_to_query(predicates: &[(String, opendash_db::issue_filters::FilterValue)]) -> Value {
+    use opendash_db::issue_filters::FilterValue as F;
     let mut map = serde_json::Map::new();
     for (name, value) in predicates {
         let json = match value {
@@ -1894,7 +1896,7 @@ fn predicates_to_query(predicates: &[(String, pidash_db::issue_filters::FilterVa
 /// kernel serves both write paths. Takes the `Option` directly: `None`
 /// is the validated `{}` default for a missing key.
 fn stored_lookup_query(filters: Option<&Value>) -> Result<Value, Denial> {
-    use pidash_db::issue_filters::{issue_filters_post, PostVal};
+    use opendash_db::issue_filters::{issue_filters_post, PostVal};
     let object = match filters {
         Some(Value::Object(object)) => object,
         // The validated `{}` default for a missing key maps to no
@@ -1945,14 +1947,14 @@ async fn next_sort_order(
     workspace_id: &uuid::Uuid,
     project_id: Option<&uuid::Uuid>,
 ) -> Result<f64, Denial> {
-    use pidash_db::app_views_search::models::issue_view;
+    use opendash_db::app_views_search::models::issue_view;
     use sea_orm::sea_query::{Alias, Expr, Func, Query};
     use sea_orm::{ConnectionTrait, FromQueryResult};
     #[derive(Debug, sea_orm::FromQueryResult)]
     struct MaxRow {
         max_sort: Option<f64>,
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut stmt = Query::select();
     stmt.expr_as(
         Func::max(Expr::col(Alias::new("sort_order"))),
@@ -1996,7 +1998,7 @@ async fn anchor_taken(
     anchor: &str,
     exclude: Option<&uuid::Uuid>,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let mut query = issue_views::Entity::find()
         .select_only()
         .column(issue_views::Column::Id)
@@ -2033,7 +2035,7 @@ async fn insert_view(
     query: &Value,
     sort_order: f64,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::app_views_search::models::issue_view;
+    use opendash_db::app_views_search::models::issue_view;
     let id = uuid::Uuid::new_v4();
     let now = chrono::Utc::now();
     let name = write.name.clone().ok_or(Denial::Raw(
@@ -2091,7 +2093,7 @@ async fn insert_view(
         .unwrap_or_else(|| Value::Object(Map::new()));
     let access = write.access.unwrap_or(issue_view::DEFAULT_ACCESS);
     let anchor: Option<String> = write.anchor.as_ref().and_then(|opt| opt.clone());
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let result = issue_views::Entity::insert(issue_views::ActiveModel {
         id: Set(id),
         created_at: Set(now.into()),
@@ -2123,7 +2125,7 @@ async fn insert_view(
         Err(error) => {
             // FK miss (unknown project) or unique violation: DRF's
             // `IntegrityError` branch.
-            if pidash_db::orm_tx::is_integrity_violation(&error) {
+            if opendash_db::orm_tx::is_integrity_violation(&error) {
                 return Err(Denial::Raw(
                     StatusCode::BAD_REQUEST,
                     INVALID_PAYLOAD_BODY.to_owned(),
@@ -2195,7 +2197,7 @@ async fn apply_view_update(
             return Err(archived_at_denial(&ParseDatetimeError::Invalid, timezone));
         }
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let existing = issue_views::Entity::find_by_id(*id)
         .filter(issue_views::Column::DeletedAt.is_null())
         .one(&db)
@@ -2250,7 +2252,7 @@ async fn apply_view_update(
     match am.update(&db).await {
         Ok(_) => {}
         Err(error) => {
-            if pidash_db::orm_tx::is_integrity_violation(&error) {
+            if opendash_db::orm_tx::is_integrity_violation(&error) {
                 return Err(Denial::Raw(
                     StatusCode::BAD_REQUEST,
                     INVALID_PAYLOAD_BODY.to_owned(),
@@ -2267,13 +2269,13 @@ async fn apply_view_update(
 
 /// Best-effort deferred publish of a retrieve visit (the space intake
 /// precedent): without the queue the response still stands.
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -2282,11 +2284,11 @@ async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage)
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it with `using=None`.
-fn soft_delete_message(pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("issueview".to_owned()),
@@ -2358,7 +2360,7 @@ fn resolve_view_order(raw: &str) -> Result<queries_views::ViewOrder, Denial> {
         "project" => "project_id".to_owned(),
         "created_by" => "created_by_id".to_owned(),
         "updated_by" => "updated_by_id".to_owned(),
-        known if pidash_db::app_views_search::models::issue_view::COLUMNS.contains(&known) => {
+        known if opendash_db::app_views_search::models::issue_view::COLUMNS.contains(&known) => {
             known.to_owned()
         }
         _ => return Err(Denial::ServerError),
@@ -2462,14 +2464,14 @@ async fn workspace_retrieve(
         return Ok(json_response(StatusCode::OK, MISSING_VIEW_BODY.to_owned()));
     };
     let rendered = shape_view(&map, None, &timezone);
-    let emit = pidash_services::app_views_search::tasks::workspace_view_retrieve_emit(
+    let emit = opendash_services::app_views_search::tasks::workspace_view_retrieve_emit(
         &pk,
         &user_id.to_string(),
         &slug,
     );
     enqueue_message(
         &pool,
-        pidash_jobs::TaskMessage::new(emit.task_name(), vec![], emit.kwargs()),
+        opendash_jobs::TaskMessage::new(emit.task_name(), vec![], emit.kwargs()),
     )
     .await;
     Ok(json_response(StatusCode::OK, rendered))
@@ -2623,7 +2625,7 @@ async fn workspace_destroy(
     // `save()` (`updated_at`, CRUM `updated_by`).
     {
         use sea_orm::sea_query::Expr;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         issue_views::Entity::update_many()
             .col_expr(
                 issue_views::Column::DeletedAt,
@@ -2645,7 +2647,7 @@ async fn workspace_destroy(
     enqueue_message(&pool, soft_delete_message(&pk)).await;
     {
         use sea_orm::sea_query::Expr;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         // The JOIN-scope update resolves the workspace id first; a missing
         // or soft-deleted workspace matches zero rows, exactly like the
         // `FROM workspaces w ... AND w.deleted_at IS NULL` join.
@@ -2691,7 +2693,7 @@ struct ProjectRow {
 }
 
 async fn project_row(pool: &sqlx::PgPool, project_id: &uuid::Uuid) -> Result<ProjectRow, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(uuid::Uuid, Option<bool>)> = projects::Entity::find()
         .select_only()
         .columns([
@@ -2881,7 +2883,7 @@ async fn project_retrieve(
     .map_err(gate_denial)?;
     let is_favorite = map.get("is_favorite").and_then(Value::as_bool);
     let rendered = shape_view(&map, is_favorite, &timezone);
-    let emit = pidash_services::app_views_search::tasks::issue_view_retrieve_emit(
+    let emit = opendash_services::app_views_search::tasks::issue_view_retrieve_emit(
         &pk,
         &user_id.to_string(),
         &project_id.to_string(),
@@ -2889,7 +2891,7 @@ async fn project_retrieve(
     );
     enqueue_message(
         &pool,
-        pidash_jobs::TaskMessage::new(emit.task_name(), vec![], emit.kwargs()),
+        opendash_jobs::TaskMessage::new(emit.task_name(), vec![], emit.kwargs()),
     )
     .await;
     Ok(json_response(StatusCode::OK, rendered))
@@ -3052,7 +3054,7 @@ async fn project_destroy(
     // `save()` (`updated_at`, CRUM `updated_by`).
     {
         use sea_orm::sea_query::Expr;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         issue_views::Entity::update_many()
             .col_expr(
                 issue_views::Column::DeletedAt,
@@ -3073,9 +3075,9 @@ async fn project_destroy(
     // recent-visits cleanup below (`base.py:379-392`).
     enqueue_message(&pool, soft_delete_message(&pk)).await;
     {
-        use pidash_db::entity::user_recent_visits;
+        use opendash_db::entity::user_recent_visits;
         use sea_orm::sea_query::Expr;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let ws: Option<uuid::Uuid> = workspaces::Entity::find()
             .select_only()
             .column(workspaces::Column::Id)
@@ -3193,7 +3195,7 @@ async fn favorite_create(
         struct MaxSeqRow {
             max_seq: Option<f64>,
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let mut stmt = Query::select();
         stmt.expr_as(
             Func::max(Expr::col(Alias::new("sequence"))),
@@ -3242,7 +3244,7 @@ async fn favorite_create(
         match result {
             Ok(_) => Ok(json_response(StatusCode::NO_CONTENT, String::new())),
             Err(error) => {
-                if pidash_db::orm_tx::is_integrity_violation(&error) {
+                if opendash_db::orm_tx::is_integrity_violation(&error) {
                     return Err(Denial::Raw(
                         StatusCode::BAD_REQUEST,
                         INVALID_PAYLOAD_BODY.to_owned(),
@@ -3285,7 +3287,7 @@ async fn favorite_destroy(
             r#"{"error":"Please provide valid detail"}"#.to_owned(),
         )
     })?;
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let id: Option<uuid::Uuid> = user_favorites::Entity::find()
         .select_only()
         .column(user_favorites::Column::Id)
@@ -3557,7 +3559,7 @@ async fn view_issues_list(
     let tree = if filters_raw.is_empty() {
         None
     } else {
-        pidash_db::filter::FilterTree::parse_param_opt(&filters_raw).map_err(filter_denial)?
+        opendash_db::filter::FilterTree::parse_param_opt(&filters_raw).map_err(filter_denial)?
     };
     // Relation aliases with a plain positive rich occurrence (INNER);
     // `or`-only aliases join LEFT and `not`'d aliases compile to
@@ -3565,7 +3567,7 @@ async fn view_issues_list(
     let rich_inner: std::collections::BTreeSet<&'static str> = tree
         .as_ref()
         .map(|tree| {
-            pidash_db::filterset::compile_tree(tree, &timezone)
+            opendash_db::filterset::compile_tree(tree, &timezone)
                 .map(|compiled| compiled.inner)
                 .unwrap_or_default()
         })
@@ -3590,7 +3592,7 @@ async fn view_issues_list(
     // compiler's input like Django's `issue_filters` key loop does (it
     // only reads its known keys anyway; the kernel skips the rest).
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut legacy_parts: Vec<String> = Vec::new();
     for (name, value) in legacy.predicates() {
@@ -3808,9 +3810,9 @@ async fn view_issues_list(
     let mut label_map: HashMap<String, Vec<String>> = HashMap::new();
     let mut module_map: HashMap<String, Vec<String>> = HashMap::new();
     if !page_ids.is_empty() {
-        use pidash_db::entity::{issue_assignees, issue_labels, module_issues};
+        use opendash_db::entity::{issue_assignees, issue_labels, module_issues};
         use sea_orm::{QueryOrder, QuerySelect};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let assignee_rows: Vec<(uuid::Uuid, uuid::Uuid)> = issue_assignees::Entity::find()
             .select_only()
             .columns([
@@ -3884,7 +3886,7 @@ async fn view_issues_list(
     let prev = prev_cursor(limit, window.page);
     Ok(json_response(
         StatusCode::OK,
-        pidash_services::app_issues::envelope(
+        opendash_services::app_issues::envelope(
             None,
             None,
             total_count,
@@ -3907,7 +3909,7 @@ mod pidashconv_736_tests {
 
     #[test]
     fn seaorm_statement_shapes_pin_view_lookups() {
-        use pidash_db::entity::{workspace_members, workspaces};
+        use opendash_db::entity::{workspace_members, workspaces};
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, JoinType, QueryFilter, QuerySelect, QueryTrait,
             RelationTrait,
@@ -3947,7 +3949,7 @@ mod pidashconv_736_tests {
 
     #[test]
     fn fetch_view_by_id_statement_shape() {
-        use pidash_db::entity::issue_views;
+        use opendash_db::entity::issue_views;
         use sea_orm::{ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryTrait};
         let uid = uuid::Uuid::new_v4();
         let sql = issue_views::Entity::find_by_id(uid)

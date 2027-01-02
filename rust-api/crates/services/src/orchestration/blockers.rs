@@ -64,7 +64,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use pidash_db::app_project::models::state::StateGroup;
+use opendash_db::app_project::models::state::StateGroup;
 
 // ---------------------------------------------------------------------------
 // Constants (`blockers.py:47-57`)
@@ -581,7 +581,7 @@ mod orm {
     };
     use uuid::Uuid;
 
-    use pidash_db::entity::{issue_relations, issues, projects, states};
+    use opendash_db::entity::{issue_relations, issues, projects, states};
 
     use super::{BlockerRow, BLOCKED_BY, BLOCKING, SUMMARY_LIMIT};
 
@@ -1631,7 +1631,7 @@ mod live {
         relation(&pool, ctx, anchor, deleted_edge, BLOCKED_BY, true).await;
         relation(&pool, ctx, anchor, anchor, BLOCKED_BY, false).await;
 
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let built = fetch_relations_summary(&db, anchor).await.expect("builder");
         let text = text_summary(&pool, anchor).await;
         assert_eq!(built, text);

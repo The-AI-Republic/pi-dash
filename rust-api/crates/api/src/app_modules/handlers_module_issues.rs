@@ -30,8 +30,8 @@
 //! (FX-MOD-04, PIDASHCONV-379).
 //!
 //! Layering: the list pipeline composes the shared kernels —
-//! `pidash_db::{filter, filterset, issue_filters}`, the D-26
-//! `crate::app_issues` list helpers, `pidash_services::app_issues`
+//! `opendash_db::{filter, filterset, issue_filters}`, the D-26
+//! `crate::app_issues` list helpers, `opendash_services::app_issues`
 //! ordering/params/shape, and `crate::paginator` — exactly like the
 //! cycle-issue port (`app_cycles::handlers_cycle_issues`, PIDASHCONV-323),
 //! whose `apply_annotations` is line-identical to this view's (`:54-83`)
@@ -86,7 +86,7 @@ use axum::Router;
 use serde_json::{Map, Value};
 use sqlx::{Postgres, Row};
 
-use pidash_services::app_modules::tasks;
+use opendash_services::app_modules::tasks;
 
 use super::gates;
 use crate::app_issues::{
@@ -94,7 +94,7 @@ use crate::app_issues::{
     multi_map, order_key, page_denial, query_last, render_condition, rich_inner_aliases, shape_row,
     Binder, Denial, FilteredSet, QueryMap,
 };
-use pidash_db::entity::{module_issues, modules, project_members, projects, workspaces};
+use opendash_db::entity::{module_issues, modules, project_members, projects, workspaces};
 use sea_orm::sea_query::{Expr, Query as SeaQuery};
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QuerySelect, RelationTrait,
@@ -103,8 +103,8 @@ use sea_orm::{
 use super::handlers_modules::{is_noncanonical_uuid, proxy_segment};
 pub(crate) use crate::paginator::unquote_sort_order;
 use crate::state::AppState;
-use pidash_auth::permissions::allow::AllowFacts;
-pub(crate) use pidash_compat::response::{empty_response, json_response};
+use opendash_auth::permissions::allow::AllowFacts;
+pub(crate) use opendash_compat::response::{empty_response, json_response};
 
 /// `GET` + `POST` on the module-issues collection path, `POST` on the
 /// issue-modules path, `DELETE` on the detail path. Every other method
@@ -422,7 +422,7 @@ async fn insert_bridge_rows(
                 .do_nothing()
                 .to_owned(),
         )
-        .exec_without_returning(&pidash_db::pool::sea_orm_connection(pool))
+        .exec_without_returning(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(orm_fk_denial)?;
     Ok(())
@@ -434,7 +434,7 @@ async fn guest_creator_scope(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<Option<uuid::Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = crate::app_issues::list_engine::query_built::<GuestScopeRow>(
         &db,
         &guest_scope_statement(slug, project_id, user_id),
@@ -801,13 +801,13 @@ fn group_member_selects(group_by: Option<&str>, sub_group_by: Option<&str>) -> S
 }
 
 /// Bind a `sea_query::Value` vec to raw SQL, over this endpoint's
-/// placeholders. The mapping is the canonical `pidash_compat::db`
+/// placeholders. The mapping is the canonical `opendash_compat::db`
 /// binder (OVL-04); this wrapper only maps its error to the local 500.
 fn bind_values<'a>(
     sql: &'a str,
     values: Vec<sea_query::Value>,
 ) -> Result<sqlx::query::Query<'a, Postgres, sqlx::postgres::PgArguments>, Denial> {
-    pidash_compat::db::bind_all(sql, values).map_err(|_| Denial::ServerError)
+    opendash_compat::db::bind_all(sql, values).map_err(|_| Denial::ServerError)
 }
 
 /// Filtered `FROM … WHERE` for the module-issue list (`issue.py:98-108`):
@@ -863,7 +863,7 @@ fn module_filtered_set(
         .filter_map(|key| query_last(query, key).map(|last| (key.clone(), last)))
         .collect();
     let today = chrono::Utc::now().date_naive();
-    let legacy = pidash_db::issue_filters::issue_filters_get(&flat, "", today)
+    let legacy = opendash_db::issue_filters::issue_filters_get(&flat, "", today)
         .map_err(|_| Denial::ServerError)?;
     let mut legacy_sql_text = String::new();
     for (name, value) in legacy.predicates() {
@@ -1032,9 +1032,9 @@ async fn module_issue_list(
             return Err(Denial::BadError(GROUP_CLASH_MESSAGE.to_owned()));
         }
     }
-    let params = pidash_services::app_issues::params::ListParams::parse_with(
+    let params = opendash_services::app_issues::params::ListParams::parse_with(
         &multi_map(&query),
-        pidash_services::app_issues::params::ParseOptions {
+        opendash_services::app_issues::params::ParseOptions {
             require_issues: false,
             strict_per_page: true,
         },
@@ -1075,7 +1075,7 @@ async fn module_issue_list(
     // again); otherwise the traversal joins fresh.
     let order_by = query_last(&query, "order_by").unwrap_or_else(|| "created_at".to_owned());
     let order_spec =
-        pidash_services::app_issues::ordering::order_sql(&order_by, "state.\"group\"", |name| {
+        opendash_services::app_issues::ordering::order_sql(&order_by, "state.\"group\"", |name| {
             format!("min_{}", name.replace("__", "_"))
         });
     let cycle_bridge =
@@ -1134,7 +1134,7 @@ async fn module_flat_response(
     use crate::paginator::{
         apply_offset_window, max_hits, next_cursor, offset_window, prev_cursor,
     };
-    use pidash_services::app_issues::shape::envelope;
+    use opendash_services::app_issues::shape::envelope;
     let limit = per_page.min(1000);
     let window = offset_window(limit, cursor.offset, cursor.value, cursor.is_prev, None)
         .map_err(page_denial)?;
@@ -1315,7 +1315,7 @@ async fn module_grouped_response(
         grouped_max_hits, grouped_window, next_cursor, prev_cursor, process_grouped_results,
         process_sub_grouped_results, sub_field_dict, sub_total_dicts, total_dict,
     };
-    use pidash_services::app_issues::shape::envelope;
+    use opendash_services::app_issues::shape::envelope;
     let limit = per_page.min(1000);
     let window = grouped_window(limit, cursor.offset, cursor.value, None).map_err(page_denial)?;
     let group_expr = group_expression(group_by)?;
@@ -1520,7 +1520,7 @@ async fn project_workspace_id(
 ) -> Result<uuid::Uuid, Denial> {
     // By id alone — no slug or soft-delete filter, exactly as the old
     // statement (a miss is the `DoesNotExist` 404).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = projects::Entity::find()
         .select_only()
         .column(projects::Column::WorkspaceId)
@@ -1944,7 +1944,7 @@ async fn bridge_module_name(
     module_id: &uuid::Uuid,
     issue_id: &uuid::Uuid,
 ) -> Result<Option<Value>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let bridge: Option<uuid::Uuid> = module_issues::Entity::find()
         .select_only()
         .column(module_issues::Column::Id)
@@ -2051,7 +2051,7 @@ async fn detach_module_bridge(
                 .in_subquery(workspace_scope),
         )
         .filter(module_issues::Column::DeletedAt.is_null())
-        .exec(&pidash_db::pool::sea_orm_connection(pool))
+        .exec(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
@@ -2147,7 +2147,7 @@ mod tests {
     }
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)

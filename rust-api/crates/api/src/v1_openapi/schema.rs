@@ -3,7 +3,7 @@
 //! Ports `SpectacularAPIView` (`pi_dash/urls.py:33`) with its two renderer
 //! classes: YAML by default, JSON via `?format=json`, 404 on unknown
 //! formats. The document bytes come from the services-layer builder
-//! ([`pidash_services::v1_openapi::doc`], PIDASHCONV-532); this module owns
+//! ([`opendash_services::v1_openapi::doc`], PIDASHCONV-532); this module owns
 //! the HTTP shell — content types, `Content-Disposition`, `Allow`/`Vary`,
 //! the 301 twin, and the unsafe-method 405s.
 //!
@@ -136,9 +136,9 @@ pub async fn serve(State(state): State<AppState>, req: Request) -> Response {
         return super::throttled(renderer, denied.wait, true);
     }
     let body = if renderer.is_json() {
-        pidash_services::v1_openapi::doc::render_json().into_bytes()
+        opendash_services::v1_openapi::doc::render_json().into_bytes()
     } else {
-        pidash_services::v1_openapi::doc::render_yaml().into_bytes()
+        opendash_services::v1_openapi::doc::render_yaml().into_bytes()
     };
     doc_response(
         negotiate::content_type(renderer),
@@ -326,7 +326,7 @@ mod tests {
         let body = body_bytes(response).await;
         assert_eq!(
             body,
-            pidash_services::v1_openapi::doc::render_yaml().as_bytes()
+            opendash_services::v1_openapi::doc::render_yaml().as_bytes()
         );
     }
 
@@ -352,13 +352,13 @@ mod tests {
         let body = body_bytes(response).await;
         assert_eq!(
             body,
-            pidash_services::v1_openapi::doc::render_json().as_bytes()
+            opendash_services::v1_openapi::doc::render_json().as_bytes()
         );
         let doc: serde_json::Value = serde_json::from_slice(&body).expect("json parses");
         assert_eq!(doc["openapi"], "3.0.3");
         assert_eq!(
             doc["paths"].as_object().expect("paths").len(),
-            pidash_services::v1_openapi::routes::ROUTE_COUNT
+            opendash_services::v1_openapi::routes::ROUTE_COUNT
         );
         assert_eq!(doc["info"]["title"], "The Open Dash REST API");
     }

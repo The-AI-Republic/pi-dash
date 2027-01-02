@@ -37,7 +37,7 @@ use crate::serializer::{
     EXPANSION_FIELDS_FILTER, EXPANSION_FIELDS_REPR,
 };
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     file_assets, intake_issues, issue_assignees, issue_labels, issue_links, issue_reactions,
     issue_relations, issues, labels, states, users, workspaces,
 };
@@ -357,7 +357,7 @@ where
 {
     select
         .into_model::<T>()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)
 }
@@ -420,7 +420,7 @@ pub(super) fn state_lite_select(state_id: Uuid) -> Select<states::Entity> {
 
 async fn render_state_lite(pool: &PgPool, state_id: Uuid) -> Result<Value, Denial> {
     let row: StateLite = single(pool, state_lite_select(state_id)).await?;
-    use pidash_services::app_issues::{state_lite_to_representation, StateLiteRow};
+    use opendash_services::app_issues::{state_lite_to_representation, StateLiteRow};
     let input = StateLiteRow {
         id: &row.id.to_string(),
         name: &row.name,
@@ -451,7 +451,7 @@ pub(super) fn issue_lite_select(issue_id: Uuid) -> Select<issues::Entity> {
 
 async fn render_issue_lite(pool: &PgPool, issue_id: Uuid) -> Result<Value, Denial> {
     let row: IssueLite = single(pool, issue_lite_select(issue_id)).await?;
-    use pidash_services::app_issues::{issue_lite_to_representation, IssueLiteRow};
+    use opendash_services::app_issues::{issue_lite_to_representation, IssueLiteRow};
     let input = IssueLiteRow {
         id: &row.id.to_string(),
         sequence_id: row.sequence_id,
@@ -539,7 +539,7 @@ pub(super) fn labels_select(issue_id: Uuid) -> Select<labels::Entity> {
 
 async fn render_labels(pool: &PgPool, issue_id: Uuid) -> Result<Value, Denial> {
     let rows: Vec<LabelRow> = typed(pool, labels_select(issue_id)).await?;
-    use pidash_services::app_issues::{app_label_to_representation, AppLabelRow};
+    use opendash_services::app_issues::{app_label_to_representation, AppLabelRow};
     let mut out = Vec::with_capacity(rows.len());
     for row in &rows {
         let parent = row.parent_id.map(|id| id.to_string());
@@ -647,7 +647,7 @@ async fn render_relations(
         relations_select(issue_id, side, RelationAudit::Relation),
     )
     .await?;
-    use pidash_services::app_issues::{
+    use opendash_services::app_issues::{
         issue_relation_expand_to_representation, related_issue_expand_to_representation,
         IssueRelationExpandRow,
     };
@@ -708,7 +708,7 @@ async fn render_intake_lites(
     timezone: &Tz,
 ) -> Result<Value, Denial> {
     let rows = fetch_rows(pool, intake_lites_select(issue_id)).await?;
-    use pidash_services::app_issues::{intake_issue_lite_to_representation, IntakeIssueLiteRow};
+    use opendash_services::app_issues::{intake_issue_lite_to_representation, IntakeIssueLiteRow};
     let mut out = Vec::with_capacity(rows.len());
     for row in &rows {
         let duplicate_to = opt_str(row, "duplicate_to_id");
@@ -766,7 +766,7 @@ pub(super) fn reactions_select(issue_id: Uuid) -> Select<issue_reactions::Entity
 
 async fn render_reactions(pool: &PgPool, issue_id: Uuid) -> Result<Value, Denial> {
     let rows: Vec<ReactionRow> = typed(pool, reactions_select(issue_id)).await?;
-    use pidash_services::app_issues::{
+    use opendash_services::app_issues::{
         issue_reaction_lite_to_representation, IssueReactionLiteRow,
     };
     let mut out = Vec::with_capacity(rows.len());
@@ -808,7 +808,7 @@ pub(super) fn links_select(issue_id: Uuid) -> SelectStatement {
 /// `issue.issue_link` — `IssueLinkLiteSerializer` rows (`-created_at`).
 async fn render_links(pool: &PgPool, issue_id: Uuid, timezone: &Tz) -> Result<Value, Denial> {
     let rows = fetch_rows(pool, links_select(issue_id)).await?;
-    use pidash_services::app_issues::{issue_link_lite_to_representation, IssueLinkLiteRow};
+    use opendash_services::app_issues::{issue_link_lite_to_representation, IssueLinkLiteRow};
     let mut out = Vec::with_capacity(rows.len());
     for row in &rows {
         let created_at = shift(row.get("created_at").unwrap_or(&Value::Null), timezone);
@@ -873,7 +873,7 @@ async fn render_issue_attachments(
     timezone: &Tz,
 ) -> Result<Value, Denial> {
     let rows = fetch_rows(pool, attachments_select(anchor.issue_id)).await?;
-    use pidash_services::app_issues::{
+    use opendash_services::app_issues::{
         issue_attachment_lite_to_representation, IssueAttachmentLiteRow,
     };
     let mut out = Vec::with_capacity(rows.len());
@@ -882,7 +882,7 @@ async fn render_issue_attachments(
         let project_id = opt_str(row, "project_id").unwrap_or_else(|| "None".to_owned());
         let issue_id = opt_str(row, "issue_id").unwrap_or_else(|| "None".to_owned());
         let workspace_slug = opt_str(row, "workspace_slug").unwrap_or_default();
-        let asset_url = pidash_db::app_assets::columns::asset_url(
+        let asset_url = opendash_db::app_assets::columns::asset_url(
             opt_str(row, "entity_type").as_deref(),
             &id,
             &workspace_slug,

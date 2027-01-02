@@ -25,13 +25,13 @@
 //! route registration is the cutover granularity, no flag needed.
 //!
 //! Layering: the gates live in [`super::gates`] (F-W24-13, PIDASHCONV-613),
-//! the SQL shapes in [`pidash_services::app_workspace::queries_membership`]
+//! the SQL shapes in [`opendash_services::app_workspace::queries_membership`]
 //! (F-W24-10, PIDASHCONV-609), the member shapes in
-//! [`pidash_services::app_workspace::ser_workspace`] (F-W24-01,
+//! [`opendash_services::app_workspace::ser_workspace`] (F-W24-01,
 //! PIDASHCONV-600) composed with the user lite shapes in
-//! [`pidash_services::app_workspace::ser_user`] (F-W24-04, PIDASHCONV-603),
+//! [`opendash_services::app_workspace::ser_user`] (F-W24-04, PIDASHCONV-603),
 //! and the project-member role shape in
-//! [`pidash_services::app_project::ser_member`] (D-25, PIDASHCONV-564).
+//! [`opendash_services::app_project::ser_member`] (D-25, PIDASHCONV-564).
 //! This module owns the HTTP shell (routes, session auth, gates), the
 //! executed query text (SeaORM-built), the PATCH validation kernels, the
 //! response rendering, and the leave cache invalidations.
@@ -137,20 +137,20 @@ use super::gates::{
     decide_class_entity, decide_gate, gate_for, invalidation_key, invalidations_for, outcome_body,
     tenant_context, GateOutcome, InvalidateAction, ANON_BODY, CLASS_DENIED_BODY, FORBIDDEN_BODY,
 };
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::workspace::WorkspaceFacts;
-use pidash_compat::py::{py_is_space, py_strip, py_uuid_or_none};
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::workspace::WorkspaceFacts;
+use opendash_compat::py::{py_is_space, py_strip, py_uuid_or_none};
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_db::entity::{
     draft_issues, file_assets, project_members, projects, users, workspace_members, workspaces,
 };
-use pidash_services::app_project::ser_member as d25;
-use pidash_services::app_workspace::models_user::user::avatar_url as resolve_avatar_url;
-use pidash_services::app_workspace::queries_membership as qm;
-use pidash_services::app_workspace::{ser_user, ser_workspace};
-use pidash_services::domain::workspaces::members;
-use pidash_types::WorkspaceId;
+use opendash_services::app_project::ser_member as d25;
+use opendash_services::app_workspace::models_user::user::avatar_url as resolve_avatar_url;
+use opendash_services::app_workspace::queries_membership as qm;
+use opendash_services::app_workspace::{ser_user, ser_workspace};
+use opendash_services::domain::workspaces::members;
+use opendash_types::WorkspaceId;
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::{
     Alias, BinOper, CaseStatement, Condition, Expr, Func, IntoIden, JoinType, Order, Query,
@@ -404,7 +404,7 @@ fn pool_of(state: &AppState) -> Result<&sqlx::PgPool, Denial> {
 
 /// The SeaORM connection over a pool (a wrapper; no I/O).
 fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// `alias.column` for the aliased selects below.
@@ -661,7 +661,7 @@ fn python_type_name(value: &Value) -> &'static str {
     }
 }
 
-use pidash_compat::http::{query_last, QueryMap};
+use opendash_compat::http::{query_last, QueryMap};
 
 /// `SearchFilter` terms (`rest_framework/filters.py`
 /// `search_smart_split` over Django `smart_split`): the last `?search=`
@@ -2771,7 +2771,7 @@ impl Cache {
             .url
             .as_deref()
             .filter(|u| !u.is_empty())?;
-        pidash_db::redis::open_client(url)
+        opendash_db::redis::open_client(url)
             .ok()
             .map(|client| Self { client })
     }
@@ -2854,8 +2854,8 @@ async fn guest_demote_cascade(
     slug: &str,
     target_user_id: &Uuid,
 ) -> Result<(), Denial> {
-    pidash_services::domain::projects::members::demote_cascade(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::demote_cascade(
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         *target_user_id,
     )
@@ -2944,8 +2944,8 @@ async fn deactivate_project_rows(
     target_user_id: &Uuid,
     now: &DateTime<Utc>,
 ) -> Result<(), Denial> {
-    pidash_services::domain::projects::members::cascade_deactivate_ws(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::cascade_deactivate_ws(
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         *target_user_id,
         *now,
@@ -2964,7 +2964,7 @@ async fn deactivate_member(
     now: &DateTime<Utc>,
 ) -> Result<(), Denial> {
     members::deactivate(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *target_id,
         *now,
         *actor_id,
@@ -3169,7 +3169,7 @@ async fn apply_patch(
         deleted_at: sets.deleted_at,
     };
     members::patch(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         target_id,
         actor_id,
         &patch,
@@ -3527,7 +3527,7 @@ async fn member_views(
     }
     let now = Utc::now();
     let saved = members::save_view_props(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         requester.id,
         &props,
         now,
@@ -3682,7 +3682,7 @@ async fn last_visited(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_compat::http::OneOrMany;
+    use opendash_compat::http::OneOrMany;
     use std::collections::HashMap;
 
     /// F-W24-15 golden

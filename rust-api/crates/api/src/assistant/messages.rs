@@ -31,8 +31,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use chrono::{DateTime, Utc};
-use pidash_db::assistant::event_queries::{message_envelope_json, MessageParts};
-use pidash_db::config::AssistantSettings;
+use opendash_db::assistant::event_queries::{message_envelope_json, MessageParts};
+use opendash_db::config::AssistantSettings;
 use uuid::Uuid;
 
 use super::common::{
@@ -132,11 +132,11 @@ async fn list_messages(
     let limit = parse_limit(query_last(&params, "limit").as_deref());
     let rows = {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-        let db = pidash_db::pool::sea_orm_connection(pool);
-        pidash_db::entity::assistant_message::Entity::find()
-            .filter(pidash_db::entity::assistant_message::Column::ThreadId.eq(thread_id))
-            .filter(pidash_db::entity::assistant_message::Column::Seq.gt(after))
-            .order_by_asc(pidash_db::entity::assistant_message::Column::Seq)
+        let db = opendash_db::pool::sea_orm_connection(pool);
+        opendash_db::entity::assistant_message::Entity::find()
+            .filter(opendash_db::entity::assistant_message::Column::ThreadId.eq(thread_id))
+            .filter(opendash_db::entity::assistant_message::Column::Seq.gt(after))
+            .order_by_asc(opendash_db::entity::assistant_message::Column::Seq)
             .limit(limit as u64)
             .all(&db)
             .await
@@ -250,8 +250,8 @@ async fn post_message(
     // different body from the scope-miss 404 above.
     let locked = {
         use sea_orm::{EntityTrait, QuerySelect};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-        pidash_db::entity::assistant_thread::Entity::find_by_id(thread_id)
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+        opendash_db::entity::assistant_thread::Entity::find_by_id(thread_id)
             .lock_exclusive()
             .one(&conn)
             .await
@@ -275,9 +275,9 @@ async fn post_message(
     // MAX_THREAD_MESSAGES` (`errors.py:106`, 200; `messages.py:87-91`).
     let message_count = {
         use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-        pidash_db::entity::assistant_message::Entity::find()
-            .filter(pidash_db::entity::assistant_message::Column::ThreadId.eq(thread_id))
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+        opendash_db::entity::assistant_message::Entity::find()
+            .filter(opendash_db::entity::assistant_message::Column::ThreadId.eq(thread_id))
             .count(&conn)
             .await
             .map_err(|_| server_error())? as i64
@@ -295,9 +295,9 @@ async fn post_message(
     // default, so the insert must carry the defaults explicitly.
     let turn_row = {
         use sea_orm::{ActiveModelTrait, Set};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let now = Utc::now();
-        let model = pidash_db::entity::assistant_turn::ActiveModel {
+        let model = opendash_db::entity::assistant_turn::ActiveModel {
             id: Set(uuid::Uuid::new_v4()),
             thread_id: Set(thread_id),
             status: Set("queued".to_owned()),
@@ -321,7 +321,7 @@ async fn post_message(
     let next_seq = {
         use sea_orm::sea_query::{Alias, Expr, Func, Query};
         use sea_orm::{ConnectionTrait, DbBackend};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let stmt = Query::select()
             .expr_as(
                 Expr::expr(Func::coalesce([
@@ -343,8 +343,8 @@ async fn post_message(
         row.try_get::<i64>("", "next_seq")
             .map_err(|_| server_error())?
     };
-    let created = pidash_services::domain::assistant::create_user_message(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    let created = opendash_services::domain::assistant::create_user_message(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         thread_id,
         turn_id,
         next_seq,
@@ -367,13 +367,13 @@ async fn post_message(
     {
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-        pidash_db::entity::assistant_turn::Entity::update_many()
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+        opendash_db::entity::assistant_turn::Entity::update_many()
             .col_expr(
-                pidash_db::entity::assistant_turn::Column::UserMessageId,
+                opendash_db::entity::assistant_turn::Column::UserMessageId,
                 Expr::value(message.id),
             )
-            .filter(pidash_db::entity::assistant_turn::Column::Id.eq(turn_id))
+            .filter(opendash_db::entity::assistant_turn::Column::Id.eq(turn_id))
             .exec(&conn)
             .await
             .map_err(|_| server_error())?;
@@ -391,22 +391,22 @@ async fn post_message(
     {
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let now = Utc::now();
-        pidash_db::entity::assistant_thread::Entity::update_many()
+        opendash_db::entity::assistant_thread::Entity::update_many()
             .col_expr(
-                pidash_db::entity::assistant_thread::Column::ActiveTurnId,
+                opendash_db::entity::assistant_thread::Column::ActiveTurnId,
                 Expr::value(turn_id),
             )
             .col_expr(
-                pidash_db::entity::assistant_thread::Column::Title,
+                opendash_db::entity::assistant_thread::Column::Title,
                 Expr::value(title.clone()),
             )
             .col_expr(
-                pidash_db::entity::assistant_thread::Column::UpdatedAt,
+                opendash_db::entity::assistant_thread::Column::UpdatedAt,
                 Expr::value(now),
             )
-            .filter(pidash_db::entity::assistant_thread::Column::Id.eq(thread_id))
+            .filter(opendash_db::entity::assistant_thread::Column::Id.eq(thread_id))
             .exec(&conn)
             .await
             .map_err(|_| server_error())?;
@@ -430,7 +430,7 @@ async fn post_message(
 
 /// The LLM-config gate (`messages.py:77`): the OSS key-bit read,
 /// resolved through the installed
-/// [`AssistantModelSeam`](pidash_services::extensions::AssistantModelSeam).
+/// [`AssistantModelSeam`](opendash_services::extensions::AssistantModelSeam).
 /// CE answers the bit itself (the trait default delegates to the ported
 /// seam logic), so CE behavior is identical; the overlay additionally
 /// accepts its platform credentials. The gate must not build a model or
@@ -451,9 +451,9 @@ async fn llm_gate_allows(
 /// `api_key_encrypted` is set (`has_api_key`, `models.py:260-262`).
 async fn has_oss_api_key(pool: &sqlx::PgPool, user_id: &Uuid) -> HandlerResult<bool> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::assistant_user_llm_config::Entity::find()
-        .filter(pidash_db::entity::assistant_user_llm_config::Column::UserId.eq(*user_id))
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::assistant_user_llm_config::Entity::find()
+        .filter(opendash_db::entity::assistant_user_llm_config::Column::UserId.eq(*user_id))
         .one(&db)
         .await
         .map_err(|_| server_error())?;
@@ -472,20 +472,20 @@ async fn has_oss_api_key(pool: &sqlx::PgPool, user_id: &Uuid) -> HandlerResult<b
 fn run_turn_queue(settings: &AssistantSettings) -> &str {
     match settings.turn_queue.as_deref() {
         Some(queue) if !queue.is_empty() => queue,
-        _ => pidash_jobs::queue::DEFAULT_QUEUE,
+        _ => opendash_jobs::queue::DEFAULT_QUEUE,
     }
 }
 
 /// Best-effort post-commit enqueue (the intake `enqueue_message`
 /// precedent): without it the 202 response still stands.
 async fn enqueue_run_turn(pool: &sqlx::PgPool, settings: &AssistantSettings, turn_id: &Uuid) {
-    let mut job = pidash_jobs::queue::NewJob::new(
-        pidash_jobs::assistant::RUN_TURN_TASK,
+    let mut job = opendash_jobs::queue::NewJob::new(
+        opendash_jobs::assistant::RUN_TURN_TASK,
         serde_json::json!([turn_id.to_string()]),
         serde_json::json!({}),
     );
     job.queue = run_turn_queue(settings).to_owned();
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, turn = turn_id.to_string(), "assistant.messages: turn enqueue failed; response stands");
     }
 }
@@ -530,7 +530,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use pidash_services::extensions::{AssistantModelSeam, SeamFuture, TitleError, TitleRequest};
+    use opendash_services::extensions::{AssistantModelSeam, SeamFuture, TitleError, TitleRequest};
 
     /// Overlay-shaped seam: a keyless user still counts as configured.
     #[derive(Debug)]
@@ -572,7 +572,7 @@ mod tests {
     }
 
     fn live_state(seam: Option<Arc<dyn AssistantModelSeam>>) -> AppState {
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         let mut state = AppState::with_settings("test", settings);
         if let Some(seam) = seam {
             state = state.with_assistant_seam(seam);
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn run_turn_queue_honors_the_setting() {
-        let mut settings = pidash_db::config::Settings::test_defaults().assistant;
+        let mut settings = opendash_db::config::Settings::test_defaults().assistant;
         assert_eq!(run_turn_queue(&settings), "celery");
         settings.turn_queue = Some("turn972c02".to_owned());
         assert_eq!(run_turn_queue(&settings), "turn972c02");
@@ -678,7 +678,7 @@ mod tests {
 
     #[test]
     fn run_turn_queue_treats_empty_as_unset() {
-        let mut settings = pidash_db::config::Settings::test_defaults().assistant;
+        let mut settings = opendash_db::config::Settings::test_defaults().assistant;
         settings.turn_queue = Some(String::new());
         assert_eq!(run_turn_queue(&settings), "celery");
     }
@@ -687,9 +687,9 @@ mod tests {
     /// creating `rust_job_queue` at once collide on the catalog entry
     /// (23505), so the loser retries into the winner's finished table.
     async fn ensure_queue_schema(pool: &sqlx::PgPool) {
-        let db = pidash_db::sea_orm_connection(pool);
+        let db = opendash_db::sea_orm_connection(pool);
         for _ in 0..5 {
-            match pidash_jobs::queue::ensure_schema(&db).await {
+            match opendash_jobs::queue::ensure_schema(&db).await {
                 Ok(()) => return,
                 // DbErr carries no SQLSTATE accessor: match the message the
                 // way the catalog CHECK-tolerance does. 23505 (catalog race)
@@ -712,7 +712,7 @@ mod tests {
             return;
         };
         ensure_queue_schema(&pool).await;
-        let mut settings = pidash_db::config::Settings::test_defaults().assistant;
+        let mut settings = opendash_db::config::Settings::test_defaults().assistant;
         settings.turn_queue = Some("turn1026probe".to_owned());
         let turn_id = uuid::Uuid::new_v4();
         enqueue_run_turn(&pool, &settings, &turn_id).await;
@@ -731,7 +731,7 @@ mod tests {
             return;
         };
         ensure_queue_schema(&pool).await;
-        let settings = pidash_db::config::Settings::test_defaults().assistant;
+        let settings = opendash_db::config::Settings::test_defaults().assistant;
         let turn_id = uuid::Uuid::new_v4();
         enqueue_run_turn(&pool, &settings, &turn_id).await;
         let (queue,): (String,) =
@@ -762,10 +762,10 @@ mod tests {
     #[test]
     fn list_messages_seaorm_shape_pins_cursor_and_order() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait};
-        let sql = pidash_db::entity::assistant_message::Entity::find()
-            .filter(pidash_db::entity::assistant_message::Column::ThreadId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::assistant_message::Column::Seq.gt(0))
-            .order_by_asc(pidash_db::entity::assistant_message::Column::Seq)
+        let sql = opendash_db::entity::assistant_message::Entity::find()
+            .filter(opendash_db::entity::assistant_message::Column::ThreadId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::assistant_message::Column::Seq.gt(0))
+            .order_by_asc(opendash_db::entity::assistant_message::Column::Seq)
             .limit(100)
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
@@ -778,7 +778,7 @@ mod tests {
     #[test]
     fn thread_lock_seaorm_shape_is_for_update() {
         use sea_orm::{EntityTrait, QuerySelect, QueryTrait};
-        let sql = pidash_db::entity::assistant_thread::Entity::find_by_id(uuid::Uuid::nil())
+        let sql = opendash_db::entity::assistant_thread::Entity::find_by_id(uuid::Uuid::nil())
             .lock_exclusive()
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
@@ -788,9 +788,10 @@ mod tests {
     #[test]
     fn has_oss_api_key_seaorm_shape_reads_by_user() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryTrait};
-        let sql = pidash_db::entity::assistant_user_llm_config::Entity::find()
+        let sql = opendash_db::entity::assistant_user_llm_config::Entity::find()
             .filter(
-                pidash_db::entity::assistant_user_llm_config::Column::UserId.eq(uuid::Uuid::nil()),
+                opendash_db::entity::assistant_user_llm_config::Column::UserId
+                    .eq(uuid::Uuid::nil()),
             )
             .build(sea_orm::DbBackend::Postgres)
             .to_string();

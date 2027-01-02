@@ -1,7 +1,7 @@
 //! The SeaORM-backed creation seam for the domain move path.
 //!
 //! [`SeaHandoffStore`] is the `&DatabaseTransaction` twin of
-//! `pidash_api::project_move_handoff::HandoffStore` (same statements, same
+//! `opendash_api::project_move_handoff::HandoffStore` (same statements, same
 //! order, same mapping — only the executor changes from the sqlx span to
 //! the [`WriteTxn`] transaction): it implements [`CreationSeam`] +
 //! [`FinalizeAgentRunSeam`] for
@@ -24,9 +24,9 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::agent_runs::status::AgentRunStatus as DbAgentRunStatus;
-use pidash_db::tx::Transaction as DbTransaction;
-use pidash_types::agent_runs::AgentExecutorKind;
+use opendash_db::agent_runs::status::AgentRunStatus as DbAgentRunStatus;
+use opendash_db::tx::Transaction as DbTransaction;
+use opendash_types::agent_runs::AgentExecutorKind;
 
 use crate::run_creation::execution::{
     execution_fields as resolve_execution_fields, ActorScope, DeferredAdmissionError,
@@ -87,7 +87,7 @@ fn expected_row(what: &str) -> CreationError {
 }
 
 /// The creation seam over the move's SeaORM transaction: twin of
-/// `pidash_api::project_move_handoff::HandoffStore` (same builders, same
+/// `opendash_api::project_move_handoff::HandoffStore` (same builders, same
 /// order, same mapping). `conn` is the shared transaction handle — no
 /// lending dance: `&T` borrows compose. Outbox ids collect here and the
 /// move store takes them after the creation kernel returns.
@@ -363,8 +363,8 @@ impl CreationSeam for SeaHandoffStore<'_> {
         args: &DedicatedPinArgs<'_>,
     ) -> Result<PinOutcome, CreationError> {
         use crate::domain::issue_assignment as dedicated;
-        use pidash_db::entity::{agent_run as run_entity, dev_machine, issues, runner};
-        use pidash_types::runner_runs::enums::{AgentRunTrigger, HUMAN_TRIGGERS};
+        use opendash_db::entity::{agent_run as run_entity, dev_machine, issues, runner};
+        use opendash_types::runner_runs::enums::{AgentRunTrigger, HUMAN_TRIGGERS};
         use sea_orm::EntityTrait;
 
         let conn = &self.conn;
@@ -1294,8 +1294,8 @@ mod tests {
     //! uses. Skips without `DATABASE_URL`.
 
     use super::*;
-    use pidash_db::orm_tx::TxConn;
-    use pidash_db::runner_runs::agent_run::{ERROR_DETAILS_CODE, ERROR_DETAILS_MESSAGE};
+    use opendash_db::orm_tx::TxConn;
+    use opendash_db::runner_runs::agent_run::{ERROR_DETAILS_CODE, ERROR_DETAILS_MESSAGE};
     use serde_json::json;
 
     async fn scratch_pool() -> Option<sqlx::PgPool> {
@@ -1424,16 +1424,16 @@ mod tests {
             &conn,
             &sea_orm::sea_query::Query::select()
                 .columns([
-                    pidash_db::entity::agent_run::Column::CancelReason,
-                    pidash_db::entity::agent_run::Column::ThreadId,
-                    pidash_db::entity::agent_run::Column::RequiredCapabilities,
-                    pidash_db::entity::agent_run::Column::AgentMetadata,
-                    pidash_db::entity::agent_run::Column::Usage,
-                    pidash_db::entity::agent_run::Column::LlmModel,
-                    pidash_db::entity::agent_run::Column::DispatchAttempts,
-                    pidash_db::entity::agent_run::Column::OwnerId,
+                    opendash_db::entity::agent_run::Column::CancelReason,
+                    opendash_db::entity::agent_run::Column::ThreadId,
+                    opendash_db::entity::agent_run::Column::RequiredCapabilities,
+                    opendash_db::entity::agent_run::Column::AgentMetadata,
+                    opendash_db::entity::agent_run::Column::Usage,
+                    opendash_db::entity::agent_run::Column::LlmModel,
+                    opendash_db::entity::agent_run::Column::DispatchAttempts,
+                    opendash_db::entity::agent_run::Column::OwnerId,
                 ])
-                .from(pidash_db::entity::agent_run::Entity)
+                .from(opendash_db::entity::agent_run::Entity)
                 .to_owned(),
         )
         .await
@@ -1523,13 +1523,13 @@ mod tests {
         exec(
             &conn,
             &sea_orm::sea_query::Query::update()
-                .table(pidash_db::entity::agent_run::Entity)
+                .table(opendash_db::entity::agent_run::Entity)
                 .value(
-                    pidash_db::entity::agent_run::Column::ErrorDetails,
+                    opendash_db::entity::agent_run::Column::ErrorDetails,
                     json!("not an object"),
                 )
                 .and_where(
-                    sea_orm::sea_query::Expr::col(pidash_db::entity::agent_run::Column::Id)
+                    sea_orm::sea_query::Expr::col(opendash_db::entity::agent_run::Column::Id)
                         .eq(older),
                 )
                 .to_owned(),

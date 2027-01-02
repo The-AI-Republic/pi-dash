@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use uuid::Uuid;
 
-pub use pidash_ipc::protocol::EngineSignInState;
+pub use opendash_ipc::protocol::EngineSignInState;
 
 pub const DEVICE_START_PATH: &str = "/api/v1/auth/device/start/";
 pub const DEVICE_TOKEN_PATH: &str = "/api/v1/auth/device/token/";

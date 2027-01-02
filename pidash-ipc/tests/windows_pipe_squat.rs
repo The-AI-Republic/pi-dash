@@ -7,7 +7,7 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use pidash_ipc::{Client, Request, legacy_socket_path, socket_path, windows_pipe_name};
+use opendash_ipc::{Client, Request, legacy_socket_path, socket_path, windows_pipe_name};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
 use windows_sys::Win32::Foundation::LocalFree;
@@ -134,7 +134,7 @@ async fn client_accepts_the_owner_only_daemon_pipe() {
     let dir = std::env::temp_dir().join(format!("opendash-own-{}", uuid::Uuid::new_v4()));
     let sock = socket_path(&dir);
     let name = windows_pipe_name(&sock);
-    let server = pidash_ipc::windows_pipe::create_owner_only_pipe(&name, true).unwrap();
+    let server = opendash_ipc::windows_pipe::create_owner_only_pipe(&name, true).unwrap();
     let served = tokio::spawn(async move {
         server.connect().await.unwrap();
         let mut line = String::new();
@@ -158,7 +158,7 @@ async fn client_falls_back_to_owner_only_legacy_daemon_pipe() {
     let sock = socket_path(&dir);
     let legacy = legacy_socket_path(&sock).unwrap();
     let legacy_name = windows_pipe_name(&legacy);
-    let server = pidash_ipc::windows_pipe::create_owner_only_pipe(&legacy_name, true).unwrap();
+    let server = opendash_ipc::windows_pipe::create_owner_only_pipe(&legacy_name, true).unwrap();
     let served = tokio::spawn(async move {
         server.connect().await.unwrap();
         let mut line = String::new();

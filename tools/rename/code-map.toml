@@ -44,3 +44,23 @@
 
 [compat_aliases]
 enabled = false
+
+# Rust crate library/import names (OPENDASH-520). When non-empty, `--phase code`
+# drops `[lib] name = "pidash_*"` pins, renames dependency keys in Cargo.toml,
+# and rewrites crate paths in `.rs` files, scripts, docs, and guard files.
+# Migration crates (`pidash_migration`, `pidash_cloud_migration`) and the runner
+# crate (`pidash`, frozen C1) are deliberately absent.
+[crate_imports]
+"pidash_api" = "opendash_api"
+"pidash_auth" = "opendash_auth"
+"pidash_compat" = "opendash_compat"
+"pidash_db" = "opendash_db"
+"pidash_jobs" = "opendash_jobs"
+"pidash_ops" = "opendash_ops"
+"pidash_sdk" = "opendash_sdk"
+"pidash_services" = "opendash_services"
+"pidash_storage" = "opendash_storage"
+"pidash_types" = "opendash_types"
+"pidash_ipc" = "opendash_ipc"
+"pidash_cloud_api" = "opendash_cloud_api"
+"pidash_cloud_db" = "opendash_cloud_db"

@@ -27,21 +27,21 @@
 //!   failures. A handler error requeues within the Celery retry budget,
 //!   then parks the row as failed.
 //!
-//! [`plan`]: pidash_services::tasks_cleanup::dummy_data
+//! [`plan`]: opendash_services::tasks_cleanup::dummy_data
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{Datelike, NaiveDate};
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues, cycles, intake_issues, intakes, issue_activities, issue_labels, issue_sequences,
     issues, labels, module_issues, modules, page_labels, pages, project_members, project_pages,
     project_user_properties, projects, states, users, workspaces,
 };
-use pidash_db::RequestContext;
-use pidash_services::app_project::ser_project::next_work_item_sequence;
-use pidash_services::tasks_cleanup::dummy_data as plan;
-use pidash_types::{UserId, WorkspaceId};
+use opendash_db::RequestContext;
+use opendash_services::app_project::ser_project::next_work_item_sequence;
+use opendash_services::tasks_cleanup::dummy_data as plan;
+use opendash_types::{UserId, WorkspaceId};
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
@@ -237,7 +237,7 @@ impl PgDummyData {
     }
 
     fn db(&self) -> sea_orm::DatabaseConnection {
-        pidash_db::pool::sea_orm_connection(&self.pool)
+        opendash_db::pool::sea_orm_connection(&self.pool)
     }
 
     /// The fifteen steps of `create_dummy_data` (`:488-553`) with one
@@ -409,7 +409,7 @@ impl PgDummyData {
             .await
             .map_err(sea_err)?
             .is_some();
-        use pidash_services::domain::projects::{insert_demo_project, DemoProject};
+        use opendash_services::domain::projects::{insert_demo_project, DemoProject};
         let now = chrono::Utc::now();
         let default_executor = default_agent_executor();
         let project_uuid = insert_demo_project(
@@ -432,9 +432,9 @@ impl PgDummyData {
         // before the member rows below. Best-effort + idempotent — never
         // fails the task. Lead/assignee are `None` on this path (the task
         // passes neither), so `created_by` stamps `NULL`, like Django.
-        pidash_services::runner_runs::signals::create_default_pod_for_new_project(
+        opendash_services::runner_runs::signals::create_default_pod_for_new_project(
             &self.pool,
-            &pidash_services::runner_runs::signals::NewProject {
+            &opendash_services::runner_runs::signals::NewProject {
                 id: project_uuid,
                 workspace_id: workspace_uuid,
                 identifier: identifier.clone(),
@@ -447,8 +447,8 @@ impl PgDummyData {
         // `ProjectMember.objects.create` runs the `save()` hook: the
         // property row persists BEFORE the member row, and `save()`
         // nulls the audit user on both.
-        let member_props = pidash_db::ops::users::project_member_props_json();
-        let member_prefs = pidash_db::ops::users::project_preferences_json();
+        let member_props = opendash_db::ops::users::project_member_props_json();
+        let member_prefs = opendash_db::ops::users::project_preferences_json();
         let user_uuid = parse_uuid(user_id)?;
         let min_sort: Option<f64> = project_user_properties::Entity::find()
             .filter(project_user_properties::Column::WorkspaceId.eq(workspace_uuid))
@@ -471,9 +471,9 @@ impl PgDummyData {
             workspace_id: Set(workspace_uuid),
             project_id: Set(project_uuid),
             user_id: Set(user_uuid),
-            filters: Set(pidash_db::ops::users::property_filters_json()),
-            display_filters: Set(pidash_db::ops::users::property_display_filters_json()),
-            display_properties: Set(pidash_db::ops::users::property_display_properties_json()),
+            filters: Set(opendash_db::ops::users::property_filters_json()),
+            display_filters: Set(opendash_db::ops::users::property_display_filters_json()),
+            display_properties: Set(opendash_db::ops::users::property_display_properties_json()),
             rich_filters: Set(serde_json::json!({})),
             preferences: Set(member_prefs.clone()),
             sort_order: Set(min_sort.map(|min| min - 10000.0).unwrap_or(65535.0)),
@@ -484,7 +484,7 @@ impl PgDummyData {
         .exec_without_returning(&db)
         .await
         .map_err(sea_err)?;
-        use pidash_services::domain::projects::members::{add_demo, DemoProjectMember};
+        use opendash_services::domain::projects::members::{add_demo, DemoProjectMember};
         add_demo(
             &db,
             &DemoProjectMember {
@@ -524,9 +524,9 @@ impl PgDummyData {
             .await
             .map_err(sea_err)?;
         let now = chrono::Utc::now();
-        let member_props = pidash_db::ops::users::project_member_props_json();
-        let member_prefs = pidash_db::ops::users::project_preferences_json();
-        use pidash_services::domain::projects::members::{add_demo, DemoProjectMember};
+        let member_props = opendash_db::ops::users::project_member_props_json();
+        let member_prefs = opendash_db::ops::users::project_preferences_json();
+        use opendash_services::domain::projects::members::{add_demo, DemoProjectMember};
         let project_uuid = parse_uuid(project_id)?;
         let workspace_uuid = parse_uuid(workspace_id)?;
         for member_id in &user_ids {
@@ -559,7 +559,7 @@ impl PgDummyData {
         workspace_id: &str,
         user_id: &str,
     ) -> DbResult<()> {
-        use pidash_services::domain::projects::states::{add_demo, DemoState};
+        use opendash_services::domain::projects::states::{add_demo, DemoState};
         let now = chrono::Utc::now();
         let project_uuid = parse_uuid(project_id)?;
         let workspace_uuid = parse_uuid(workspace_id)?;
@@ -977,7 +977,7 @@ impl PgDummyData {
             .await
             .map_err(sea_err)?
             .flatten();
-        use pidash_services::domain::issues::{
+        use opendash_services::domain::issues::{
             insert_demo_issue, insert_demo_issue_sequence, DemoIssue, DemoIssueSequence,
         };
         let mut sort_order = plan::initial_sort_order(max_sort);
@@ -1199,7 +1199,7 @@ impl PgDummyData {
             .into_iter()
             .map(|id| id.to_string())
             .collect();
-        use pidash_services::domain::issues::{insert_demo_issue_assignee, DemoIssueAssignee};
+        use opendash_services::domain::issues::{insert_demo_issue_assignee, DemoIssueAssignee};
         let take = plan::half_sample_size(issue_count)?;
         let max_draw = plan::per_row_draw_max(assignee_ids.len())?;
         let now = chrono::Utc::now();

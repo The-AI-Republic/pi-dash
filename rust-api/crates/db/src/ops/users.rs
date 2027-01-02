@@ -252,7 +252,7 @@ pub async fn user_exists_by_email(pool: &sqlx::PgPool, email: &str) -> Result<bo
 }
 
 // NOTE: the `save_user_activation` / `save_user_password` writes lived
-// here; they moved to `pidash_services::domain::identity` (PIDASHCONV-1631).
+// here; they moved to `opendash_services::domain::identity` (PIDASHCONV-1631).
 
 // ---------------------------------------------------------------------------
 // Instance admin (`create_instance_admin.py:32-35`)

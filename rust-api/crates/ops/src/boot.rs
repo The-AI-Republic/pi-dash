@@ -6,7 +6,7 @@
 //! `pidash-services` (`ops::boot`), and stdout stays byte-identical.
 
 use super::{OpsFailure, WAIT_FOR_DB_SLEEP, WAIT_FOR_MIGRATIONS_SLEEP};
-use pidash_services::ops::boot;
+use opendash_services::ops::boot;
 
 /// `clear_cache.py:14-16`: `--key`, `nargs="?"`, no const — so a bare
 /// `--key` behaves like an absent one (argparse yields `None` either

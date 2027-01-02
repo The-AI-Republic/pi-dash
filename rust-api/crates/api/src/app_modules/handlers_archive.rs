@@ -53,8 +53,8 @@ use sea_orm::{
 };
 use serde_json::{Map, Value};
 
-use pidash_db::entity::{modules, user_favorites, workspaces};
-use pidash_services::app_modules::queries;
+use opendash_db::entity::{modules, user_favorites, workspaces};
+use opendash_services::app_modules::queries;
 
 use super::gates;
 use super::handlers_module_links::{
@@ -242,7 +242,7 @@ async fn fetch_archived_rows(
     user_id: &uuid::Uuid,
     module_id: Option<&uuid::Uuid>,
 ) -> Result<Vec<Map<String, Value>>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     // Archive queryset: archived rows, no soft-delete member filter
     // (ported bug), detail id when scoped.
     let rows =
@@ -343,7 +343,7 @@ async fn fetch_archive_module(
     project_id: &uuid::Uuid,
     module_id: &uuid::Uuid,
 ) -> Result<ArchiveModuleRow, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     archive_module_select(slug, project_id, module_id)
         .into_model::<ArchiveModuleRow>()
         .one(&db)
@@ -410,7 +410,7 @@ async fn archive_post(
     // favorites cleanup is the queryset `delete()` default: soft
     // (`deleted_at` only, no `updated_at` bump), across users.
     let now = chrono::Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     // SeaORM stores timestamptz; pass UTC explicitly to avoid naive drift.
     let now_sea = now.fixed_offset();
     modules::Entity::update_many()
@@ -478,7 +478,7 @@ async fn archive_delete(
     let module_id = parse_uuid_or_invalid(&module_raw)?;
     fetch_archive_module(&pool, &slug, &project_id, &module_id).await?;
     let now = chrono::Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let now_sea = now.fixed_offset();
     modules::Entity::update_many()
         .col_expr(
@@ -607,7 +607,7 @@ async fn archived_detail(
                     &timezone,
                 ));
             }
-            for field in pidash_services::app_modules::shape::MODULE_DETAIL_EXTRA_FIELDS {
+            for field in opendash_services::app_modules::shape::MODULE_DETAIL_EXTRA_FIELDS {
                 out.push(',');
                 out.push('"');
                 out.push_str(field);

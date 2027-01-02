@@ -20,7 +20,7 @@
 //!
 //! Layering: gates in [`crate::app_cycles::gates`] (F-C27-07,
 //! PIDASHCONV-290) over the F-06 kernel; transfer query fragments in
-//! `pidash_services::app_cycles::queries` (F-C27-03/06, PIDASHCONV-289).
+//! `opendash_services::app_cycles::queries` (F-C27-03/06, PIDASHCONV-289).
 //! This module owns the HTTP shell (routes, session auth, tenant +
 //! membership resolution), the SQL text for the handler-owned
 //! lookups/writes, the `convert_to_utc` mirror, the snapshot math, and
@@ -76,7 +76,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
-use pidash_db::entity::{project_members, projects, workspace_members, workspaces};
+use opendash_db::entity::{project_members, projects, workspace_members, workspaces};
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait, QueryFilter, QuerySelect,
     RelationTrait,
@@ -90,9 +90,9 @@ use crate::middleware::body_limit::read_request_bytes;
 use crate::state::AppState;
 use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{self, JsonFail};
-use pidash_auth::permissions::allow::AllowFacts;
-pub use pidash_compat::response::{json_ok as raw_json_response, SERVER_ERROR_BODY};
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::allow::AllowFacts;
+pub use opendash_compat::response::{json_ok as raw_json_response, SERVER_ERROR_BODY};
+use opendash_types::WorkspaceId;
 
 // ---------------------------------------------------------------------------
 // Exact wire bodies
@@ -370,7 +370,7 @@ pub async fn resolve_project_id(
         return Ok(id);
     }
     let upper = normalize_resolve_identifier(project_raw);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = projects::Entity::find()
         .join(JoinType::InnerJoin, projects::Relation::Workspaces.def())
         .filter(projects::Column::Identifier.eq(&upper))
@@ -394,7 +394,7 @@ pub async fn load_project_tenant(
     pool: &PgPool,
     project_id: &Uuid,
 ) -> Result<Option<Tenant>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = projects::Entity::find_by_id(*project_id)
         .filter(projects::Column::DeletedAt.is_null())
         .select_only()
@@ -430,7 +430,7 @@ pub async fn load_membership(
     project_id: &Uuid,
     user_id: &Uuid,
 ) -> Result<Membership, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let project_role_row = project_members::Entity::find()
         .join(
             JoinType::InnerJoin,
@@ -530,13 +530,13 @@ pub fn parse_id(raw: &str) -> Result<Uuid, Response> {
 /// without a queue table the response still stands — Django would have
 /// answered 500 only when its own broker write failed, and the proxy
 /// contract tests never run a worker.
-pub async fn enqueue_message(pool: &PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+pub async fn enqueue_message(pool: &PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -928,8 +928,8 @@ pub async fn overlap_exists(
 // `transfer_cycle_issues`, `utils/cycle_transfer_issues.py:36-479`)
 // ---------------------------------------------------------------------------
 
-/// Re-export of the canonical [`pidash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
-pub use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+/// Re-export of the canonical [`opendash_services::domain::activity::ISSUE_ACTIVITY_TASK`].
+pub use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 /// `type` kwarg of the transfer emit (`cycle_transfer_issues.py:463`).
 pub const TRANSFER_ACTIVITY_TYPE: &str = "cycle.activity.created";
 
@@ -989,7 +989,7 @@ pub async fn transfer_issues(
         NewCycleId::Required => {
             return raw_json_status(
                 StatusCode::BAD_REQUEST,
-                pidash_services::app_cycles::queries::NEW_CYCLE_ID_REQUIRED_BODY.to_owned(),
+                opendash_services::app_cycles::queries::NEW_CYCLE_ID_REQUIRED_BODY.to_owned(),
             );
         }
         NewCycleId::Id(id) => id,
@@ -1016,7 +1016,7 @@ pub async fn transfer_issues(
     .await
     {
         Ok(()) => raw_json_response(
-            pidash_services::app_cycles::queries::TRANSFER_SUCCESS_BODY.to_owned(),
+            opendash_services::app_cycles::queries::TRANSFER_SUCCESS_BODY.to_owned(),
         ),
         Err(denial) => denial.into_response(),
     }
@@ -1115,14 +1115,14 @@ pub async fn run_transfer(
     // `base.py:615-620`).
     if new_end.map(|end| end < Utc::now()).unwrap_or(false) {
         return Err(Denial::BadError(
-            pidash_services::app_cycles::queries::DESTINATION_COMPLETED_ERROR.to_owned(),
+            opendash_services::app_cycles::queries::DESTINATION_COMPLETED_ERROR.to_owned(),
         ));
     }
     // Old-cycle counts (`:72-143`); a missing source answers 400, not
     // 404 (BUG-transfer-source-400).
     let Some(counts) = old_cycle_counts(pool, slug, project_id, cycle_id).await? else {
         return Err(Denial::BadError(
-            pidash_services::app_cycles::queries::SOURCE_CYCLE_MISSING_ERROR.to_owned(),
+            opendash_services::app_cycles::queries::SOURCE_CYCLE_MISSING_ERROR.to_owned(),
         ));
     };
     // Points estimates only when the project links a points estimate
@@ -1226,7 +1226,7 @@ pub async fn run_transfer(
     kwargs.insert(
         "requested_data".to_owned(),
         Value::String(
-            pidash_services::app_cycles::queries::TRANSFER_ACTIVITY_REQUESTED_DATA.to_owned(),
+            opendash_services::app_cycles::queries::TRANSFER_ACTIVITY_REQUESTED_DATA.to_owned(),
         ),
     );
     kwargs.insert("actor_id".to_owned(), Value::String(actor.id.to_string()));
@@ -1247,7 +1247,7 @@ pub async fn run_transfer(
     kwargs.insert("origin".to_owned(), Value::String(origin));
     enqueue_message(
         pool,
-        pidash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs),
+        opendash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs),
     )
     .await;
     Ok(())
@@ -2543,24 +2543,24 @@ mod tests {
     fn transfer_bodies_match_fixture() {
         // F-C27-06 (`transfer.json`): required/refusal/success shapes.
         assert_eq!(
-            pidash_services::app_cycles::queries::NEW_CYCLE_ID_REQUIRED_BODY,
+            opendash_services::app_cycles::queries::NEW_CYCLE_ID_REQUIRED_BODY,
             r#"{"error":"New Cycle Id is required"}"#
         );
         assert_eq!(
-            pidash_services::app_cycles::queries::DESTINATION_COMPLETED_ERROR,
+            opendash_services::app_cycles::queries::DESTINATION_COMPLETED_ERROR,
             "The cycle where the issues are transferred is already completed"
         );
         assert_eq!(
-            pidash_services::app_cycles::queries::SOURCE_CYCLE_MISSING_ERROR,
+            opendash_services::app_cycles::queries::SOURCE_CYCLE_MISSING_ERROR,
             "Source cycle not found"
         );
         assert_eq!(
-            pidash_services::app_cycles::queries::TRANSFER_SUCCESS_BODY,
+            opendash_services::app_cycles::queries::TRANSFER_SUCCESS_BODY,
             r#"{"message":"Success"}"#
         );
         assert_eq!(TRANSFER_ACTIVITY_TYPE, "cycle.activity.created");
         assert_eq!(
-            pidash_services::app_cycles::queries::TRANSFER_ACTIVITY_REQUESTED_DATA,
+            opendash_services::app_cycles::queries::TRANSFER_ACTIVITY_REQUESTED_DATA,
             "{\"cycles_list\": []}"
         );
     }
@@ -2572,7 +2572,7 @@ mod tests {
         let requested: Value = serde_json::from_str(r#"{"cycles_list": []}"#).expect("json");
         assert_eq!(
             python_dumps(&requested),
-            pidash_services::app_cycles::queries::TRANSFER_ACTIVITY_REQUESTED_DATA
+            opendash_services::app_cycles::queries::TRANSFER_ACTIVITY_REQUESTED_DATA
         );
         let mut row = Map::new();
         row.insert("old_cycle_id".to_owned(), Value::String("a".to_owned()));

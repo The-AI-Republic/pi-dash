@@ -12,8 +12,8 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use pidash_db::entity::{dev_machine, pod, projects, runner as runner_entity, workspaces};
-use pidash_services::runner_enroll::{
+use opendash_db::entity::{dev_machine, pod, projects, runner as runner_entity, workspaces};
+use opendash_services::runner_enroll::{
     machine_controls, machine_merge, queries::manage_reads, serializers::shapes,
 };
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
@@ -21,7 +21,7 @@ use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder}
 use super::auth::{authenticate_machine_token, MachineAuth, ALLOW_GET};
 use super::enroll::session_user_id;
 use super::{data_get, j_truthy, read_request_data};
-use pidash_db::orm_tx::TxConn;
+use opendash_db::orm_tx::TxConn;
 
 fn strict_uuid(segment: &str) -> Option<Uuid> {
     match segment.parse::<Uuid>() {
@@ -50,14 +50,14 @@ async fn daemon_payload(
     machine: &dev_machine::Model,
     workspace_id: Uuid,
 ) -> Result<String, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let now = now_micros();
     let cutoff = now - chrono::Duration::seconds(manage_reads::CONTROL_PRESENCE_WINDOW_SECS);
     let conn_state = manage_reads::machine_connection_state(&db, machine.id, cutoff)
         .await
         .map_err(|_| server_error())?;
     let sign_in_state =
-        pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
             &machine.engine_sign_in_state,
             machine
                 .engine_credential_expires_at
@@ -226,7 +226,7 @@ pub async fn daemon_machine_get(
             r#"{"error":"dev_machine_mismatch"}"#.to_owned(),
         );
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let machine = dev_machine::Entity::find_by_id(dev_machine_id)
         .filter(dev_machine::Column::OwnerId.eq(auth.user_id))
         .one(&db)
@@ -318,9 +318,9 @@ pub async fn daemon_machine_patch(
             }
             // Post-commit drains for the owner-pause flip.
             if !effects.drain_pod_ids.is_empty() || !effects.drain_runner_ids.is_empty() {
-                let redis = pidash_db::redis::client_from_settings(state.settings());
+                let redis = opendash_db::redis::client_from_settings(state.settings());
                 for pod_id in &effects.drain_pod_ids {
-                    let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+                    let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                         &pool,
                         redis.as_ref(),
                         &state.settings().runner,
@@ -329,13 +329,14 @@ pub async fn daemon_machine_patch(
                     .await;
                 }
                 for runner_id in &effects.drain_runner_ids {
-                    let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
-                        &pool,
-                        redis.as_ref(),
-                        &state.settings().runner,
-                        *runner_id,
-                    )
-                    .await;
+                    let _ =
+                        opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+                            &pool,
+                            redis.as_ref(),
+                            &state.settings().runner,
+                            *runner_id,
+                        )
+                        .await;
                 }
             }
             match daemon_payload(&pool, &updated.model, auth.token.workspace_id).await {
@@ -425,7 +426,7 @@ pub async fn replace_candidates_get(
             );
         }
     }
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let machine = dev_machine::Entity::find_by_id(dev_machine_id)
         .filter(dev_machine::Column::OwnerId.eq(user_id))
         .one(&db)
@@ -483,7 +484,7 @@ async fn token_may_merge(
     source_id: Uuid,
     target_id: Uuid,
 ) -> Result<bool, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let target = dev_machine::Entity::find_by_id(target_id)
         .filter(dev_machine::Column::OwnerId.eq(user_id))
         .one(&db)
@@ -519,7 +520,7 @@ fn target_string(data: &JVal, key: &str) -> Result<String, Response> {
             .map(|text| text.to_lossy_string())
             .map_err(|_| server_error())?,
     };
-    Ok(pidash_compat::py::py_strip(&rendered).to_owned())
+    Ok(opendash_compat::py::py_strip(&rendered).to_owned())
 }
 
 pub async fn merge_into_post(
@@ -594,7 +595,8 @@ pub async fn merge_into_post(
     // The §13.1/§23.4 comments are system-attributed (Django
     // `get_agent_system_user()`); resolved on the pool like the
     // revoke store before the merge transaction begins.
-    let system_actor = match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+    let system_actor = match opendash_services::domain::identity::agent_system_user_id(&pool).await
+    {
         Ok(actor) => actor,
         Err(_) => return server_error(),
     };
@@ -660,14 +662,14 @@ pub async fn fire_merge_outcome(
     let ports = crate::runner_runs::LivePorts::new(pool.clone(), state);
     for run_id in &outcome.publish_run_ids {
         for effect in [
-            pidash_services::runner_runs::LifecycleEffect::PublishTerminalEffects {
+            opendash_services::runner_runs::LifecycleEffect::PublishTerminalEffects {
                 run_id: *run_id,
             },
-            pidash_services::runner_runs::LifecycleEffect::ApplyTerminalEffectsInline {
+            opendash_services::runner_runs::LifecycleEffect::ApplyTerminalEffectsInline {
                 run_id: *run_id,
             },
         ] {
-            let _ = pidash_jobs::orchestration::drain_publish_effects(vec![effect], |one| {
+            let _ = opendash_jobs::orchestration::drain_publish_effects(vec![effect], |one| {
                 crate::runner_runs::run_endpoints::drain_lifecycle_effects(
                     pool,
                     &ports,
@@ -696,8 +698,8 @@ pub async fn fire_merge_outcome(
         }
     }
     for pod_id in &outcome.drain_pod_ids {
-        let redis = pidash_db::redis::client_from_settings(state.settings());
-        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+        let redis = opendash_db::redis::client_from_settings(state.settings());
+        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -724,7 +726,7 @@ pub async fn fire_merge_outcome(
         .await
         {
             Ok((deps, _)) => {
-                if let Err(error) = pidash_jobs::orchestration::bounce_issue_no_eligible_runner(
+                if let Err(error) = opendash_jobs::orchestration::bounce_issue_no_eligible_runner(
                     pool,
                     deps,
                     now,
@@ -757,7 +759,7 @@ pub async fn fire_merge_outcome(
         .await
         {
             Ok((deps, matcher)) => {
-                if let Err(error) = pidash_jobs::orchestration::dispatch_continuation_run(
+                if let Err(error) = opendash_jobs::orchestration::dispatch_continuation_run(
                     pool,
                     deps,
                     &matcher,
@@ -780,8 +782,8 @@ pub async fn fire_merge_outcome(
         }
     }
     for runner_id in &outcome.cleanup_runner_ids {
-        let redis = pidash_db::redis::client_from_settings(state.settings());
-        let _ = pidash_db::runner_sessions::outbox::schedule_stream_cleanup_for_runner(
+        let redis = opendash_db::redis::client_from_settings(state.settings());
+        let _ = opendash_db::runner_sessions::outbox::schedule_stream_cleanup_for_runner(
             redis.as_ref(),
             &state.settings().runner,
             &runner_id.to_string(),

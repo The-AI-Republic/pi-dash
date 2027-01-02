@@ -23,7 +23,7 @@ pub mod worker;
 pub use serve::{ServeBuilder, ServeParts};
 pub use worker::{BuiltWorker, WorkerBuilder};
 
-use pidash_db::config::{NoOverlay, Profile, Settings};
+use opendash_db::config::{NoOverlay, Profile, Settings};
 
 /// Resolve [`Settings`] the way Django resolves its settings module:
 /// `DJANGO_SETTINGS_MODULE`'s last segment picks the [`Profile`]
@@ -72,9 +72,9 @@ fn queue_schema_pool<'a>(
 ///
 /// `DATABASE_URL` must be a TCP `postgres://` URL; socket-dir URLs
 /// (`?host=/tmp`) are rejected by the URL parser at connect time.
-async fn connect_serve_pools() -> Result<pidash_db::Pools, Box<dyn std::error::Error>> {
-    let db = pidash_db::DbConfig::from_env()?;
-    let pools = pidash_db::Pools::connect(&db, None).await?;
+async fn connect_serve_pools() -> Result<opendash_db::Pools, Box<dyn std::error::Error>> {
+    let db = opendash_db::DbConfig::from_env()?;
+    let pools = opendash_db::Pools::connect(&db, None).await?;
     tracing::info!(db = %db.redacted_url(), "connected postgres");
     Ok(pools)
 }

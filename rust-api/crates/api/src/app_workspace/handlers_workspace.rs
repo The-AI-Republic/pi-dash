@@ -37,7 +37,7 @@
 //! F-W24-13 (via `super::gates`), F-W24-14 (via `tasks`).
 //! `WorkspaceThemeSerializer` shapes come from SER-B (`ser_invite`,
 //! PIDASHCONV-601); `DISABLE_WORKSPACE_CREATION` resolves through the D-01
-//! legacy config shim (`pidash_db::config::legacy`); the workspace
+//! legacy config shim (`opendash_db::config::legacy`); the workspace
 //! `timezone` choice list is `v1_projects::tz_zones` (single owner, never
 //! forked); `RESTRICTED_WORKSPACE_SLUGS` is the foundation port.
 //!
@@ -91,18 +91,18 @@ use chrono::{Datelike, TimeZone};
 use chrono_tz::Tz;
 use serde_json::{Map, Value};
 
-use pidash_auth::permissions::allow::AllowFacts;
-use pidash_auth::permissions::workspace::WorkspaceFacts;
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
-use pidash_db::entity::{
+use opendash_auth::permissions::allow::AllowFacts;
+use opendash_auth::permissions::workspace::WorkspaceFacts;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+use opendash_db::entity::{
     file_assets, issue_activities, issues, project_members, projects, users, workspace_members,
     workspace_themes, workspaces,
 };
-use pidash_services::app_workspace::{models_workspace, ser_invite, ser_workspace, tasks};
-use pidash_services::domain::identity;
-use pidash_services::domain::workspaces::{self as domain_workspaces, members};
-use pidash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS;
-use pidash_types::WorkspaceId;
+use opendash_services::app_workspace::{models_workspace, ser_invite, ser_workspace, tasks};
+use opendash_services::domain::identity;
+use opendash_services::domain::workspaces::{self as domain_workspaces, members};
+use opendash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS;
+use opendash_types::WorkspaceId;
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::{
     Alias, BinOper, Expr, Func, Order, Query as SqlQuery, SelectStatement, SimpleExpr,
@@ -118,8 +118,8 @@ use crate::app_issues::{query_last, Denial, QueryMap};
 use crate::serializer::render_datetime_in;
 use crate::state::AppState;
 use crate::v1_projects::tz_zones::PYTZ_COMMON_TIMEZONES;
-use pidash_compat::db::{is_integrity_error, is_unique_violation};
-pub(crate) use pidash_compat::response::{empty_response, json_response};
+use opendash_compat::db::{is_integrity_error, is_unique_violation};
+pub(crate) use opendash_compat::response::{empty_response, json_response};
 
 /// `workspace-slug-check/` (`urls/workspace.py:45-49`, W01).
 pub const SLUG_CHECK_PATH: &str = "/api/workspace-slug-check/";
@@ -517,7 +517,7 @@ pub(crate) fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
 
 /// The SeaORM connection over a pool (a wrapper; no I/O).
 fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// `request.user.user_timezone` (`TimezoneMixin`): unknown zones 500
@@ -546,13 +546,13 @@ pub(crate) async fn enqueue_task(
     args: Vec<Value>,
     kwargs: Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, args, kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task, "task enqueue failed; response stands");
     }
 }
@@ -3576,7 +3576,7 @@ pub(crate) async fn enqueue_soft_delete_related(
     kwargs.insert("using".to_owned(), Value::Null);
     enqueue_task(
         pool,
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String(app_label.to_owned()),
             Value::String(model_name.to_owned()),
@@ -3750,7 +3750,7 @@ pub async fn create_workspace(
     let issue_props =
         member_default_json(models_workspace::workspace_member::DEFAULT_ISSUE_PROPS_JSON)?;
     if let Err(error) = members::add(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         &members::NewMember {
             workspace_id,
             user_id: Some(user_id),
@@ -3846,10 +3846,10 @@ async fn workspace_creation_disabled(
     state: &AppState,
     pool: &sqlx::PgPool,
 ) -> Result<bool, Denial> {
-    use pidash_db::config::accessor::PgConfigStore;
-    use pidash_db::config::encryption::Keyring;
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::{registry, value::ConfigValue};
+    use opendash_db::config::accessor::PgConfigStore;
+    use opendash_db::config::encryption::Keyring;
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::{registry, value::ConfigValue};
     let store = PgConfigStore::new(pool.clone());
     let keyring = Keyring::from_secret(&state.settings().secret_key);
     let default = std::env::var("DISABLE_WORKSPACE_CREATION").unwrap_or_else(|_| "0".to_owned());
@@ -4055,7 +4055,7 @@ async fn apply_workspace_update(
         logo_asset_id: data.logo_asset_id,
     };
     domain_workspaces::patch(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         data.id,
         &cols,
         &patch,
@@ -4092,7 +4092,7 @@ pub async fn destroy_workspace(
         Err(response) => return Ok(response),
     };
     // `remove_last_workspace_ids_from_user_settings` (`:187`).
-    identity::clear_last_workspace(&pidash_db::pool::sea_orm_connection(&pool), data.id)
+    identity::clear_last_workspace(&opendash_db::pool::sea_orm_connection(&pool), data.id)
         .await
         .map_err(|_| Denial::ServerError)?;
     // `str(timezone.now().isoformat())`: micros-truncated UTC, `+00:00`.
@@ -4111,7 +4111,7 @@ pub async fn destroy_workspace(
     // soft delete, slug tombstone, `updated_by` re-stamp, fan-out.
     let tombstone = models_workspace::workspace::soft_deleted_slug(&data.slug, now);
     domain_workspaces::soft_delete(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         data.id,
         now,
         user_id,
@@ -4298,7 +4298,7 @@ pub async fn create_theme(
             model.created_at.with_timezone(&chrono::Utc),
             model.updated_at.with_timezone(&chrono::Utc),
         ),
-        Err(error) if pidash_db::orm_tx::is_integrity_violation(&error) => {
+        Err(error) if opendash_db::orm_tx::is_integrity_violation(&error) => {
             return Ok(json_response(
                 StatusCode::BAD_REQUEST,
                 "{\"error\":\"The payload is not valid\"}".to_owned(),
@@ -4405,7 +4405,7 @@ pub async fn partial_update_theme(
     let now = chrono::Utc::now();
     let outcome = apply_theme_update(&pool, &mut tuple, &validated, &user_id, now).await;
     if let Err(error) = outcome {
-        if pidash_db::orm_tx::is_integrity_violation(&error) {
+        if opendash_db::orm_tx::is_integrity_violation(&error) {
             return Ok(json_response(
                 StatusCode::BAD_REQUEST,
                 "{\"error\":\"The payload is not valid\"}".to_owned(),
@@ -4569,7 +4569,7 @@ pub async fn export_activity(
 mod tests {
     use super::*;
     use axum::http::header::HeaderValue;
-    use pidash_auth::permissions::ROLE_GUEST;
+    use opendash_auth::permissions::ROLE_GUEST;
 
     const FIXTURE_ROUTES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -6391,7 +6391,7 @@ mod tests {
         let mut search_q = QueryMap::new();
         search_q.insert(
             "search".to_owned(),
-            pidash_compat::http::OneOrMany::One("acm".to_owned()),
+            opendash_compat::http::OneOrMany::One("acm".to_owned()),
         );
         let filters = parse_list_filters(&pool, &search_q).await.expect("search");
         assert_eq!(filters.search_patterns.len(), 1);
@@ -6405,7 +6405,7 @@ mod tests {
         let mut miss_q = QueryMap::new();
         miss_q.insert(
             "search".to_owned(),
-            pidash_compat::http::OneOrMany::One("zzz".to_owned()),
+            opendash_compat::http::OneOrMany::One("zzz".to_owned()),
         );
         let filters = parse_list_filters(&pool, &miss_q).await.expect("search");
         let miss = fetch_workspace_rows(
@@ -6418,14 +6418,14 @@ mod tests {
         let mut owner_q = QueryMap::new();
         owner_q.insert(
             "owner".to_owned(),
-            pidash_compat::http::OneOrMany::One(owner.to_string()),
+            opendash_compat::http::OneOrMany::One(owner.to_string()),
         );
         let filters = parse_list_filters(&pool, &owner_q).await.expect("owner");
         assert_eq!(filters.owner_id, Some(owner));
         let mut bad_owner = QueryMap::new();
         bad_owner.insert(
             "owner".to_owned(),
-            pidash_compat::http::OneOrMany::One(uuid::Uuid::new_v4().to_string()),
+            opendash_compat::http::OneOrMany::One(uuid::Uuid::new_v4().to_string()),
         );
         assert!(parse_list_filters(&pool, &bad_owner).await.is_err());
         // Themes: live only, slug join, detail by id.

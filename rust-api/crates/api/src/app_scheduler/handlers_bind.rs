@@ -13,10 +13,10 @@
 //! Layering: this file wires the merged layers and adds no new logic —
 //! gates from [`super::gate`], statements as SeaORM entities/queries
 //! (orm-migration), `next_run_at` decisions from
-//! `pidash_services::app_scheduler::queries`, shapes from
-//! `pidash_services::app_scheduler::shape` — and supplies the two
+//! `opendash_services::app_scheduler::queries`, shapes from
+//! `opendash_services::app_scheduler::shape` — and supplies the two
 //! jobs-backed closures those layers take as parameters: `rrule_validator`
-//! over `pidash_jobs::tasks_ticker::rrule::validate_rrule_string` (the
+//! over `opendash_jobs::tasks_ticker::rrule::validate_rrule_string` (the
 //! error mapped to its message string) into shape validation, and
 //! `next_fire_for_binding` (jobs `coerce_iso_datetimes` +
 //! `next_fire_from_rrule`) into the queries install/patch writes. The api
@@ -92,13 +92,13 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, pod, projects, runner, scheduler_bindings, schedulers, workspaces,
 };
-use pidash_db::orm_tx;
-use pidash_db::tasks_ticker::models::{scheduler, scheduler_binding};
-use pidash_services::app_scheduler::{queries, shape};
-use pidash_services::runner_runs::guards;
+use opendash_db::orm_tx;
+use opendash_db::tasks_ticker::models::{scheduler, scheduler_binding};
+use opendash_services::app_scheduler::{queries, shape};
+use opendash_services::runner_runs::guards;
 use sea_orm::sea_query::{Condition, Expr};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait,
@@ -116,8 +116,8 @@ use crate::uuid_path::{classify_uuid_segment, UuidSegment};
 
 use super::gate;
 use super::{json_response, pool_of, resolve_project_id, session_authenticated};
-use pidash_compat::datetime::{render_datetime_opt, render_uuid, render_uuid_opt};
-use pidash_compat::py::py_strip;
+use opendash_compat::datetime::{render_datetime_opt, render_uuid, render_uuid_opt};
+use opendash_compat::py::py_strip;
 
 // ---------------------------------------------------------------------------
 // Exact bodies
@@ -686,7 +686,7 @@ pub async fn binding_runs(
     let page_raw = query_last(&query, "page");
     let per_page_raw = query_last(&query, "per_page");
     let (page, per_page) = guards::parse_pagination(page_raw.as_deref(), per_page_raw.as_deref());
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let total_count: i64 = match binding_runs_base(binding_id, resolved.user_id)
         .count(&db)
         .await
@@ -711,7 +711,7 @@ pub async fn binding_runs(
         Ok(rows) => rows,
         Err(_) => return Denial::ServerError.into_response(),
     };
-    let mut runs: Vec<(pidash_db::runner_runs::AgentRun, PodMiniStrings)> =
+    let mut runs: Vec<(opendash_db::runner_runs::AgentRun, PodMiniStrings)> =
         Vec::with_capacity(rows.len());
     for row in rows {
         let RunPageRow {
@@ -2221,7 +2221,7 @@ pub(crate) async fn fetch_install_project(
     project_id: &Uuid,
     slug: &str,
 ) -> Result<Option<InstallProject>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(Uuid, Uuid)> = install_project_statement(*project_id, slug)
         .into_tuple::<(Uuid, Uuid)>()
         .one(&db)
@@ -2251,7 +2251,7 @@ async fn fetch_install_scheduler(
     scheduler_id: &Uuid,
     workspace_id: &Uuid,
 ) -> Result<Option<scheduler::Scheduler>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model: Option<schedulers::Model> =
         install_scheduler_statement(*scheduler_id, *workspace_id)
             .into_model::<schedulers::Model>()
@@ -2287,7 +2287,7 @@ async fn unique_binding_exists(
     scheduler_id: &Uuid,
     exclude_binding: Option<&Uuid>,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let found: Option<Uuid> =
         binding_unique_statement(*project_id, *scheduler_id, exclude_binding.copied())
             .into_tuple::<Uuid>()
@@ -2408,7 +2408,7 @@ async fn fetch_binding_list(
     project_id: &Uuid,
     slug: &str,
 ) -> Result<Vec<queries::BindingListRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<BindingListDecoded> = binding_list_statement(*project_id, slug)
         .into_model::<BindingListDecoded>()
         .all(&db)
@@ -2833,7 +2833,7 @@ impl BindingListDecoded {
 /// non-deleted row, enabled or not, in any workspace (the install guard's
 /// workspace/enabled scoping does NOT apply here).
 async fn fetch_active_scheduler_id(pool: &PgPool, id: &Uuid) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let found: Option<Uuid> = schedulers::Entity::find()
         .select_only()
         .column(schedulers::Column::Id)
@@ -2851,7 +2851,7 @@ async fn fetch_active_scheduler_id(pool: &PgPool, id: &Uuid) -> Result<bool, Den
 /// row in any workspace (QUIRK-body-project-discarded: the body project
 /// need not match the URL project — it is validated, then discarded).
 async fn fetch_active_project_id(pool: &PgPool, id: &Uuid) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let found: Option<Uuid> = projects::Entity::find()
         .select_only()
         .column(projects::Column::Id)
@@ -2869,7 +2869,7 @@ async fn fetch_active_project_id(pool: &PgPool, id: &Uuid) -> Result<bool, Denia
 /// F36-02 `pod_queryset_rule`): the active row's id/project/name, or
 /// `None` when unknown or soft-deleted (both report `does_not_exist`).
 async fn fetch_active_pod(pool: &PgPool, id: &Uuid) -> Result<Option<PodChoice>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(Uuid, Uuid, String)> = pod::Entity::find()
         .select_only()
         .columns([pod::Column::Id, pod::Column::ProjectId, pod::Column::Name])
@@ -2963,7 +2963,7 @@ async fn insert_binding(pool: &PgPool, install: &InstallAttrs) -> Result<SavedBi
         .map(|pod| pod.name.clone());
     let now_stamp: sea_orm::prelude::DateTimeWithTimeZone = now.into();
     let dtstart_stamp: sea_orm::prelude::DateTimeWithTimeZone = dtstart.into();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     scheduler_bindings::ActiveModel {
         id: Set(id),
         created_at: Set(now_stamp),
@@ -3204,11 +3204,11 @@ pub(crate) async fn write_next_run_at(
 /// `.delay(label, name, pk, using=using)` call sends it with `using=None`.
 /// `SchedulerBinding` lives in the `db` app (`db/models/scheduler.py`),
 /// so the label is `"db"` and the model is `"schedulerbinding"`.
-fn soft_delete_message(binding_id: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(binding_id: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("schedulerbinding".to_owned()),
@@ -3222,12 +3222,12 @@ fn soft_delete_message(binding_id: &Uuid) -> pidash_jobs::TaskMessage {
 /// the response still stands.
 pub(crate) async fn enqueue_soft_delete(pool: &PgPool, binding_id: &Uuid) {
     let message = soft_delete_message(binding_id);
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -3297,7 +3297,7 @@ async fn fetch_scheduler_display(
     pool: &PgPool,
     scheduler_id: &Uuid,
 ) -> Result<Option<SchedulerDisplay>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(String, String, String, String, String, bool)> = schedulers::Entity::find()
         .select_only()
         .columns([
@@ -3329,7 +3329,7 @@ async fn fetch_scheduler_display(
 /// `COUNT(*)` over `agent_run` for this binding (`AgentRun` has no
 /// `deleted_at`, so no scope).
 async fn fetch_binding_run_count(pool: &PgPool, binding_id: &Uuid) -> Result<i64, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let count: u64 = agent_run::Entity::find()
         .filter(agent_run::Column::SchedulerBindingId.eq(*binding_id))
         .count(&db)
@@ -3345,7 +3345,7 @@ async fn fetch_last_run_display(
     pool: &PgPool,
     last_run_id: &Uuid,
 ) -> Result<(String, Option<DateTime<Utc>>), Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(String, Option<sea_orm::prelude::DateTimeWithTimeZone>)> =
         agent_run::Entity::find()
             .select_only()
@@ -3364,7 +3364,7 @@ async fn fetch_last_run_display(
 /// render their stale name on every path — only the validation queryset
 /// (`Pod.objects`, the default manager) excludes tombstones.
 async fn fetch_pod_display(pool: &PgPool, pod_id: &Uuid) -> Result<Option<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(String,)> = pod::Entity::find()
         .select_only()
         .column(pod::Column::Name)
@@ -3720,14 +3720,14 @@ fn render_saved_binding(
 // ---------------------------------------------------------------------------
 
 /// `rrule_validator` over
-/// `pidash_jobs::tasks_ticker::rrule::validate_rrule_string`: only the
+/// `opendash_jobs::tasks_ticker::rrule::validate_rrule_string`: only the
 /// message string crosses the seam (all Python uses is `str(e)`), into
 /// shape validation (field-level + the cross-field re-check). `anchor` is
 /// Django's `dtstart or now(utc)` (`_rrule.py:238`): the request time for
 /// field validation, the binding's dtstart for the cross-field re-check.
 /// Call sites bind it into the `Fn(&str)` closure the seam takes.
 fn rrule_validator(value: &str, anchor: DateTime<Utc>) -> Result<(), String> {
-    pidash_jobs::tasks_ticker::rrule::validate_rrule_string(value, anchor)
+    opendash_jobs::tasks_ticker::rrule::validate_rrule_string(value, anchor)
         .map_err(|error| error.message().to_owned())
 }
 
@@ -3755,12 +3755,12 @@ fn next_fire_for_binding_checked(
     } else {
         bundle.tzid
     };
-    pidash_jobs::tasks_ticker::rrule::next_fire_with_error(
+    opendash_jobs::tasks_ticker::rrule::next_fire_with_error(
         bundle.dtstart,
         bundle.rrule,
         tzid,
-        &pidash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes(bundle.rdates),
-        &pidash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes(bundle.exdates),
+        &opendash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes(bundle.rdates),
+        &opendash_jobs::tasks_ticker::fire_binding::coerce_iso_datetimes(bundle.exdates),
         now,
     )
 }
@@ -4945,7 +4945,7 @@ mod tests {
 
     #[test]
     fn soft_delete_message_shape() {
-        use pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK;
+        use opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK;
         let pk = Uuid::nil();
         let message = soft_delete_message(&pk);
         assert_eq!(message.task.as_str(), SOFT_DELETE_TASK);

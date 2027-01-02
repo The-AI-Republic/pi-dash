@@ -8,7 +8,7 @@ use crate::agent::BridgeEvent;
 // `TokenUsage` moved to the shared `pidash-ipc` crate (PDASHOSS01-158) as a
 // field of the `ObservabilitySnapshot` wire type; re-exported here so every
 // `daemon::observability::TokenUsage` call site is unchanged.
-pub use pidash_ipc::dto::TokenUsage;
+pub use opendash_ipc::dto::TokenUsage;
 
 /// Maximum length for `last_event_kind` — matches the cloud's
 /// `RunnerLiveState.last_event_kind` column.

@@ -2,8 +2,8 @@
 //!
 //! The jobs-side half of the orchestration engine:
 //!
-//! * [`creation_jobs`] — the [`CreationSeam`][pidash_services::orchestration::creation::CreationSeam]
-//!   / [`FinalizeAgentRunSeam`][pidash_services::orchestration::creation::FinalizeAgentRunSeam]
+//! * [`creation_jobs`] — the [`CreationSeam`][opendash_services::orchestration::creation::CreationSeam]
+//!   / [`FinalizeAgentRunSeam`][opendash_services::orchestration::creation::FinalizeAgentRunSeam]
 //!   implementation over live SQL (`LiveCreationStore`), plus the
 //!   transaction drivers that commit and drain post-commit dispatch.
 //!   The three `cloud_agent.creation` calls delegate to the merged

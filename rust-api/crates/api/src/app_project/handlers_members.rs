@@ -43,15 +43,15 @@
 //! runs inside `super().initial()`, before activation, so its gate stays first.
 //!
 //! Layering: gates in `super::gates` (PIDASHCONV-569), serializers in
-//! `pidash_services::app_project::ser_member` (PIDASHCONV-564), queries in
+//! `opendash_services::app_project::ser_member` (PIDASHCONV-564), queries in
 //! `::queries` (PIDASHCONV-568), emits + `handle_exception` in `::tasks`
-//! (PIDASHCONV-570), tables + defaults in `pidash_db::app_project::models`
+//! (PIDASHCONV-570), tables + defaults in `opendash_db::app_project::models`
 //! (PIDASHCONV-567). Bodies negotiate through the shared D-20
 //! `v1_cycles_modules::body` kernel with serde-text JSON errors from
 //! `v1_cycles_modules::json` (tier 3 since PIDASHCONV-1555). Asset URLs reuse
 //! `v1_projects::handlers_members` (same `FileAsset.asset_url` property —
 //! reuse, never fork); `ProjectUserProperty` filter defaults reuse
-//! `pidash_db::app_issues::models_core` (D-26 owns them).
+//! `opendash_db::app_issues::models_core` (D-26 owns them).
 //!
 //! # Ported bugs and quirks (translate, don't redesign — also listed in the PR)
 //!
@@ -107,15 +107,15 @@ use sea_orm::{
 };
 use serde_json::Value;
 
-use pidash_db::app_project::models::{project_member, project_user_property};
-use pidash_db::entity::{
+use opendash_db::app_project::models::{project_member, project_user_property};
+use opendash_db::entity::{
     project_members as pm_entity, project_user_properties as pup_entity, projects as proj_entity,
     users as user_entity, workspace_members as wm_entity, workspaces as ws_entity,
 };
-use pidash_services::app_project::{ser_member, ser_shared, tasks};
-use pidash_services::domain::projects::members as project_members;
-use pidash_services::domain::projects::members::RoleBind;
-use pidash_services::v1_projects::ser_collab;
+use opendash_services::app_project::{ser_member, ser_shared, tasks};
+use opendash_services::domain::projects::members as project_members;
+use opendash_services::domain::projects::members::RoleBind;
+use opendash_services::v1_projects::ser_collab;
 
 use super::gates;
 use crate::state::AppState;
@@ -124,7 +124,7 @@ use crate::v1_cycles_modules::json::{
     parse_request_data, py_str, to_serde_publish, JObject, JStr, JVal, JsonFail, JSON_PARSE_PREFIX,
 };
 use crate::v1_projects::handlers_members as v1members;
-use pidash_compat::response::{empty_response_no_content_type as empty_response, json_response};
+use opendash_compat::response::{empty_response_no_content_type as empty_response, json_response};
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -337,7 +337,7 @@ fn db_denial(error: sqlx::Error) -> Denial {
 /// The shared SeaORM connection over an sqlx pool (no I/O — it wraps the
 /// pool). Reads run on it; writes to §4 tables stay in `domain`.
 fn sea_conn(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 // ---------------------------------------------------------------------------
@@ -421,7 +421,7 @@ async fn fetch_allow_facts(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
     allowed: &[i32],
-) -> Result<pidash_auth::permissions::allow::AllowFacts, Denial> {
+) -> Result<opendash_auth::permissions::allow::AllowFacts, Denial> {
     let db = sea_conn(pool);
     let project_role = crate::app_issues::access::project_role(&db, slug, *project_id, *user_id)
         .await
@@ -429,8 +429,8 @@ async fn fetch_allow_facts(
     let workspace_role = crate::app_issues::access::workspace_role(&db, slug, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
-    Ok(pidash_auth::permissions::allow::AllowFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+    Ok(opendash_auth::permissions::allow::AllowFacts {
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         is_workspace_member: workspace_role.is_some(),
         has_allowed_workspace_role: workspace_role
@@ -442,7 +442,7 @@ async fn fetch_allow_facts(
             .unwrap_or(false),
         is_project_member: project_role.is_some(),
         is_workspace_admin: workspace_role
-            .map(|role| i32::from(role) == pidash_auth::permissions::ROLE_ADMIN)
+            .map(|role| i32::from(role) == opendash_auth::permissions::ROLE_ADMIN)
             .unwrap_or(false),
     })
 }
@@ -461,7 +461,7 @@ fn gate_roles(gate: &gates::Gate) -> &[i32] {
 fn check_gate(
     gate: &gates::Gate,
     slug: &str,
-    facts: &pidash_auth::permissions::allow::AllowFacts,
+    facts: &opendash_auth::permissions::allow::AllowFacts,
 ) -> Result<(), Denial> {
     match gates::decide_gate(gate, &gates::tenant_context(slug), facts) {
         gates::GateOutcome::Allow => Ok(()),
@@ -537,13 +537,13 @@ fn current_site(state: &AppState) -> Result<String, Denial> {
 /// Best-effort deferred publish of the `.delay(...)` calls (handlers
 /// precedent): enqueue failures never change the response.
 async fn enqueue_email(pool: &sqlx::PgPool, emit: &tasks::ProjectAddUserEmailEmit) {
-    let message = pidash_jobs::TaskMessage::new(emit.task_name(), emit.args(), emit.kwargs());
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(emit.task_name(), emit.args(), emit.kwargs());
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task, "task enqueue failed; response stands");
     }
 }
@@ -1264,7 +1264,7 @@ fn member_role_fields_to_json(
     };
     let view = ser_member::member_role_fields_to_representation(
         &row,
-        pidash_services::app_project::queries::MEMBER_LIST_FIELDS,
+        opendash_services::app_project::queries::MEMBER_LIST_FIELDS,
     );
     serde_json::to_string(&view).expect("role view serializes")
 }
@@ -2672,7 +2672,7 @@ async fn member_create_write(
     // statement with Django's `CAST(CASE ... AS smallint)` shape
     // (QUIRK-bulk-cast); skipped entirely when there is nothing to
     // reactivate.
-    project_members::update_roles_bulk(&pidash_db::pool::sea_orm_connection(pool), &updates)
+    project_members::update_roles_bulk(&opendash_db::pool::sea_orm_connection(pool), &updates)
         .await
         .map_err(db_denial)?;
     // Per-user `MIN(sort_order)` over the workspace (`member.py:99-111`).
@@ -2710,11 +2710,11 @@ async fn member_create_write(
     let member_view = project_member::default_props();
     let member_prefs = project_member::default_preferences();
     let props_filters =
-        pidash_db::app_issues::models_core::project_user_property::default_filters();
+        opendash_db::app_issues::models_core::project_user_property::default_filters();
     let props_display_filters =
-        pidash_db::app_issues::models_core::project_user_property::default_display_filters();
+        opendash_db::app_issues::models_core::project_user_property::default_display_filters();
     let props_display_properties =
-        pidash_db::app_issues::models_core::project_user_property::default_display_properties();
+        opendash_db::app_issues::models_core::project_user_property::default_display_properties();
     let props_rich = project_user_property::default_rich_filters();
     let props_prefs = project_user_property::default_preferences();
     let mut new_members: Vec<(uuid::Uuid, RoleBind, f64)> = Vec::new();
@@ -2757,7 +2757,7 @@ async fn member_create_write(
             })
             .collect();
         project_members::bulk_add(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &member_rows,
             &member_view,
             &member_prefs,
@@ -2783,7 +2783,7 @@ async fn member_create_write(
             })
             .collect();
         project_members::bulk_add_properties(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &prop_rows,
             false,
         )
@@ -2899,7 +2899,7 @@ async fn member_retrieve_inner(
     };
     let member = decode_full(&row, &tz, &assets)?;
     // Admin-vs-guest switch on the REQUESTING role (`member.py:198-203`).
-    if i32::from(requester_role) > pidash_auth::permissions::ROLE_GUEST {
+    if i32::from(requester_role) > opendash_auth::permissions::ROLE_GUEST {
         Ok(ok_json(render_full_admin(&member)))
     } else {
         Ok(ok_json(member_role_fields_to_json(
@@ -2988,11 +2988,11 @@ async fn member_partial_update_inner(
         .ok_or(Denial::NotFound)?;
     let ws_role_target = one(workspace_role_row(&pool, &target_member_id, slug).await?)?;
     let ws_role = i32::from(ws_role_target);
-    let is_target_workspace_admin = ws_role == pidash_auth::permissions::ROLE_ADMIN;
+    let is_target_workspace_admin = ws_role == opendash_auth::permissions::ROLE_ADMIN;
     // Only the requester's workspace role can bypass the guards below.
     let ws_role_requester = one(workspace_role_row(&pool, &user_id, slug).await?)?;
     let is_requester_workspace_admin =
-        i32::from(ws_role_requester) == pidash_auth::permissions::ROLE_ADMIN;
+        i32::from(ws_role_requester) == opendash_auth::permissions::ROLE_ADMIN;
     if target_member_id == user_id && !is_requester_workspace_admin {
         return Err(body_error("You cannot update your own role"));
     }
@@ -3055,7 +3055,8 @@ async fn member_partial_update_inner(
                 "You cannot update the role of a workspace admin",
             ));
         }
-        if requester_role < pidash_auth::permissions::ROLE_ADMIN && !is_requester_workspace_admin {
+        if requester_role < opendash_auth::permissions::ROLE_ADMIN && !is_requester_workspace_admin
+        {
             return Err(forbidden_error(
                 "You do not have permission to update roles",
             ));
@@ -3074,7 +3075,7 @@ async fn member_partial_update_inner(
                 "You cannot assign a role equal to or higher than your own",
             ));
         }
-        if ws_role == pidash_auth::permissions::ROLE_GUEST && (new_role == 15 || new_role == 20) {
+        if ws_role == opendash_auth::permissions::ROLE_GUEST && (new_role == 15 || new_role == 20) {
             return Err(body_error(
                 "You cannot add a user with role higher than the workspace role",
             ));
@@ -3084,7 +3085,7 @@ async fn member_partial_update_inner(
     // Any field on someone else's membership needs a project Admin or a
     // workspace admin (PDASHOSS01-329).
     if !is_own_membership
-        && requester_role < pidash_auth::permissions::ROLE_ADMIN
+        && requester_role < opendash_auth::permissions::ROLE_ADMIN
         && !is_requester_workspace_admin
     {
         return Err(forbidden_error(
@@ -3131,7 +3132,7 @@ async fn member_partial_update_inner(
         created_by: patch.created_by,
     };
     project_members::patch_member(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         pk,
         &domain_patch,
         saved_at,
@@ -3268,7 +3269,7 @@ async fn member_destroy_inner(
         ));
     }
     project_members::deactivate_by_id(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         target_id,
         chrono::Utc::now(),
         user_id,
@@ -3310,7 +3311,7 @@ async fn member_leave_inner(
     let (member_id, role) = one(rows)?;
     // Only-admin 400: `not (admins > 1)` with self an admin
     // (`member.py:310-318`).
-    if i32::from(role) == pidash_auth::permissions::ROLE_ADMIN {
+    if i32::from(role) == opendash_auth::permissions::ROLE_ADMIN {
         #[derive(Debug, FromQueryResult)]
         struct AdminCount {
             n: i64,
@@ -3324,7 +3325,7 @@ async fn member_leave_inner(
             .join(JoinType::InnerJoin, pm_entity::Relation::Workspaces.def())
             .filter(ws_entity::Column::Slug.eq(slug))
             .filter(pm_entity::Column::ProjectId.eq(project_id))
-            .filter(pm_entity::Column::Role.eq(pidash_auth::permissions::ROLE_ADMIN as i16))
+            .filter(pm_entity::Column::Role.eq(opendash_auth::permissions::ROLE_ADMIN as i16))
             .filter(pm_entity::Column::IsActive.eq(true))
             .filter(pm_entity::Column::DeletedAt.is_null())
             .into_model::<AdminCount>()
@@ -3340,7 +3341,7 @@ async fn member_leave_inner(
         }
     }
     project_members::deactivate_by_id(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         member_id,
         chrono::Utc::now(),
         user_id,
@@ -3433,14 +3434,14 @@ async fn project_roles_inner(
         .join(JoinType::InnerJoin, wm_entity::Relation::Workspaces.def())
         .filter(wm_entity::Column::MemberId.eq(user_id))
         .filter(ws_entity::Column::Slug.eq(slug))
-        .filter(wm_entity::Column::Role.eq(pidash_auth::permissions::ROLE_ADMIN as i16))
+        .filter(wm_entity::Column::Role.eq(opendash_auth::permissions::ROLE_ADMIN as i16))
         .filter(wm_entity::Column::DeletedAt.is_null())
         .into_tuple::<uuid::Uuid>()
         .all(&sea_conn(&pool))
         .await
         .map_err(|_| Denial::ServerError)?;
-    let facts = pidash_auth::permissions::workspace::WorkspaceFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
+    let facts = opendash_auth::permissions::workspace::WorkspaceFacts {
+        workspace: opendash_types::WorkspaceId::from(slug),
         authenticated: true,
         has_admin_or_member_role: role.is_some_and(|role| role == 20 || role == 15),
         has_admin_role: role.is_some_and(|role| role == 20),
@@ -3682,7 +3683,7 @@ async fn preference_patch_inner(
         .parse::<uuid::Uuid>()
         .map_err(|_| Denial::ServerError)?;
     project_members::save_preferences(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         member_id,
         &merged,
         chrono::Utc::now(),

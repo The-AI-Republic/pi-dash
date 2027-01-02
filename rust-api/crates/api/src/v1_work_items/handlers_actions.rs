@@ -22,9 +22,9 @@
 //!
 //! Layering (all foundation use is read-only): dispatch semantics come from
 //! the merged D-12 drivers — the services control flow plus the jobs
-//! transaction drivers (`pidash_jobs::orchestration::{re_tick_ticker,
+//! transaction drivers (`opendash_jobs::orchestration::{re_tick_ticker,
 //! run_ai_for_human, wait_ticker}`), outcomes from
-//! `pidash_types::orchestration`, agent guards from [`super::perms`], gates
+//! `opendash_types::orchestration`, agent guards from [`super::perms`], gates
 //! from the F-06 kernel. This module owns the HTTP shell: API-key auth, the
 //! slug→UUID rewrite, permission wiring, the live seam inputs the drivers
 //! need, and the DRF byte rendering.
@@ -94,14 +94,14 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::project;
-use pidash_auth::scope::TenantScope;
-use pidash_db::entity::{
+use opendash_auth::permissions::project;
+use opendash_auth::scope::TenantScope;
+use opendash_db::entity::{
     agent_run, assistant_user_llm_config, issue_assignees, issues, projects, states, users,
     workspaces,
 };
-use pidash_db::pool::sea_orm_connection;
-use pidash_types::orchestration::{normalize_outcome, RUN_OUTCOMES};
+use opendash_db::pool::sea_orm_connection;
+use opendash_types::orchestration::{normalize_outcome, RUN_OUTCOMES};
 
 use crate::state::AppState;
 
@@ -109,8 +109,8 @@ use super::perms::{
     gate_for, refuse_agent_action, refuse_agent_retick, resolve_moved_by_run, run_belongs_to,
     RunFacts, V1WorkItemsRoute,
 };
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Responses
@@ -248,11 +248,11 @@ pub(super) fn db_error<E: std::fmt::Display>(error: E, site: &str) -> Denial {
 async fn drain_dispatch_decisions(
     pool: &PgPool,
     state: &AppState,
-    decisions: &[(Uuid, pidash_jobs::run_dispatch::DispatchDecision)],
+    decisions: &[(Uuid, opendash_jobs::run_dispatch::DispatchDecision)],
     site: &str,
 ) -> Result<(), Denial> {
     for (_, decision) in decisions {
-        if let pidash_jobs::run_dispatch::DispatchDecision::PodDrain { pod_id } = decision {
+        if let opendash_jobs::run_dispatch::DispatchDecision::PodDrain { pod_id } = decision {
             if crate::runner_sessions::runner_poll::drain_pod_by_id(pool, state, *pod_id)
                 .await
                 .is_err()
@@ -330,16 +330,16 @@ pub struct Actor {
 /// returns `None`); the permission layer then 401s before any view code.
 pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Result<Actor, Denial> {
     let raw = headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if raw.is_empty() {
         return Err(Denial::Unauthorized);
     }
-    let user_id = match pidash_auth::token::classify_token(raw) {
+    let user_id = match opendash_auth::token::classify_token(raw) {
         None => return Err(Denial::Unauthorized),
-        Some(pidash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
-        Some(pidash_auth::token::TokenKind::Machine) => {
+        Some(opendash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
+        Some(opendash_auth::token::TokenKind::Machine) => {
             resolve_machine_token(pool, raw, secret_key).await?
         }
     };
@@ -347,9 +347,9 @@ pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Res
     // `api_tokens.last_used` is stamped on every validated call
     // (`api_authentication.py:41-44`); machine tokens stamp `last_used_at`.
     // Best-effort: a failed stamp must not fail the request.
-    if !raw.starts_with(pidash_auth::token::MACHINE_TOKEN_PREFIX) {
-        let _ = pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-            &pidash_db::pool::sea_orm_connection(pool),
+    if !raw.starts_with(opendash_auth::token::MACHINE_TOKEN_PREFIX) {
+        let _ = opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+            &opendash_db::pool::sea_orm_connection(pool),
             raw,
         )
         .await;
@@ -369,7 +369,7 @@ pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Res
 /// rows, so a soft-deleted token 403s instead of authenticating.
 async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid, Denial> {
     let row =
-        super::auth_reads::live_api_token(&pidash_db::pool::sea_orm_connection(pool), presented)
+        super::auth_reads::live_api_token(&opendash_db::pool::sea_orm_connection(pool), presented)
             .await
             .map_err(|error| db_error(error, "api-token-lookup"))?;
     let Some(super::auth_reads::ApiTokenLookup {
@@ -382,14 +382,14 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
         return Err(Denial::InvalidToken);
     };
     let now_unix = chrono::Utc::now().timestamp();
-    let row = pidash_auth::token::ApiTokenRow {
+    let row = opendash_auth::token::ApiTokenRow {
         token,
         is_active,
         expired_at_unix: expired_at.map(|dt| dt.timestamp()),
     };
-    pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
+    opendash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -406,9 +406,9 @@ async fn resolve_machine_token(
     presented: &str,
     secret_key: &[u8],
 ) -> Result<uuid::Uuid, Denial> {
-    let presented_hash = pidash_auth::token::hash_token(presented, secret_key);
+    let presented_hash = opendash_auth::token::hash_token(presented, secret_key);
     let row = super::auth_reads::machine_token_with_device(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await
@@ -425,7 +425,7 @@ async fn resolve_machine_token(
     else {
         return Err(Denial::InvalidToken);
     };
-    let static_row = pidash_auth::token::MachineTokenRow {
+    let static_row = opendash_auth::token::MachineTokenRow {
         token_hash,
         revoked_at_unix: revoked_at.map(|dt| dt.timestamp()),
         dev_machine_revoked: dev_revoked.unwrap_or(false),
@@ -433,13 +433,13 @@ async fn resolve_machine_token(
     };
     // Hash match is implied by the lookup; the kernel still checks the
     // revocation and expiry arms.
-    pidash_auth::token::validate_machine_token_static(
+    opendash_auth::token::validate_machine_token_static(
         Some(&static_row),
         &presented_hash,
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -448,7 +448,7 @@ async fn resolve_machine_token(
     // `is_workspace_member(user, workspace_id)` (`core/permissions.py:28`);
     // a `false` revokes the token, then denies.
     let member = super::auth_reads::is_active_workspace_member(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         workspace_id,
         user_id,
     )
@@ -457,15 +457,15 @@ async fn resolve_machine_token(
     if !member {
         // `revoke()` stamps `revoked_at` only (`runner/models.py:865-869`);
         // `last_used_at` is stamped on success only.
-        let _ = pidash_services::domain::tokens::revoke_machine_token_by_hash(
-            &pidash_db::pool::sea_orm_connection(pool),
+        let _ = opendash_services::domain::tokens::revoke_machine_token_by_hash(
+            &opendash_db::pool::sea_orm_connection(pool),
             &presented_hash,
         )
         .await;
         return Err(Denial::InvalidToken);
     }
-    let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_hash(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let _ = opendash_services::domain::tokens::touch_machine_token_last_used_by_hash(
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await;
@@ -476,7 +476,7 @@ async fn resolve_machine_token(
 /// name, loaded but NOT parsed — parsing happens after the gate in
 /// [`activate_timezone`].
 async fn load_timezone_name(pool: &PgPool, user_id: &uuid::Uuid) -> Result<Option<String>, Denial> {
-    super::auth_reads::user_timezone(&pidash_db::pool::sea_orm_connection(pool), *user_id)
+    super::auth_reads::user_timezone(&opendash_db::pool::sea_orm_connection(pool), *user_id)
         .await
         .map_err(|error| db_error(error, "request-timezone"))
 }
@@ -519,7 +519,7 @@ pub async fn preamble(
     // Anonymous callers 401 before any pool or database access
     // (`APIKeyAuthentication.authenticate` returns `None` without a key).
     if headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .is_empty()
@@ -528,10 +528,12 @@ pub async fn preamble(
     }
     let pool = pool_of(state)?;
     let actor = actor(&pool, headers, state.settings().secret_key.as_bytes()).await?;
-    let workspace_id =
-        super::auth_reads::workspace_id_by_slug(&pidash_db::pool::sea_orm_connection(&pool), slug)
-            .await
-            .map_err(|error| db_error(error, "preamble-workspace"))?;
+    let workspace_id = super::auth_reads::workspace_id_by_slug(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        slug,
+    )
+    .await
+    .map_err(|error| db_error(error, "preamble-workspace"))?;
     Ok(Preamble {
         pool,
         actor,
@@ -551,8 +553,8 @@ pub async fn rewrite_project_id(
     workspace_slug: &str,
     raw: &str,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
+    use opendash_db::v1_projects::queries_projmem as q;
     let scope = q::TenantScope {
         workspace_slug,
         actor_id: uuid::Uuid::nil(),
@@ -560,7 +562,7 @@ pub async fn rewrite_project_id(
     match classify_lookup(raw) {
         ProjectLookup::Pk(id) => Ok(id),
         ProjectLookup::Identifier(_) => {
-            q::fetch_project_id(&pidash_db::pool::sea_orm_connection(pool), &scope, raw)
+            q::fetch_project_id(&opendash_db::pool::sea_orm_connection(pool), &scope, raw)
                 .await
                 .map_err(|error| db_error(error, "rewrite-project"))?
                 .ok_or(Denial::ProjectNotFound)
@@ -584,7 +586,7 @@ async fn entity_facts(
     // decode, so read `i16` and compare as integers. `deleted_at IS NULL`
     // is the `SoftDeletionManager` scope (`db/mixins.py:56-58`).
     let roles = super::auth_reads::project_member_roles(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *workspace_id,
         *user_id,
         *project_id,
@@ -592,8 +594,8 @@ async fn entity_facts(
     .await
     .map_err(|error| db_error(error, "entity-roles"))?;
     Ok(project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
-        project_id: pidash_types::ProjectId::from(project_id.to_string()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        project_id: opendash_types::ProjectId::from(project_id.to_string()),
         authenticated: true,
         is_workspace_member: false,
         has_workspace_admin_or_member: false,
@@ -620,7 +622,7 @@ async fn require_gate(
 ) -> Result<(), Denial> {
     let gate = gate_for(route, "POST");
     let facts = entity_facts(pool, workspace_id, workspace_slug, user_id, project_id).await?;
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     if !super::perms::decide(gate, "POST", &scope, &facts) {
         return Err(Denial::Forbidden);
     }
@@ -794,7 +796,7 @@ pub(super) async fn is_workspace_member(
 /// (`PROJECT_CLOCK_POLICY_SQL` column order) plus the executor default
 /// and the fallback-creator candidates.
 pub struct ProjectRow {
-    pub policy: pidash_services::orchestration::clock::ProjectClockPolicy,
+    pub policy: opendash_services::orchestration::clock::ProjectClockPolicy,
     pub default_agent_executor: String,
     pub project_lead_id: Option<Uuid>,
     pub default_assignee_id: Option<Uuid>,
@@ -837,7 +839,7 @@ pub async fn fetch_project(pool: &PgPool, project_id: &Uuid) -> Result<Option<Pr
     Ok(row.map(|row| {
         // The cadence columns are INT4; the policy widens them to i64
         // (the jobs `map_policy` precedent).
-        let policy = pidash_services::orchestration::clock::ProjectClockPolicy {
+        let policy = opendash_services::orchestration::clock::ProjectClockPolicy {
             agent_ticking_enabled: row.agent_ticking_enabled,
             agent_default_max_ticks: row.agent_default_max_ticks,
             agent_default_interval_seconds: row.agent_default_interval_seconds.map(i64::from),
@@ -886,7 +888,7 @@ async fn fetch_llm_presence(
         presence.insert(*id, false);
     }
     for (id, key) in rows {
-        presence.insert(id, pidash_db::assistant::models::has_secret(&key));
+        presence.insert(id, opendash_db::assistant::models::has_secret(&key));
     }
     Ok(presence)
 }
@@ -925,7 +927,7 @@ async fn creator_universe(
 }
 
 /// The live-assignee candidate ids, the SeaORM form of
-/// `pidash_services::orchestration::dispatch::LIVE_ASSIGNEE_CANDIDATES_SQL`
+/// `opendash_services::orchestration::dispatch::LIVE_ASSIGNEE_CANDIDATES_SQL`
 /// (`users` whose id is a live `issue_assignees.assignee_id` of the issue,
 /// `ORDER BY users.id`). The callers consume only the ids, so the
 /// `is_active` / `is_bot` columns the constant also selects are not read.
@@ -957,20 +959,20 @@ fn live_assignee_ids_subquery(issue_id: Uuid) -> sea_orm::sea_query::SelectState
 /// Live `PodRunnerMatcher`: the single SeaORM implementation shared
 /// with jobs (alias kept for the v1 actions call sites).
 pub struct LiveMatcher {
-    inner: pidash_services::runner_sessions::SeaOrmPodMatcher,
+    inner: opendash_services::runner_sessions::SeaOrmPodMatcher,
 }
 
 impl LiveMatcher {
     pub fn new(pool: PgPool) -> Self {
         Self {
-            inner: pidash_services::runner_sessions::SeaOrmPodMatcher::new(
-                pidash_db::pool::sea_orm_connection(&pool),
+            inner: opendash_services::runner_sessions::SeaOrmPodMatcher::new(
+                opendash_db::pool::sea_orm_connection(&pool),
             ),
         }
     }
 }
 
-impl pidash_services::orchestration::dispatch::PodRunnerMatcher for LiveMatcher {
+impl opendash_services::orchestration::dispatch::PodRunnerMatcher for LiveMatcher {
     fn pod_has_runner_for_issue_principal(
         &self,
         pod_id: Uuid,
@@ -981,7 +983,10 @@ impl pidash_services::orchestration::dispatch::PodRunnerMatcher for LiveMatcher 
     ) -> Pin<
         Box<
             dyn Future<
-                    Output = Result<bool, pidash_services::orchestration::dispatch::DispatchError>,
+                    Output = Result<
+                        bool,
+                        opendash_services::orchestration::dispatch::DispatchError,
+                    >,
                 > + Send
                 + '_,
         >,
@@ -1032,20 +1037,20 @@ pub fn gate_fn(verdicts: Arc<HashMap<Uuid, bool>>) -> impl Fn(Uuid) -> bool + Cl
 /// The `managed_llm_profile` closure over pre-fetched presence.
 pub fn profile_fn(
     presence: Arc<HashMap<Uuid, bool>>,
-) -> impl Fn(Option<Uuid>) -> pidash_services::run_creation::LlmProfile + Clone + Send + Sync {
-    move |uid: Option<Uuid>| -> pidash_services::run_creation::LlmProfile {
+) -> impl Fn(Option<Uuid>) -> opendash_services::run_creation::LlmProfile + Clone + Send + Sync {
+    move |uid: Option<Uuid>| -> opendash_services::run_creation::LlmProfile {
         let key = uid
             .and_then(|uid| presence.get(&uid).copied())
             .unwrap_or(false);
-        let profile = pidash_services::assistant::seams::pidash_agent_profile_for_user(key);
-        pidash_services::run_creation::LlmProfile {
+        let profile = opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+        opendash_services::run_creation::LlmProfile {
             available: profile.available,
             reason_code: profile.reason_code,
         }
     }
 }
 
-/// Live [`StoreDeps`](pidash_jobs::orchestration::StoreDeps): settings from
+/// Live [`StoreDeps`](opendash_jobs::orchestration::StoreDeps): settings from
 /// the app state, LLM presence for the creator universe.
 /// Returns the opaque struct so each driver call site keeps its concrete
 /// closure types. (`_now_unix_secs` is retained for the callers'
@@ -1060,9 +1065,9 @@ pub async fn dispatch_deps(
     _now_unix_secs: i64,
 ) -> Result<
     (
-        pidash_jobs::orchestration::StoreDeps<
+        opendash_jobs::orchestration::StoreDeps<
             impl Fn(Uuid) -> bool + Clone + Send + Sync,
-            impl Fn(Option<Uuid>) -> pidash_services::run_creation::LlmProfile + Clone + Send + Sync,
+            impl Fn(Option<Uuid>) -> opendash_services::run_creation::LlmProfile + Clone + Send + Sync,
         >,
         LiveMatcher,
     ),
@@ -1071,7 +1076,7 @@ pub async fn dispatch_deps(
     let presence = fetch_presence(pool, actor_id, issue, project).await?;
     let verdicts = Arc::new(gate_verdicts(state, &presence).await);
     Ok((
-        pidash_jobs::orchestration::StoreDeps {
+        opendash_jobs::orchestration::StoreDeps {
             managed: state.settings().pidash_agent.clone(),
             has_usable_llm_config: gate_fn(verdicts),
             llm_profile: profile_fn(presence),
@@ -1092,9 +1097,9 @@ pub async fn dispatch_deps_for_ids(
     _now_unix_secs: i64,
 ) -> Result<
     (
-        pidash_jobs::orchestration::StoreDeps<
+        opendash_jobs::orchestration::StoreDeps<
             impl Fn(Uuid) -> bool + Clone + Send + Sync,
-            impl Fn(Option<Uuid>) -> pidash_services::run_creation::LlmProfile + Clone + Send + Sync,
+            impl Fn(Option<Uuid>) -> opendash_services::run_creation::LlmProfile + Clone + Send + Sync,
         >,
         LiveMatcher,
     ),
@@ -1104,7 +1109,7 @@ pub async fn dispatch_deps_for_ids(
     let presence = Arc::new(fetch_llm_presence(pool, &universe).await?);
     let verdicts = Arc::new(gate_verdicts(state, &presence).await);
     Ok((
-        pidash_jobs::orchestration::StoreDeps {
+        opendash_jobs::orchestration::StoreDeps {
             managed: state.settings().pidash_agent.clone(),
             has_usable_llm_config: gate_fn(verdicts),
             llm_profile: profile_fn(presence),
@@ -1172,15 +1177,15 @@ async fn creator_universe_for_ids(
 /// functions do before each re-time.
 pub fn draw_jitter(
     issue: &IssueRow,
-    policy: &pidash_services::orchestration::clock::ProjectClockPolicy,
+    policy: &opendash_services::orchestration::clock::ProjectClockPolicy,
 ) -> f64 {
     let state = match (issue.state_group.as_deref(), issue.state_name.as_deref()) {
-        (Some(group), Some(name)) => Some(pidash_types::orchestration::StateRef { group, name }),
+        (Some(group), Some(name)) => Some(opendash_types::orchestration::StateRef { group, name }),
         _ => None,
     };
     let interval =
-        pidash_services::orchestration::clock::effective_interval_seconds(state.as_ref(), policy);
-    pidash_db::tasks_ticker::jitter_seconds(interval, &mut rand08::thread_rng())
+        opendash_services::orchestration::clock::effective_interval_seconds(state.as_ref(), policy);
+    opendash_db::tasks_ticker::jitter_seconds(interval, &mut rand08::thread_rng())
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,7 +1210,7 @@ pub fn retick_response(
     granted: bool,
     reason: &str,
     run_id: Option<Uuid>,
-    ticker: Option<(&pidash_db::tasks_ticker::IssueAgentTicker, i32)>,
+    ticker: Option<(&opendash_db::tasks_ticker::IssueAgentTicker, i32)>,
 ) -> (StatusCode, String) {
     let mut map = serde_json::Map::with_capacity(9);
     map.insert("granted".to_owned(), Value::Bool(granted));
@@ -1247,7 +1252,7 @@ pub fn retick_response(
 pub fn wait_response(
     applied: bool,
     reason: &str,
-    ticker: Option<(&pidash_db::tasks_ticker::IssueAgentTicker, i32)>,
+    ticker: Option<(&opendash_db::tasks_ticker::IssueAgentTicker, i32)>,
 ) -> (StatusCode, String) {
     let mut map = serde_json::Map::with_capacity(7);
     map.insert("applied".to_owned(), Value::Bool(applied));
@@ -1325,10 +1330,10 @@ async fn dedicated_refusal_response(
     issue_id: Uuid,
     code: &'static str,
 ) -> Result<Response, Denial> {
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
     use sea_orm::EntityTrait;
 
-    let orm_pool = pidash_db::pool::sea_orm_connection(pool);
+    let orm_pool = opendash_db::pool::sea_orm_connection(pool);
     let Some(issue) = issues::Entity::find_by_id(issue_id)
         .one(&orm_pool)
         .await
@@ -1336,10 +1341,11 @@ async fn dedicated_refusal_response(
     else {
         return Err(Denial::ServerError);
     };
-    let body =
-        pidash_services::domain::issue_assignment::dedicated_refusal_body(&orm_pool, &issue, code)
-            .await
-            .map_err(|error| db_error(error, "dedicated-refusal-body"))?;
+    let body = opendash_services::domain::issue_assignment::dedicated_refusal_body(
+        &orm_pool, &issue, code,
+    )
+    .await
+    .map_err(|error| db_error(error, "dedicated-refusal-body"))?;
     Ok(json_response(StatusCode::CONFLICT, body.to_string()))
 }
 
@@ -1474,7 +1480,7 @@ pub fn truncate_note(note: &str) -> Option<String> {
 
 /// Read the whole body.
 async fn read_body(body: axum::body::Body) -> Result<Vec<u8>, Denial> {
-    pidash_compat::http::read_body(body)
+    opendash_compat::http::read_body(body)
         .await
         .map_err(|error| db_error(error, "read-body"))
 }
@@ -1567,7 +1573,7 @@ pub async fn retick_issue(
     let jitter = draw_jitter(issue, &project.policy);
     let (deps, matcher) =
         dispatch_deps(state, pool, actor_id, issue, &project, now.timestamp()).await?;
-    let out = pidash_jobs::orchestration::re_tick_ticker(
+    let out = opendash_jobs::orchestration::re_tick_ticker(
         pool,
         deps,
         &matcher,
@@ -1580,7 +1586,7 @@ pub async fn retick_issue(
     .map_err(|error| db_error(error, "retick-driver"))?;
     let outcome = out.outcome;
     let pool_size =
-        pidash_db::tasks_ticker::pool_size_or_default(project.policy.agent_default_max_ticks);
+        opendash_db::tasks_ticker::pool_size_or_default(project.policy.agent_default_max_ticks);
     let response = retick_response(
         outcome.granted,
         &outcome.reason,
@@ -1679,7 +1685,7 @@ async fn wait_inner(
         now.timestamp(),
     )
     .await?;
-    let out = pidash_jobs::orchestration::wait_ticker(
+    let out = opendash_jobs::orchestration::wait_ticker(
         &pre.pool,
         deps,
         now,
@@ -1694,7 +1700,7 @@ async fn wait_inner(
     .map_err(|error| db_error(error, "wait-driver"))?;
     let outcome = out.outcome;
     let pool =
-        pidash_db::tasks_ticker::pool_size_or_default(project.policy.agent_default_max_ticks);
+        opendash_db::tasks_ticker::pool_size_or_default(project.policy.agent_default_max_ticks);
     let (status, body) = wait_response(
         outcome.applied,
         &outcome.reason,
@@ -1796,7 +1802,7 @@ async fn run_ai_inner(
             .await
             .map_err(|error| db_error(error, "run-policy-project"))?
             .ok_or(Denial::ServerError)?;
-        let allowed = pidash_services::domain::project_settings::can_run_issue(
+        let allowed = opendash_services::domain::project_settings::can_run_issue(
             &orm_pool,
             pre.actor.id,
             &issue_row,
@@ -1807,7 +1813,7 @@ async fn run_ai_inner(
         if !allowed {
             return Ok(json_response(
                 StatusCode::FORBIDDEN,
-                pidash_services::domain::project_settings::not_issue_runner_body(),
+                opendash_services::domain::project_settings::not_issue_runner_body(),
             ));
         }
     }
@@ -1822,7 +1828,7 @@ async fn run_ai_inner(
         now.timestamp(),
     )
     .await?;
-    let out = pidash_jobs::orchestration::run_ai_for_human(
+    let out = opendash_jobs::orchestration::run_ai_for_human(
         &pre.pool,
         deps,
         &matcher,
@@ -2048,8 +2054,8 @@ mod tests {
         (status, body)
     }
 
-    fn ticker_row() -> pidash_db::tasks_ticker::IssueAgentTicker {
-        pidash_db::tasks_ticker::IssueAgentTicker {
+    fn ticker_row() -> opendash_db::tasks_ticker::IssueAgentTicker {
+        opendash_db::tasks_ticker::IssueAgentTicker {
             id: Uuid::nil(),
             created_at: DateTime::from_timestamp(0, 0).expect("epoch"),
             updated_at: DateTime::from_timestamp(0, 0).expect("epoch"),
@@ -2375,22 +2381,22 @@ mod tests {
     #[derive(Debug)]
     struct GatewaySeam;
 
-    impl pidash_services::extensions::AssistantModelSeam for GatewaySeam {
+    impl opendash_services::extensions::AssistantModelSeam for GatewaySeam {
         fn has_usable_llm_config(
             &self,
             user_id: Uuid,
             has_api_key: bool,
-        ) -> pidash_services::extensions::SeamFuture<'_, bool> {
+        ) -> opendash_services::extensions::SeamFuture<'_, bool> {
             let _ = (user_id, has_api_key);
             Box::pin(async move { true })
         }
 
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })

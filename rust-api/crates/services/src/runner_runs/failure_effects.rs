@@ -13,7 +13,7 @@
 //! cannot drift.
 //!
 //! Reads and the notification insert go through the SeaORM entities
-//! (`pidash_db::entity`), never hand-written SQL: the raw-SQL ratchet
+//! (`opendash_db::entity`), never hand-written SQL: the raw-SQL ratchet
 //! (`rust-api/scripts/raw_sql_guard.py`) allows no new `sqlx::query*`
 //! sites. The [`failure_streak_sql`] / [`clock_stopped_notification_insert_sql`]
 //! texts stay as planner specs (string constants are not counted).
@@ -24,12 +24,12 @@
 //! [`clock_stopped_notification_insert_sql`]: super::lifecycle::clock_stopped_notification_insert_sql
 
 use chrono::Utc;
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_run, issue_agent_ticker, issues, notifications, projects, runner, states, users,
 };
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_types::orchestration::StateRef;
-use pidash_types::runner_runs::{failure_streak_from_rows, FAILURE_STREAK_WINDOW};
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_types::orchestration::StateRef;
+use opendash_types::runner_runs::{failure_streak_from_rows, FAILURE_STREAK_WINDOW};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder,
     QuerySelect, Set,

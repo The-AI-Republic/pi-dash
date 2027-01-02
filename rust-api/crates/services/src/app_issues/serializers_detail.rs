@@ -15,13 +15,13 @@
 //!   [`IssueDetailBaseRow::is_synced`]; the sync probes stay caller-side so
 //!   `to_representation` stays pure, like every sibling module.
 //! * The ticker math (`effective_max_ticks` / `remaining` / `cap_reached`)
-//!   runs on the merged D-10 [`IssueAgentTicker`](pidash_db::tasks_ticker::IssueAgentTicker)
+//!   runs on the merged D-10 [`IssueAgentTicker`](opendash_db::tasks_ticker::IssueAgentTicker)
 //!   struct; the pool and the stage interval resolve through the merged D-12
 //!   [`pool_size`](crate::orchestration::clock) /
 //!   [`effective_interval_seconds`](crate::orchestration::clock) over the
 //!   caller's [`ProjectClockPolicy`](crate::orchestration::clock).
 //! * `can_re_tick` calls the merged D-12
-//!   [`stage_runs_automatically`](pidash_types::orchestration) (PIDASHCONV-545) and
+//!   [`stage_runs_automatically`](opendash_types::orchestration) (PIDASHCONV-545) and
 //!   [`is_paused_state`](crate::orchestration::clock) (PIDASHCONV-580).
 //! * The blocker fields select out of the merged D-12
 //!   [`RelationsSummary`](crate::orchestration::blockers) (PIDASHCONV-561).
@@ -30,13 +30,13 @@
 //!   `relations_summary` once and passes the value to both selectors, which
 //!   is the same single call.
 //! * `error_diagnostic` calls the merged D-15
-//!   [`classify_run_error`](pidash_types::runner_runs) (same
+//!   [`classify_run_error`](opendash_types::runner_runs) (same
 //!   `runner/diagnostics.py:173-244` unit, FX-pinned in types) — not a new
 //!   port. D-32's `api/src/app_intake/issues.rs` copy is api-private and,
 //!   judged against the Python source, diverges twice (live-state usage
 //!   keys, the observed-`None` guard), so it is not followed here.
 //! * The live-state token properties run through the merged
-//!   [`flat_token_fields`](pidash_types::runner_runs) over the `usage` JSON.
+//!   [`flat_token_fields`](opendash_types::runner_runs) over the `usage` JSON.
 //! * The public nests call the merged app twins
 //!   [`state_lite_to_representation`](super::serializers_refs),
 //!   [`project_lite_to_representation`](super::serializers_refs) and
@@ -86,9 +86,9 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use pidash_db::tasks_ticker::{IssueAgentTicker, TickerDisarmReason};
-use pidash_types::orchestration::{stage_runs_automatically, StateRef};
-use pidash_types::runner_runs::{
+use opendash_db::tasks_ticker::{IssueAgentTicker, TickerDisarmReason};
+use opendash_types::orchestration::{stage_runs_automatically, StateRef};
+use opendash_types::runner_runs::{
     classify_run_error_for_reason, flat_token_fields, RunErrorDiagnostic,
 };
 
@@ -379,7 +379,7 @@ pub fn agent_ticker_to_representation<'a>(
         (ticking || is_paused_state(state)) && (ticker.cap_reached(pool) || failure_stopped);
     // A stage the project switched off keeps its ticker armed, but every
     // tick there is skipped (lean workflow §6.4): show no next-tick time.
-    let stage_off = pidash_types::orchestration::phase_config_for(state).is_some() && !ticking;
+    let stage_off = opendash_types::orchestration::phase_config_for(state).is_some() && !ticking;
     AgentTickerView {
         // A switched-off stage keeps the row armed but never runs there:
         // report the clock as not running, so the UI shows no armed clock.
@@ -1166,7 +1166,7 @@ pub const ERROR_DIAGNOSTIC_FIELDS: [&str; 5] =
 /// The eight `AgentRunStatus` values that gate the active run
 /// (`issue.py:1386-1402`): `WAITING_FOR_WORKTREE` is retired but historical
 /// rows still gate. Each literal equals the merged
-/// `pidash_db::agent_runs::AgentRunStatus` value (pinned by test).
+/// `opendash_db::agent_runs::AgentRunStatus` value (pinned by test).
 pub const ACTIVE_RUN_STATUSES: [&str; 8] = [
     "queued",
     "assigned",
@@ -1181,9 +1181,9 @@ pub const ACTIVE_RUN_STATUSES: [&str; 8] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::agent_runs::AgentRunStatus;
-    use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker as TickerRowCheck;
-    use pidash_types::runner_runs::classify_run_error;
+    use opendash_db::agent_runs::AgentRunStatus;
+    use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker as TickerRowCheck;
+    use opendash_types::runner_runs::classify_run_error;
 
     fn serialized_keys<T: serde::Serialize>(value: &T) -> Vec<String> {
         let rendered = serde_json::to_string(value).expect("serializes");

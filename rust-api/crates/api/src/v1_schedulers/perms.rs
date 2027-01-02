@@ -11,7 +11,7 @@
 //!
 //! Shape of the port (the `v1_projects::perms` precedent, PIDASHCONV-367):
 //! the decision kernel lives in the read-only F-06 foundation
-//! (`pidash_auth::permissions::{project, workspace}`); this module only pins
+//! (`opendash_auth::permissions::{project, workspace}`); this module only pins
 //! which gate each route carries ([`gate_for`]) and re-exports the single
 //! deny body the handlers answer ([`CLASS_DENIAL_BODY`]). Row fetching stays
 //! with the handler layer, which must honor the fetch-scoping traps
@@ -45,8 +45,8 @@
 //!
 //! Ported from `04920ea31d0178b61aa87926e54795634c7cb4ce`.
 
-use pidash_auth::permissions::{project, workspace};
-use pidash_auth::scope::TenantScope;
+use opendash_auth::permissions::{project, workspace};
+use opendash_auth::scope::TenantScope;
 
 /// The DRF-default permission-denied body every scheduler class denial
 /// renders.
@@ -138,7 +138,7 @@ pub fn decide(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::{ProjectId, WorkspaceId};
+    use opendash_types::{ProjectId, WorkspaceId};
 
     fn scope() -> TenantScope {
         TenantScope::new(WorkspaceId::from("acme"))

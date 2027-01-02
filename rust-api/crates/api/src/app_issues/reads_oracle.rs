@@ -11,7 +11,7 @@
 //! list oracle (`list_oracle.rs`). Delete this module once nothing needs
 //! the comparison.
 
-use pidash_services::app_issues::order_sql;
+use opendash_services::app_issues::order_sql;
 
 use super::{order_key, with_order_joins, Binder, Denial};
 
@@ -1113,7 +1113,7 @@ mod live {
             .expect("connect");
         seed(&pool).await;
         seed_reads(&pool).await;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let issue_ids: Vec<uuid::Uuid> = (100..=114).chain([999]).map(uid).collect();
         let mut rows = 0usize;
         let mut checks = 0usize;

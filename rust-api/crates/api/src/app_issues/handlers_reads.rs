@@ -26,7 +26,7 @@
 //!   (sub-issue select, manager scope, guest gate) and
 //!   `super::queries_engage` (`meta_select`, the identifier project / member /
 //!   lite / full statements); ordering through `super::list_engine`.
-//! - Shapes: `pidash_services::app_issues` (`issue_detail_to_representation`
+//! - Shapes: `opendash_services::app_issues` (`issue_detail_to_representation`
 //!   for the 38-key identifier-full body, `issue_detail_base_to_representation`
 //!   for the sub-issue POST rows, `project_user_property_to_representation`,
 //!   `issue_is_actively_synced`, `order_sql`).
@@ -34,7 +34,7 @@
 //!   `row_to_json` wrapper over a built select), `super::{shape_row,
 //!   query_last}` plus the F-07 serializer kernel.
 //! - The blocker fields select out of the merged D-12
-//!   `pidash_services::orchestration::blockers` row form; the ticker block
+//!   `opendash_services::orchestration::blockers` row form; the ticker block
 //!   runs on the merged D-10 ticker struct + D-12 clock.
 //! - Enqueues are best-effort deferred publishes into `rust_job_queue`
 //!   (the cycles precedent): the response stands when the queue is down.
@@ -75,10 +75,10 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use pidash_db::entity::{
+use opendash_db::entity::{
     issue_types, issues, project_user_properties, projects, states, workspaces,
 };
-use pidash_services::app_issues::serializers_engage;
+use opendash_services::app_issues::serializers_engage;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect,
@@ -96,20 +96,20 @@ use super::{page_denial, query_last, shape_row, Denial, QueryMap, NOT_FOUND_BODY
 use crate::paginator::{
     apply_offset_window, max_hits, next_cursor, offset_window, parse_per_page, prev_cursor, Cursor,
 };
-use pidash_compat::response::json_response;
-use pidash_db::tasks_ticker::IssueAgentTicker;
-use pidash_services::app_issues::agent_runs::{self, RenderedAgentRun};
-use pidash_services::app_issues::envelope_head;
-use pidash_services::app_issues::serializers_assoc::{
+use opendash_compat::response::json_response;
+use opendash_db::tasks_ticker::IssueAgentTicker;
+use opendash_services::app_issues::agent_runs::{self, RenderedAgentRun};
+use opendash_services::app_issues::envelope_head;
+use opendash_services::app_issues::serializers_assoc::{
     project_user_property_to_representation, ProjectUserPropertyRow,
 };
-use pidash_services::app_issues::{
+use opendash_services::app_issues::{
     issue_detail_base_to_representation, issue_detail_to_representation, issue_is_actively_synced,
     order_sql, AgentTickerInput, IssueDetailBaseRow, IssueDetailRow,
 };
-use pidash_services::orchestration::blockers::RelationsSummary;
-use pidash_services::orchestration::clock::ProjectClockPolicy;
-use pidash_types::orchestration::StateRef;
+use opendash_services::orchestration::blockers::RelationsSummary;
+use opendash_services::orchestration::clock::ProjectClockPolicy;
+use opendash_types::orchestration::StateRef;
 
 // ---------------------------------------------------------------------------
 // Routes
@@ -240,7 +240,7 @@ async fn rewrite_project_id(
     }
     let upper = normalize_resolve_identifier(raw);
     super::access::project_id_by_identifier(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         &upper,
     )
@@ -261,7 +261,7 @@ async fn allow_roles(
     allowed: &[i32],
 ) -> Result<(), Denial> {
     let allows = super::access::allows(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         *project_id,
         *user_id,
@@ -288,7 +288,7 @@ async fn entity_access(
     write: bool,
 ) -> Result<(), Response> {
     let role = super::access::project_role(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         slug,
         *project_id,
         *user_id,
@@ -314,7 +314,7 @@ async fn entity_access(
 /// the datetime-free ones — because a garbage zone 500s in `initial()`
 /// before any view code runs.
 async fn actor_timezone(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<Tz, Denial> {
-    let name = super::access::user_timezone(&pidash_db::pool::sea_orm_connection(pool), *user_id)
+    let name = super::access::user_timezone(&opendash_db::pool::sea_orm_connection(pool), *user_id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)?;
@@ -529,8 +529,8 @@ fn get_id_list(row: &Map<String, Value>, key: &str) -> Vec<String> {
 // Deferred publishes (best-effort `rust_job_queue` rows; the response stands)
 // ---------------------------------------------------------------------------
 
-// Canonical task name lives in `pidash_services::domain::activity`.
-use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+// Canonical task name lives in `opendash_services::domain::activity`.
+use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 /// Celery wire name for `recent_visited_task` (bare `@shared_task` default).
 const RECENT_VISITED_TASK: &str = "open_dash.bgtasks.recent_visited_task.recent_visited_task";
 
@@ -549,13 +549,13 @@ fn request_origin(state: &AppState) -> Option<String> {
 
 /// Best-effort deferred publish (the space intake precedent): without the
 /// queue the response still stands.
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -571,7 +571,7 @@ fn bulk_dates_activity_message(
     actor_id: &uuid::Uuid,
     project_id: &uuid::Uuid,
     epoch: i64,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     // `json.dumps` default separators (`", "`, `": "`), not serde compact.
     let requested_data = format!(
         "{{\"{field}\": {}}}",
@@ -595,7 +595,7 @@ fn bulk_dates_activity_message(
         Value::String(project_id.to_string()),
     );
     kwargs.insert("epoch".to_owned(), Value::from(epoch));
-    pidash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
 }
 
 /// One sub-issue link `issue_activity.delay(...)` (`sub_issue.py:224-237`):
@@ -609,7 +609,7 @@ fn sub_issue_activity_message(
     project_id: &uuid::Uuid,
     epoch: i64,
     origin: &str,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::with_capacity(9);
     kwargs.insert(
         "type".to_owned(),
@@ -635,7 +635,7 @@ fn sub_issue_activity_message(
     kwargs.insert("epoch".to_owned(), Value::from(epoch));
     kwargs.insert("notification".to_owned(), Value::Bool(true));
     kwargs.insert("origin".to_owned(), Value::String(origin.to_owned()));
-    pidash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
 }
 
 /// The identifier `recent_visited_task.delay(...)` (`base.py:1476-1482`):
@@ -645,7 +645,7 @@ fn identifier_visited_message(
     issue_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
     project_id: &uuid::Uuid,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::with_capacity(5);
     kwargs.insert("slug".to_owned(), Value::String(slug.to_owned()));
     kwargs.insert("entity_name".to_owned(), Value::String("issue".to_owned()));
@@ -658,7 +658,7 @@ fn identifier_visited_message(
         "project_id".to_owned(),
         Value::String(project_id.to_string()),
     );
-    pidash_jobs::TaskMessage::new(RECENT_VISITED_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(RECENT_VISITED_TASK, vec![], kwargs)
 }
 
 // ---------------------------------------------------------------------------
@@ -806,10 +806,12 @@ async fn fetch_or_create_property(
     if let Some(row) = fetch_property(pool, gate).await? {
         return Ok(row);
     }
-    let workspace =
-        super::access::project_tenant(&pidash_db::pool::sea_orm_connection(pool), gate.project_id)
-            .await
-            .map_err(|_| Denial::ServerError)?;
+    let workspace = super::access::project_tenant(
+        &opendash_db::pool::sea_orm_connection(pool),
+        gate.project_id,
+    )
+    .await
+    .map_err(|_| Denial::ServerError)?;
     let Some((workspace_id, _)) = workspace else {
         return Err(Denial::NotFound);
     };
@@ -819,9 +821,9 @@ async fn fetch_or_create_property(
     let display_properties = default_display_properties();
     let rich = Value::Object(Map::new());
     let preferences = default_preferences();
-    pidash_services::domain::projects::members::get_or_create_property(
-        &pidash_db::pool::sea_orm_connection(pool),
-        &pidash_services::domain::projects::members::NewMemberProperty {
+    opendash_services::domain::projects::members::get_or_create_property(
+        &opendash_db::pool::sea_orm_connection(pool),
+        &opendash_services::domain::projects::members::NewMemberProperty {
             workspace_id,
             project_id: gate.project_id,
             user_id: gate.user_id,
@@ -982,7 +984,7 @@ async fn apply_property_patch(
         .filter(project_user_properties::Column::UserId.eq(gate.user_id))
         .filter(project_user_properties::Column::ProjectId.eq(gate.project_id))
         .filter(project_user_properties::Column::DeletedAt.is_null())
-        .exec(&pidash_db::pool::sea_orm_connection(pool))
+        .exec(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
@@ -1276,14 +1278,14 @@ async fn apply_bulk_dates(pool: &sqlx::PgPool, writes: &[BulkWrite<'_>]) -> Resu
     let mut parsed_writes = Vec::with_capacity(writes.len());
     for write in writes {
         let id: uuid::Uuid = write.id.parse().map_err(|_| Denial::ServerError)?;
-        parsed_writes.push(pidash_services::domain::issues::BulkIssueDates {
+        parsed_writes.push(opendash_services::domain::issues::BulkIssueDates {
             id,
             start_date: write.start_date,
             target_date: write.target_date,
         });
     }
-    pidash_services::domain::issues::bulk_update_issue_dates(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::issues::bulk_update_issue_dates(
+        &opendash_db::pool::sea_orm_connection(pool),
         &parsed_writes,
     )
     .await
@@ -1363,7 +1365,7 @@ async fn meta(
     let (pool, gate) =
         resolve_allow_gate(&state, &slug, &project_raw, extension, &[20, 15, 5]).await?;
     let stmt = queries_engage::meta_select(&slug, gate.project_id, issue_id);
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let mut rows = list_engine::query_built::<queries_engage::MetaRow>(&db, &stmt).await?;
     let Some(row) = rows.pop() else {
         return Err(Denial::NotFound);
@@ -1562,7 +1564,7 @@ async fn fetch_identifier_member(
 ) -> Result<bool, Denial> {
     let hit = queries_engage::identifier_member_select(slug, *project_id, *user_id)
         .into_tuple::<uuid::Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(hit.is_some())
@@ -1592,7 +1594,7 @@ async fn check_identifier_guest(
 ) -> Result<(), Response> {
     let is_guest = queries_core::guest_view_select(slug, *project_id, *user_id)
         .into_tuple::<uuid::Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError.into_response())?
         .is_some();
@@ -1728,7 +1730,7 @@ fn str_refs(ids: &[String]) -> Vec<&str> {
 /// One git sync-table `.exists()` probe (`issue.py:76`, git-only after
 /// PDASHOSS01-354).
 async fn sync_probe(pool: &sqlx::PgPool, issue_id: &uuid::Uuid) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     serializers_engage::git_issue_synced(&db, *issue_id)
         .await
         .map_err(|_| Denial::ServerError)
@@ -1759,8 +1761,8 @@ async fn fetch_relations_summary(
     pool: &sqlx::PgPool,
     issue_id: &uuid::Uuid,
 ) -> Result<RelationsSummary, Denial> {
-    pidash_services::orchestration::blockers::fetch_relations_summary(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::orchestration::blockers::fetch_relations_summary(
+        &opendash_db::pool::sea_orm_connection(pool),
         *issue_id,
     )
     .await
@@ -1922,7 +1924,7 @@ async fn render_full(
         .map(|raw| raw.parse::<uuid::Uuid>())
         .transpose()
         .map_err(|_| Denial::ServerError)?;
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let assigned_runner_detail = super::access::fetch_assigned_runner_detail(&orm, runner_uuid)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -1953,7 +1955,7 @@ async fn probe_is_epic(pool: &sqlx::PgPool, type_id: Option<&str>) -> Result<boo
         return Ok(false);
     };
     let id = raw.parse::<uuid::Uuid>().map_err(|_| Denial::ServerError)?;
-    super::access::issue_type_is_epic(&pidash_db::pool::sea_orm_connection(pool), id)
+    super::access::issue_type_is_epic(&opendash_db::pool::sea_orm_connection(pool), id)
         .await
         .map_err(|_| Denial::ServerError)?
         .ok_or(Denial::ServerError)
@@ -2492,7 +2494,7 @@ struct IdRow {
 async fn fetch_scoped_issue(pool: &sqlx::PgPool, id: &uuid::Uuid) -> Result<bool, Denial> {
     let mut stmt = scoped_issue_ids_select(&[*id]);
     stmt.limit(1);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     Ok(!list_engine::query_built::<IdRow>(&db, &stmt)
         .await?
         .is_empty())
@@ -2505,7 +2507,7 @@ async fn fetch_scoped_issue_ids(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = list_engine::query_built::<IdRow>(&db, &scoped_issue_ids_select(ids)).await?;
     Ok(rows.into_iter().map(|row| row.id).collect())
 }
@@ -2517,8 +2519,8 @@ async fn link_sub_issues(
     parent_id: &uuid::Uuid,
     found: &[uuid::Uuid],
 ) -> Result<(), Denial> {
-    pidash_services::domain::issues::link_sub_issue_parents(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::issues::link_sub_issue_parents(
+        &opendash_db::pool::sea_orm_connection(pool),
         *parent_id,
         found,
     )
@@ -2705,7 +2707,7 @@ async fn epic_exists(
         .filter(issues::Column::IsDraft.eq(false))
         .filter(issue_types::Column::IsEpic.eq(true))
         .into_tuple()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(hit.is_some())
@@ -2786,7 +2788,7 @@ mod tests {
     use crate::app_issues::OneOrMany;
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)

@@ -28,7 +28,7 @@
 
 use std::collections::HashMap;
 
-use pidash_types::assistant::errors::AssistantError;
+use opendash_types::assistant::errors::AssistantError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -189,7 +189,7 @@ pub struct ServerRow {
 
 /// `AssistantMCPServer.objects.filter(user=user, is_enabled=True)`
 /// (`mcp.py:250`) in the model's default `created_at` order. Moved
-/// verbatim from `pidash_api::turn::live` (OVL-15, PIDASHCONV-1651),
+/// verbatim from `opendash_api::turn::live` (OVL-15, PIDASHCONV-1651),
 /// now a SeaORM query over `assistant_mcp_server`; the former
 /// `MCP_SERVERS_SQL` text (`WHERE user_id = $1 AND is_enabled
 /// ORDER BY created_at ASC, id ASC`) is exactly this filter/order.
@@ -214,23 +214,23 @@ pub async fn fetch_enabled_mcp_servers(
     user_id: Uuid,
 ) -> Result<Vec<EnabledMcpServerRow>, sqlx::Error> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let rows = pidash_db::entity::assistant_mcp_server::Entity::find()
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let rows = opendash_db::entity::assistant_mcp_server::Entity::find()
         .select_only()
         .columns([
-            pidash_db::entity::assistant_mcp_server::Column::Id,
-            pidash_db::entity::assistant_mcp_server::Column::Name,
-            pidash_db::entity::assistant_mcp_server::Column::Url,
-            pidash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
+            opendash_db::entity::assistant_mcp_server::Column::Id,
+            opendash_db::entity::assistant_mcp_server::Column::Name,
+            opendash_db::entity::assistant_mcp_server::Column::Url,
+            opendash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
         ])
-        .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(user_id))
-        .filter(pidash_db::entity::assistant_mcp_server::Column::IsEnabled.eq(true))
-        .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::CreatedAt)
-        .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::Id)
+        .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(user_id))
+        .filter(opendash_db::entity::assistant_mcp_server::Column::IsEnabled.eq(true))
+        .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::CreatedAt)
+        .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::Id)
         .into_model::<EnabledMcpServerRow>()
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(rows)
 }
 
@@ -938,18 +938,18 @@ mod tests {
     #[test]
     fn enabled_servers_shape_pins_filter_and_order() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait};
-        let sql = pidash_db::entity::assistant_mcp_server::Entity::find()
+        let sql = opendash_db::entity::assistant_mcp_server::Entity::find()
             .select_only()
             .columns([
-                pidash_db::entity::assistant_mcp_server::Column::Id,
-                pidash_db::entity::assistant_mcp_server::Column::Name,
-                pidash_db::entity::assistant_mcp_server::Column::Url,
-                pidash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
+                opendash_db::entity::assistant_mcp_server::Column::Id,
+                opendash_db::entity::assistant_mcp_server::Column::Name,
+                opendash_db::entity::assistant_mcp_server::Column::Url,
+                opendash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
             ])
-            .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::assistant_mcp_server::Column::IsEnabled.eq(true))
-            .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::CreatedAt)
-            .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::Id)
+            .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::assistant_mcp_server::Column::IsEnabled.eq(true))
+            .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::CreatedAt)
+            .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::Id)
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(sql.contains("is_enabled"), "enabled filter: {sql}");
@@ -970,9 +970,9 @@ mod tests {
         let user_id = uuid::Uuid::new_v4();
         {
             use sea_orm::{ActiveModelTrait, Set};
-            let db = pidash_db::pool::sea_orm_connection(&pool);
+            let db = opendash_db::pool::sea_orm_connection(&pool);
             let now = chrono::Utc::now();
-            let row = pidash_db::entity::assistant_mcp_server::ActiveModel {
+            let row = opendash_db::entity::assistant_mcp_server::ActiveModel {
                 id: Set(uuid::Uuid::new_v4()),
                 user_id: Set(user_id),
                 name: Set("live-enabled".to_owned()),

@@ -160,19 +160,19 @@ pub async fn fetch_applied_migrations(
     connection: &mut sqlx::postgres::PgConnection,
 ) -> Result<HashSet<(String, String)>, sqlx::Error> {
     use sea_orm::{ConnectionTrait, DbBackend};
-    let conn = pidash_db::orm_tx::TxConn::new(connection);
+    let conn = opendash_db::orm_tx::TxConn::new(connection);
     let rows = conn
         .query_all(DbBackend::Postgres.build(&applied_migrations_stmt()))
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     let mut applied = HashSet::with_capacity(rows.len());
     for row in &rows {
         let app: String = row
             .try_get_by("app")
-            .map_err(pidash_db::orm_tx::into_sqlx)?;
+            .map_err(opendash_db::orm_tx::into_sqlx)?;
         let name: String = row
             .try_get_by("name")
-            .map_err(pidash_db::orm_tx::into_sqlx)?;
+            .map_err(opendash_db::orm_tx::into_sqlx)?;
         applied.insert((app, name));
     }
     Ok(applied)
@@ -371,7 +371,7 @@ pub async fn clear_cache(redis_url: Option<&str>, key: Option<&str>) -> String {
 
 async fn clear_cache_inner(redis_url: Option<&str>, key: Option<&str>) -> Result<String, ()> {
     let url = redis_url.filter(|url| !url.is_empty()).ok_or(())?;
-    let client = pidash_db::redis::open_client(url).map_err(|_| ())?;
+    let client = opendash_db::redis::open_client(url).map_err(|_| ())?;
     // Deliberate CLI bounds (2s connect, 5s command): django-redis
     // itself runs with blocking sockets here — `REDIS_SOCKET_*`
     // (`settings/common.py:238-239`) feed `redis_instance()`, not the

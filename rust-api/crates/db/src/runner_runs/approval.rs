@@ -5,8 +5,8 @@
 //! Ports `ApprovalRequest`
 //! (`apps/api/pi_dash/runner/models.py:1219-1246`): row struct +
 //! column list. `kind` / `status` reuse the L1
-//! [`pidash_types::runner_runs::ApprovalKind`] /
-//! [`pidash_types::runner_runs::ApprovalStatus`].
+//! [`opendash_types::runner_runs::ApprovalKind`] /
+//! [`opendash_types::runner_runs::ApprovalStatus`].
 //!
 //! Fixture: `rust-api/fixtures/runner_runs/fx-run-02-models-runs.golden.json`
 //! (FX-RUN-02 `ApprovalRequest`).
@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::OnDelete;
-use pidash_types::runner_runs::{ApprovalKind, ApprovalStatus};
+use opendash_types::runner_runs::{ApprovalKind, ApprovalStatus};
 
 /// Physical table (`Meta.db_table`, `models.py:1244`).
 pub const TABLE: &str = "agent_run_approval";

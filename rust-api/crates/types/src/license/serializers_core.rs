@@ -13,7 +13,7 @@
 //! `pi_dash.settings.test`; see the wire-order note below). Datetimes cross
 //! this boundary already rendered as DRF `iso-8601` strings (`+00:00` as `Z`,
 //! microseconds only when nonzero) — rendering owns to the F-07 kernel
-//! (`pidash_api::serializer::render_datetime`) at the DB edge, so formatting
+//! (`opendash_api::serializer::render_datetime`) at the DB edge, so formatting
 //! here is a byte-exact passthrough. UUID and FK primary keys render as
 //! strings (`PrimaryKeyRelatedField`, read-only); a null FK renders `null`.
 //!

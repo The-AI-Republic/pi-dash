@@ -4,19 +4,19 @@
 //! (PDASHOSS01-390).
 //!
 //! `configure_instance` and `register_instance` execute the D-01 logic
-//! (`pidash_jobs::license::commands`) over its Postgres stores; this
+//! (`opendash_jobs::license::commands`) over its Postgres stores; this
 //! module supplies the process seams (cwd-relative `package.json`,
 //! the GitHub release probe, the AMQP `delay`). The other three
-//! commands pair new `pidash_db::ops` reads/writes with
-//! `pidash_services::ops` shapes and the reviewed jobs clients
+//! commands pair new `opendash_db::ops` reads/writes with
+//! `opendash_services::ops` shapes and the reviewed jobs clients
 //! (SMTP, RRULE).
 
 use clap::Subcommand;
-use pidash_db::config::encryption::Keyring;
-use pidash_db::config::registry::ConfigRegistry;
-use pidash_db::ops::instance as db_ops;
-use pidash_jobs::license::commands as license_commands;
-use pidash_services::ops::instance as shapes;
+use opendash_db::config::encryption::Keyring;
+use opendash_db::config::registry::ConfigRegistry;
+use opendash_db::ops::instance as db_ops;
+use opendash_jobs::license::commands as license_commands;
+use opendash_services::ops::instance as shapes;
 
 use super::{connect_primary, InstanceFailure};
 
@@ -232,12 +232,12 @@ async fn register_instance(machine_signature: &str) -> Result<(), InstanceFailur
     }
     // `instance_traces.delay()` always runs at the end (`:90`); enqueue it
     // onto the Postgres-backed queue.
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         report.delay.task.clone(),
         serde_json::Value::Array(report.delay.args.clone()),
         serde_json::Value::Object(report.delay.kwargs.clone()),
     );
-    pidash_jobs::queue::enqueue(&pool, &job)
+    opendash_jobs::queue::enqueue(&pool, &job)
         .await
         .map_err(|error| InstanceFailure::Fatal(error.to_string()))?;
     Ok(())
@@ -276,18 +276,18 @@ async fn ensure_project_pods(dry_run: bool) -> Result<(), InstanceFailure> {
 }
 
 async fn test_email(to_email: &str) -> Result<(), InstanceFailure> {
-    use pidash_jobs::tasks_mail::mail_send::{resolve_smtp, smtp_send, strip_tags, OutgoingMail};
+    use opendash_jobs::tasks_mail::mail_send::{resolve_smtp, smtp_send, strip_tags, OutgoingMail};
     if to_email.is_empty() {
         return Err(InstanceFailure::Command(
             "Receiver email is required".to_string(),
         ));
     }
     let pool = connect_primary().await?;
-    let store = pidash_db::config::PgConfigStore::new(pool);
+    let store = opendash_db::config::PgConfigStore::new(pool);
     // Resolution and `int(EMAIL_PORT)` run outside the `try`
     // (`test_email.py:27-45`), so their failures are fatal, like the
     // oracle's tracebacks.
-    let values = pidash_services::license::config::get_email_configuration(
+    let values = opendash_services::license::config::get_email_configuration(
         &store,
         &Keyring::from_env(),
         &ConfigRegistry::build(),
@@ -323,7 +323,7 @@ async fn dry_run_scheduler_migration(
     workspace: Option<&str>,
     as_json: bool,
 ) -> Result<(), InstanceFailure> {
-    use pidash_jobs::tasks_ticker::rrule::{cron_to_rrule, next_fire_from_rrule};
+    use opendash_jobs::tasks_ticker::rrule::{cron_to_rrule, next_fire_from_rrule};
     let pool = connect_primary().await?;
     if !db_ops::has_cron_column(&pool)
         .await

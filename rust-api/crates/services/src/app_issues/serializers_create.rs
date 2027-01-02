@@ -29,7 +29,7 @@
 //! `nh3.clean` transcription as `api::space::sanitize`, which this crate
 //! cannot depend on without a dependency cycle — verified byte-identical
 //! configs; the D-24 sticky port reuses it the same way); table names follow
-//! `pidash_db::app_issues::models_core` (PIDASHCONV-644); batching reuses
+//! `opendash_db::app_issues::models_core` (PIDASHCONV-644); batching reuses
 //! [`crate::tasks_cleanup::versions::chunk_ranges`].
 //!
 //! Raised details vs wire envelopes (the `ser_extras` convention): the kernel
@@ -82,9 +82,9 @@ use std::borrow::Cow;
 use base64::Engine as _;
 use serde::Serialize;
 
-use pidash_db::config::PidashAgentSettings;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::v1_assets::sticky as sticky_kernel;
+use opendash_db::config::PidashAgentSettings;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::v1_assets::sticky as sticky_kernel;
 
 use super::serializers_engage::issue_is_actively_synced;
 use crate::run_creation::{LlmProfile, UserFlags};
@@ -856,7 +856,7 @@ pub fn issue_create_validate(
                     message: Cow::Borrowed(EXECUTOR_UNKNOWN_MESSAGE),
                 });
             }
-            let normalized = pidash_types::agent_runs::normalize_executor_write(executor)
+            let normalized = opendash_types::agent_runs::normalize_executor_write(executor)
                 .expect("known value parses")
                 .value()
                 .to_owned();
@@ -1111,7 +1111,7 @@ pub async fn fetch_pod_ref(
     db: &impl sea_orm::ConnectionTrait,
     pod_id: uuid::Uuid,
 ) -> Result<Option<PodRef>, sea_orm::DbErr> {
-    use pidash_db::entity::pod;
+    use opendash_db::entity::pod;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     type PodRow = (
         uuid::Uuid,
@@ -1143,7 +1143,7 @@ pub async fn state_exists(
     project_id: Option<uuid::Uuid>,
     state_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::states;
+    use opendash_db::entity::states;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let hit: Option<uuid::Uuid> = states::Entity::find()
         .select_only()
@@ -1169,7 +1169,7 @@ pub async fn parent_exists(
     project_id: Option<uuid::Uuid>,
     issue_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::issues;
+    use opendash_db::entity::issues;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let hit: Option<uuid::Uuid> = issues::Entity::find()
         .select_only()
@@ -1193,7 +1193,7 @@ pub async fn estimate_exists(
     project_id: Option<uuid::Uuid>,
     estimate_point_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::estimate_points;
+    use opendash_db::entity::estimate_points;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let hit: Option<uuid::Uuid> = estimate_points::Entity::find()
         .select_only()
@@ -1216,7 +1216,7 @@ pub async fn fetch_resolved_project(
     db: &impl sea_orm::ConnectionTrait,
     project_id: uuid::Uuid,
 ) -> Result<Option<ResolvedProject>, sea_orm::DbErr> {
-    use pidash_db::entity::projects;
+    use opendash_db::entity::projects;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
     let row: Option<(uuid::Uuid, uuid::Uuid)> = projects::Entity::find()
         .select_only()
@@ -1251,7 +1251,7 @@ pub async fn has_active_run(
     db: &impl sea_orm::ConnectionTrait,
     issue_id: uuid::Uuid,
 ) -> Result<bool, sea_orm::DbErr> {
-    use pidash_db::entity::agent_run;
+    use opendash_db::entity::agent_run;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
     let hit: Option<uuid::Uuid> = agent_run::Entity::find()
         .select_only()
@@ -1271,7 +1271,7 @@ pub async fn filter_assignee_members(
     project_id: uuid::Uuid,
     ids: &[uuid::Uuid],
 ) -> Result<Vec<uuid::Uuid>, sea_orm::DbErr> {
-    use pidash_db::entity::project_members;
+    use opendash_db::entity::project_members;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
     let rows: Vec<Option<uuid::Uuid>> = project_members::Entity::find()
         .select_only()
@@ -1296,7 +1296,7 @@ pub async fn filter_project_labels(
     project_id: Option<uuid::Uuid>,
     ids: &[uuid::Uuid],
 ) -> Result<Vec<uuid::Uuid>, sea_orm::DbErr> {
-    use pidash_db::entity::labels;
+    use opendash_db::entity::labels;
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
     labels::Entity::find()
         .select_only()

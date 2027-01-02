@@ -42,7 +42,7 @@ Starting point (2026-11-04): 4,163 raw-SQL sites in 259 production files.
 ## 3. Patterns
 
 Get a SeaORM connection over the existing pool with
-`pidash_db::pool::sea_orm_connection(&pool)`. It is a wrapper with no I/O:
+`opendash_db::pool::sea_orm_connection(&pool)`. It is a wrapper with no I/O:
 build it once per request render and pass `&DatabaseConnection` down. Prefer
 `AppState::orm()` where the state is at hand.
 
@@ -121,7 +121,7 @@ agent_run::Entity::find()
 
 ### 3.5 Writes
 
-Writes to the design §4 tables go through `pidash_services::domain`
+Writes to the design §4 tables go through `opendash_services::domain`
 (`.ai_design/rust_orm/design.md`). Any other write uses
 `ActiveModel { .. }.insert/update/delete` or `Entity::update_many()` /
 `delete_many()` with a filter.
@@ -130,7 +130,7 @@ Writes to the design §4 tables go through `pidash_services::domain`
 and sqlx cannot join a SeaORM one (`.ai_design/rust_orm/design.md`). Never
 split one transaction across the two. Code that already holds an
 `sqlx::Transaction` (row locks, shared kernels taking `&mut tx`) keeps it
-and runs SeaORM on it through `pidash_db::orm_tx::TxConn`, a SeaORM
+and runs SeaORM on it through `opendash_db::orm_tx::TxConn`, a SeaORM
 `ConnectionTrait` over the transaction's connection:
 
 ```rust
@@ -147,7 +147,7 @@ comment.insert(&conn).await?; // ActiveModelBehavior hooks and RETURNING run
 The full SeaORM API works unchanged, so a later move to a SeaORM
 `DatabaseTransaction` changes only where `conn` comes from. Drop `conn` to
 use `tx` directly again. Writes to the design §4 tables still belong in
-`pidash_services::domain`: the write guard flags `<table>::Entity::insert /
+`opendash_services::domain`: the write guard flags `<table>::Entity::insert /
 update / delete…(` and `<table>::ActiveModel { .. }` outside it, on any
 connection.
 

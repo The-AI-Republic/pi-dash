@@ -10,15 +10,15 @@
 //!   `gitlab/callback/`, `spaces/gitlab/`, `spaces/gitlab/callback/`
 //!   under the `auth/` prefix);
 //! - provider shape: `provider/oauth/gitlab.py:25-124` (already ported as
-//!   `pidash_services::auth_oauth::providers`, PIDASHCONV-325);
+//!   `opendash_services::auth_oauth::providers`, PIDASHCONV-325);
 //! - error codes: `adapter/error.py:23-54` (already ported as
-//!   `pidash_services::auth_oauth::error`, PIDASHCONV-325);
+//!   `opendash_services::auth_oauth::error`, PIDASHCONV-325);
 //! - redirect builder + `base_host` + `validate_next_path`: already ported
-//!   as `pidash_services::auth_session` (PIDASHCONV-340);
+//!   as `opendash_services::auth_session` (PIDASHCONV-340);
 //! - account upsert SQL: already ported as
-//!   `pidash_db::auth_oauth::queries::account` (PIDASHCONV-327);
+//!   `opendash_db::auth_oauth::queries::account` (PIDASHCONV-327);
 //! - task emits: `user_activation_email` + `track_event` wire shapes in
-//!   `pidash_services::auth_session::tasks` (PIDASHCONV-405); the handlers
+//!   `opendash_services::auth_session::tasks` (PIDASHCONV-405); the handlers
 //!   wrap them in `TaskMessage` + `queue::enqueue` exactly like
 //!   `api/src/space/intake.rs`.
 //!
@@ -78,7 +78,7 @@ use axum::Router;
 use chrono::Utc;
 use sqlx::PgPool;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     accounts, project_member_invites, users, workspace_member_invites, workspace_members,
     workspaces,
 };
@@ -86,9 +86,9 @@ use pidash_db::entity::{
 use crate::auth_session::render::disallowed_redirect;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::response::redirect_found;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
-use pidash_services::domain::workspaces::members;
+use opendash_compat::response::redirect_found;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
+use opendash_services::domain::workspaces::members;
 
 /// App initiate path (`authentication/urls.py:106`).
 pub const APP_INITIATE_PATH: &str = "/auth/gitlab/";
@@ -223,7 +223,7 @@ fn pool_of(state: &AppState) -> Result<&PgPool, Denial> {
         .ok_or(Denial::ServerError)
 }
 
-fn orm_of(state: &AppState) -> Result<&pidash_db::DatabaseConnection, Denial> {
+fn orm_of(state: &AppState) -> Result<&opendash_db::DatabaseConnection, Denial> {
     state.orm().ok_or(Denial::ServerError)
 }
 
@@ -233,8 +233,8 @@ fn orm_of(state: &AppState) -> Result<&pidash_db::DatabaseConnection, Denial> {
 /// characters the final `Location` answers 400 (`DisallowedRedirect`).
 fn redirect_response(location: String) -> Response {
     let too_long =
-        location.chars().count() > pidash_services::auth_session::MAX_URL_REDIRECT_LENGTH;
-    let encoded = pidash_compat::http::iri_to_uri(&location);
+        location.chars().count() > opendash_services::auth_session::MAX_URL_REDIRECT_LENGTH;
+    let encoded = opendash_compat::http::iri_to_uri(&location);
     let Some(location) = crate::response_headers::header_value(&encoded) else {
         return Denial::ServerError.into_response();
     };
@@ -278,9 +278,9 @@ fn request_is_secure(headers: &HeaderMap, trust_forwarded_proto: bool) -> bool {
 
 /// `base_host` for the OAuth surface (`host.py:19-67`), over the
 /// runtime URL settings.
-fn app_base(settings: &pidash_db::config::Settings) -> String {
-    pidash_services::auth_session::base_host(
-        &pidash_services::auth_session::HostSettings {
+fn app_base(settings: &opendash_db::config::Settings) -> String {
+    opendash_services::auth_session::base_host(
+        &opendash_services::auth_session::HostSettings {
             web_url: settings.urls.web_url.as_deref(),
             app_base_url: settings.urls.app_base_url.as_deref(),
             admin_base_url: settings.urls.admin_base_url.as_deref(),
@@ -295,9 +295,9 @@ fn app_base(settings: &pidash_db::config::Settings) -> String {
 }
 
 /// `base_host(..., is_space=True)` (`host.py:40-53`).
-fn space_base(settings: &pidash_db::config::Settings) -> String {
-    pidash_services::auth_session::base_host(
-        &pidash_services::auth_session::HostSettings {
+fn space_base(settings: &opendash_db::config::Settings) -> String {
+    opendash_services::auth_session::base_host(
+        &opendash_services::auth_session::HostSettings {
             web_url: settings.urls.web_url.as_deref(),
             app_base_url: settings.urls.app_base_url.as_deref(),
             admin_base_url: settings.urls.admin_base_url.as_deref(),
@@ -312,8 +312,8 @@ fn space_base(settings: &pidash_db::config::Settings) -> String {
 }
 
 /// `get_allowed_hosts()` (`path_validator.py:60-78`).
-fn allowed_hosts(settings: &pidash_db::config::Settings) -> Vec<String> {
-    pidash_services::auth_session::allowed_hosts_for(
+fn allowed_hosts(settings: &opendash_db::config::Settings) -> Vec<String> {
+    opendash_services::auth_session::allowed_hosts_for(
         settings.urls.web_url.as_deref(),
         settings.urls.app_base_url.as_deref(),
         settings.urls.admin_base_url.as_deref(),
@@ -332,10 +332,10 @@ fn allowed_hosts(settings: &pidash_db::config::Settings) -> Vec<String> {
 fn error_location(
     base_url: &str,
     next_path: Option<&str>,
-    pairs: &[(&str, pidash_services::auth_session::ParamValue)],
+    pairs: &[(&str, opendash_services::auth_session::ParamValue)],
     allowed_hosts: &[&str],
 ) -> String {
-    pidash_services::auth_session::get_safe_redirect_url(
+    opendash_services::auth_session::get_safe_redirect_url(
         base_url,
         next_path.unwrap_or(""),
         pairs,
@@ -373,11 +373,11 @@ fn payload_error_location(
     payload: &[(&str, serde_json::Value)],
     allowed_hosts: &[&str],
 ) -> String {
-    let mut params: Vec<(&str, pidash_services::auth_session::ParamValue)> = vec![
+    let mut params: Vec<(&str, opendash_services::auth_session::ParamValue)> = vec![
         ("error_code", param_int(error_code)),
         ("error_message", param_str(error_message)),
     ];
-    let mapped: Vec<pidash_services::auth_session::ParamValue> =
+    let mapped: Vec<opendash_services::auth_session::ParamValue> =
         payload.iter().map(|(_, v)| json_param(v)).collect();
     for ((key, _), value) in payload.iter().zip(mapped) {
         match params.iter_mut().find(|(k, _)| k == key) {
@@ -390,12 +390,12 @@ fn payload_error_location(
 
 /// JSON value → redirect param (`urlencode` renders `True`/`False` /
 /// `None` Python-style; `ParamValue` already does).
-fn json_param(value: &serde_json::Value) -> pidash_services::auth_session::ParamValue {
+fn json_param(value: &serde_json::Value) -> opendash_services::auth_session::ParamValue {
     match value {
-        serde_json::Value::Null => pidash_services::auth_session::ParamValue::Null,
-        serde_json::Value::Bool(b) => pidash_services::auth_session::ParamValue::Bool(*b),
+        serde_json::Value::Null => opendash_services::auth_session::ParamValue::Null,
+        serde_json::Value::Bool(b) => opendash_services::auth_session::ParamValue::Bool(*b),
         serde_json::Value::Number(n) => match n.as_i64() {
-            Some(i) => pidash_services::auth_session::ParamValue::Int(i),
+            Some(i) => opendash_services::auth_session::ParamValue::Int(i),
             None => param_str(&n.to_string()),
         },
         serde_json::Value::String(s) => param_str(s),
@@ -405,12 +405,12 @@ fn json_param(value: &serde_json::Value) -> pidash_services::auth_session::Param
     }
 }
 
-fn param_int(value: i32) -> pidash_services::auth_session::ParamValue {
-    pidash_services::auth_session::ParamValue::Int(i64::from(value))
+fn param_int(value: i32) -> opendash_services::auth_session::ParamValue {
+    opendash_services::auth_session::ParamValue::Int(i64::from(value))
 }
 
-fn param_str(value: &str) -> pidash_services::auth_session::ParamValue {
-    pidash_services::auth_session::ParamValue::Str(value.to_owned())
+fn param_str(value: &str) -> opendash_services::auth_session::ParamValue {
+    opendash_services::auth_session::ParamValue::Str(value.to_owned())
 }
 
 // ---------------------------------------------------------------------------
@@ -424,7 +424,7 @@ fn param_str(value: &str) -> pidash_services::auth_session::ParamValue {
 /// `os.environ.get("GITLAB_HOST", "https://gitlab.com")`.
 ///
 /// All three keys are db-sourced in the registry, so the legacy shim
-/// (`pidash_db::config::legacy`, the port of `instance_value.py`) is
+/// (`opendash_db::config::legacy`, the port of `instance_value.py`) is
 /// used: present rows (decrypted for the secret) win, absent rows fall
 /// back to the caller default — registry defaults are ignored, exactly
 /// like Python.
@@ -436,31 +436,32 @@ struct GitlabConfig {
 
 /// Empty-string-is-falsy (`gitlab.py:48`): `None` and `""` both read
 /// as missing, the Semantic-traps item.
-fn config_value(value: &pidash_db::config::value::ConfigValue) -> Option<String> {
+fn config_value(value: &opendash_db::config::value::ConfigValue) -> Option<String> {
     match value {
-        pidash_db::config::value::ConfigValue::Str(s) if !s.is_empty() => Some(s.clone()),
-        pidash_db::config::value::ConfigValue::Int(v) => Some(v.to_string()),
-        pidash_db::config::value::ConfigValue::Float(v) => Some(v.to_string()),
-        pidash_db::config::value::ConfigValue::Bool(true) => Some("True".to_owned()),
-        pidash_db::config::value::ConfigValue::Bool(false) => Some("False".to_owned()),
+        opendash_db::config::value::ConfigValue::Str(s) if !s.is_empty() => Some(s.clone()),
+        opendash_db::config::value::ConfigValue::Int(v) => Some(v.to_string()),
+        opendash_db::config::value::ConfigValue::Float(v) => Some(v.to_string()),
+        opendash_db::config::value::ConfigValue::Bool(true) => Some("True".to_owned()),
+        opendash_db::config::value::ConfigValue::Bool(false) => Some("False".to_owned()),
         _ => None,
     }
 }
 
-fn env_or_null(name: &str) -> pidash_db::config::value::ConfigValue {
+fn env_or_null(name: &str) -> opendash_db::config::value::ConfigValue {
     match std::env::var(name) {
-        Ok(v) => pidash_db::config::value::ConfigValue::Str(v),
-        Err(_) => pidash_db::config::value::ConfigValue::Null,
+        Ok(v) => opendash_db::config::value::ConfigValue::Str(v),
+        Err(_) => opendash_db::config::value::ConfigValue::Null,
     }
 }
 
 async fn gitlab_config(pool: &PgPool, secret_key: &str) -> Result<GitlabConfig, Denial> {
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    let store = pidash_db::config::accessor::PgConfigStore::new(pool.clone());
-    let registry = pidash_db::config::registry::global();
-    let keyring = pidash_services::license::encryption::Keyring::from_secret(secret_key);
-    let host_default = std::env::var("GITLAB_HOST")
-        .unwrap_or_else(|_| pidash_services::auth_oauth::providers::GITLAB_HOST_DEFAULT.to_owned());
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    let store = opendash_db::config::accessor::PgConfigStore::new(pool.clone());
+    let registry = opendash_db::config::registry::global();
+    let keyring = opendash_services::license::encryption::Keyring::from_secret(secret_key);
+    let host_default = std::env::var("GITLAB_HOST").unwrap_or_else(|_| {
+        opendash_services::auth_oauth::providers::GITLAB_HOST_DEFAULT.to_owned()
+    });
     let values = get_configuration_values(
         registry,
         &store,
@@ -470,7 +471,7 @@ async fn gitlab_config(pool: &PgPool, secret_key: &str) -> Result<GitlabConfig, 
             LegacyItem::new("GITLAB_CLIENT_SECRET", env_or_null("GITLAB_CLIENT_SECRET")),
             LegacyItem::new(
                 "GITLAB_HOST",
-                pidash_db::config::value::ConfigValue::Str(host_default),
+                opendash_db::config::value::ConfigValue::Str(host_default),
             ),
         ],
     )
@@ -489,7 +490,7 @@ async fn gitlab_config(pool: &PgPool, secret_key: &str) -> Result<GitlabConfig, 
 /// `if not (GITLAB_CLIENT_ID and GITLAB_CLIENT_SECRET and GITLAB_HOST)`
 /// (`gitlab.py:48-52`).
 fn gitlab_configured(config: &GitlabConfig) -> bool {
-    pidash_services::auth_oauth::providers::gitlab_configured(
+    opendash_services::auth_oauth::providers::gitlab_configured(
         config.client_id.as_deref(),
         config.client_secret.as_deref(),
         config.host.as_deref(),
@@ -546,7 +547,7 @@ async fn initiate(
 
     // `Instance.objects.first()`; missing or not set up answers the
     // `INSTANCE_NOT_CONFIGURED` redirect (5000).
-    let instance = pidash_db::license::queries::fetch_instance_first(pool)
+    let instance = opendash_db::license::queries::fetch_instance_first(pool)
         .await
         .map_err(|_| Denial::ServerError)?;
     let setup_done = instance.as_ref().is_some_and(|row| row.is_setup_done);
@@ -583,7 +584,7 @@ async fn initiate(
     }
     let host = request_host(headers);
     let is_secure = request_is_secure(headers, settings.secure_proxy_ssl_header);
-    let auth_url = pidash_services::auth_oauth::providers::gitlab_auth_url(
+    let auth_url = opendash_services::auth_oauth::providers::gitlab_auth_url(
         config.client_id.as_deref().unwrap_or(""),
         is_secure,
         &host,
@@ -642,7 +643,7 @@ impl ProviderError {
         }
     }
 
-    fn from_services(exc: pidash_services::auth_oauth::error::AuthenticationException) -> Self {
+    fn from_services(exc: opendash_services::auth_oauth::error::AuthenticationException) -> Self {
         let dict = exc.get_error_dict();
         let mut out = Self {
             code: exc.error_code,
@@ -667,7 +668,7 @@ impl ProviderError {
 /// Success-redirect `Location`: `get_safe_redirect_url(base_url,
 /// next_path=path, params={})` (`views/app/gitlab.py:101-104`).
 fn success_location(base_url: &str, path: &str, allowed_hosts: &[&str]) -> String {
-    pidash_services::auth_session::get_safe_redirect_url(base_url, path, &[], allowed_hosts)
+    opendash_services::auth_session::get_safe_redirect_url(base_url, path, &[], allowed_hosts)
 }
 
 /// Snapshot of the callback's session reads (`views/app/gitlab.py:69-71`,
@@ -868,7 +869,7 @@ async fn fetch_token_json(
     // Every failure below maps through the ported exchange kernel
     // (`exchange::map_exchange_error("gitlab")` → 5121).
     let exchange_error = || {
-        ProviderError::from_services(pidash_services::auth_oauth::exchange::map_exchange_error(
+        ProviderError::from_services(opendash_services::auth_oauth::exchange::map_exchange_error(
             PROVIDER,
         ))
     };
@@ -907,7 +908,7 @@ async fn fetch_userinfo_json(
         None => "Bearer None".to_owned(),
     };
     let exchange_error = || {
-        ProviderError::from_services(pidash_services::auth_oauth::exchange::map_exchange_error(
+        ProviderError::from_services(opendash_services::auth_oauth::exchange::map_exchange_error(
             PROVIDER,
         ))
     };
@@ -979,7 +980,7 @@ fn invalid_email_sanitized(sanitized: &str) -> ProviderError {
 /// (verified against Django 4.2.30), like the Gitea twin.
 fn sanitize_email(raw: &serde_json::Value) -> Result<String, ProviderError> {
     use crate::license::handlers_auth_forms::email_is_valid;
-    if !pidash_services::auth_oauth::providers::json_truthy(raw) {
+    if !opendash_services::auth_oauth::providers::json_truthy(raw) {
         return Err(invalid_email_raw(raw));
     }
     let sanitized = match raw {
@@ -1021,14 +1022,14 @@ struct DbUser {
 /// exact match, newest first (`Meta.ordering = ("-created_at",)`).
 async fn find_user_by_email(pool: &PgPool, email: &str) -> Result<Option<DbUser>, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = users::Entity::find()
         .filter(users::Column::Email.eq(email))
         .order_by_desc(users::Column::CreatedAt)
         .limit(1)
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| Denial::ServerError)?;
     Ok(model.map(|user| DbUser {
         id: user.id,
@@ -1054,11 +1055,11 @@ pub const SIGNUP_DISABLED_NAME: &str = "SIGNUP_DISABLED";
 /// config-store or DB failure escapes (Django 500), it is not a
 /// provider error.
 async fn check_signup(pool: &PgPool, secret_key: &str, email: &str) -> Result<(), CallbackOutcome> {
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::value::ConfigValue;
-    let store = pidash_db::config::accessor::PgConfigStore::new(pool.clone());
-    let registry = pidash_db::config::registry::global();
-    let keyring = pidash_services::license::encryption::Keyring::from_secret(secret_key);
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::value::ConfigValue;
+    let store = opendash_db::config::accessor::PgConfigStore::new(pool.clone());
+    let registry = opendash_db::config::registry::global();
+    let keyring = opendash_services::license::encryption::Keyring::from_secret(secret_key);
     let default = std::env::var("ENABLE_SIGNUP").unwrap_or_else(|_| "1".to_owned());
     let values = get_configuration_values(
         registry,
@@ -1082,7 +1083,7 @@ async fn check_signup(pool: &PgPool, secret_key: &str, email: &str) -> Result<()
         return Ok(());
     }
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let invited: Option<uuid::Uuid> = workspace_member_invites::Entity::find()
         .filter(workspace_member_invites::Column::Email.eq(email))
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
@@ -1092,7 +1093,7 @@ async fn check_signup(pool: &PgPool, secret_key: &str, email: &str) -> Result<()
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| CallbackOutcome::Server)?;
     if invited.is_none() {
         return Err(CallbackOutcome::Provider(ProviderError::with_payload(
@@ -1192,11 +1193,11 @@ fn default_preferences_json() -> serde_json::Value {
 /// `check_sync_enabled` (`base.py:126-143`): `ENABLE_GITLAB_SYNC ==
 /// "1"` (legacy default `"0"`).
 async fn gitlab_sync_enabled(pool: &PgPool, secret_key: &str) -> Result<bool, Denial> {
-    use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-    use pidash_db::config::value::ConfigValue;
-    let store = pidash_db::config::accessor::PgConfigStore::new(pool.clone());
-    let registry = pidash_db::config::registry::global();
-    let keyring = pidash_services::license::encryption::Keyring::from_secret(secret_key);
+    use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+    use opendash_db::config::value::ConfigValue;
+    let store = opendash_db::config::accessor::PgConfigStore::new(pool.clone());
+    let registry = opendash_db::config::registry::global();
+    let keyring = opendash_services::license::encryption::Keyring::from_secret(secret_key);
     let default = std::env::var("ENABLE_GITLAB_SYNC").unwrap_or_else(|_| "0".to_owned());
     let values = get_configuration_values(
         registry,
@@ -1235,10 +1236,10 @@ async fn sync_user_data(
     now: chrono::DateTime<Utc>,
 ) -> Result<(), Denial> {
     let is_staff = user.is_staff || user.is_superuser;
-    pidash_services::domain::identity::sync_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::identity::sync_user_data(
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
-        &pidash_services::domain::identity::SyncUpdate {
+        &opendash_services::domain::identity::SyncUpdate {
             first_name,
             last_name,
             display_name,
@@ -1286,19 +1287,19 @@ async fn save_user_data(
         user.display_name.clone()
     };
     let is_staff = user.is_staff || user.is_superuser;
-    pidash_services::domain::identity::save_user_data(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::identity::save_user_data(
+        &opendash_db::pool::sea_orm_connection(pool),
         user.id,
-        &pidash_services::domain::identity::LoginStamps {
+        &opendash_services::domain::identity::LoginStamps {
             medium: Some("gitlab"),
             login_ip: ip,
             login_uagent: user_agent,
             avatar: Some(avatar),
             avatar_asset_id: None,
-            display_name: Some(pidash_services::domain::identity::DisplayNameUpdate::Bound(
-                &display_name,
-            )),
-            is_staff: Some(pidash_services::domain::identity::StaffSync::Value(
+            display_name: Some(
+                opendash_services::domain::identity::DisplayNameUpdate::Bound(&display_name),
+            ),
+            is_staff: Some(opendash_services::domain::identity::StaffSync::Value(
                 is_staff,
             )),
             touch_updated_at: true,
@@ -1319,20 +1320,20 @@ async fn enqueue_activation_mail(
     current_site: &str,
     user_id: &str,
 ) -> Result<(), Denial> {
-    let message = pidash_jobs::TaskMessage::new(
-        pidash_services::auth_session::tasks::USER_ACTIVATION_EMAIL_TASK,
+    let message = opendash_jobs::TaskMessage::new(
+        opendash_services::auth_session::tasks::USER_ACTIVATION_EMAIL_TASK,
         vec![
             serde_json::Value::String(current_site.to_owned()),
             serde_json::Value::String(user_id.to_owned()),
         ],
         Default::default(),
     );
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    pidash_jobs::queue::enqueue(pool, &job)
+    opendash_jobs::queue::enqueue(pool, &job)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
@@ -1385,17 +1386,17 @@ async fn enqueue_track_event(
         "event_properties".to_owned(),
         serde_json::Value::Object(props),
     );
-    let message = pidash_jobs::TaskMessage::new(
+    let message = opendash_jobs::TaskMessage::new(
         "open_dash.bgtasks.event_tracking_task.track_event",
         Vec::new(),
         kwargs,
     );
-    let job = pidash_jobs::queue::NewJob::new(
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    pidash_jobs::queue::enqueue(pool, &job)
+    opendash_jobs::queue::enqueue(pool, &job)
         .await
         .map_err(|_| Denial::ServerError)?;
     Ok(())
@@ -1414,7 +1415,7 @@ async fn accepted_project_invites(
     email: &str,
 ) -> Result<Vec<ProjectInvite>, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(uuid::Uuid, uuid::Uuid, i16, Option<uuid::Uuid>)> =
         project_member_invites::Entity::find()
             .select_only()
@@ -1430,7 +1431,7 @@ async fn accepted_project_invites(
             .into_tuple()
             .all(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
             .map_err(|_| Denial::ServerError)?;
     Ok(rows
         .into_iter()
@@ -1499,7 +1500,7 @@ async fn process_invitations(
                 workspace_id: invite.workspace_id,
                 project_id: None,
                 member_id: user_id,
-                role: pidash_services::auth_session::queries::map_invite_role(i32::from(
+                role: opendash_services::auth_session::queries::map_invite_role(i32::from(
                     invite.role,
                 )) as i16,
                 created_by_id: invite.created_by_id,
@@ -1519,7 +1520,7 @@ async fn process_invitations(
                 workspace_id: invite.workspace_id,
                 project_id: Some(invite.project_id),
                 member_id: user_id,
-                role: pidash_services::auth_session::queries::map_invite_role(i32::from(
+                role: opendash_services::auth_session::queries::map_invite_role(i32::from(
                     invite.role,
                 )) as i16,
                 created_by_id: invite.created_by_id,
@@ -1532,7 +1533,7 @@ async fn process_invitations(
     // Soft-delete (`SoftDeletionQuerySet.delete()`, `db/mixins.py:48-53`):
     // stamp `deleted_at` instead of removing rows.
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     workspace_member_invites::Entity::update_many()
         .col_expr(
             workspace_member_invites::Column::DeletedAt,
@@ -1543,7 +1544,7 @@ async fn process_invitations(
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
         .exec(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| Denial::ServerError)?;
     project_member_invites::Entity::update_many()
         .col_expr(
@@ -1555,7 +1556,7 @@ async fn process_invitations(
         .filter(project_member_invites::Column::DeletedAt.is_null())
         .exec(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| Denial::ServerError)?;
     Ok(())
 }
@@ -1573,7 +1574,7 @@ async fn accepted_workspace_invites(
     email: &str,
 ) -> Result<Vec<WorkspaceInvite>, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<(uuid::Uuid, i16, String)> = workspace_member_invites::Entity::find()
         .join(
             JoinType::InnerJoin,
@@ -1592,7 +1593,7 @@ async fn accepted_workspace_invites(
         .into_tuple()
         .all(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| Denial::ServerError)?;
     Ok(rows
         .into_iter()
@@ -1642,7 +1643,7 @@ async fn bulk_insert_workspace_members(
         })
         .collect();
     members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk_rows,
         &view_props,
         &issue_props,
@@ -1666,14 +1667,14 @@ async fn bulk_insert_project_members(
     }
     let view_props = default_props_json();
     let prefs = default_preferences_json();
-    let bulk: Vec<pidash_services::domain::projects::members::BulkRow> = rows
+    let bulk: Vec<opendash_services::domain::projects::members::BulkRow> = rows
         .iter()
         .map(
-            |member| pidash_services::domain::projects::members::BulkRow {
+            |member| opendash_services::domain::projects::members::BulkRow {
                 workspace_id: member.workspace_id,
                 project_id: member.project_id,
                 user_id: member.member_id,
-                role: pidash_services::domain::projects::members::RoleBind::Int(i64::from(
+                role: opendash_services::domain::projects::members::RoleBind::Int(i64::from(
                     member.role,
                 )),
                 created_by: member.created_by_id,
@@ -1682,8 +1683,8 @@ async fn bulk_insert_project_members(
             },
         )
         .collect();
-    pidash_services::domain::projects::members::bulk_add(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::projects::members::bulk_add(
+        &opendash_db::pool::sea_orm_connection(pool),
         &bulk,
         &view_props,
         &prefs,
@@ -1726,9 +1727,9 @@ async fn redirection_path(
         ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
         RelationTrait,
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let path = pidash_services::domain::identity::get_or_create_profile(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let path = opendash_services::domain::identity::get_or_create_profile(
+        &opendash_db::pool::sea_orm_connection(pool),
         user_id,
         now,
         &random_color(),
@@ -1756,7 +1757,7 @@ async fn redirection_path(
             .into_tuple()
             .one(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
             .map_err(|_| Denial::ServerError)?;
         if let Some(slug) = slug {
             return Ok(slug);
@@ -1778,7 +1779,7 @@ async fn redirection_path(
         .into_tuple()
         .one(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| Denial::ServerError)?;
     if let Some(slug) = fallback {
         return Ok(slug);
@@ -1788,7 +1789,7 @@ async fn redirection_path(
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
         .count(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)
+        .map_err(opendash_db::orm_tx::into_sqlx)
         .map_err(|_| Denial::ServerError)?;
     if invites > 0 {
         return Ok("invitations".to_owned());
@@ -1805,7 +1806,7 @@ async fn redirection_path(
 fn name_or_empty(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::String(s) => s.clone(),
-        other if pidash_services::auth_oauth::providers::json_truthy(other) => match other {
+        other if opendash_services::auth_oauth::providers::json_truthy(other) => match other {
             serde_json::Value::Number(n) => n.to_string(),
             serde_json::Value::Bool(true) => "True".to_owned(),
             serde_json::Value::Bool(false) => "False".to_owned(),
@@ -1853,10 +1854,10 @@ async fn callback_success(
     let client_secret = config.client_secret.clone().unwrap_or_default();
     let gitlab_host = config.host.clone().unwrap_or_default();
     let redirect_uri =
-        pidash_services::auth_oauth::providers::redirect_uri(is_secure, &host, PROVIDER);
+        opendash_services::auth_oauth::providers::redirect_uri(is_secure, &host, PROVIDER);
 
     // `authenticate()`: `set_token_data()` then `set_user_data()`.
-    let form = pidash_services::auth_oauth::providers::authorization_code_post_data(
+    let form = opendash_services::auth_oauth::providers::authorization_code_post_data(
         &code,
         &client_id,
         &client_secret,
@@ -1864,22 +1865,22 @@ async fn callback_success(
     );
     let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let token_response = fetch_token_json(
-        &pidash_services::auth_oauth::providers::gitlab_token_url(&gitlab_host),
+        &opendash_services::auth_oauth::providers::gitlab_token_url(&gitlab_host),
         &form_refs,
     )
     .await?;
     // BUG-3 (`providers.rs`): a truthy `expires_in` with a
     // missing/non-numeric `created_at` is a `TypeError` in Python —
     // the generic 500 here.
-    let token_data = pidash_services::auth_oauth::providers::gitlab_token_data(&token_response)
+    let token_data = opendash_services::auth_oauth::providers::gitlab_token_data(&token_response)
         .map_err(|_| CallbackOutcome::Server)?;
     let access_token = text_or_none(&token_data.access_token);
     let userinfo = fetch_userinfo_json(
-        &pidash_services::auth_oauth::providers::gitlab_userinfo_url(&gitlab_host),
+        &opendash_services::auth_oauth::providers::gitlab_userinfo_url(&gitlab_host),
         access_token.as_deref(),
     )
     .await?;
-    let user_data = pidash_services::auth_oauth::providers::gitlab_user_data(&userinfo);
+    let user_data = opendash_services::auth_oauth::providers::gitlab_user_data(&userinfo);
 
     // `complete_login_or_signup()`: sanitize, lookup, signup-or-login.
     let email = sanitize_email(&user_data.email).map_err(CallbackOutcome::Provider)?;
@@ -1915,19 +1916,19 @@ async fn callback_success(
             let id = uuid::Uuid::new_v4();
             let username = uuid::Uuid::new_v4().simple().to_string();
             let raw_password = uuid::Uuid::new_v4().simple().to_string();
-            let password_hash = pidash_auth::password::hash_password(
+            let password_hash = opendash_auth::password::hash_password(
                 &raw_password,
                 &random_salt(),
-                pidash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
+                opendash_auth::password::PBKDF2_DEFAULT_ITERATIONS,
             );
             let first_name = name_or_empty(&user_data.user.first_name);
             let last_name = name_or_empty(&user_data.user.last_name);
             // `User(...)` + first `save()` with the `post_save`
             // preferences row and the adapter profile row, all inside
             // `domain::identity::create_user`.
-            pidash_services::domain::identity::create_user(
+            opendash_services::domain::identity::create_user(
                 orm_of(state)?,
-                &pidash_services::domain::identity::NewUser {
+                &opendash_services::domain::identity::NewUser {
                     id: Some(id),
                     email: &email,
                     username,
@@ -1943,7 +1944,7 @@ async fn callback_success(
                     login_uagent: Some(""),
                     is_bot: false,
                     now,
-                    profile: Some(pidash_services::domain::identity::NewProfile {
+                    profile: Some(opendash_services::domain::identity::NewProfile {
                         company_name: "",
                         background_color: random_color(),
                     }),
@@ -1974,8 +1975,8 @@ async fn callback_success(
                 )
                 .await
                 {
-                    pidash_services::domain::identity::stamp_avatar_asset(
-                        &pidash_db::pool::sea_orm_connection(pool),
+                    opendash_services::domain::identity::stamp_avatar_asset(
+                        &opendash_db::pool::sea_orm_connection(pool),
                         id,
                         asset_id,
                     )
@@ -2068,8 +2069,8 @@ async fn callback_success(
     };
 
     // `save_user_data()`: stamps (+ activation mail) and the save.
-    let site = pidash_services::auth_session::base_host(
-        &pidash_services::auth_session::HostSettings {
+    let site = opendash_services::auth_session::base_host(
+        &opendash_services::auth_session::HostSettings {
             web_url: settings.urls.web_url.as_deref(),
             app_base_url: settings.urls.app_base_url.as_deref(),
             admin_base_url: settings.urls.admin_base_url.as_deref(),
@@ -2148,11 +2149,11 @@ async fn callback_success(
 async fn create_update_account(
     pool: &PgPool,
     user_id: &uuid::Uuid,
-    user_data: &pidash_services::auth_oauth::providers::ProviderUserData,
-    token_data: &pidash_services::auth_oauth::providers::TokenData,
+    user_data: &opendash_services::auth_oauth::providers::ProviderUserData,
+    token_data: &opendash_services::auth_oauth::providers::TokenData,
     now: chrono::DateTime<Utc>,
 ) {
-    use pidash_services::domain::identity::account::{
+    use opendash_services::domain::identity::account::{
         create_account, find_account_id, rotate_account_tokens, NewAccount, TokenFields,
     };
     let tokens = TokenFields {
@@ -2175,11 +2176,11 @@ async fn create_update_account(
             now,
             metadata: None,
         };
-        let _ = create_account(&pidash_db::pool::sea_orm_connection(pool), &params).await;
+        let _ = create_account(&opendash_db::pool::sea_orm_connection(pool), &params).await;
         return;
     };
     let account_id = find_account_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         *user_id,
         PROVIDER,
         &provider_account_id,
@@ -2188,20 +2189,20 @@ async fn create_update_account(
     match account_id {
         Ok(Some(id)) => {
             use sea_orm::{EntityTrait, QuerySelect};
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             let loaded = accounts::Entity::find_by_id(id)
                 .select_only()
                 .columns([accounts::Column::CreatedAt, accounts::Column::Metadata])
                 .into_tuple::<(chrono::DateTime<chrono::FixedOffset>, serde_json::Value)>()
                 .one(&db)
                 .await
-                .map_err(pidash_db::orm_tx::into_sqlx)
+                .map_err(opendash_db::orm_tx::into_sqlx)
                 .map(|row| {
                     row.map(|(created_at, metadata)| (created_at.with_timezone(&Utc), metadata))
                 });
             if let Ok(Some((created_at, metadata))) = loaded {
                 let _ = rotate_account_tokens(
-                    &pidash_db::pool::sea_orm_connection(pool),
+                    &opendash_db::pool::sea_orm_connection(pool),
                     id,
                     created_at,
                     *user_id,
@@ -2224,7 +2225,7 @@ async fn create_update_account(
                 now,
                 metadata: None,
             };
-            let _ = create_account(&pidash_db::pool::sea_orm_connection(pool), &params).await;
+            let _ = create_account(&opendash_db::pool::sea_orm_connection(pool), &params).await;
         }
         // B6: the filter itself failing is swallowed too.
         Err(_) => {}
@@ -2384,15 +2385,15 @@ mod tests {
         assert_eq!(INSTANCE_NOT_CONFIGURED_CODE, 5000);
         assert_eq!(INVALID_EMAIL_CODE, 5005);
         assert_eq!(SIGNUP_DISABLED_CODE, 5015);
-        let error = pidash_services::auth_oauth::error::error_code_by_name;
+        let error = opendash_services::auth_oauth::error::error_code_by_name;
         assert_eq!(error("GITLAB_NOT_CONFIGURED"), Some(5111));
         assert_eq!(error("GITLAB_OAUTH_PROVIDER_ERROR"), Some(5121));
         assert_eq!(
-            pidash_services::auth_oauth::error::authentication_error_code(PROVIDER),
+            opendash_services::auth_oauth::error::authentication_error_code(PROVIDER),
             "GITLAB_OAUTH_PROVIDER_ERROR"
         );
         assert_eq!(
-            pidash_services::auth_oauth::error::not_configured_name(PROVIDER),
+            opendash_services::auth_oauth::error::not_configured_name(PROVIDER),
             Some("GITLAB_NOT_CONFIGURED")
         );
     }
@@ -2604,7 +2605,7 @@ mod tests {
     #[test]
     fn helpers_match_python_shapes() {
         // The avatar extension allowlist now lives in the shared
-        // `pidash_storage::avatar_extension` (covered by the storage
+        // `opendash_storage::avatar_extension` (covered by the storage
         // crate's own golden tests).
         assert_eq!(get_display_name("ada@example.com"), "ada");
         assert_eq!(get_display_name("no-at-sign").len(), 6);
@@ -2614,7 +2615,7 @@ mod tests {
         assert_eq!(text_or_none(&serde_json::json!("x")), Some("x".to_owned()));
         assert_eq!(
             json_param(&serde_json::Value::Null),
-            pidash_services::auth_session::ParamValue::Null
+            opendash_services::auth_session::ParamValue::Null
         );
         // `gitlab_configured`: empty-string-is-falsy.
         assert!(gitlab_configured(&GitlabConfig {
@@ -2652,16 +2653,16 @@ mod tests {
             .unwrap()
             .contains("https://gitlab.com"));
         assert_eq!(
-            pidash_services::auth_oauth::providers::GITLAB_HOST_DEFAULT,
+            opendash_services::auth_oauth::providers::GITLAB_HOST_DEFAULT,
             "https://gitlab.com"
         );
         assert_eq!(
             gitlab["scope"].as_str().unwrap(),
-            pidash_services::auth_oauth::providers::GITLAB_SCOPE
+            opendash_services::auth_oauth::providers::GITLAB_SCOPE
         );
         // `redirect_uri` shape: scheme + host + provider callback path.
         assert_eq!(
-            pidash_services::auth_oauth::providers::redirect_uri(
+            opendash_services::auth_oauth::providers::redirect_uri(
                 false,
                 "app.example.com",
                 "gitlab"
@@ -2669,16 +2670,22 @@ mod tests {
             "http://app.example.com/auth/gitlab/callback/"
         );
         assert_eq!(
-            pidash_services::auth_oauth::providers::redirect_uri(true, "app.example.com", "gitlab"),
+            opendash_services::auth_oauth::providers::redirect_uri(
+                true,
+                "app.example.com",
+                "gitlab"
+            ),
             "https://app.example.com/auth/gitlab/callback/"
         );
         // Token/userinfo URLs hang off the configured host.
         assert_eq!(
-            pidash_services::auth_oauth::providers::gitlab_token_url("https://git.example.com"),
+            opendash_services::auth_oauth::providers::gitlab_token_url("https://git.example.com"),
             "https://git.example.com/oauth/token"
         );
         assert_eq!(
-            pidash_services::auth_oauth::providers::gitlab_userinfo_url("https://git.example.com"),
+            opendash_services::auth_oauth::providers::gitlab_userinfo_url(
+                "https://git.example.com"
+            ),
             "https://git.example.com/api/v4/user"
         );
         // F10/F11 trace lines name these source files.

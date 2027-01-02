@@ -59,7 +59,7 @@
 //!
 //! `delete_runner`'s outer `atomic` (frame pre-tx) and
 //! `delete_dev_machine`'s single `atomic` (everything inside) both run
-//! on the executor's one [`Transaction`][pidash_db::tx::Transaction]:
+//! on the executor's one [`Transaction`][opendash_db::tx::Transaction]:
 //! the frame seam methods touch Redis only, so calling them first on an
 //! empty transaction is unobservable. `close_runner_session` publishes
 //! from inside the transaction (non-transactional by design — the daemon
@@ -90,7 +90,7 @@
 //! Ported bugs: none found in this unit on read-through.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::{
+use opendash_db::entity::{
     agent_chat_approval, agent_chat_event, agent_chat_message, agent_chat_session, agent_run,
     chat_message_dedupe, desktop_handoff_code, dev_machine, engine_credential, machine_session,
     runner, runner_force_refresh, runner_live_state,
@@ -882,7 +882,7 @@ mod tests {
 
         // Both rule outputs stay inside the allow-list (else revoke
         // would warn on every delete).
-        use pidash_db::runner_enroll::columns::revoke_reasons::KNOWN_REVOKE_REASONS;
+        use opendash_db::runner_enroll::columns::revoke_reasons::KNOWN_REVOKE_REASONS;
         assert!(KNOWN_REVOKE_REASONS.contains(&REVOKE_REASON_PURGE));
         assert!(KNOWN_REVOKE_REASONS.contains(&REVOKE_REASON_KEEP));
     }
@@ -1533,7 +1533,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&mut *tx).await.expect("seed");
         }
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let count = |table: &'static str| {
             let conn = &conn;
             async move {

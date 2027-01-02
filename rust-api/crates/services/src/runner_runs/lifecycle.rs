@@ -31,10 +31,10 @@
 //! `assign_rejected_busy`, `finalize_run_terminal`,
 //! `post_failure_comment` sections).
 
-use pidash_db::app_pages::strip::{django_strip_tags, ml_strip_tags};
-use pidash_db::entity as orm;
-use pidash_db::runner_runs::agent_run;
-use pidash_types::runner_runs::{
+use opendash_db::app_pages::strip::{django_strip_tags, ml_strip_tags};
+use opendash_db::entity as orm;
+use opendash_db::runner_runs::agent_run;
+use opendash_types::runner_runs::{
     classify_failure, classify_run_error_for_reason, enrich_run_error_for_reason, merge_usage,
     AgentRunStatus, RefusalCategory, RunFailureReason, RunnerInfo,
 };
@@ -1204,7 +1204,7 @@ pub fn clock_stopped_notification_insert_sql() -> &'static str {
 // ---------------------------------------------------------------------------
 //
 // The statements above as SeaORM / sea-query builders for the executing
-// drivers (`pidash_db::orm_tx::TxConn` over the endpoint transaction, or
+// drivers (`opendash_db::orm_tx::TxConn` over the endpoint transaction, or
 // a pool connection). Same predicates, locks, ordering and `LIMIT`s as
 // the text twins; each read projects only the columns its planner
 // consumes (the full-row `select_related` fetches carry nothing else
@@ -1256,7 +1256,7 @@ pub fn lock_run_for_pause_select(
         .filter(Column::RunnerId.eq(runner_id))
         .filter(
             Column::Status.is_not_in(
-                pidash_types::runner_runs::TERMINAL_RUN_STATUSES
+                opendash_types::runner_runs::TERMINAL_RUN_STATUSES
                     .iter()
                     .map(AgentRunStatus::value),
             ),
@@ -1582,7 +1582,7 @@ pub async fn runner_busy_update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::runner_runs::TERMINAL_RUN_STATUSES;
+    use opendash_types::runner_runs::TERMINAL_RUN_STATUSES;
     use serde_json::json;
 
     static FIXTURE: &str =
@@ -2430,7 +2430,7 @@ mod tests {
         assert_eq!(rows.len(), 960);
         let issue = crate::orchestration::clock::ClockIssue {
             issue_id: Uuid::nil(),
-            state: Some(pidash_types::orchestration::StateRef {
+            state: Some(opendash_types::orchestration::StateRef {
                 group: "started",
                 name: "In Progress",
             }),
@@ -3180,7 +3180,7 @@ mod tests {
             ]
         );
         // The L2 read subset is covered by the full row.
-        for column in pidash_db::runner_runs::live_state::READ_COLUMNS {
+        for column in opendash_db::runner_runs::live_state::READ_COLUMNS {
             assert!(
                 LIVE_STATE_COLUMNS.contains(column),
                 "read column {column} selected"
@@ -3339,7 +3339,7 @@ mod tests {
         sqlx::query("INSERT INTO issue_comments (id, issue_id, speaker_agent_run_id, speaker_type, created_at, updated_at, project_id, workspace_id, comment_stripped, comment_html, comment_json, access, speaker_label, attachments, labels) VALUES ($1, $2, $3, 'system', now(), now(), $4, $5, '', '', '{}', 'INTERNAL', '', '{}', '{}')")
             .bind(Uuid::new_v4()).bind(issue).bind(run).bind(project).bind(workspace)
             .execute(&mut *tx).await.expect("seed comment");
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         assert_eq!(
             live_state_usage_facts(&conn, runner, run)
                 .await

@@ -82,8 +82,8 @@
 use std::marker::PhantomData;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
-use pidash_db::config::encryption::Keyring;
-use pidash_types::integrations::{
+use opendash_db::config::encryption::Keyring;
+use opendash_types::integrations::{
     GitProviderAdapter, GitProviderCapabilities, GitProviderError, ParsedCodeReview,
     ParsedRepository, ProviderWebhookEvent, RemoteCodeReview, RemoteComment, RemoteIssue,
     RemoteRepository, RepositoryPage,

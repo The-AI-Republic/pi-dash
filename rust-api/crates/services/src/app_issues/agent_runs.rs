@@ -10,7 +10,7 @@
 //! entities, every joined column has its own alias, and rows decode by name
 //! into one typed struct (a unit test pins the aliases).
 
-use pidash_db::entity::{agent_run, runner, runner_live_state};
+use opendash_db::entity::{agent_run, runner, runner_live_state};
 use sea_orm::sea_query::extension::postgres::PgExpr;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -174,7 +174,7 @@ pub async fn issue_agent_runs(
     pool: &sqlx::PgPool,
     issue_id: Uuid,
 ) -> Result<IssueAgentRuns, DbErr> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let Some(latest) = newest_run(&db, issue_id, false).await? else {
         return Ok(IssueAgentRuns {
             latest: None,

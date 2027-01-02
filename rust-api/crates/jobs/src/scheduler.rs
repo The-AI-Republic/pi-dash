@@ -27,7 +27,7 @@ use sea_orm::sea_query::{
 };
 use sea_orm::{ConnectionTrait, DbBackend, QueryResult};
 
-use pidash_db::orm_tx;
+use opendash_db::orm_tx;
 
 use crate::queue::{enqueue_exec, NewJob};
 use crate::schedule::{beat_schedule, due_entries, BeatEntry};
@@ -101,7 +101,7 @@ pub async fn fire_due(
     schedule: &[BeatEntry],
     now: &DateTime<Utc>,
 ) -> Result<Vec<String>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<QueryResult> = db
         .query_all(DbBackend::Postgres.build(&last_runs_select()))
         .await

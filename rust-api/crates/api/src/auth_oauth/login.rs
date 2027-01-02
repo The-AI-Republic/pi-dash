@@ -27,8 +27,8 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use pidash_db::entity::sessions;
-use pidash_services::domain::identity;
+use opendash_db::entity::sessions;
+use opendash_services::domain::identity;
 
 use crate::middleware::SessionHandle;
 
@@ -45,21 +45,21 @@ const CSRF_COOKIE_MAX_AGE: i64 = 31_449_600;
 
 /// `user.get_session_auth_hash()`: `salted_hmac` over the `users.password`
 /// field with the `AbstractBaseUser.get_session_auth_hash` key salt.
-/// Canonical impl is [`pidash_compat::http::session_auth_hash`]; this keeps
+/// Canonical impl is [`opendash_compat::http::session_auth_hash`]; this keeps
 /// the provider path stable.
 pub fn session_auth_hash(password_field: &str, secret_key: &[u8]) -> String {
-    pidash_compat::http::session_auth_hash(password_field, secret_key)
+    opendash_compat::http::session_auth_hash(password_field, secret_key)
 }
 
 /// Delete the abandoned session row (`flush()`/`cycle_key()` in
 /// `django.contrib.auth`: the old row is deleted, never kept).
 async fn delete_session_row(pool: &PgPool, key: &str) -> Result<(), sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     sessions::Entity::delete_many()
         .filter(sessions::Column::SessionKey.eq(key))
         .exec(&db)
         .await
-        .map_err(pidash_db::orm_tx::into_sqlx)?;
+        .map_err(opendash_db::orm_tx::into_sqlx)?;
     Ok(())
 }
 
@@ -78,7 +78,7 @@ pub async fn login_session_keys(
     user_id: uuid::Uuid,
     password_field: &str,
     secret_key: &[u8],
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<String, sqlx::Error> {
     let user_id_str = user_id.to_string();
@@ -132,19 +132,19 @@ pub async fn login_session_keys(
     }
     // `user_logged_in` → `update_last_login` (`auth/models.py`): the
     // signal save, inside `login()` before the session persists.
-    identity::stamp_last_login(&pidash_db::pool::sea_orm_connection(pool), user_id, now).await?;
+    identity::stamp_last_login(&opendash_db::pool::sea_orm_connection(pool), user_id, now).await?;
     // `rotate_token` half (QUIRK-csrf-rotate): a fresh 32-char secret as
     // the cookie value — `_add_new_csrf_cookie` stores the raw secret
     // (the `auth_session/email.rs` and `auth_session/magic.rs` login
     // ports do the same). Attributes follow
     // Django's cookie writer (secure/domain from settings, httponly per
     // the project override, `/` + `Lax` defaults).
-    let secret = pidash_auth::csrf::new_secret();
-    Ok(pidash_auth::session::render_set_cookie(
-        &pidash_auth::session::SetCookie {
+    let secret = opendash_auth::csrf::new_secret();
+    Ok(opendash_auth::session::render_set_cookie(
+        &opendash_auth::session::SetCookie {
             name: CSRF_COOKIE_NAME.to_owned(),
             value: secret,
-            expires: Some(pidash_auth::session::http_date(
+            expires: Some(opendash_auth::session::http_date(
                 now.timestamp() + CSRF_COOKIE_MAX_AGE,
             )),
             max_age: Some(CSRF_COOKIE_MAX_AGE),
@@ -219,13 +219,13 @@ mod tests {
         }
     }
 
-    fn kernel_settings() -> pidash_db::config::Settings {
+    fn kernel_settings() -> opendash_db::config::Settings {
         let mut vars = std::collections::HashMap::new();
         vars.insert("APP_BASE_URL".to_owned(), "http://app.test".to_owned());
-        pidash_db::config::Settings::from_map_with(
+        opendash_db::config::Settings::from_map_with(
             &vars,
-            pidash_db::config::Profile::Common,
-            &pidash_db::config::NoOverlay,
+            opendash_db::config::Profile::Common,
+            &opendash_db::config::NoOverlay,
         )
         .expect("kernel settings")
     }

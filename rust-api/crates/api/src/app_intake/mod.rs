@@ -29,9 +29,9 @@
 //! paths proxy to Django, where DRF's own 405-after-auth and metadata
 //! responses live.
 //!
-//! Layering: permission gates in `pidash_services::app_intake::permissions`,
+//! Layering: permission gates in `opendash_services::app_intake::permissions`,
 //! serializer shapes in `::shape`, task emits in `::tasks`, SQL fragments
-//! in `pidash_db::app_intake::queries`. This module owns the HTTP shell
+//! in `opendash_db::app_intake::queries`. This module owns the HTTP shell
 //! (routes, session auth, tenant + membership resolution), the SQL text
 //! for the handler-owned lookups/writes, the DRF field-validation
 //! mirrors, and the row rendering.
@@ -50,9 +50,9 @@ use uuid::Uuid;
 use crate::app_issues::access;
 use crate::edge;
 use crate::state::AppState;
-use pidash_compat::py::python_dumps;
-pub use pidash_compat::response::{json_ok as raw_json_response, SERVER_ERROR_BODY};
-use pidash_db::entity::{intakes as intake_entity, issues as issue_entity, projects, workspaces};
+use opendash_compat::py::python_dumps;
+pub use opendash_compat::response::{json_ok as raw_json_response, SERVER_ERROR_BODY};
+use opendash_db::entity::{intakes as intake_entity, issues as issue_entity, projects, workspaces};
 use sea_orm::{
     ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
 };
@@ -67,7 +67,7 @@ pub const NOT_FOUND_BODY: &str = r#"{"error":"The required object does not exist
 /// (`app/views/base.py:125-128`).
 pub const INVALID_DETAIL_BODY: &str = r#"{"error":"Please provide valid detail"}"#;
 
-pub use pidash_compat::http::{query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{query_last, OneOrMany, QueryMap};
 
 /// Django `QueryDict.get`: the last value, or `None`.
 /// All values for `key`, in order; `None` when absent.
@@ -176,9 +176,9 @@ pub fn json_string(value: &str) -> String {
 }
 
 /// Render a guards-layer
-/// [`pidash_services::app_intake::permissions::ErrorBody`] as the exact
+/// [`opendash_services::app_intake::permissions::ErrorBody`] as the exact
 /// wire response.
-pub fn guards_error(error: pidash_services::app_intake::permissions::ErrorBody) -> Response {
+pub fn guards_error(error: opendash_services::app_intake::permissions::ErrorBody) -> Response {
     let status = StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     Response::builder()
         .status(status)
@@ -360,7 +360,7 @@ pub async fn resolve_tenant(
     slug: &str,
     project_raw: &str,
 ) -> Result<Tenant, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     if let Ok(id) = project_raw.parse::<Uuid>() {
         let row: Option<Uuid> = projects::Entity::find_by_id(id)
             .select_only()
@@ -401,7 +401,7 @@ pub async fn resolve_tenant(
 }
 
 async fn workspace_of_project(pool: &PgPool, project_id: &Uuid) -> Result<Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = projects::Entity::find_by_id(*project_id)
         .select_only()
         .column(projects::Column::WorkspaceId)
@@ -422,8 +422,8 @@ pub struct Membership {
 }
 
 impl Membership {
-    pub fn as_guard(&self) -> pidash_services::app_intake::permissions::Membership {
-        pidash_services::app_intake::permissions::Membership {
+    pub fn as_guard(&self) -> opendash_services::app_intake::permissions::Membership {
+        opendash_services::app_intake::permissions::Membership {
             project_role: self.project_role,
             workspace_member: self.workspace_member,
             workspace_admin: self.workspace_admin,
@@ -437,7 +437,7 @@ pub async fn load_membership(
     project_id: &Uuid,
     user_id: &Uuid,
 ) -> Result<Membership, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let project_role = access::project_role(&db, slug, *project_id, *user_id)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -464,7 +464,7 @@ pub async fn is_issue_creator(
     issue_id: &Uuid,
     user_id: &Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = issue_entity::Entity::find_by_id(*issue_id)
         .select_only()
         .column(issue_entity::Column::Id)
@@ -515,7 +515,7 @@ pub fn parse_id(raw: &str) -> Result<Uuid, Response> {
 /// invoke this on the denying branch, so `Ok` degrades to the 500
 /// envelope instead of panicking.
 pub fn guard_denial(
-    result: Result<(), pidash_services::app_intake::permissions::ErrorBody>,
+    result: Result<(), opendash_services::app_intake::permissions::ErrorBody>,
 ) -> Response {
     match result {
         Ok(()) => Denial::ServerError.into_response(),
@@ -566,7 +566,7 @@ pub async fn intake_id_for(
     slug: &str,
     project_id: &Uuid,
 ) -> Result<Option<Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<Uuid> = intake_entity::Entity::find()
         .select_only()
         .column(intake_entity::Column::Id)
@@ -588,7 +588,7 @@ pub async fn intake_id_for(
 
 /// `project.guest_view_all_features` for the guest creator checks.
 pub async fn guest_view_all(pool: &PgPool, project_id: &Uuid) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<bool> = projects::Entity::find_by_id(*project_id)
         .select_only()
         .column(projects::Column::GuestViewAllFeatures)
@@ -604,13 +604,13 @@ pub async fn guest_view_all(pool: &PgPool, project_id: &Uuid) -> Result<bool, De
 /// without a queue table the response still stands — Django would have
 /// answered 500 only when its own broker write failed, and the proxy
 /// contract tests never run a worker.
-pub async fn enqueue_message(pool: &PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+pub async fn enqueue_message(pool: &PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -619,11 +619,11 @@ pub async fn enqueue_message(pool: &PgPool, message: pidash_jobs::TaskMessage) {
 /// (`db/mixins.py:78`): three positional args, `using` stays a null
 /// kwarg — exactly as Python's `.delay(label, name, pk, using=using)`
 /// call sends it. The app views call `.delete()` with no `using`.
-fn soft_delete_message(app_label: &str, model_name: &str, pk: &Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(app_label: &str, model_name: &str, pk: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = serde_json::Map::new();
     kwargs.insert("using".to_owned(), serde_json::Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             serde_json::Value::String(app_label.to_string()),
             serde_json::Value::String(model_name.to_string()),
@@ -647,7 +647,7 @@ mod tests {
         let message = soft_delete_message("db", "intake", &id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,

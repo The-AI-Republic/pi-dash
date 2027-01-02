@@ -33,7 +33,7 @@
 //! (contract `test_dashboard_unknown_slug_is_zeros`).
 //!
 //! SQL text comes from the merged D-24 layers
-//! (`pidash_services::app_workspace::{queries_core, queries_profile,
+//! (`opendash_services::app_workspace::{queries_core, queries_profile,
 //! queries_user}`); shapes from `ser_account_token`; header bytes from
 //! `super::gates`. Placeholders stay symbolic there (`:user`, …), so
 //! the handlers renumber them to `$n` via [`number_placeholders`] and
@@ -91,16 +91,16 @@ use chrono_tz::Tz;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     accounts, issue_activities, issue_assignees, issues, profiles, projects, states, users,
     workspaces,
 };
-use pidash_db::orm_tx::TxConn;
-use pidash_services::app_workspace::queries_core as core_q;
-use pidash_services::app_workspace::queries_profile as profile_q;
-use pidash_services::app_workspace::queries_user as user_q;
-use pidash_services::app_workspace::ser_account_token as ser;
-use pidash_services::user_settings::SettingsSchema;
+use opendash_db::orm_tx::TxConn;
+use opendash_services::app_workspace::queries_core as core_q;
+use opendash_services::app_workspace::queries_profile as profile_q;
+use opendash_services::app_workspace::queries_user as user_q;
+use opendash_services::app_workspace::ser_account_token as ser;
+use opendash_services::user_settings::SettingsSchema;
 use sea_orm::sea_query::{Alias, BinOper, Condition, Expr, ExprTrait, Func};
 use sea_orm::{
     ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
@@ -110,8 +110,8 @@ use sea_orm::{
 use crate::middleware::SessionHandle;
 use crate::serializer::render_datetime_in;
 use crate::state::AppState;
-use pidash_compat::py::py_json_string;
-pub use pidash_compat::response::{json_response, SERVER_ERROR_BODY};
+use opendash_compat::py::py_json_string;
+pub use opendash_compat::response::{json_response, SERVER_ERROR_BODY};
 
 /// Register the owned D-24 user-extras routes. Unowned methods fall
 /// through to Django through the edge fallback (never a Rust 405).
@@ -268,7 +268,7 @@ async fn request_actor(
         Some(id) => id,
         None => return Ok(None),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(bool, Option<String>)> = users::Entity::find()
         .select_only()
         .columns([users::Column::IsActive, users::Column::UserTimezone])
@@ -1544,7 +1544,7 @@ async fn list_accounts(
     let actor = request_actor(pool, extension)
         .await?
         .ok_or(HandlerError::Unauthorized)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = accounts::Entity::find()
         .filter(accounts::Column::UserId.eq(actor.id))
         .order_by_desc(accounts::Column::CreatedAt)
@@ -1587,7 +1587,7 @@ async fn get_account_inner(
     let actor = request_actor(pool, extension)
         .await?
         .ok_or(HandlerError::Unauthorized)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = accounts::Entity::find()
         .filter(accounts::Column::Id.eq(pk))
         .filter(accounts::Column::UserId.eq(actor.id))
@@ -1630,7 +1630,7 @@ async fn delete_account_inner(
     let actor = request_actor(pool, extension)
         .await?
         .ok_or(HandlerError::Unauthorized)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = accounts::Entity::find()
         .filter(accounts::Column::Id.eq(pk))
         .filter(accounts::Column::UserId.eq(actor.id))
@@ -1665,7 +1665,7 @@ async fn get_profile(
     let actor = request_actor(pool, extension)
         .await?
         .ok_or(HandlerError::Unauthorized)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = profiles::Entity::find()
         .filter(profiles::Column::UserId.eq(actor.id))
         .one(&db)
@@ -2118,7 +2118,7 @@ async fn activity_graph_inner(
         .await?
         .ok_or(HandlerError::Unauthorized)?;
     let cutoff = profile_q::months_ago(local_today(), profile_q::ACTIVITY_GRAPH_MONTHS);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = activity_graph_select(actor.id, slug, cutoff, &actor.tz_name)
         .into_model::<ActivityGraphRow>()
         .all(&db)
@@ -2165,7 +2165,7 @@ async fn completed_graph_inner(
         .ok_or(HandlerError::Unauthorized)?;
     let month = profile_q::parse_month_param(query_last(raw_query, "month").as_deref())
         .map_err(|_| HandlerError::ServerError)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = completed_graph_select(actor.id, slug, month, &actor.tz_name)
         .into_model::<CompletedGraphRow>()
         .all(&db)
@@ -2283,7 +2283,7 @@ async fn dashboard_inner(
     let today_utc = Utc::now().date_naive();
     let iso_week = today_utc.iso_week().week() as i32;
     let from_date = profile_q::months_ago(local_today(), 3);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
 
     // Q1: activity series.
     let q1 = dashboard_q1_rows(&db, actor.id, slug, from_date, &actor.tz_name).await?;
@@ -2425,7 +2425,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
-    use pidash_services::user_settings::{
+    use opendash_services::user_settings::{
         base_settings_schema, extend_settings_schema, SettingsSchema,
     };
 
@@ -3659,7 +3659,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
 
         // Actor read.
         let actor: Option<(bool, Option<String>)> = users::Entity::find()

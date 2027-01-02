@@ -42,7 +42,7 @@ use uuid::Uuid;
 
 use crate::entity::{email_notification_logs, webhook_logs};
 use crate::orm_tx::into_sqlx;
-use pidash_types::tasks_cleanup::cleanup_dto::{
+use opendash_types::tasks_cleanup::cleanup_dto::{
     self, ApiLogRow, BlobValue, EmailLogRow, IssueDescriptionVersionRow, PageVersionRow, ScalarKey,
     WebhookLogRow,
 };

@@ -92,7 +92,7 @@ pub use crate::tasks_webhooks::activity_dispatch::ISSUE_ACTIVITY_TASK;
 /// (`tasks_webhooks::webhook_fanout::MODEL_ACTIVITY_TASK_NAME`).
 /// Re-exported — never redefined — so the two domains pin one string.
 pub use crate::tasks_webhooks::webhook_fanout::MODEL_ACTIVITY_TASK_NAME;
-use pidash_services::v1_projects::tasks::model_activity_kwargs;
+use opendash_services::v1_projects::tasks::model_activity_kwargs;
 
 /// `cycle.activity.created` (issue add/move `:990`, transfer `:462`).
 pub const CYCLE_CREATED: &str = "cycle.activity.created";
@@ -132,7 +132,7 @@ fn job_from_message(message: TaskMessage) -> NewJob {
 /// `serializer.save()`; `model_id` is `str(serializer.instance.id)`.
 ///
 /// Kwargs come from the shared
-/// [`model_activity_kwargs`](pidash_services::v1_projects::tasks::model_activity_kwargs)
+/// [`model_activity_kwargs`](opendash_services::v1_projects::tasks::model_activity_kwargs)
 /// kernel (PIDASHCONV-1623): the `requested_data` map moves in as a
 /// `Value::Object` — never cloned, since it can nest ~9900 deep and
 /// `Map::clone` recurses per level (PIDASHCONV-626 stack-overflow fix).

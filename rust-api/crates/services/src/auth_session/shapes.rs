@@ -21,7 +21,7 @@
 //!
 //! Per-endpoint JSON-400 vs 302-redirect mapping is [`EndpointKind`] +
 //! [`endpoint_kind`]; the HTTP shell over this kernel lives in
-//! `pidash_api::auth_session::render`.
+//! `opendash_api::auth_session::render`.
 //!
 //! Fixtures: `rust-api/fixtures/auth_session/FX-AUTH-01.errors.json`
 //! (PIDASHCONV-279) and `FX-AUTH-02.redirects.json`; the `#[cfg(test)]`
@@ -46,7 +46,7 @@
 //!   `email=False` ([`python_bool`]); space reset targets carry a
 //!   double slash (handler-owned composition, FX-02 Q4).
 
-use pidash_compat::http::split_authority;
+use opendash_compat::http::split_authority;
 use serde_json::Value;
 
 /// `AUTHENTICATION_ERROR_CODES` (`adapter/error.py:5-74`), source order.

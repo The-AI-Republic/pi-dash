@@ -1,7 +1,7 @@
 //! D-16 authentication HTTP rendering (stage 5, PIDASHCONV-340).
 //!
 //! * [`render`] — JSON 400 bodies, 302 redirect locations, and the
-//!   `csrf_failure` page over the `pidash_services::auth_session`
+//!   `csrf_failure` page over the `opendash_services::auth_session`
 //!   kernel.
 //!
 //! Wiring note: the crate root declares `pub mod auth_session;`
@@ -52,15 +52,15 @@ pub use render::{
 /// `SECURE_PROXY_SSL_HEADER` is configured (the served URI never carries
 /// a scheme behind the edge). `Err` carries Django's reason string.
 pub(crate) fn csrf_origin_gate(
-    settings: &pidash_db::config::Settings,
+    settings: &opendash_db::config::Settings,
     headers: &axum::http::HeaderMap,
 ) -> Result<(), String> {
-    let secure = pidash_compat::csrf_origin::request_is_secure(
+    let secure = opendash_compat::csrf_origin::request_is_secure(
         None,
         headers,
         settings.secure_proxy_ssl_header,
     );
-    pidash_compat::csrf_origin::check_origin_and_referer(
+    opendash_compat::csrf_origin::check_origin_and_referer(
         headers,
         secure,
         &settings.csrf_trusted_origins,

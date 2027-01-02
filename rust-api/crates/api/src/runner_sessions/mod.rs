@@ -24,14 +24,14 @@
 //!   (PIDASHCONV-589); the DRF 401 passes through byte-identical, the
 //!   poll 401 is re-rendered spaced/challenge-free to match the
 //!   hand-built `JsonResponse` (see [`machine`] docs).
-//! * SQL text: [`pidash_db::runner_sessions::models::machine_session`]
+//! * SQL text: [`opendash_db::runner_sessions::models::machine_session`]
 //!   consts; the `DevMachine.last_seen_at` keyed update is spelled in
 //!   [`machine`] (no D-13 const exists; Django
 //!   `.filter(pk=…).update(…)` shape).
-//! * Redis verbs: [`pidash_db::runner_sessions::machine_outbox`]; the
-//!   eviction `SUBSCRIBE` rides the foundation [`pidash_db::redis::RedisHandle`]
+//! * Redis verbs: [`opendash_db::runner_sessions::machine_outbox`]; the
+//!   eviction `SUBSCRIBE` rides the foundation [`opendash_db::redis::RedisHandle`]
 //!   (`subscribe` + `next_payload`, the `runner_runs::sse` precedent).
-//! * Bodies: [`pidash_types::runner_sessions`] response builders
+//! * Bodies: [`opendash_types::runner_sessions`] response builders
 //!   (DRF-compact for the endpoints, `JsonResponse`-spaced for the
 //!   poll); shared [`crate::runner_runs`] response helpers.
 //!

@@ -31,7 +31,7 @@
 //!   `ChangeLog` is **not** importable via the `pi_dash.license.models`
 //!   package (only via `pi_dash.license.models.instance`). Mirrored here:
 //!   `license/mod.rs` re-exports everything except `ChangeLog`, which stays
-//!   reachable only through the full `pidash_db::license::models` path.
+//!   reachable only through the full `opendash_db::license::models` path.
 //! * Every column default below is application-level (Django); the live
 //!   tables carry **no** `column_default` in `information_schema`, so Rust
 //!   inserts must supply these values explicitly — there is no DB fallback.

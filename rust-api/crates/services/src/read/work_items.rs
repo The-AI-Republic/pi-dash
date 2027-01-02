@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     estimate_points, file_assets, git_code_review_links, issue_assignees, issue_comments,
     issue_labels, issue_relations, issues, project_members, projects, states, users, workspaces,
 };
@@ -53,7 +53,7 @@ async fn fetch_dispatch_wait(
     if is_list {
         return Ok(None);
     }
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let Some(run) = crate::domain::issue_assignment::fetch_active_dispatch_run(&orm, issue_id)
         .await
         .map_err(|_| Error::Failed("render-decoded"))?
@@ -80,8 +80,8 @@ async fn fetch_assigned_runner_detail(
     let Some(runner_id) = runner_id else {
         return Ok(None);
     };
-    let orm = pidash_db::pool::sea_orm_connection(pool);
-    let Some(runner) = pidash_db::entity::runner::Entity::find_by_id(runner_id)
+    let orm = opendash_db::pool::sea_orm_connection(pool);
+    let Some(runner) = opendash_db::entity::runner::Entity::find_by_id(runner_id)
         .one(&orm)
         .await
         .map_err(|_| Error::Failed("render-decoded"))?
@@ -103,7 +103,7 @@ async fn fetch_active_run(
     issue_branch: &str,
     run_viewer: Option<Uuid>,
 ) -> Result<Option<shape::ActiveRunSummary>, Error> {
-    use pidash_db::entity::{agent_run, runner};
+    use opendash_db::entity::{agent_run, runner};
     use sea_orm::EntityTrait;
 
     #[derive(Debug, FromQueryResult)]
@@ -117,7 +117,7 @@ async fn fetch_active_run(
         run_config: serde_json::Value,
     }
 
-    use pidash_types::runner_runs::AgentRunStatus;
+    use opendash_types::runner_runs::AgentRunStatus;
 
     let statuses: Vec<String> = [
         AgentRunStatus::Queued,
@@ -131,7 +131,7 @@ async fn fetch_active_run(
     .iter()
     .map(|status| status.value().to_owned())
     .collect();
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let Some(run) = agent_run::Entity::find()
         .select_only()
         .column_as(agent_run::Column::Id, "id")
@@ -161,9 +161,9 @@ async fn fetch_active_run(
         None => None,
     };
     let visible = match (&runner_row, run_viewer) {
-        (Some(model), Some(viewer)) => pidash_auth::permissions::runner::can_view_runner(
-            &pidash_auth::permissions::runner::RunnerFacts {
-                workspace: pidash_types::WorkspaceId::from(model.workspace_id.to_string()),
+        (Some(model), Some(viewer)) => opendash_auth::permissions::runner::can_view_runner(
+            &opendash_auth::permissions::runner::RunnerFacts {
+                workspace: opendash_types::WorkspaceId::from(model.workspace_id.to_string()),
                 authenticated: true,
                 visibility: i32::from(model.visibility),
                 owned_by_requester: model.owner_id == viewer,
@@ -206,7 +206,7 @@ fn active_run_branch(
     issue_branch: &str,
     run_config: &serde_json::Value,
 ) -> Option<String> {
-    use pidash_types::runner_runs::AgentRunStatus;
+    use opendash_types::runner_runs::AgentRunStatus;
 
     let issue_branch = Some(issue_branch.trim())
         .filter(|branch| !branch.is_empty())
@@ -250,7 +250,7 @@ async fn fetch_code_review_items(
         external_iid: String,
     }
 
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let rows = git_code_review_links::Entity::find()
         .select_only()
         .column_as(git_code_review_links::Column::Url, "url")
@@ -621,7 +621,7 @@ fn type_from_viewpoint(
 /// renders null like `getattr` on a dead FK (the `v1_projects`
 /// `file_asset_url` precedent, shared with `handlers_social`).
 async fn file_asset_url(pool: &PgPool, asset_id: &Uuid) -> Result<Option<String>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<AssetUrlLookup> = file_assets::Entity::find_by_id(*asset_id)
         .select_only()
         .columns([
@@ -717,7 +717,7 @@ pub fn decode_issue(row: &sqlx::postgres::PgRow, tz: &Tz) -> Result<DecodedIssue
 /// The `prefetch_related("assignees")` ids
 /// (`IssueAssignee.objects.filter(issue=...)`, `-created_at` order).
 pub async fn fetch_assignee_ids(pool: &PgPool, issue_id: &Uuid) -> Result<Vec<String>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let ids: Vec<Uuid> = issue_assignees::Entity::find()
         .filter(issue_assignees::Column::IssueId.eq(*issue_id))
         .filter(issue_assignees::Column::DeletedAt.is_null())
@@ -734,7 +734,7 @@ pub async fn fetch_assignee_ids(pool: &PgPool, issue_id: &Uuid) -> Result<Vec<St
 /// The `prefetch_related("labels")` ids (`IssueLabel.objects.filter(issue=...)`,
 /// `-created_at` order).
 pub async fn fetch_label_ids(pool: &PgPool, issue_id: &Uuid) -> Result<Vec<String>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let ids: Vec<Uuid> = issue_labels::Entity::find()
         .filter(issue_labels::Column::IssueId.eq(*issue_id))
         .filter(issue_labels::Column::DeletedAt.is_null())
@@ -868,7 +868,7 @@ pub async fn fetch_blocker_rows(pool: &PgPool, issue_id: &Uuid) -> Result<Blocke
         let mut seen = std::collections::HashSet::new();
         let mut items: Vec<SummarySortKey> = Vec::new();
         use sea_orm::sea_query::Expr;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         for relation_type in ["blocked_by", "blocking"] {
             // Map the (blocked_by, relation_type) pair to (anchor, target)
             // columns exactly like the format!-built SQL did.
@@ -964,7 +964,7 @@ pub async fn fetch_blocker_rows(pool: &PgPool, issue_id: &Uuid) -> Result<Blocke
     }
     let blocked_by = direction(pool, issue_id, true).await?;
     let blocking = direction(pool, issue_id, false).await?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let has_open_blockers = db
         .query_one(DbBackend::Postgres.build(&has_open_blockers_statement(issue_id)))
         .await
@@ -995,7 +995,7 @@ pub async fn fetch_grouped_rows(
     // `IssueRelation.objects.filter(Q(issue|related) =
     // issue, workspace).exclude(self-loop)` — the default manager is the
     // soft-deletion scope.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let edges: Vec<(Uuid, Uuid, String)> = issue_relations::Entity::find()
         .filter(
             Condition::any()
@@ -1129,7 +1129,7 @@ pub async fn fetch_grouped_rows(
 /// (null FKs never reach here — the caller maps them to `None`).
 pub async fn expand_state(pool: &PgPool, state_id: &Uuid) -> Result<Option<Value>, Error> {
     use crate::v1_projects::ser_workflow as workflow;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(String, String, String)> = states::Entity::find_by_id(*state_id)
         .filter(states::Column::DeletedAt.is_null())
         .select_only()
@@ -1166,7 +1166,7 @@ pub async fn expand_state(pool: &PgPool, state_id: &Uuid) -> Result<Option<Value
 /// hard-missing row renders `{}` via `None`. Mirrors the
 /// `handlers_social` fetch.
 pub async fn expand_project(pool: &PgPool, project_id: &Uuid) -> Result<Option<Value>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = projects::Entity::find_by_id(*project_id)
         .one(&db)
         .await
@@ -1213,7 +1213,7 @@ pub async fn expand_project(pool: &PgPool, project_id: &Uuid) -> Result<Option<V
 /// manager — no liveness scope. A hard-missing row renders `{}` via
 /// `None`. Mirrors the `handlers_social` fetch.
 pub async fn expand_workspace(pool: &PgPool, workspace_id: &Uuid) -> Result<Option<Value>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(String, String)> = workspaces::Entity::find_by_id(*workspace_id)
         .select_only()
         .columns([workspaces::Column::Name, workspaces::Column::Slug])
@@ -1239,7 +1239,7 @@ pub async fn expand_workspace(pool: &PgPool, workspace_id: &Uuid) -> Result<Opti
 /// via `None`. Mirrors the `handlers_social` fetch.
 pub async fn expand_user(pool: &PgPool, user_id: &Uuid) -> Result<Option<Value>, Error> {
     use crate::v1_projects::ser_collab as collab;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = users::Entity::find_by_id(*user_id)
         .one(&db)
         .await
@@ -1282,7 +1282,7 @@ pub async fn expand_user(pool: &PgPool, user_id: &Uuid) -> Result<Option<Value>,
 /// (`CASCADE`) and renders `{}` via `None`.
 pub async fn expand_parent(pool: &PgPool, parent_id: &Uuid) -> Result<Option<Value>, Error> {
     use crate::v1_work_items::shape_labels as labels;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(Uuid, i32, Uuid)> = issues::Entity::find_by_id(*parent_id)
         .select_only()
         .columns([
@@ -1317,7 +1317,7 @@ pub async fn expand_estimate_point(
     tz: &Tz,
 ) -> Result<Option<Value>, Error> {
     use crate::v1_projects::ser_workflow as workflow;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let model = estimate_points::Entity::find_by_id(*estimate_point_id)
         .one(&db)
         .await
@@ -1368,7 +1368,7 @@ pub async fn fetch_assignee_rows(
     issue_id: &Uuid,
 ) -> Result<Vec<OwnedAssigneeRow>, Error> {
     use sea_orm::sea_query::{Expr, Query as SeaQuery};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let id_sub = SeaQuery::select()
         .column(issue_assignees::Column::AssigneeId)
         .from(issue_assignees::Entity)
@@ -1440,17 +1440,17 @@ pub async fn fetch_expanded_labels(
 ) -> Result<Vec<Value>, Error> {
     use crate::v1_work_items::shape_labels as labels;
     use sea_orm::sea_query::{Expr, Query as SeaQuery};
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let id_sub = SeaQuery::select()
         .column(issue_labels::Column::LabelId)
         .from(issue_labels::Entity)
         .and_where(Expr::col(issue_labels::Column::IssueId).eq(*issue_id))
         .and_where(Expr::col(issue_labels::Column::DeletedAt).is_null())
         .to_owned();
-    let models = pidash_db::entity::labels::Entity::find()
-        .filter(Expr::col(pidash_db::entity::labels::Column::Id).in_subquery(id_sub))
-        .filter(pidash_db::entity::labels::Column::DeletedAt.is_null())
-        .order_by_desc(pidash_db::entity::labels::Column::CreatedAt)
+    let models = opendash_db::entity::labels::Entity::find()
+        .filter(Expr::col(opendash_db::entity::labels::Column::Id).in_subquery(id_sub))
+        .filter(opendash_db::entity::labels::Column::DeletedAt.is_null())
+        .order_by_desc(opendash_db::entity::labels::Column::CreatedAt)
         .all(&db)
         .await
         .map_err(|error| DbError::from_orm("expand-labels", error))?;
@@ -1869,7 +1869,7 @@ pub async fn fetch_issue_for_write(
         state_group: Option<String>,
         state_name: Option<String>,
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<IssueWriteRow> = issues::Entity::find()
         .filter(issues::Column::DeletedAt.is_null())
         .filter(issues::Column::Id.eq(*pk))
@@ -1984,7 +1984,7 @@ pub async fn fetch_project_for_write(
     pool: &PgPool,
     project_id: &Uuid,
 ) -> Result<WriteProject, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<(Uuid, Option<Uuid>)> = projects::Entity::find_by_id(*project_id)
         .filter(projects::Column::DeletedAt.is_null())
         .select_only()
@@ -2098,7 +2098,7 @@ pub async fn render_current_instance(
 }
 
 // ---------------------------------------------------------------------------
-// Comment rows (moved from `pidash_api::v1_work_items::handlers_social`
+// Comment rows (moved from `opendash_api::v1_work_items::handlers_social`
 // by OVL-14, PIDASHCONV-1649).
 // ---------------------------------------------------------------------------
 
@@ -2319,7 +2319,7 @@ pub async fn fetch_comment_direct(
     issue_id: &Uuid,
     pk: &Uuid,
 ) -> Result<Option<CommentDbRow>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = comment_direct_select(slug, project_id, issue_id, pk)
         .into_model::<CommentDbRow>()
         .one(&db)
@@ -2388,7 +2388,7 @@ pub async fn fetch_comment_list_rows(
     issue_id: &Uuid,
     user_id: &Uuid,
 ) -> Result<Vec<CommentDbRow>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = comment_list_select(slug, project_id, issue_id, user_id)
         .into_model::<CommentDbRow>()
         .all(&db)
@@ -2416,7 +2416,7 @@ pub async fn fetch_comment_list_ascending(
     if limit < 0 {
         return Err(Error::Failed("comment-list-ascending"));
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = comment_columns(issue_comments::Entity::find().select_only())
         .column_as(Expr::val(None::<bool>), "is_member")
         .join(
@@ -2875,7 +2875,7 @@ mod live {
         use std::sync::{Arc, Mutex};
         let Some(db) = pool().await else { return };
         let world = seed_world(&db).await;
-        let mut conn = pidash_db::pool::sea_orm_connection(&db);
+        let mut conn = opendash_db::pool::sea_orm_connection(&db);
         let seen: Arc<Mutex<Vec<String>>> = Arc::default();
         let sink = Arc::clone(&seen);
         conn.set_metric_callback(move |info| {
@@ -3025,7 +3025,7 @@ mod live {
         );
         assert_eq!(
             fetch_state_detail_parts(
-                &pidash_db::pool::sea_orm_connection(&db),
+                &opendash_db::pool::sea_orm_connection(&db),
                 Some(world.state_id)
             )
             .await
@@ -3033,7 +3033,7 @@ mod live {
             Some(("Seed Backlog".to_owned(), "backlog".to_owned()))
         );
         assert_eq!(
-            fetch_state_detail_parts(&pidash_db::pool::sea_orm_connection(&db), None)
+            fetch_state_detail_parts(&opendash_db::pool::sea_orm_connection(&db), None)
                 .await
                 .expect("no state"),
             None

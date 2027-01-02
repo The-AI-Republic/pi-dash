@@ -120,7 +120,7 @@ pub mod runner_session {
     /// baseline capture; the term order is unchanged.
     pub const OPEN_PRIOR_SQL: &str = "SELECT \"runner_session\".\"id\", \"runner_session\".\"runner_id\", \"runner_session\".\"protocol_version\", \"runner_session\".\"created_at\", \"runner_session\".\"last_seen_at\", \"runner_session\".\"revoked_at\", \"runner_session\".\"revoked_reason\", \"runner_session\".\"capabilities\" FROM \"runner_session\" WHERE (\"runner_session\".\"revoked_at\" IS NULL AND \"runner_session\".\"runner_id\" = $1) ORDER BY \"runner_session\".\"created_at\" DESC LIMIT 1 FOR UPDATE";
     // NOTE: the session-open insert, revoke and touch statements lived
-    // here; they moved to `pidash_services::domain::tokens`
+    // here; they moved to `opendash_services::domain::tokens`
     // (`open_runner_session`, `revoke_runner_session`,
     // `touch_runner_session`; PIDASHCONV-1520), whose tests carry the
     // pins. The lookups below stay: reads are out of scope.
@@ -416,7 +416,7 @@ pub mod runner_session {
         }
 
         // (The open-insert and revoke SQL pins moved with the
-        // statements to `pidash_services::domain::tokens`.)
+        // statements to `opendash_services::domain::tokens`.)
 
         #[test]
         fn delete_get_sql_matches_captured_django() {
@@ -451,7 +451,7 @@ pub mod runner_session {
         }
 
         // (The touch SQL pin moved with the statement to
-        // `pidash_services::domain::tokens`.)
+        // `opendash_services::domain::tokens`.)
 
         /// SeaORM twins against constraint-free temp copies on one
         /// transaction (`TxConn`): the active/open/delete/poll reads

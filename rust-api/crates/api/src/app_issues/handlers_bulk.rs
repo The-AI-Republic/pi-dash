@@ -20,11 +20,11 @@ use std::collections::{BTreeMap, HashSet};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
-use pidash_db::entity::{
+use opendash_db::entity::{
     cycle_issues, cycles, estimate_points, issue_assignees, issue_labels, issue_subscribers,
     issues, labels, module_issues, modules, projects, states, users, workspaces,
 };
-use pidash_db::orm_tx::TxConn;
+use opendash_db::orm_tx::TxConn;
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
@@ -43,13 +43,13 @@ use crate::v1_cycles_modules::body as shared_body;
 use crate::v1_cycles_modules::json::{
     parse_request_bytes_spans, JNum, JObject, JVal, JsonFail, JSON_PARSE_PREFIX,
 };
-use pidash_compat::response::json_response as status_response;
-use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
-use pidash_services::domain::issues::{
+use opendash_compat::response::json_response as status_response;
+use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+use opendash_services::domain::issues::{
     bulk_update_issue_scalars, insert_bulk_assignees, to_spaced_json, BulkAssigneeUnion,
     BulkIssueScalars,
 };
-use pidash_services::domain::social as social_domain;
+use opendash_services::domain::social as social_domain;
 
 /// Bulk path in `app/urls/issue.py:119-123` form.
 pub const BULK_OPERATION_PATH: &str =
@@ -179,7 +179,7 @@ pub async fn bulk_operation(
                 .await
                 .map_err(|_| Denial::ServerError)?
                 .ok_or(Denial::ServerError)?;
-            let allowed = pidash_services::domain::project_settings::can_run_issue(
+            let allowed = opendash_services::domain::project_settings::can_run_issue(
                 &orm,
                 base.user_id,
                 &issue,
@@ -287,7 +287,7 @@ const INSERT_CHUNK: usize = 5_000;
 
 /// A SeaORM connection over the request pool (no I/O).
 fn orm(pool: &sqlx::PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Session auth + the project-kwarg rewrite, before any permission or
@@ -1190,7 +1190,7 @@ async fn apply_bulk_operation(
     if !issues.is_empty() {
         for issue in issues {
             bulk_update_issue_scalars(
-                &pidash_db::orm_tx::TxConn::new(&mut txn),
+                &opendash_db::orm_tx::TxConn::new(&mut txn),
                 &BulkIssueScalars {
                     id: issue.id,
                     state_id: properties.state_id.unwrap_or(issue.state_id),
@@ -2752,7 +2752,7 @@ mod tests {
     }
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)

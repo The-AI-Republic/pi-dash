@@ -11,7 +11,7 @@
 //! Shape of the port, following the [`crate::app_pages`] `gate.rs`
 //! precedent: the decorator decision kernel lives in the read-only F-06
 //! foundation
-//! (`pidash_auth::permissions::allow::{decide_allow, ...}` —
+//! (`opendash_auth::permissions::allow::{decide_allow, ...}` —
 //! `app/permissions/base.py:19-84`, `CreatorGate::App` tree); this module
 //! pins which [`Gate`] each route carries ([`GATES`]), adds the async
 //! [`tenant_context`]/[`resolve_gate`] row fetching (handlers call it —
@@ -80,19 +80,19 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono_tz::Tz;
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-use pidash_auth::scope::TenantScope;
-use pidash_db::config::Settings;
-use pidash_db::entity::{project_members, workspace_members, workspaces};
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+use opendash_auth::scope::TenantScope;
+use opendash_db::config::Settings;
+use opendash_db::entity::{project_members, workspace_members, workspaces};
+use opendash_types::WorkspaceId;
 use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QuerySelect, RelationTrait};
 
 use crate::state::AppState;
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 /// Exact bytes of the DRF `IsAuthenticated` denial (401): what anonymous
 /// callers on every scheduler route receive before any gate runs.
@@ -502,7 +502,7 @@ fn workspace_id_select(slug: &str) -> sea_orm::Select<workspaces::Entity> {
 }
 
 async fn workspace_id(pool: &sqlx::PgPool, slug: &str) -> Result<Option<uuid::Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = workspace_id_select(slug)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -551,7 +551,7 @@ async fn exists_workspace_role(
     user_id: &uuid::Uuid,
     admin_only: bool,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = exists_workspace_role_select(slug, user_id, admin_only)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -599,7 +599,7 @@ async fn exists_project_role(
     user_id: &uuid::Uuid,
     admin_only: bool,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = exists_project_role_select(slug, project_id, user_id, admin_only)
         .into_tuple::<uuid::Uuid>()
         .one(&db)
@@ -638,7 +638,7 @@ async fn exists_any_project_membership(
     project_id: &uuid::Uuid,
     user_id: &uuid::Uuid,
 ) -> Result<bool, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<uuid::Uuid> = exists_any_project_membership_select(slug, project_id, user_id)
         .into_tuple::<uuid::Uuid>()
         .one(&db)

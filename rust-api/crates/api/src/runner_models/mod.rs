@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::entity::{instance_admins, instances, rust_runner_model_catalog};
+use opendash_db::entity::{instance_admins, instances, rust_runner_model_catalog};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use crate::middleware::SessionHandle;
@@ -111,7 +111,7 @@ pub(crate) async fn authed_actor(
 /// `crate::r#loop::admin::require_instance_admin`): the instance's first
 /// row plus an `InstanceAdmin` with `role >= 15` for `(instance, user)`.
 pub(crate) async fn require_instance_admin(pool: &PgPool, user_id: &Uuid) -> Result<(), Denial> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let instance: Option<instances::Model> = instances::Entity::find()
         .filter(instances::Column::DeletedAt.is_null())
         .order_by_desc(instances::Column::CreatedAt)
@@ -150,7 +150,7 @@ pub(crate) async fn all_rows(
     pool: &PgPool,
     enabled_only: bool,
 ) -> Result<Vec<rust_runner_model_catalog::Model>, Denial> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     let mut query = rust_runner_model_catalog::Entity::find();
     if enabled_only {
         query = query.filter(rust_runner_model_catalog::Column::IsEnabled.eq(true));
@@ -226,7 +226,7 @@ pub(crate) fn render_grouped(rows: &[rust_runner_model_catalog::Model]) -> Value
 pub async fn openhub_enabled_rows(
     pool: &PgPool,
 ) -> Result<Vec<rust_runner_model_catalog::Model>, sqlx::Error> {
-    let db = pidash_db::sea_orm_connection(pool);
+    let db = opendash_db::sea_orm_connection(pool);
     rust_runner_model_catalog::Entity::find()
         .filter(rust_runner_model_catalog::Column::Agent.eq(guards::OPENHUB_AGENT))
         .filter(rust_runner_model_catalog::Column::IsEnabled.eq(true))

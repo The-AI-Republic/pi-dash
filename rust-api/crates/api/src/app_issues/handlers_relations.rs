@@ -34,7 +34,7 @@
 //!
 //! Layering: relation buckets + link-list SQL come from
 //! [`super::queries_core`]; PR/review read shapes + the app `UserLite`
-//! nest from `pidash_services::app_issues::serializers_links`; the stored
+//! nest from `opendash_services::app_issues::serializers_links`; the stored
 //! type mapping from `relation_mapper`; attach/detach lifecycles from
 //! `pr_links` (queries-C) and `integrations::code_reviews` (D-05) with the
 //! store seams implemented here; gates through the F-06
@@ -101,15 +101,15 @@ use crate::middleware::body_limit::read_request_bytes;
 use crate::state::AppState;
 use crate::v1_cycles_modules::body as shared_body;
 
-use pidash_compat::db::is_unique_violation;
-use pidash_compat::response::{empty_response_no_content_type as empty_response, json_response};
-use pidash_compat::validate::push_pairs_error as push_error;
-use pidash_services::app_issues::relation_mapper::get_actual_relation;
-use pidash_services::domain::issue_links as link_domain;
-use pidash_services::domain::relations as relation_domain;
-use pidash_services::domain::scope as scope_domain;
+use opendash_compat::db::is_unique_violation;
+use opendash_compat::response::{empty_response_no_content_type as empty_response, json_response};
+use opendash_compat::validate::push_pairs_error as push_error;
+use opendash_services::app_issues::relation_mapper::get_actual_relation;
+use opendash_services::domain::issue_links as link_domain;
+use opendash_services::domain::relations as relation_domain;
+use opendash_services::domain::scope as scope_domain;
 
-use pidash_db::entity::{
+use opendash_db::entity::{
     git_code_review_links, github_pull_request_links, issue_links, issue_relations, issues,
     project_members, projects, users, workspaces,
 };
@@ -339,7 +339,7 @@ fn pool_of(state: &AppState) -> Result<sqlx::PgPool, Denial> {
 
 /// The SeaORM connection over the request pool (no I/O).
 fn orm(pool: &sqlx::PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Any read failure is the generic 500.
@@ -349,7 +349,7 @@ fn db_denial(_: DbErr) -> Denial {
 
 /// [`integrity_denial`] for a SeaORM write failure.
 fn orm_integrity_denial(error: DbErr) -> Denial {
-    if pidash_db::orm_tx::is_integrity_violation(&error) {
+    if opendash_db::orm_tx::is_integrity_violation(&error) {
         return Denial::BadError("The payload is not valid".to_owned());
     }
     Denial::ServerError
@@ -452,14 +452,14 @@ async fn check_entity_gate(
     user_id: &uuid::Uuid,
     method: &str,
 ) -> Result<(), Denial> {
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_MEMBER};
     let role = super::access::project_role(&orm(pool), slug, *project_id, *user_id)
         .await
         .map_err(db_denial)?;
-    let scope = pidash_auth::scope::TenantScope::new(pidash_types::WorkspaceId::from(slug));
-    let facts = pidash_auth::permissions::project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(slug),
-        project_id: pidash_types::ProjectId::from(project_id.to_string()),
+    let scope = opendash_auth::scope::TenantScope::new(opendash_types::WorkspaceId::from(slug));
+    let facts = opendash_auth::permissions::project::ProjectFacts {
+        workspace: opendash_types::WorkspaceId::from(slug),
+        project_id: opendash_types::ProjectId::from(project_id.to_string()),
         authenticated: true,
         is_workspace_member: false,
         has_workspace_admin_or_member: false,
@@ -474,7 +474,7 @@ async fn check_entity_gate(
         has_identifier_membership: false,
         has_project_identifier: false,
     };
-    if !pidash_auth::permissions::project::decide_project_entity(method, &scope, &facts) {
+    if !opendash_auth::permissions::project::decide_project_entity(method, &scope, &facts) {
         return Err(Denial::ForbiddenDetail);
     }
     if let Some(info) = crate::project_archived::archived_by_id(pool, *project_id)
@@ -643,35 +643,35 @@ fn py_float_repr(value: f64) -> String {
 // Tasks: best-effort publishing through the queue
 // ---------------------------------------------------------------------------
 
-// Canonical task name lives in `pidash_services::domain::activity`.
-use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+// Canonical task name lives in `opendash_services::domain::activity`.
+use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 /// `crawl_work_item_link_title` wire name (`bgtasks/work_item_link_task.py:262`).
 const CRAWL_LINK_TASK: &str = "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
 
 /// Enqueue a worker message for the worker to forward to the broker
 /// (Python-owned task). Best-effort: without a queue the response still
 /// stands (the intake-handler precedent).
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         serde_json::Value::Array(message.args.clone()),
         serde_json::Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
 
 /// Best-effort kwargs-only publish (every `.delay(...)` call below).
 async fn enqueue_kwargs(pool: &sqlx::PgPool, task: &str, kwargs: Map<String, Value>) {
-    let message = pidash_jobs::TaskMessage::new(task, vec![], kwargs);
+    let message = opendash_jobs::TaskMessage::new(task, vec![], kwargs);
     enqueue_message(pool, message).await;
 }
 
 /// Best-effort positional-args publish (`crawl_work_item_link_title`
 /// takes `(id, url)` positionally, `link.py:52,79`).
 async fn enqueue_args(pool: &sqlx::PgPool, task: &str, args: Vec<Value>) {
-    let message = pidash_jobs::TaskMessage::new(task, args, Map::new());
+    let message = opendash_jobs::TaskMessage::new(task, args, Map::new());
     enqueue_message(pool, message).await;
 }
 
@@ -681,8 +681,8 @@ async fn enqueue_args(pool: &sqlx::PgPool, task: &str, args: Vec<Value>) {
 async fn enqueue_soft_delete(pool: &sqlx::PgPool, model: &str, pk: &uuid::Uuid) {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    let message = pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    let message = opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String(model.to_owned()),
@@ -878,7 +878,7 @@ async fn fetch_user_lites(
 /// Render one `created_by_detail` nest through this domain's `UserLite`
 /// port (`serializers_links.rs`, FX-ISS-04).
 fn user_lite_value(row: &UserLiteOwned) -> Value {
-    use pidash_services::app_issues::serializers_links::{
+    use opendash_services::app_issues::serializers_links::{
         user_lite_to_representation, UserLiteRow,
     };
     let input = UserLiteRow {
@@ -1116,7 +1116,7 @@ async fn relation_create(
             });
         }
         if let Err(error) = relation_domain::relate_rows_or_nothing(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &rows,
         )
         .await
@@ -1494,7 +1494,7 @@ async fn remove_relation(
     // `.delete()` first (soft row + fan-out), then the activity row.
     let now = chrono::Utc::now();
     if relation_domain::soft_delete_relation_row(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         edge.id,
         user_id,
         now,
@@ -3162,7 +3162,7 @@ impl From<git_code_review_links::Model> for ReviewLinkOwned {
 /// PDASHOSS01-355: PrLinkOwned is generic (namespace/external_iid/remote_updated_at),
 /// mapped to the GitHub shape here.
 fn render_pr_row(row: &PrLinkOwned, lites: &HashMap<uuid::Uuid, UserLiteOwned>, tz: &Tz) -> Value {
-    use pidash_services::app_issues::serializers_links::{
+    use opendash_services::app_issues::serializers_links::{
         github_pull_request_link_to_representation, GithubPullRequestLinkRow, UserLiteRow,
     };
     let creator_lite = row.created_by_id.and_then(|id| lites.get(&id));
@@ -3210,7 +3210,7 @@ fn render_review_row(
     lites: &HashMap<uuid::Uuid, UserLiteOwned>,
     tz: &Tz,
 ) -> Value {
-    use pidash_services::app_issues::serializers_links::{
+    use opendash_services::app_issues::serializers_links::{
         git_code_review_link_to_representation, GitCodeReviewLinkRow, UserLiteRow,
     };
     let creator_lite = row.created_by_id.and_then(|id| lites.get(&id));
@@ -3364,17 +3364,17 @@ async fn review_list(
 // Stores: the `pr_links` + `code_reviews` seams over sqlx
 // ---------------------------------------------------------------------------
 
-use pidash_services::app_issues::pr_links::{
+use opendash_services::app_issues::pr_links::{
     AttachError as PrAttachError, StoreError as PrStoreError,
 };
-use pidash_services::integrations::accounts::{
+use opendash_services::integrations::accounts::{
     GitStore, NewProviderAccount, StoreError as GitStoreError,
 };
-use pidash_services::integrations::code_reviews::{
+use opendash_services::integrations::code_reviews::{
     AdapterSource, AttachRequest, CodeReviewError, CodeReviewStore, NewCodeReviewLink,
     ReviewAdapter, ReviewParser,
 };
-use pidash_services::integrations::repositories::{NewRepository, RepositoryDefaults};
+use opendash_services::integrations::repositories::{NewRepository, RepositoryDefaults};
 
 /// Sentinel for the deleted-project lookup miss inside PR attach: the
 /// handler maps it to the 404 `DoesNotExist` body (Python's
@@ -3390,10 +3390,10 @@ const PR_RACE_MISS: &str = "pr link lost the create race";
 /// 400, so the handler maps these to 400, not 500.
 const PR_PAYLOAD_INVALID: &str = "relations: payload not valid";
 
-use pidash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
-use pidash_db::integrations::git_models::git_provider_account::GitProviderAccount;
-use pidash_db::integrations::git_models::git_repository::GitRepository;
-use pidash_services::integrations::code_reviews::LinkWriteError;
+use opendash_db::integrations::git_models::git_code_review_link::GitCodeReviewLink;
+use opendash_db::integrations::git_models::git_provider_account::GitProviderAccount;
+use opendash_db::integrations::git_models::git_repository::GitRepository;
+use opendash_services::integrations::code_reviews::LinkWriteError;
 
 /// Map a SeaORM failure into the integrations store error.
 fn git_store_error(context: &str, error: DbErr) -> GitStoreError {
@@ -3415,7 +3415,7 @@ fn is_orm_unique_violation(error: &DbErr) -> bool {
 /// — and the delete methods soft-delete (`SoftDeleteModel.delete`) with
 /// the `soft_delete_related_objects` fan-out inline, preserving the
 /// update-then-enqueue order of `mixins.py:71-78`. Every statement is the
-/// SeaORM twin beside its SQL constant in `pidash_services::integrations`.
+/// SeaORM twin beside its SQL constant in `opendash_services::integrations`.
 struct ReviewStore {
     pool: sqlx::PgPool,
     db: DatabaseConnection,
@@ -3429,9 +3429,9 @@ impl ReviewStore {
     }
 }
 
-use pidash_services::integrations::accounts::orm as accounts_orm;
-use pidash_services::integrations::code_reviews::orm as reviews_orm;
-use pidash_services::integrations::repositories::orm as repos_orm;
+use opendash_services::integrations::accounts::orm as accounts_orm;
+use opendash_services::integrations::code_reviews::orm as reviews_orm;
+use opendash_services::integrations::repositories::orm as repos_orm;
 
 impl CodeReviewStore for ReviewStore {
     async fn review_issue_exists(
@@ -3737,7 +3737,7 @@ impl GitStore for ReviewStore {
         &self,
         workspace_id: Uuid,
         project_id: Uuid,
-    ) -> Result<Option<pidash_services::integrations::repositories::ProjectRef>, GitStoreError>
+    ) -> Result<Option<opendash_services::integrations::repositories::ProjectRef>, GitStoreError>
     {
         repos_orm::project(&self.db, workspace_id, project_id)
             .await
@@ -3746,9 +3746,9 @@ impl GitStore for ReviewStore {
 
     async fn apply_bind(
         &self,
-        plan: pidash_services::integrations::repositories::BindPlan,
+        plan: opendash_services::integrations::repositories::BindPlan,
     ) -> Result<
-        pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+        opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
         GitStoreError,
     > {
         let mut tx = self
@@ -3760,7 +3760,7 @@ impl GitStore for ReviewStore {
         let mut metadata = Map::new();
         metadata.insert("raw_url".to_owned(), Value::String(plan.raw_url.clone()));
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
             repos_orm::delete_project_bindings(&conn, plan.project_id)
                 .await
                 .map_err(|error| git_store_error("bind delete", error))?;
@@ -3786,8 +3786,8 @@ impl GitStore for ReviewStore {
         }
         // `project.save(update_fields=...)`: only the changed columns
         // plus `updated_at` (`services.py:341-348`).
-        pidash_services::domain::projects::save_bind_project_update(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::projects::save_bind_project_update(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             plan.project_id,
             plan.repo_url_update.as_deref(),
             plan.base_branch_update.as_deref(),
@@ -3799,7 +3799,7 @@ impl GitStore for ReviewStore {
             .await
             .map_err(|error| GitStoreError::Db(format!("bind commit: {error}")))?;
         Ok(
-            pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
+            opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding {
                 id,
                 created_at: plan.now,
                 updated_at: plan.now,
@@ -3824,7 +3824,7 @@ impl GitStore for ReviewStore {
         &self,
         project_id: Uuid,
         workspace_slug: &str,
-    ) -> Result<Option<pidash_services::integrations::repositories::BindingView>, GitStoreError>
+    ) -> Result<Option<opendash_services::integrations::repositories::BindingView>, GitStoreError>
     {
         repos_orm::binding_view(&self.db, project_id, workspace_slug)
             .await
@@ -3837,7 +3837,7 @@ impl GitStore for ReviewStore {
         enabled: bool,
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<
-        pidash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
+        opendash_db::integrations::git_models::git_repository_binding::GitRepositoryBinding,
         GitStoreError,
     > {
         repos_orm::set_binding_sync(&self.db, binding_id, enabled, now)
@@ -3859,26 +3859,26 @@ impl GitStore for ReviewStore {
 
 // ---------------------------------------------------------------------------
 // Transports: production `GitLabTransport` (the GitHub twin moved to
-// pidash_services::integrations::github_client)
+// opendash_services::integrations::github_client)
 // ---------------------------------------------------------------------------
 
-use pidash_compat::py::{layout_py_float, python_dumps};
-use pidash_db::config::encryption::Keyring;
-use pidash_services::integrations::adapters_github::GitHubAdapter;
-use pidash_services::integrations::adapters_gitlab::{
+use opendash_compat::py::{layout_py_float, python_dumps};
+use opendash_db::config::encryption::Keyring;
+use opendash_services::integrations::adapters_github::GitHubAdapter;
+use opendash_services::integrations::adapters_gitlab::{
     GitLabAdapter, GitLabConfig, GitLabRequest, GitLabResponse, GitLabTransport,
 };
-use pidash_services::integrations::github_client::{
+use opendash_services::integrations::github_client::{
     LiveGithubClient, PoolPrStore, PrLinksSurface, TransportContext, TransportGuard,
 };
-use pidash_types::integrations::registry::UnknownProvider;
-use pidash_types::integrations::GitProviderError;
+use opendash_types::integrations::registry::UnknownProvider;
+use opendash_types::integrations::GitProviderError;
 
 /// Run an async future to completion from the sync `GitLabTransport`
 /// seam: a fresh current-thread runtime on a spawned thread. The seam
 /// is sync because Python's `requests` is blocking; this keeps the
 /// async executor unblocked without new Cargo features. (The GitHub
-/// twin moved to `pidash_services::integrations::github_client` with
+/// twin moved to `opendash_services::integrations::github_client` with
 /// its own copy; OVL-04 canonicalizes the pair.)
 fn run_sync<F>(future: F) -> F::Output
 where
@@ -4000,7 +4000,7 @@ impl<'t> RelationsAdapters<'t> {
 
 impl AdapterSource for RelationsAdapters<'_> {
     fn adapter_for(&self, provider: &str) -> Result<&dyn ReviewAdapter, UnknownProvider> {
-        let key = pidash_types::integrations::registry::resolve_adapter_key(provider)?;
+        let key = opendash_types::integrations::registry::resolve_adapter_key(provider)?;
         // `PROVIDERS` is exactly github + gitlab, so the key is one of
         // the two (Python's `KeyError` arm is the `Err` above).
         match key {
@@ -4071,7 +4071,7 @@ async fn pr_create(
     let now = chrono::Utc::now();
     let outcome = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(
-            pidash_services::app_issues::pr_links::attach_pull_request::<
+            opendash_services::app_issues::pr_links::attach_pull_request::<
                 PoolPrStore,
                 LiveGithubClient,
             >(
@@ -4182,7 +4182,7 @@ async fn ensure_legacy_pr_link(
     project_id: Uuid,
     issue_id: Uuid,
     user_id: Uuid,
-    link: &pidash_services::app_issues::pr_links::PrLinkRow,
+    link: &opendash_services::app_issues::pr_links::PrLinkRow,
     now: &chrono::DateTime<chrono::Utc>,
 ) -> Result<(), Denial> {
     use sea_orm::ActiveModelTrait as _;
@@ -4202,7 +4202,7 @@ async fn ensure_legacy_pr_link(
     if existing.is_some() {
         return Ok(());
     }
-    let workspace_id = pidash_services::read::workspace_of(pool, &project_id)
+    let workspace_id = opendash_services::read::workspace_of(pool, &project_id)
         .await
         .map_err(|_| Denial::ServerError)?;
     let legacy_state = if link.state == "merged" {
@@ -4438,7 +4438,7 @@ async fn review_create(
         tokio::runtime::Handle::current().block_on(async {
             let adapters = RelationsAdapters::new(&transport, keyring, allowed_hosts);
             let parsers: Vec<&dyn ReviewParser> = vec![&adapters.github, &adapters.gitlab];
-            pidash_services::integrations::code_reviews::attach_code_review(
+            opendash_services::integrations::code_reviews::attach_code_review(
                 &store,
                 &parsers,
                 &adapters,
@@ -4466,7 +4466,7 @@ async fn review_create(
         Err(CodeReviewError::IssueNotFound) => return Denial::WorkItemNotFound.into_response(),
         Err(CodeReviewError::AlreadyLinked { issue_id }) => {
             return Denial::Conflict(
-                pidash_services::integrations::code_reviews::already_linked_message(&issue_id),
+                opendash_services::integrations::code_reviews::already_linked_message(&issue_id),
             )
             .into_response()
         }
@@ -4582,7 +4582,7 @@ async fn review_destroy(
         remote_updated_at: row.remote_updated_at.as_deref().map(parse_rfc3339),
         metadata: row.metadata.clone(),
     };
-    if pidash_services::integrations::code_reviews::detach_code_review_link(&store, &link)
+    if opendash_services::integrations::code_reviews::detach_code_review_link(&store, &link)
         .await
         .is_err()
     {
@@ -4602,7 +4602,7 @@ mod tests {
     use super::*;
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)
@@ -5405,7 +5405,7 @@ mod tests {
             ],
         )
         .await;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let bucket = |label: &str| {
             *super::super::queries_core::RELATION_BUCKETS
                 .iter()
@@ -5668,7 +5668,7 @@ mod tests {
         assert_eq!(saved.metadata, serde_json::json!({}));
 
         // PR / review scopes: any membership row in the project, DISTINCT.
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let prs = pr_link_list_select("acme", project, issue)
             .all(&db)
             .await

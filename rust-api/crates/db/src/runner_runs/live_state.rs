@@ -10,7 +10,7 @@
 //! `agent_subprocess_alive`, `turn_count`) and the write path belong
 //! to D-14's session service, which extends this module later. The
 //! token properties (`:1517-1527`) reuse L1
-//! [`pidash_types::runner_runs::flat_token_fields`].
+//! [`opendash_types::runner_runs::flat_token_fields`].
 //!
 //! Fixture: `rust-api/fixtures/runner_runs/fx-run-03-models-chat.golden.json`
 //! (FX-RUN-03 `livestate_read_subset`).
@@ -77,17 +77,17 @@ pub struct RunnerLiveState {
 impl RunnerLiveState {
     /// `input_tokens` property (`models.py:1517-1519`).
     pub fn input_tokens(&self) -> Option<i64> {
-        pidash_types::runner_runs::flat_token_fields(&self.usage).input_tokens
+        opendash_types::runner_runs::flat_token_fields(&self.usage).input_tokens
     }
 
     /// `output_tokens` property (`models.py:1521-1523`).
     pub fn output_tokens(&self) -> Option<i64> {
-        pidash_types::runner_runs::flat_token_fields(&self.usage).output_tokens
+        opendash_types::runner_runs::flat_token_fields(&self.usage).output_tokens
     }
 
     /// `total_tokens` property (`models.py:1525-1527`).
     pub fn total_tokens(&self) -> Option<i64> {
-        pidash_types::runner_runs::flat_token_fields(&self.usage).total_tokens
+        opendash_types::runner_runs::flat_token_fields(&self.usage).total_tokens
     }
 }
 
@@ -194,7 +194,7 @@ mod tests {
             );
         }
         let row = sample();
-        let flat = pidash_types::runner_runs::flat_token_fields(&row.usage);
+        let flat = opendash_types::runner_runs::flat_token_fields(&row.usage);
         assert_eq!(row.input_tokens(), flat.input_tokens);
         assert_eq!(row.output_tokens(), flat.output_tokens);
         assert_eq!(row.total_tokens(), flat.total_tokens);

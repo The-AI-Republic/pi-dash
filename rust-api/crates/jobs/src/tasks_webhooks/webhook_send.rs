@@ -63,12 +63,12 @@ use sea_orm::{
 };
 use serde_json::{Map, Value};
 
-use pidash_db::entity::{users, webhook_logs, webhooks, workspaces};
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::{users, webhook_logs, webhooks, workspaces};
+use opendash_db::orm_tx::into_sqlx;
 
 use crate::pyformat::py_repr;
 use crate::task_message::TaskMessage;
-use pidash_compat::py::render_number;
+use opendash_compat::py::render_number;
 
 /// `webhook_send_task` (`:260`): full Celery name.
 pub const WEBHOOK_SEND_TASK_NAME: &str = "open_dash.bgtasks.webhook_task.webhook_send_task";
@@ -764,7 +764,7 @@ async fn fetch_webhook(
     webhook_id: uuid::Uuid,
     slug: &str,
 ) -> Result<Option<WebhookRow>, sqlx::Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<WebhookSendRow> = webhook_query(webhook_id, slug)
         .into_model::<WebhookSendRow>()
         .one(&db)
@@ -784,11 +784,11 @@ async fn fetch_webhook(
 /// every error swallowed after logging.
 async fn save_log_doc(
     pool: &sqlx::PgPool,
-    mongo: Option<&pidash_db::tasks_cleanup::cleanup_queries::MongoSink>,
+    mongo: Option<&opendash_db::tasks_cleanup::cleanup_queries::MongoSink>,
     doc: &Map<String, Value>,
 ) {
     if let Some(sink) = mongo {
-        let document = match pidash_db::tasks_cleanup::cleanup_queries::json_to_bson(
+        let document = match opendash_db::tasks_cleanup::cleanup_queries::json_to_bson(
             &Value::Object(doc.clone()),
         ) {
             bson::Bson::Document(document) => document,
@@ -830,7 +830,7 @@ async fn save_log_doc(
     let retry_count = i16::try_from(retry_count).unwrap_or(i16::MAX);
     let id = uuid::Uuid::new_v4();
     let now = chrono::Utc::now();
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let stored = webhook_logs::ActiveModel {
         id: Set(id),
         created_at: Set(now.into()),
@@ -919,7 +919,7 @@ pub enum SendOutcome {
 ///   `.delay`/`update` calls sit outside any `try` in Python).
 pub async fn run_webhook_send(
     pool: &sqlx::PgPool,
-    mongo: Option<&pidash_db::tasks_cleanup::cleanup_queries::MongoSink>,
+    mongo: Option<&opendash_db::tasks_cleanup::cleanup_queries::MongoSink>,
     job: &crate::queue::JobRow,
     call: &WebhookSendCall,
 ) -> SendOutcome {
@@ -1071,7 +1071,7 @@ pub async fn run_webhook_send(
                     // the manager adds `deleted_at IS NULL` and the
                     // queryset update bypasses `save()`, so `updated_at`
                     // is untouched.
-                    let db = pidash_db::pool::sea_orm_connection(pool);
+                    let db = opendash_db::pool::sea_orm_connection(pool);
                     let deactivated = webhooks::Entity::update_many()
                         .col_expr(webhooks::Column::IsActive, Expr::value(false))
                         .filter(webhooks::Column::Id.eq(webhook.id))
@@ -1141,7 +1141,7 @@ pub async fn run_deactivation_email(pool: &sqlx::PgPool, call: &DeactivationEmai
         tracing::error!(target: "pi_dash.exception", task = DEACTIVATION_EMAIL_TASK_NAME, "invalid ids");
         return;
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let receiver_email: Option<String> = users::Entity::find_by_id(receiver_id)
         .select_only()
         .column(users::Column::Email)
@@ -1214,8 +1214,8 @@ pub async fn run_deactivation_email(pool: &sqlx::PgPool, call: &DeactivationEmai
 /// for it); the driver maps the rest to ack / Celery-mirrored retry.
 pub fn register_webhook_send_task(
     registry: &mut crate::worker::Registry,
-    pools: pidash_db::pool::Pools,
-    mongo: Option<pidash_db::tasks_cleanup::cleanup_queries::MongoSink>,
+    pools: opendash_db::pool::Pools,
+    mongo: Option<opendash_db::tasks_cleanup::cleanup_queries::MongoSink>,
 ) {
     let handler: crate::worker::Handler = std::sync::Arc::new(move |job: crate::queue::JobRow| {
         let pools = pools.clone();
@@ -1242,7 +1242,7 @@ pub fn register_webhook_send_task(
 /// Register the deactivation-email handler (always acks past binding).
 pub fn register_deactivation_email_task(
     registry: &mut crate::worker::Registry,
-    pools: pidash_db::pool::Pools,
+    pools: opendash_db::pool::Pools,
 ) {
     let handler: crate::worker::Handler = std::sync::Arc::new(move |job: crate::queue::JobRow| {
         let pools = pools.clone();

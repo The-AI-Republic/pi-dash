@@ -7,7 +7,7 @@
 //! `GUEST=5`). `view.workspace_slug` / `view.project_id` scope every query
 //! and are carried as facts checked against the request scope.
 
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_types::{ProjectId, WorkspaceId};
 
 use super::{scope_allows, ROLE_ADMIN, ROLE_MEMBER};
 use crate::scope::TenantScope;

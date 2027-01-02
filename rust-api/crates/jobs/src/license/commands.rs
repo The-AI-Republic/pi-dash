@@ -47,15 +47,15 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 
-use pidash_db::config::accessor::{ConfigError, ConfigRow, ConfigStore};
-use pidash_db::config::legacy::{get_configuration_values, LegacyItem};
-use pidash_db::config::registry::{ConfigRegistry, ConfigSource};
-use pidash_db::config::{ConfigValue, Keyring};
+use opendash_db::config::accessor::{ConfigError, ConfigRow, ConfigStore};
+use opendash_db::config::legacy::{get_configuration_values, LegacyItem};
+use opendash_db::config::registry::{ConfigRegistry, ConfigSource};
+use opendash_db::config::{ConfigValue, Keyring};
 
 use super::tasks::delay_message;
 use crate::task_message::TaskMessage;
-use pidash_db::entity::{instance_configurations, instances};
-use pidash_db::pool::sea_orm_connection;
+use opendash_db::entity::{instance_configurations, instances};
+use opendash_db::pool::sea_orm_connection;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };
@@ -895,14 +895,14 @@ pub async fn register_instance<E: Env, S: InstanceStore>(
 // ---------------------------------------------------------------------------
 
 /// Whether a SeaORM insert failure is a unique-violation conflict
-/// (Postgres SQLSTATE 23505, via `pidash_compat::db::is_unique_violation`
+/// (Postgres SQLSTATE 23505, via `opendash_compat::db::is_unique_violation`
 /// over the driver error the `DbErr` wraps).
 fn is_unique_insert_conflict(error: &sea_orm::DbErr) -> bool {
     match error {
         sea_orm::DbErr::Exec(sea_orm::RuntimeErr::SqlxError(inner))
         | sea_orm::DbErr::Query(sea_orm::RuntimeErr::SqlxError(inner))
         | sea_orm::DbErr::Conn(sea_orm::RuntimeErr::SqlxError(inner)) => {
-            pidash_compat::db::is_unique_violation(inner)
+            opendash_compat::db::is_unique_violation(inner)
         }
         _ => false,
     }
@@ -1110,7 +1110,7 @@ impl InstanceStore for PgInstanceStore {
             last_checked_at: Set(checked_tz),
             namespace: Set(None),
             is_telemetry_enabled: Set(
-                pidash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT,
+                opendash_db::license::models::instance::IS_TELEMETRY_ENABLED_DEFAULT,
             ),
             is_support_required: Set(true),
             is_setup_done: Set(false),

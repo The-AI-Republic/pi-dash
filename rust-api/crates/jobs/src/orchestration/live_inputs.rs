@@ -12,7 +12,7 @@
 //!   the same buckets the HTTP plane and the Django worker use.
 //! * [`JobsMatcher`]: the live [`PodRunnerMatcher`]. Mirrors the api
 //!   crate's `LiveMatcher` arm for arm over the same services
-//!   [`guards`](pidash_services::runner_sessions::guards) helpers.
+//!   [`guards`](opendash_services::runner_sessions::guards) helpers.
 //! * [`creator_universe`] + [`fetch_presence`]: the per-fire creator
 //!   universe (actor, issue creator, project lead, default assignee,
 //!   live assignees — the `handlers_actions::creator_universe` shape,
@@ -40,17 +40,17 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::assistant::models::has_secret;
-use pidash_db::entity::{assistant_user_llm_config, issues, projects};
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::assistant::seams::pidash_agent_profile_for_user;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::orchestration::dispatch::{
+use opendash_db::assistant::models::has_secret;
+use opendash_db::entity::{assistant_user_llm_config, issues, projects};
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::assistant::seams::pidash_agent_profile_for_user;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::orchestration::dispatch::{
     DispatchError, PodRunnerMatcher, LIVE_ASSIGNEE_CANDIDATES_SQL,
 };
-use pidash_services::run_creation::LlmProfile;
-use pidash_services::runner_sessions;
+use opendash_services::run_creation::LlmProfile;
+use opendash_services::runner_sessions;
 
 // ---------------------------------------------------------------------------
 // Jobs matcher
@@ -65,7 +65,7 @@ pub(crate) struct JobsMatcher {
 impl JobsMatcher {
     pub(crate) fn new(pool: PgPool) -> Self {
         Self {
-            inner: runner_sessions::SeaOrmPodMatcher::new(pidash_db::pool::sea_orm_connection(
+            inner: runner_sessions::SeaOrmPodMatcher::new(opendash_db::pool::sea_orm_connection(
                 &pool,
             )),
         }
@@ -303,17 +303,17 @@ mod tests {
             &self,
             user_id: Uuid,
             has_api_key: bool,
-        ) -> pidash_services::extensions::SeamFuture<'_, bool> {
+        ) -> opendash_services::extensions::SeamFuture<'_, bool> {
             let _ = (user_id, has_api_key);
             Box::pin(async move { true })
         }
 
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("seam title".to_owned()) })
@@ -329,10 +329,10 @@ mod tests {
     impl AssistantModelSeam for DefaultSeam {
         fn generate_title(
             &self,
-            request: pidash_services::extensions::TitleRequest,
-        ) -> pidash_services::extensions::SeamFuture<
+            request: opendash_services::extensions::TitleRequest,
+        ) -> opendash_services::extensions::SeamFuture<
             '_,
-            Result<String, pidash_services::extensions::TitleError>,
+            Result<String, opendash_services::extensions::TitleError>,
         > {
             let _ = request;
             Box::pin(async move { Ok("canned".to_owned()) })

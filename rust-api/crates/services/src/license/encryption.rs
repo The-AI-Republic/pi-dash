@@ -11,7 +11,7 @@
 //!   `""` (`:34-41`); any exception (`InvalidToken`, bad UTF-8, …) is logged
 //!   and yields `""` (`:42-44`).
 //!
-//! Implemented by the F-03 kernel (`pidash_db::config::encryption`); this
+//! Implemented by the F-03 kernel (`opendash_db::config::encryption`); this
 //! module keeps the domain's Python-shaped calling convention (free functions
 //! named after the Python units, `Option<&str>` for the nullable path).
 //!
@@ -26,7 +26,7 @@
 //! * `log_exception` (`pi_dash/utils/exception_logger.py`) becomes the
 //!   kernel's `tracing::warn!` (same "log and return empty" contract).
 
-pub use pidash_db::config::encryption::{derive_fernet_key, Keyring};
+pub use opendash_db::config::encryption::{derive_fernet_key, Keyring};
 
 /// Port of `derive_key` (`encryption.py:13-16`).
 ///

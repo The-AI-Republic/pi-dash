@@ -1,19 +1,19 @@
 //! Live assistant turn runtime (stage 8).
 //!
 //! The provider-backed half of `assistant.run_turn`: the pieces the
-//! `TurnSeam` boundary (`pidash_jobs::assistant::run_turn`) left to the
+//! `TurnSeam` boundary (`opendash_jobs::assistant::run_turn`) left to the
 //! handler layer. The drive (`drive_turn`), the streaming sink, the SQL
 //! shapes, and the error classifier live in the jobs crate; everything
 //! here is the live wiring behind the seam:
 //!
-//! * `pidash_jobs::cloud_agent::history` — the `model_messages` codec:
+//! * `opendash_jobs::cloud_agent::history` — the `model_messages` codec:
 //!   pydantic-ai 1.107 `ModelMessage` JSON <-> the loop's message model,
 //!   plus the retry-feedback renderer for replayed validation errors.
 //! * [`mcp_client`] — the MCP tool-server client (PIDASHCONV-1112):
 //!   JSON-RPC `initialize` / `tools/list` / `tools/call` over Streamable
 //!   HTTP with the legacy SSE fallback, the fail-open `ResilientToolset`
 //!   policy, tool-name prefixing, and per-call timeouts.
-//! * The chat engine (`pidash_jobs::cloud_agent`: provider streaming,
+//! * The chat engine (`opendash_jobs::cloud_agent`: provider streaming,
 //!   the agent loop) lives in the jobs crate since P2; the live seam
 //!   (863), local tools (1113) and the MCP client land behind the same
 //!   `turn` root; each cites its Python source at the top.

@@ -16,8 +16,8 @@
 //! the issue where it is, with a comment saying why.
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::{into_sqlx, TxConn};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
 };

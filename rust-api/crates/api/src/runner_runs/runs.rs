@@ -31,7 +31,7 @@
 //!   PIDASHCONV-552 — proxy-before-write, since Django re-decides under
 //!   its own lock).
 //!
-//! Pagination ([`pidash_services::runner_runs::guards::parse_pagination`]),
+//! Pagination ([`opendash_services::runner_runs::guards::parse_pagination`]),
 //! the view/cancel guard ([`guards::can_view_run`], same set for cancel)
 //! and every wire shape ([`shape`]) are L3; the cancel-finalize SQL comes
 //! from the L4 [`finalization`] planners, executed here following the L6a
@@ -44,9 +44,9 @@
 //! resolution runs first); run lookup + guard before the cancel reason is
 //! read (so a missing run 404s even with a malformed body).
 //!
-//! [`guards`]: pidash_services::runner_runs::guards
-//! [`shape`]: pidash_services::runner_runs::shape
-//! [`finalization`]: pidash_services::runner_runs::finalization
+//! [`guards`]: opendash_services::runner_runs::guards
+//! [`shape`]: opendash_services::runner_runs::shape
+//! [`finalization`]: opendash_services::runner_runs::finalization
 
 use axum::extract::{Path, Query, Request, State};
 use axum::http::StatusCode;
@@ -62,22 +62,22 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::runner::{can_view_runner, RunnerFacts};
-use pidash_auth::permissions::ROLE_ADMIN;
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::runner_runs::agent_run;
-use pidash_db::runner_runs::{AgentRun, AgentRunEvent, AgentRunToolCall};
-use pidash_services::runner_enroll::serializers::shapes::PodMiniRow;
-use pidash_services::runner_runs::finalization;
-use pidash_services::runner_runs::guards;
-use pidash_services::runner_runs::shape;
-use pidash_services::runner_runs::shape::SchedulerBindingDetailRow;
-use pidash_services::runner_runs::SetValue;
-use pidash_types::agent_runs::AgentExecutorKind;
-use pidash_types::runner_runs::{AgentRunStatus, ToolCallStatus};
-use pidash_types::WorkspaceId;
+use opendash_auth::permissions::runner::{can_view_runner, RunnerFacts};
+use opendash_auth::permissions::ROLE_ADMIN;
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::runner_runs::agent_run;
+use opendash_db::runner_runs::{AgentRun, AgentRunEvent, AgentRunToolCall};
+use opendash_services::runner_enroll::serializers::shapes::PodMiniRow;
+use opendash_services::runner_runs::finalization;
+use opendash_services::runner_runs::guards;
+use opendash_services::runner_runs::shape;
+use opendash_services::runner_runs::shape::SchedulerBindingDetailRow;
+use opendash_services::runner_runs::SetValue;
+use opendash_types::agent_runs::AgentExecutorKind;
+use opendash_types::runner_runs::{AgentRunStatus, ToolCallStatus};
+use opendash_types::WorkspaceId;
 
 use super::{
     is_uuid_path_segment, json_response, pool_of, proxy_with_body, view_response,
@@ -86,8 +86,8 @@ use super::{
 use crate::license::{query_last, resolve_actor, QueryMap, UNAUTHENTICATED_BODY};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-pub(crate) use pidash_compat::py::py_strip;
-use pidash_compat::response::server_error;
+pub(crate) use opendash_compat::py::py_strip;
+use opendash_compat::response::server_error;
 
 // ---------------------------------------------------------------------------
 // Exact bodies (only arms this port answers; proxied arms are Django's)
@@ -135,7 +135,7 @@ async fn gate_run_control(
         .await
         .map_err(|_| server_error())?
         .ok_or_else(server_error)?;
-    let allowed = pidash_services::domain::project_settings::can_run_issue(
+    let allowed = opendash_services::domain::project_settings::can_run_issue(
         &orm_pool,
         actor_id,
         &issue_entity,
@@ -148,7 +148,7 @@ async fn gate_run_control(
     } else {
         Err(json_response(
             StatusCode::FORBIDDEN,
-            pidash_services::domain::project_settings::not_issue_runner_body(),
+            opendash_services::domain::project_settings::not_issue_runner_body(),
         ))
     }
 }
@@ -1202,18 +1202,18 @@ async fn extras_for(
     run: &AgentRun,
     viewer_id: Option<Uuid>,
 ) -> Result<shape::AgentRunExtras, Response> {
-    let orm = pidash_db::pool::sea_orm_connection(pool);
+    let orm = opendash_db::pool::sea_orm_connection(pool);
     let pinned_runner_name = match run.pinned_runner_id {
         None => None,
         Some(id) => {
-            let row = pidash_db::entity::runner::Entity::find_by_id(id)
+            let row = opendash_db::entity::runner::Entity::find_by_id(id)
                 .one(&orm)
                 .await
                 .map_err(|_| server_error())?;
             row.map(|runner| runner.name)
         }
     };
-    let inputs = pidash_services::domain::issue_assignment::RunWaitInputs {
+    let inputs = opendash_services::domain::issue_assignment::RunWaitInputs {
         id: run.id,
         status: run.status.value().to_owned(),
         pinned_runner_id: run.pinned_runner_id,
@@ -1225,7 +1225,7 @@ async fn extras_for(
         created_at: run.created_at.fixed_offset(),
     };
     let dispatch_wait =
-        pidash_services::domain::issue_assignment::build_dispatch_wait(&orm, &inputs, viewer_id)
+        opendash_services::domain::issue_assignment::build_dispatch_wait(&orm, &inputs, viewer_id)
             .await
             .map_err(|_| server_error())?;
     Ok(shape::AgentRunExtras {
@@ -1996,8 +1996,8 @@ async fn cancel_locked(
     // isolated, logged on failure. The inline-apply arm has no live
     // provider yet (L6b wires it); the forwarded task carries the
     // effects, same as the sweeps.
-    let job = pidash_jobs::runner_runs::sweeps_runs::terminal_effects_job(&run_id);
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    let job = opendash_jobs::runner_runs::sweeps_runs::terminal_effects_job(&run_id);
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::error!(
             %error,
             run_id = %run_id,
@@ -2141,9 +2141,9 @@ async fn release_pin_inner(
     // still-QUEUED checks, before any unpin. Answered locally (a
     // read-only refusal); the locality unpin below stays proxied.
     if locked.pin_kind == "dedicated" {
-        let orm = pidash_db::pool::sea_orm_connection(pool);
+        let orm = opendash_db::pool::sea_orm_connection(pool);
         let runner_name = match locked.pinned_runner_id {
-            Some(id) => pidash_db::entity::runner::Entity::find_by_id(id)
+            Some(id) => opendash_db::entity::runner::Entity::find_by_id(id)
                 .one(&orm)
                 .await
                 .ok()

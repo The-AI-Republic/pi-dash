@@ -33,33 +33,33 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::agent_runs::status::AgentRunStatus;
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_db::entity::{
+use opendash_db::agent_runs::status::AgentRunStatus;
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::entity::{
     agent_run, issue_agent_ticker, issues, pod, scheduler_bindings, schedulers, workspaces,
 };
-use pidash_db::orchestration::querysets::{
+use opendash_db::orchestration::querysets::{
     fetch_project_has_allowed_role, fetch_project_is_member, fetch_workspace_admin_by_slug,
 };
-use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-use pidash_db::tx::Transaction;
-use pidash_services::domain::clock::apply_clock_write;
-use pidash_services::domain::identity::{get_agent_system_user, GetAgentUserError};
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
-use pidash_services::orchestration::creation::{
+use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+use opendash_db::tx::Transaction;
+use opendash_services::domain::clock::apply_clock_write;
+use opendash_services::domain::identity::{get_agent_system_user, GetAgentUserError};
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
+use opendash_services::orchestration::creation::{
     stamp_run_context, CreationError, PodView, RenderedTurn, RunView,
 };
-use pidash_services::orchestration::dispatch::DispatchError;
-use pidash_services::orchestration::entries::{
+use opendash_services::orchestration::dispatch::DispatchError;
+use opendash_services::orchestration::entries::{
     dispatch_scheduler_run as services_dispatch_scheduler_run, BindingView, EntriesError,
     EntriesSeam, NewSchedulerRun, ProjectRoleFacts, SchedulerOutcome, SchedulerRequest,
     SchedulerView, WorkspaceView, SCHEDULER_ALLOWED_ROLES,
 };
-use pidash_services::prompting::{composer, context};
-use pidash_services::run_creation::LlmProfile;
-use pidash_services::runner_sessions::live_drains::drain_pod_by_id;
-use pidash_types::agent_runs::AgentExecutorKind;
+use opendash_services::prompting::{composer, context};
+use opendash_services::run_creation::LlmProfile;
+use opendash_services::runner_sessions::live_drains::drain_pod_by_id;
+use opendash_types::agent_runs::AgentExecutorKind;
 
 use super::creation_jobs::{bundle_overrides, LiveCreationStore, StoreDeps};
 use super::fire_tick_seam::{drain_dispatch, DispatchJobsError, DispatchOutcome};
@@ -82,7 +82,7 @@ fn db_err(error: sea_orm::DbErr) -> CreationError {
 /// `SELECT pg_advisory_xact_lock($1)` keyed on `issue_id` for serializing
 /// state-transition follow-ups on one issue (`OPENDASH-513`).
 pub(crate) fn transition_lock_stmt(issue_id: Uuid) -> sea_orm::sea_query::SelectStatement {
-    use pidash_services::orchestration::entries::transition_advisory_lock_key;
+    use opendash_services::orchestration::entries::transition_advisory_lock_key;
     use sea_orm::sea_query::{Alias, Func, Query};
     let key = transition_advisory_lock_key(issue_id);
     Query::select()
@@ -188,7 +188,7 @@ where
         // rows included (no `deleted_at` guard), pk plus `state_id`
         // only.
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             issues::Entity::find_by_id(issue_id)
                 .select_only()
                 .columns([issues::Column::Id, issues::Column::StateId])
@@ -204,7 +204,7 @@ where
         use sea_orm::ConnectionTrait;
         let stmt = transition_lock_stmt(issue_id);
         let statement = sea_orm::DbBackend::Postgres.build(&stmt);
-        let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+        let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
         conn.execute(statement).await.map_err(db_err)?;
         Ok(())
     }
@@ -214,7 +214,7 @@ where
         // status=QUEUED).order_by("-created_at").first()` over the
         // 18-column `RUN_VIEW_COLUMNS` projection, newest first.
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             agent_run::Entity::find()
                 .select_only()
                 .columns([
@@ -260,7 +260,7 @@ where
         // `FOR UPDATE` — kept though unobservable (the issue FK is
         // one-to-one).
         let model = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             issue_agent_ticker::Entity::find()
                 .filter(issue_agent_ticker::Column::IssueId.eq(issue_id))
                 .filter(issue_agent_ticker::Column::DeletedAt.is_null())
@@ -282,7 +282,7 @@ where
         // row's stamp untouched, and Python's `save()` stamps
         // `auto_now` at write time (the pre-consolidation bind).
         apply_clock_write(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             &write,
             row,
             Utc::now(),
@@ -303,8 +303,8 @@ where
         // guard): the project's ticking flag, pool, and
         // impl/review/test cadence columns.
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
-            pidash_services::orchestration::entries::clock_policy(&conn, project_id)
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            opendash_services::orchestration::entries::clock_policy(&conn, project_id)
                 .await
                 .map_err(db_err)?
         };
@@ -331,7 +331,7 @@ where
         // the live binding object, and the read must return that
         // same row.
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             scheduler_bindings::Entity::find_by_id(binding_id)
                 .select_only()
                 .columns([
@@ -405,7 +405,7 @@ where
             return Ok(None);
         };
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             pod::Entity::find_by_id(pod_id)
                 .filter(pod::Column::DeletedAt.is_null())
                 .filter(pod::Column::ProjectId.eq(project_id))
@@ -421,7 +421,7 @@ where
 
     async fn workspace(&mut self, workspace_id: Uuid) -> Result<WorkspaceView, CreationError> {
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             workspaces::Entity::find_by_id(workspace_id)
                 .select_only()
                 .columns([workspaces::Column::Slug, workspaces::Column::Name])
@@ -443,7 +443,7 @@ where
         // scheduler misses (the driver raises, as the FK follow
         // would).
         let row = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             schedulers::Entity::find_by_id(scheduler_id)
                 .filter(schedulers::Column::DeletedAt.is_null())
                 .select_only()
@@ -489,7 +489,7 @@ where
         project_id: Uuid,
     ) -> Result<ProjectRoleFacts, CreationError> {
         let has_allowed_role = fetch_project_has_allowed_role(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             Some(user_id),
             workspace_slug,
             project_id,
@@ -498,7 +498,7 @@ where
         .await
         .map_err(db)?;
         let is_project_member = fetch_project_is_member(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             Some(user_id),
             workspace_slug,
             project_id,
@@ -506,7 +506,7 @@ where
         .await
         .map_err(db)?;
         let is_workspace_admin = fetch_workspace_admin_by_slug(
-            &pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
+            &opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner()),
             Some(user_id),
             workspace_slug,
         )
@@ -527,7 +527,7 @@ where
     async fn agent_system_user(
         &mut self,
     ) -> Result<
-        Result<Uuid, pidash_services::domain::identity::AgentUserCollisionError>,
+        Result<Uuid, opendash_services::domain::identity::AgentUserCollisionError>,
         CreationError,
     > {
         match get_agent_system_user(self.dispatch_tx().inner(), Utc::now()).await {
@@ -551,7 +551,7 @@ where
         // stamp (the model default `""`). Every column is set
         // explicitly, exactly as Django's `objects.create` does.
         let model = {
-            let conn = pidash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
+            let conn = opendash_db::orm_tx::TxConn::new(self.dispatch_tx().inner());
             agent_run::ActiveModel {
                 id: Set(row.id),
                 workspace_id: Set(row.workspace_id),
@@ -808,7 +808,7 @@ pub fn live_scheduler_dispatch(
             }
             let fetched = match outcome.outcome.run {
                 Some(id) => {
-                    let db = pidash_db::pool::sea_orm_connection(&pool);
+                    let db = opendash_db::pool::sea_orm_connection(&pool);
                     let row: Option<(String, Value)> = agent_run::Entity::find_by_id(id)
                         .select_only()
                         .columns([agent_run::Column::Status])
@@ -829,7 +829,7 @@ pub fn live_scheduler_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::orchestration::entries::SCHEDULER_RUN_INSERT_SQL;
+    use opendash_services::orchestration::entries::SCHEDULER_RUN_INSERT_SQL;
 
     #[test]
     fn dispatch_result_mapping_pins_contract() {
@@ -932,11 +932,11 @@ mod tests {
     // through `TxConn`, exactly as production does. Skipped when
     // `DATABASE_URL` is unset.
 
-    use pidash_services::run_creation::LlmProfile;
+    use opendash_services::run_creation::LlmProfile;
 
     #[allow(clippy::type_complexity)]
     fn test_deps() -> StoreDeps<fn(Uuid) -> bool, fn(Option<Uuid>) -> LlmProfile> {
-        let settings = pidash_db::config::Settings::test_defaults();
+        let settings = opendash_db::config::Settings::test_defaults();
         StoreDeps {
             managed: settings.pidash_agent,
             has_usable_llm_config: |_| false,
@@ -1250,7 +1250,7 @@ mod tests {
 
     #[test]
     fn transition_lock_stmt_renders_advisory_xact_lock() {
-        use pidash_services::orchestration::entries::{
+        use opendash_services::orchestration::entries::{
             transition_advisory_lock_key, TRANSITION_ADVISORY_LOCK_SQL,
         };
         use sea_orm::sea_query::PostgresQueryBuilder;

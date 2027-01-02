@@ -3,7 +3,7 @@
 //! Ports the serialization half of `history.py` (`load_history`'s
 //! `ModelMessagesTypeAdapter.validate_python` + `dump_new_messages`'s
 //! `dump_python(..., mode='json')`). The SQL window (which turns to replay)
-//! stays in `pidash_db::assistant::event_queries`; this module owns the
+//! stays in `opendash_db::assistant::event_queries`; this module owns the
 //! per-message schema: parsing stored blobs into the loop model, and
 //! dumping new run messages back into the exact stored shape.
 //!

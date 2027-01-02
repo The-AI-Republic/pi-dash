@@ -6,7 +6,7 @@
 //! carries, which shapes need the acting user, and — for the issue
 //! paths — whether the wire serves the `get_queryset` shape or the `GET`
 //! inline shape. The SQL itself lives in the db sibling
-//! (`pidash_db::v1_cycles_modules::module_queries`); this module decides
+//! (`opendash_db::v1_cycles_modules::module_queries`); this module decides
 //! *which* builder the handler calls and with what inputs, composed over
 //! facts the handler already loaded (URL kwargs, query params, actor).
 //!
@@ -50,7 +50,7 @@
 //! (PIDASHCONV-309), activity enqueues (PIDASHCONV-310), prefetch round
 //! trips (handlers).
 
-use pidash_db::v1_cycles_modules::module_queries::{ArchivedFilter, OrderBy};
+use opendash_db::v1_cycles_modules::module_queries::{ArchivedFilter, OrderBy};
 
 /// A module read shape: which db builder the handler calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

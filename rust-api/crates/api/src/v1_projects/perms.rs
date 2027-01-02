@@ -7,7 +7,7 @@
 //! `rust-api/fixtures/v1_projects/TRACE.md`).
 //!
 //! Shape of the port: the decision kernel lives in the read-only F-06
-//! foundation (`pidash_auth::permissions::{project,workspace}`); this module
+//! foundation (`opendash_auth::permissions::{project,workspace}`); this module
 //! only pins which gate each D-19 route+method carries ([`gate_for`]) and
 //! re-exports the single deny body the handlers answer ([`CLASS_DENIAL_BODY`]).
 //! Row fetching stays with the handler layer (issues 369/371/372), which must
@@ -62,7 +62,7 @@
 //!
 //! * BUG-6 `WorkspaceOwnerPermission` has no `is_active` filter
 //!   (`workspace.py:56-58`) — inactive workspace admins pass. Kernel fact:
-//!   [`pidash_auth::permissions::workspace::WorkspaceFacts::is_admin_unfiltered`].
+//!   [`opendash_auth::permissions::workspace::WorkspaceFacts::is_admin_unfiltered`].
 //! * BUG-7 `ProjectMemberPermission` SAFE branch is workspace-scoped, not
 //!   project-scoped (`project.py:62-65`: no `project_id` filter) — any
 //!   project membership in the workspace reads every project's member list.
@@ -77,8 +77,8 @@
 //! Ported-from→HEAD on all D-19 permission and view sources, verified
 //! 2026-09-29).
 
-use pidash_auth::permissions::{project, workspace};
-use pidash_auth::scope::TenantScope;
+use opendash_auth::permissions::{project, workspace};
+use opendash_auth::scope::TenantScope;
 
 /// The DRF-default permission-denied body every D-19 class denial renders.
 ///
@@ -258,8 +258,8 @@ pub fn decide(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-    use pidash_types::{ProjectId, WorkspaceId};
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+    use opendash_types::{ProjectId, WorkspaceId};
 
     fn scope() -> TenantScope {
         TenantScope::new(WorkspaceId::from("acme"))

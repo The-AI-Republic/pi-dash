@@ -26,34 +26,34 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_compat::datetime::render_isoformat as twin_render_isoformat;
-use pidash_db::agent_runs::status::AgentRunStatus as DbAgentRunStatus;
-use pidash_db::config::{PidashAgentSettings, RunnerSettings};
-use pidash_db::entity::{
+use opendash_compat::datetime::render_isoformat as twin_render_isoformat;
+use opendash_db::agent_runs::status::AgentRunStatus as DbAgentRunStatus;
+use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::entity::{
     agent_run, dev_machine, git_code_review_links, git_repositories, git_repository_bindings,
     issue_agent_ticker, issue_assignees, issue_comments, issue_labels, issue_relations, issues,
     labels, pod, projects, prompt_section_override, runner, states, users, workspaces,
 };
-use pidash_db::orm_tx::TxConn;
-use pidash_db::runner_runs::agent_run::merge_error_details;
-use pidash_db::tx::Transaction as DbTransaction;
-use pidash_services::extensions::AssistantModelSeam;
-use pidash_services::orchestration::creation::{self as creation_kernel, user_id_for_run};
-use pidash_services::orchestration::creation::{
+use opendash_db::orm_tx::TxConn;
+use opendash_db::runner_runs::agent_run::merge_error_details;
+use opendash_db::tx::Transaction as DbTransaction;
+use opendash_services::extensions::AssistantModelSeam;
+use opendash_services::orchestration::creation::{self as creation_kernel, user_id_for_run};
+use opendash_services::orchestration::creation::{
     finalize_error_details_patch, finalize_failure_reason, AdmissionError as ServiceAdmissionError,
     CreationError, CreationSeam, DedicatedPinArgs, ExecutionError,
     ExecutionFields as ServiceExecutionFields, ExecutionRequest, FinalizeAgentRunSeam, IssueView,
     LockedIssue, NewAgentRun, NewSystemComment, PinOutcome, PodView, ProjectView, RenderBundle,
     RunView, RunnerView, StateView, TickerBudget,
 };
-use pidash_services::prompting::{composer, context};
-use pidash_services::run_creation::{
+use opendash_services::prompting::{composer, context};
+use opendash_services::run_creation::{
     ExecutionFieldsError, ExecutionInputs, ProjectScope, UserFlags as SvcUserFlags,
 };
-use pidash_services::runner_runs::finalization as finalize_kernel;
-use pidash_services::runner_runs::LifecycleEffect;
-use pidash_services::runner_sessions::live_drains::drain_pod_by_id;
-use pidash_types::agent_runs::AgentExecutorKind;
+use opendash_services::runner_runs::finalization as finalize_kernel;
+use opendash_services::runner_runs::LifecycleEffect;
+use opendash_services::runner_sessions::live_drains::drain_pod_by_id;
+use opendash_types::agent_runs::AgentExecutorKind;
 
 use crate::run_dispatch::{
     dispatch_after_commit as collect_dispatch, dispatch_agent_run,
@@ -313,7 +313,7 @@ fn issue_view_from_row(row: IssueRow) -> IssueView {
 fn project_view_from_row(row: ProjectRow) -> ProjectView {
     // Same merged read as run creation (NEWPIDASH-409): in memory,
     // never through the columns directly.
-    let repos = pidash_services::domain::project_repos::rendered_merged_repos(
+    let repos = opendash_services::domain::project_repos::rendered_merged_repos(
         &row.settings,
         row.repo_url.as_deref().unwrap_or(""),
         row.base_branch.as_deref().unwrap_or(""),
@@ -420,7 +420,7 @@ fn run_select_query(run_id: Uuid) -> sea_orm::Select<agent_run::Entity> {
 }
 
 fn active_status_values() -> Vec<String> {
-    pidash_db::orchestration::runs::ACTIVE_STATUSES
+    opendash_db::orchestration::runs::ACTIVE_STATUSES
         .iter()
         .map(|s| s.value().to_owned())
         .collect()
@@ -457,8 +457,8 @@ impl CreationSeam for HandoffStore<'_, '_> {
     ) -> Result<PinOutcome, CreationError> {
         // Project-move handoffs never pass them through Django's
         // refusal/waiting-comment path here; the pin still resolves.
-        let conn = pidash_db::orm_tx::TxConn::new(self.tx.inner());
-        pidash_services::domain::issue_assignment::flight_pin(&conn, args, args.actor_id)
+        let conn = opendash_db::orm_tx::TxConn::new(self.tx.inner());
+        opendash_services::domain::issue_assignment::flight_pin(&conn, args, args.actor_id)
             .await
             .map_err(|error| CreationError::Db(error.to_string()))
     }
@@ -467,8 +467,8 @@ impl CreationSeam for HandoffStore<'_, '_> {
         &mut self,
         comment: &NewSystemComment,
     ) -> Result<(), CreationError> {
-        let conn = pidash_db::orm_tx::TxConn::new(self.tx.inner());
-        pidash_services::domain::issue_assignment::system_comment_row(&conn, comment)
+        let conn = opendash_db::orm_tx::TxConn::new(self.tx.inner());
+        opendash_services::domain::issue_assignment::system_comment_row(&conn, comment)
             .await
             .map_err(|error| CreationError::Db(error.to_string()))
     }
@@ -480,8 +480,8 @@ impl CreationSeam for HandoffStore<'_, '_> {
         actor_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<NewSystemComment, CreationError> {
-        let conn = pidash_db::orm_tx::TxConn::new(self.tx.inner());
-        pidash_services::domain::issue_assignment::pod_once_started_comment(
+        let conn = opendash_db::orm_tx::TxConn::new(self.tx.inner());
+        opendash_services::domain::issue_assignment::pod_once_started_comment(
             &conn, issue_id, pod_id, actor_id, now,
         )
         .await

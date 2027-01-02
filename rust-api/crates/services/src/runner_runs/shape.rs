@@ -17,11 +17,11 @@
 //!
 //! # Reuse, not forks
 //!
-//! * Row inputs are the L2 structs from [`pidash_db::runner_runs`]
+//! * Row inputs are the L2 structs from [`opendash_db::runner_runs`]
 //!   (PIDASHCONV-528); choice columns render through the L1 `value()`
-//!   methods from [`pidash_types::runner_runs`] (PIDASHCONV-527).
+//!   methods from [`opendash_types::runner_runs`] (PIDASHCONV-527).
 //! * `error_diagnostic` delegates to the L1
-//!   [`pidash_types::runner_runs::error_diagnostic`] kernel, which owns
+//!   [`opendash_types::runner_runs::error_diagnostic`] kernel, which owns
 //!   the list-renders-`None` contract.
 //! * `PodSerializer` (`:36-74`) and `PodMiniSerializer` (`:133-144`) are
 //!   owned by D-13's shape module
@@ -67,13 +67,13 @@ use crate::runner_enroll::serializers::shapes::{
     pod_mini_to_representation, runner_to_representation, PodMiniRow, PodMiniView, RunnerRow,
     RunnerView,
 };
-use pidash_compat::datetime::uuid_string;
-use pidash_compat::py::py_float_repr;
-use pidash_db::runner_runs::{
+use opendash_compat::datetime::uuid_string;
+use opendash_compat::py::py_float_repr;
+use opendash_db::runner_runs::{
     AgentChatApprovalRequest, AgentChatEvent, AgentChatMessage, AgentChatSession, AgentRun,
     AgentRunEvent, AgentRunToolCall, ApprovalRequest,
 };
-use pidash_types::runner_runs::{error_diagnostic, RunErrorDiagnostic};
+use opendash_types::runner_runs::{error_diagnostic, RunErrorDiagnostic};
 
 // ---------------------------------------------------------------------------
 // Wire field order (`Meta.fields` order == JSON key order)
@@ -885,7 +885,7 @@ mod tests {
     use crate::runner_enroll::serializers::shapes::{
         DevMachineMiniRow, LiveStateRow, RunnerRow, RUNNER_WIRE_FIELDS,
     };
-    use pidash_types::runner_runs::{
+    use opendash_types::runner_runs::{
         AgentChatSessionStatus, ApprovalKind, ApprovalStatus, ToolCallStatus,
     };
     use serde_json::json;
@@ -993,7 +993,7 @@ mod tests {
                 Value::Null => None,
                 payload => Some(payload.clone()),
             },
-            error_details: pidash_db::runner_runs::agent_run::merge_error_details(
+            error_details: opendash_db::runner_runs::agent_run::merge_error_details(
                 &json!({}),
                 &[
                     ("error_code", body["error_code"].clone()),

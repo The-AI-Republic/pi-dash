@@ -216,7 +216,7 @@ mod tests {
         file_asset, git_code_review_link, issue, issue_activity, issue_comment, issue_link,
         issue_relation, label, page, project_page,
     };
-    use pidash_db::{app_assets, app_issues, app_pages, integrations, space, v1_assets};
+    use opendash_db::{app_assets, app_issues, app_pages, integrations, space, v1_assets};
     use serde_json::Value;
 
     fn fixture() -> Value {

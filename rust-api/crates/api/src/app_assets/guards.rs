@@ -9,7 +9,7 @@
 //!
 //! Shape of the port: the decision kernel (`decide_allow` over
 //! caller-fetched membership facts) lives in the read-only F-06 foundation
-//! (`pidash_auth::permissions::allow`); this module only pins which gate
+//! (`opendash_auth::permissions::allow`); this module only pins which gate
 //! each endpoint carries and the throttle key/rate the duplicate endpoint
 //! enforces. Row fetching stays with the handler layer (issues 394/400/412).
 //!
@@ -47,10 +47,10 @@
 //! * The throttle key is per source asset, not per caller: no user or IP
 //!   fragment enters it.
 
-use pidash_auth::permissions::allow::{
+use opendash_auth::permissions::allow::{
     decide_allow, AllowFacts, AllowLevel, AllowSpec, CreatorGate,
 };
-use pidash_auth::scope::TenantScope;
+use opendash_auth::scope::TenantScope;
 
 /// The gate one asset endpoint carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,8 +243,8 @@ pub fn asset_throttle_key(asset_id: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
-    use pidash_types::WorkspaceId;
+    use opendash_auth::permissions::{ROLE_ADMIN, ROLE_GUEST, ROLE_MEMBER};
+    use opendash_types::WorkspaceId;
 
     fn scope() -> TenantScope {
         TenantScope::new(WorkspaceId::from("acme"))

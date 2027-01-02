@@ -12,7 +12,7 @@
 //! the `Value` API used by the space/SDK callers and tests.
 
 use chrono::DateTime;
-use pidash_db::entity::{
+use opendash_db::entity::{
     comment_reactions, file_assets, git_comment_syncs, issues, projects, users, workspaces,
 };
 use sea_orm::{
@@ -222,7 +222,7 @@ async fn logo_or_cover_url(
         return Ok(raw.filter(|text| !text.is_empty()));
     };
     let asset_id = Uuid::parse_str(&asset_id).map_err(|_| Error::Failed("logo-asset"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: LogoAssetRow = logo_asset_query(asset_id)
         .into_model::<LogoAssetRow>()
         .one(&db)
@@ -263,7 +263,7 @@ pub struct ActorDetailView {
 /// Python's `DoesNotExist` → fallback envelope.
 pub async fn render_actor_detail(pool: &PgPool, user_id: &str) -> Result<ActorDetailView, Error> {
     let user_id = Uuid::parse_str(user_id).map_err(|_| Error::Failed("actor-detail"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: UserDetailRow = user_detail_query(user_id)
         .into_model::<UserDetailRow>()
         .one(&db)
@@ -560,7 +560,7 @@ async fn render_issue_flat(pool: &PgPool, issue_id: Option<&str>) -> Result<Issu
         return Err(Error::Failed("issue-detail"));
     };
     let issue_id = Uuid::parse_str(issue_id).map_err(|_| Error::Failed("issue-detail"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: IssueFlatRow = issue_flat_query(issue_id)
         .into_model::<IssueFlatRow>()
         .one(&db)
@@ -625,7 +625,7 @@ async fn render_project_lite(
         return Err(Error::Failed("project-detail"));
     };
     let project_id = Uuid::parse_str(project_id).map_err(|_| Error::Failed("project-detail"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: ProjectLiteRow = project_lite_query(project_id)
         .into_model::<ProjectLiteRow>()
         .one(&db)
@@ -683,7 +683,7 @@ async fn render_workspace_lite(
     };
     let workspace_id =
         Uuid::parse_str(workspace_id).map_err(|_| Error::Failed("workspace-detail"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: WorkspaceLiteRow = workspace_lite_query(workspace_id)
         .into_model::<WorkspaceLiteRow>()
         .one(&db)
@@ -712,7 +712,7 @@ async fn render_comment_reactions(
     tz: &chrono_tz::Tz,
 ) -> Result<Vec<CommentReactionView>, Error> {
     let comment_id = Uuid::parse_str(comment_id).map_err(|_| Error::Failed("comment-reactions"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = comment_reactions::Entity::find()
         .filter(comment_reactions::Column::CommentId.eq(comment_id))
         .filter(comment_reactions::Column::DeletedAt.is_null())
@@ -778,7 +778,7 @@ pub async fn render_comment_reaction_row(
 /// `display_name` for reaction rows (`source="actor.display_name"`).
 async fn fetch_display_name(pool: &PgPool, user_id: &str) -> Result<String, Error> {
     let id = Uuid::parse_str(user_id).map_err(|_| Error::Failed("display-name"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row: Option<String> = users::Entity::find_by_id(id)
         .select_only()
         .column(users::Column::DisplayName)
@@ -801,7 +801,7 @@ pub async fn comment_is_synced(
         return Ok(false);
     }
     let id = Uuid::parse_str(comment_id).map_err(|_| Error::Failed("comment-synced"))?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let git: Option<Uuid> = git_comment_syncs::Entity::find()
         .filter(git_comment_syncs::Column::CommentId.eq(id))
         .filter(git_comment_syncs::Column::DeletedAt.is_null())

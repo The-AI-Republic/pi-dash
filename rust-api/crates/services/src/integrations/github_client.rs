@@ -40,7 +40,7 @@ use crate::app_issues::pr_links::{
     ReviewLinkRow, ReviewMirrorFields, StoreError,
 };
 use crate::integrations::adapters_github::{ClientAuth, GithubClient, GithubError};
-use pidash_db::app_integrations::queries_github::{
+use opendash_db::app_integrations::queries_github::{
     build_app_jwt_claims, next_url, normalize_private_key,
 };
 
@@ -89,7 +89,7 @@ pub struct TransportContext {
     pub pool: sqlx::PgPool,
     /// Installation-token cache; `None` mints through (see
     /// [`installation_token`]).
-    pub redis: Option<pidash_db::redis::RedisHandle>,
+    pub redis: Option<opendash_db::redis::RedisHandle>,
     /// Instance secret: the config-decrypt + PAT keyring source.
     pub secret: String,
 }
@@ -99,11 +99,11 @@ pub struct TransportContext {
 async fn app_config_values(
     ctx: &TransportContext,
     keys: &[&str],
-) -> Option<HashMap<String, pidash_db::config::ConfigValue>> {
-    let store = pidash_db::config::PgConfigStore::new(ctx.pool.clone());
-    let registry = pidash_db::config::registry::global();
+) -> Option<HashMap<String, opendash_db::config::ConfigValue>> {
+    let store = opendash_db::config::PgConfigStore::new(ctx.pool.clone());
+    let registry = opendash_db::config::registry::global();
     let keyring = crate::license::encryption::Keyring::from_secret(&ctx.secret);
-    pidash_db::config::accessor::get_many_in(registry, &store, &keyring, keys)
+    opendash_db::config::accessor::get_many_in(registry, &store, &keyring, keys)
         .await
         .ok()
 }
@@ -120,11 +120,11 @@ async fn github_app_config(
     .await
     .unwrap_or_default();
     let string = |key: &str| match values.get(key) {
-        Some(pidash_db::config::ConfigValue::Str(value)) => value.clone(),
-        Some(pidash_db::config::ConfigValue::Int(value)) => value.to_string(),
-        Some(pidash_db::config::ConfigValue::Float(value)) => value.to_string(),
-        Some(pidash_db::config::ConfigValue::Bool(true)) => "True".to_owned(),
-        Some(pidash_db::config::ConfigValue::Bool(false)) => "False".to_owned(),
+        Some(opendash_db::config::ConfigValue::Str(value)) => value.clone(),
+        Some(opendash_db::config::ConfigValue::Int(value)) => value.to_string(),
+        Some(opendash_db::config::ConfigValue::Float(value)) => value.to_string(),
+        Some(opendash_db::config::ConfigValue::Bool(true)) => "True".to_owned(),
+        Some(opendash_db::config::ConfigValue::Bool(false)) => "False".to_owned(),
         _ => String::new(),
     };
     let app_id = string("GITHUB_APP_ID");
@@ -325,7 +325,7 @@ impl LiveGithubClient {
     }
 
     /// `_next_url`: the `rel="next"` link, if any, via the
-    /// [`next_url`][pidash_db::app_integrations::queries_github::next_url]
+    /// [`next_url`][opendash_db::app_integrations::queries_github::next_url]
     /// canonical (PIDASHCONV-1625).
     fn next_url(link: Option<&str>) -> Option<String> {
         link.and_then(next_url)
@@ -684,7 +684,7 @@ impl PoolPrStore {
 /// `external_iid` to `pr_number`, `remote_updated_at` to
 /// `pr_updated_at`, and state `merged` collapses to `closed` for the
 /// GitHub shape.
-fn pr_link_model_row(model: pidash_db::entity::git_code_review_links::Model) -> PrLinkRow {
+fn pr_link_model_row(model: opendash_db::entity::git_code_review_links::Model) -> PrLinkRow {
     let state = if model.state == "merged" {
         "closed".to_owned()
     } else {
@@ -766,13 +766,13 @@ impl PrLinksStore for PoolPrStore {
         // workspace, case-folded login, newest first (NEWPIDASH-210:
         // reads git_provider_accounts since the sunset, not the legacy
         // github_app_installations table).
-        use pidash_db::entity::{git_provider_accounts, workspaces};
+        use opendash_db::entity::{git_provider_accounts, workspaces};
         use sea_orm::sea_query::{Expr, Func};
         use sea_orm::{
             ColumnTrait as _, EntityTrait as _, JoinType, QueryFilter as _, QueryOrder as _,
             QuerySelect as _, RelationTrait as _,
         };
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row: Option<(Uuid, String)> = git_provider_accounts::Entity::find()
             .select_only()
             .column(git_provider_accounts::Column::Id)
@@ -820,12 +820,12 @@ impl PrLinksStore for PoolPrStore {
         workspace_slug: &str,
     ) -> Result<bool, StoreError> {
         // `ISSUE_EXISTS_SQL`: live issue in the workspace.
-        use pidash_db::entity::{issues, workspaces};
+        use opendash_db::entity::{issues, workspaces};
         use sea_orm::{
             ColumnTrait as _, EntityTrait as _, JoinType, QueryFilter as _, QuerySelect as _,
             RelationTrait as _,
         };
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let row: Option<Uuid> = issues::Entity::find()
             .select_only()
             .column(issues::Column::Id)
@@ -851,11 +851,11 @@ impl PrLinksStore for PoolPrStore {
         // PDASHOSS01-355: generic `git_code_review_links` (provider
         // 'github') is the source of truth; `external_iid` is the
         // string form of the PR number.
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::{
             ColumnTrait as _, EntityTrait as _, QueryFilter as _, QueryOrder as _, QuerySelect as _,
         };
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let model = git_code_review_links::Entity::find()
             .filter(git_code_review_links::Column::DeletedAt.is_null())
             .filter(git_code_review_links::Column::Provider.eq("github"))
@@ -877,11 +877,11 @@ impl PrLinksStore for PoolPrStore {
         name: &str,
         number: &str,
     ) -> Result<Option<ReviewLinkRow>, StoreError> {
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::{
             ColumnTrait as _, EntityTrait as _, QueryFilter as _, QueryOrder as _, QuerySelect as _,
         };
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         let model = git_code_review_links::Entity::find()
             .filter(git_code_review_links::Column::DeletedAt.is_null())
             .filter(git_code_review_links::Column::Provider.eq("github"))
@@ -912,9 +912,9 @@ impl PrLinksStore for PoolPrStore {
         // (provider='github', namespace, external_iid string).
         // `repo_external_id` is '' so the namespace conditional unique
         // applies, matching the raw-SQL `PR_LINK_INSERT_SQL`.
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::ActiveModelTrait as _;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // `PR_LINK_INSERT_SQL` (generic).
         let model = git_code_review_links::ActiveModel {
             id: sea_orm::Set(new.id),
@@ -977,9 +977,9 @@ impl PrLinksStore for PoolPrStore {
         actor_id: Option<Uuid>,
     ) -> Result<ReviewLinkRow, StoreError> {
         let workspace_id = self.workspace_of(&new.project_id).await?;
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::ActiveModelTrait as _;
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // `REVIEW_LINK_INSERT_SQL`.
         let model = git_code_review_links::ActiveModel {
             id: sea_orm::Set(new.id),
@@ -1030,10 +1030,10 @@ impl PrLinksStore for PoolPrStore {
         actor_id: Option<Uuid>,
     ) -> Result<(), StoreError> {
         let workspace_id = self.workspace_of(&fields.project_id).await?;
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // `REVIEW_LINK_UPDATE_SQL`.
         git_code_review_links::Entity::update_many()
             .col_expr(
@@ -1105,10 +1105,10 @@ impl PrLinksStore for PoolPrStore {
     ) -> Result<(), StoreError> {
         // PDASHOSS01-355: soft-delete the generic row (provider
         // 'github'), matching `PR_LINK_SOFT_DELETE_SQL`.
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // `PR_LINK_SOFT_DELETE_SQL` (generic).
         git_code_review_links::Entity::update_many()
             .col_expr(
@@ -1138,10 +1138,10 @@ impl PrLinksStore for PoolPrStore {
         now: &chrono::DateTime<chrono::Utc>,
         actor_id: Option<Uuid>,
     ) -> Result<(), StoreError> {
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
-        let db = pidash_db::pool::sea_orm_connection(&self.pool);
+        let db = opendash_db::pool::sea_orm_connection(&self.pool);
         // `REVIEW_LINK_SOFT_DELETE_SQL`.
         git_code_review_links::Entity::update_many()
             .col_expr(
@@ -1183,7 +1183,7 @@ mod tests {
         // `INSTALLATION_LOOKUP_SQL`: live github_app account on the
         // workspace, case-folded login, newest first (NEWPIDASH-210:
         // generic table, never the legacy github_app_installations).
-        use pidash_db::entity::{git_provider_accounts, workspaces};
+        use opendash_db::entity::{git_provider_accounts, workspaces};
         use sea_orm::sea_query::{Expr, Func};
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect,
@@ -1228,7 +1228,7 @@ mod tests {
     #[test]
     fn issue_exists_join_shape() {
         // `ISSUE_EXISTS_SQL`: live issue in the workspace.
-        use pidash_db::entity::{issues, workspaces};
+        use opendash_db::entity::{issues, workspaces};
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, JoinType, QueryFilter, QuerySelect, QueryTrait,
             RelationTrait,
@@ -1258,7 +1258,7 @@ mod tests {
     fn pr_link_lookup_shape() {
         // PDASHOSS01-355: `pr_link_by_pr` queries the generic table
         // (provider 'github', namespace, external_iid string).
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
         };
@@ -1287,7 +1287,7 @@ mod tests {
     fn pr_link_model_row_maps_github_shape() {
         // PDASHOSS01-355: namespace -> repo_owner, external_iid ->
         // pr_number, merged collapses to closed.
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         let now = chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05+00:00")
             .unwrap()
             .fixed_offset();
@@ -1328,7 +1328,7 @@ mod tests {
     #[test]
     fn review_link_lookup_shape() {
         // `REVIEW_LINK_LOOKUP_SQL`: github mirror, newest first.
-        use pidash_db::entity::git_code_review_links;
+        use opendash_db::entity::git_code_review_links;
         use sea_orm::{
             ColumnTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
         };

@@ -25,10 +25,10 @@
 //! Layering: the device-machine / rotate SQL text and pure helpers
 //! (`normalize_host_label`, `machine_token_label`, touch-field selection,
 //! lock/create/touch statements, ownership errors) live in the Done layer
-//! [`pidash_db::auth_oauth::queries::dev_machine`] (PIDASHCONV-327,
+//! [`opendash_db::auth_oauth::queries::dev_machine`] (PIDASHCONV-327,
 //! AUTHOAUTH-F8); `deactivate_api_token` in
-//! [`pidash_services::domain::tokens::cli_token`] (AUTHOAUTH-F7); the
-//! token classify/hash/fingerprint kernels in [`pidash_auth::token`]
+//! [`opendash_services::domain::tokens::cli_token`] (AUTHOAUTH-F7); the
+//! token classify/hash/fingerprint kernels in [`opendash_auth::token`]
 //! (foundation). This module owns the HTTP shell (routes, API-key auth,
 //! body validation), the membership/workspace/APIToken/MachineToken SQL,
 //! and the DRF error rendering.
@@ -64,9 +64,9 @@ use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use pidash_auth::token as token_kernel;
-use pidash_db::auth_oauth::queries::dev_machine;
-use pidash_services::domain::tokens::cli_token;
+use opendash_auth::token as token_kernel;
+use opendash_db::auth_oauth::queries::dev_machine;
+use opendash_services::domain::tokens::cli_token;
 
 use crate::assistant::common::{
     body_get, json_response, parse_body, pool_of, request_content_type, BodyField, BodyMap,
@@ -75,8 +75,8 @@ use crate::assistant::common::{
 use crate::state::AppState;
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 
-use pidash_db::redis::client_from_settings;
-use pidash_services::runner_enroll::dispatch_rules::PauseEffects;
+use opendash_db::redis::client_from_settings;
+use opendash_services::runner_enroll::dispatch_rules::PauseEffects;
 
 /// Drain post-commit pause effects after a device-session transaction commits.
 async fn drain_pause_effects(pool: &sqlx::PgPool, state: &AppState, effects: &PauseEffects) {
@@ -85,7 +85,7 @@ async fn drain_pause_effects(pool: &sqlx::PgPool, state: &AppState, effects: &Pa
     }
     let redis = client_from_settings(state.settings());
     for pod_id in &effects.drain_pod_ids {
-        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -94,7 +94,7 @@ async fn drain_pause_effects(pool: &sqlx::PgPool, state: &AppState, effects: &Pa
         .await;
     }
     for runner_id in &effects.drain_runner_ids {
-        let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -244,8 +244,8 @@ fn has_presented_credential(headers: &HeaderMap) -> bool {
 async fn authenticate_api(pool: &sqlx::PgPool, presented: &str) -> Result<Caller, Response> {
     let now = Utc::now();
     let row = {
-        use pidash_db::entity::api_tokens;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::api_tokens;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let found = api_tokens::Entity::find()
             .filter(api_tokens::Column::Token.eq(presented))
             .filter(api_tokens::Column::DeletedAt.is_null())
@@ -273,15 +273,15 @@ async fn authenticate_api(pool: &sqlx::PgPool, presented: &str) -> Result<Caller
             return Err(invalid_token());
         }
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Failure::server_error().into_response())?
     {
         return Err(invalid_token());
     }
     // `api_token.last_used = now; save(update_fields=["last_used"])`.
-    pidash_services::domain::tokens::touch_api_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         now,
     )
@@ -309,8 +309,8 @@ async fn authenticate_machine(
     let now = Utc::now();
     let token_hash = token_kernel::hash_token(presented, secret_key);
     let (id, user_id, workspace_id, dev_machine_id) = {
-        use pidash_db::entity::machine_token;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::machine_token;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let found = machine_token::Entity::find()
             .filter(machine_token::Column::TokenHash.eq(&token_hash))
             .one(&db)
@@ -323,8 +323,8 @@ async fn authenticate_machine(
     };
     // revoked check via fresh fetch (avoids join raw SQL; same semantics)
     {
-        use pidash_db::entity::machine_token;
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        use opendash_db::entity::machine_token;
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let row = machine_token::Entity::find_by_id(id)
             .one(&db)
             .await
@@ -341,7 +341,7 @@ async fn authenticate_machine(
             None => return Err(invalid_token()),
         }
         if let Some(mid) = dev_machine_id {
-            use pidash_db::entity::dev_machine;
+            use opendash_db::entity::dev_machine;
             let machine = dev_machine::Entity::find_by_id(mid)
                 .one(&db)
                 .await
@@ -356,7 +356,7 @@ async fn authenticate_machine(
             }
         }
     }
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| Failure::server_error().into_response())?
     {
@@ -365,8 +365,8 @@ async fn authenticate_machine(
     if !is_member(pool, workspace_id, user_id).await? {
         // `machine_token.revoke()` on the way out (`revoked_at` is `None`
         // here, so the guard is a no-op and the write always lands).
-        pidash_services::domain::tokens::revoke_machine_token_by_id(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_id(
+            &opendash_db::pool::sea_orm_connection(pool),
             id,
             now,
         )
@@ -375,8 +375,8 @@ async fn authenticate_machine(
         return Err(invalid_token());
     }
     // `MachineToken.objects.filter(pk=...).update(last_used_at=now)`.
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_id(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_id(
+        &opendash_db::pool::sea_orm_connection(pool),
         id,
         now,
     )
@@ -400,8 +400,8 @@ async fn is_member(
     workspace_id: Uuid,
     user_id: Uuid,
 ) -> Result<bool, Response> {
-    use pidash_db::entity::workspace_members;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    use opendash_db::entity::workspace_members;
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let count = workspace_members::Entity::find()
         .filter(workspace_members::Column::WorkspaceId.eq(workspace_id))
         .filter(workspace_members::Column::MemberId.eq(user_id))
@@ -530,9 +530,9 @@ async fn get_workspaces(State(state): State<AppState>, headers: HeaderMap) -> Re
     // `WorkspaceMember.objects.filter(member=user,
     // is_active=True).select_related("workspace").order_by("created_at")`.
     let rows = {
-        use pidash_db::entity::{workspace_members, workspaces};
+        use opendash_db::entity::{workspace_members, workspaces};
         use sea_orm::{EntityTrait as _, QueryOrder as _};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let members = match workspace_members::Entity::find()
             .filter(workspace_members::Column::MemberId.eq(user_id))
             .filter(workspace_members::Column::IsActive.eq(true))
@@ -625,9 +625,9 @@ fn parse_body_fingerprint(field: Option<&BodyField>) -> Result<String, Failure> 
             "invalid_machine_fingerprint",
         )),
         BodyField::Json(value) => {
-            pidash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(Some(
-                value,
-            ))
+            opendash_services::runner_enroll::machine_identity::parse_machine_fingerprint_json(
+                Some(value),
+            )
             .map_err(|_| {
                 Failure::bare_error(StatusCode::BAD_REQUEST, "invalid_machine_fingerprint")
             })
@@ -720,8 +720,8 @@ async fn post_machine_token(
     // `Workspace.objects.filter(slug=...).first()` + membership, else
     // 404 (`device.py:446-451`) — via SeaORM.
     let workspace = {
-        use pidash_db::entity::workspaces;
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        use opendash_db::entity::workspaces;
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let row = workspaces::Entity::find()
             .filter(workspaces::Column::Slug.eq(&params.workspace_slug))
             .filter(workspaces::Column::DeletedAt.is_null())
@@ -759,7 +759,8 @@ async fn post_machine_token(
 
     // Resolve the system actor before opening the write transaction in case
     // hardware-fingerprint resolution triggers an automatic merge.
-    let system_actor = match pidash_services::domain::identity::agent_system_user_id(&pool).await {
+    let system_actor = match opendash_services::domain::identity::agent_system_user_id(&pool).await
+    {
         Ok(actor) => actor,
         Err(_) => return Failure::server_error().into_response(),
     };
@@ -897,11 +898,11 @@ async fn exchange_in_transaction(
         String,
         Option<(String, String)>,
         PauseEffects,
-        Vec<pidash_services::runner_enroll::machine_merge::MergeOutcome>,
+        Vec<opendash_services::runner_enroll::machine_merge::MergeOutcome>,
     ),
     Response,
 > {
-    use pidash_services::runner_enroll::machine_identity::{
+    use opendash_services::runner_enroll::machine_identity::{
         resolve_dev_machine, ResolveError, ResolveMachineInput,
     };
     let resolved = resolve_dev_machine(
@@ -927,8 +928,8 @@ async fn exchange_in_transaction(
 
     // `_rotate_machine_token` (`device.py:112-129`): revoke every live
     // token for the pair, then mint.
-    pidash_services::domain::tokens::revoke_tokens_for_device_pair(
-        &pidash_db::orm_tx::TxConn::new(tx),
+    opendash_services::domain::tokens::revoke_tokens_for_device_pair(
+        &opendash_db::orm_tx::TxConn::new(tx),
         workspace_id,
         resolved_id,
         now,
@@ -941,9 +942,9 @@ async fn exchange_in_transaction(
         token_urlsafe_32()
     );
     let token_id = Uuid::new_v4();
-    pidash_services::domain::tokens::insert_machine_token(
-        &pidash_db::orm_tx::TxConn::new(tx),
-        &pidash_services::domain::tokens::NewMachineToken {
+    opendash_services::domain::tokens::insert_machine_token(
+        &opendash_db::orm_tx::TxConn::new(tx),
+        &opendash_services::domain::tokens::NewMachineToken {
             id: token_id,
             user_id,
             dev_machine_id: Some(resolved_id),
@@ -967,12 +968,12 @@ async fn exchange_in_transaction(
     let mut pause_effects = PauseEffects::default();
     let mut engine_state = {
         use sea_orm::EntityTrait;
-        let m = pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
-            .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
+        let m = opendash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
+            .one(&opendash_db::orm_tx::TxConn::new(tx) as &_)
             .await
             .unwrap_or(None);
         m.map(|m| {
-            pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+            opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                 &m.engine_sign_in_state,
                 m.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
@@ -989,9 +990,9 @@ async fn exchange_in_transaction(
             Caller::Machine { .. } => unreachable!(),
         };
         let grant = {
-            use pidash_db::entity::{api_tokens, cli_device_codes};
+            use opendash_db::entity::{api_tokens, cli_device_codes};
             use sea_orm::{EntityTrait as _, QueryOrder as _};
-            let tx_conn = pidash_db::orm_tx::TxConn::new(tx);
+            let tx_conn = opendash_db::orm_tx::TxConn::new(tx);
             let api_tok = api_tokens::Entity::find()
                 .filter(api_tokens::Column::Token.eq(&bridge_raw))
                 .filter(api_tokens::Column::DeletedAt.is_null())
@@ -1015,8 +1016,8 @@ async fn exchange_in_transaction(
             // Check machine revoked.
             let machine_revoked = {
                 use sea_orm::EntityTrait;
-                let m = pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
-                    .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
+                let m = opendash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
+                    .one(&opendash_db::orm_tx::TxConn::new(tx) as &_)
                     .await
                     .unwrap_or(None);
                 m.map(|m| m.revoked_at.is_some()).unwrap_or(true)
@@ -1026,15 +1027,15 @@ async fn exchange_in_transaction(
                 // Check silent allowed via machine's current state.
                 let machine_for_silent = {
                     use sea_orm::EntityTrait;
-                    pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
-                        .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
+                    opendash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
+                        .one(&opendash_db::orm_tx::TxConn::new(tx) as &_)
                         .await
                         .unwrap_or(None)
                 };
                 let should_issue = if silent {
                     if let Some(m) = machine_for_silent {
-                        pidash_services::domain::pidash_agent_credential::silent_issue_allowed(
-                            &pidash_db::orm_tx::TxConn::new(tx) as &_,
+                        opendash_services::domain::pidash_agent_credential::silent_issue_allowed(
+                            &opendash_db::orm_tx::TxConn::new(tx) as &_,
                             m.id,
                             now,
                             "cli",
@@ -1048,9 +1049,9 @@ async fn exchange_in_transaction(
                     true
                 };
                 if should_issue {
-                    let dbc = pidash_db::orm_tx::TxConn::new(tx);
+                    let dbc = opendash_db::orm_tx::TxConn::new(tx);
                     let issued =
-                        pidash_services::domain::pidash_agent_credential::issue_pidash_agent_credential(
+                        opendash_services::domain::pidash_agent_credential::issue_pidash_agent_credential(
                             &dbc,
                             secret_key,
                             user_id,
@@ -1068,12 +1069,13 @@ async fn exchange_in_transaction(
                         ));
                         engine_state = {
                             use sea_orm::EntityTrait;
-                            let m = pidash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
-                                .one(&pidash_db::orm_tx::TxConn::new(tx) as &_)
-                                .await
-                                .unwrap_or(None);
+                            let m =
+                                opendash_db::entity::dev_machine::Entity::find_by_id(resolved_id)
+                                    .one(&opendash_db::orm_tx::TxConn::new(tx) as &_)
+                                    .await
+                                    .unwrap_or(None);
                             m.map(|m| {
-                                pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                                opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                                     &m.engine_sign_in_state,
                                     m.engine_credential_expires_at.as_ref().map(|dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc)),
                                     now,
@@ -1093,7 +1095,7 @@ async fn exchange_in_transaction(
     // (`device.py:466-467`).
     if let Caller::Api { raw: bridge, .. } = caller {
         if cli_token::deactivate_api_token(
-            &pidash_db::orm_tx::TxConn::new(tx),
+            &opendash_db::orm_tx::TxConn::new(tx),
             Some(bridge),
             true,
             now,
@@ -1146,8 +1148,8 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
             };
             let machine_id_opt: Option<Uuid> = {
                 use sea_orm::EntityTrait;
-                let tx_conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-                let tok = pidash_db::entity::machine_token::Entity::find_by_id(token_id)
+                let tx_conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+                let tok = opendash_db::entity::machine_token::Entity::find_by_id(token_id)
                     .one(&tx_conn as &_)
                     .await
                     .unwrap_or(None);
@@ -1159,10 +1161,10 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 // the revoke below still lands, as Django's `.first()` did.
                 let lock: Option<Uuid> = {
                     use sea_orm::{EntityTrait as _, QuerySelect as _};
-                    let tx_conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-                    pidash_db::entity::dev_machine::Entity::find_by_id(mid)
+                    let tx_conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+                    opendash_db::entity::dev_machine::Entity::find_by_id(mid)
                         .select_only()
-                        .column(pidash_db::entity::dev_machine::Column::Id)
+                        .column(opendash_db::entity::dev_machine::Column::Id)
                         .lock_exclusive()
                         .into_tuple::<Uuid>()
                         .one(&tx_conn as &_)
@@ -1171,8 +1173,8 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 };
                 let _ = lock;
             }
-            if pidash_services::domain::tokens::revoke_machine_token_by_id_if_active(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+            if opendash_services::domain::tokens::revoke_machine_token_by_id_if_active(
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 token_id,
                 now,
             )
@@ -1187,15 +1189,17 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 let has_live = {
                     use sea_orm::ColumnTrait;
                     use sea_orm::EntityTrait;
-                    let tx_conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-                    let count = pidash_db::entity::machine_token::Entity::find()
-                        .filter(pidash_db::entity::machine_token::Column::DevMachineId.eq(mid))
-                        .filter(pidash_db::entity::machine_token::Column::RevokedAt.is_null())
+                    let tx_conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+                    let count = opendash_db::entity::machine_token::Entity::find()
+                        .filter(opendash_db::entity::machine_token::Column::DevMachineId.eq(mid))
+                        .filter(opendash_db::entity::machine_token::Column::RevokedAt.is_null())
                         .filter(
                             sea_orm::Condition::any()
-                                .add(pidash_db::entity::machine_token::Column::ExpiresAt.is_null())
                                 .add(
-                                    pidash_db::entity::machine_token::Column::ExpiresAt
+                                    opendash_db::entity::machine_token::Column::ExpiresAt.is_null(),
+                                )
+                                .add(
+                                    opendash_db::entity::machine_token::Column::ExpiresAt
                                         .gt(now.fixed_offset()),
                                 ),
                         )
@@ -1206,8 +1210,8 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 };
                 if !has_live {
                     let (_revoked, effects) =
-                        pidash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
-                            &pidash_db::orm_tx::TxConn::new(&mut tx),
+                        opendash_services::domain::pidash_agent_credential::revoke_pidash_agent_credential(
+                            &opendash_db::orm_tx::TxConn::new(&mut tx),
                             mid,
                             "signed_out",
                             now,
@@ -1231,8 +1235,8 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
             // `APIToken.objects.get`, which never sees soft-deleted rows
             // (`device.py:504`).
             let row = {
-                use pidash_db::entity::api_tokens;
-                let db = pidash_db::pool::sea_orm_connection(&pool);
+                use opendash_db::entity::api_tokens;
+                let db = opendash_db::pool::sea_orm_connection(&pool);
                 let found = api_tokens::Entity::find()
                     .filter(api_tokens::Column::Token.eq(&raw))
                     .filter(api_tokens::Column::DeletedAt.is_null())
@@ -1245,8 +1249,8 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 }
             };
             if let Some((id, true)) = row {
-                if pidash_services::domain::tokens::deactivate_api_token_by_id(
-                    &pidash_db::pool::sea_orm_connection(&pool),
+                if opendash_services::domain::tokens::deactivate_api_token_by_id(
+                    &opendash_db::pool::sea_orm_connection(&pool),
                     id,
                     Utc::now(),
                 )
@@ -1540,9 +1544,9 @@ mod tests {
         // serialization (`post_revoke`) renders `FOR UPDATE` on the narrow id.
         use sea_orm::{DbBackend, EntityTrait, QuerySelect, QueryTrait};
         let machine_id = Uuid::new_v4();
-        let lock = pidash_db::entity::dev_machine::Entity::find_by_id(machine_id)
+        let lock = opendash_db::entity::dev_machine::Entity::find_by_id(machine_id)
             .select_only()
-            .column(pidash_db::entity::dev_machine::Column::Id)
+            .column(opendash_db::entity::dev_machine::Column::Id)
             .lock_exclusive()
             .build(DbBackend::Postgres)
             .to_string();
@@ -1572,7 +1576,7 @@ mod tests {
             "myhost",
             Utc::now(),
         );
-        let create = pidash_db::entity::dev_machine::Entity::insert(model)
+        let create = opendash_db::entity::dev_machine::Entity::insert(model)
             .build(DbBackend::Postgres)
             .to_string();
         assert!(

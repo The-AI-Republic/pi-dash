@@ -13,13 +13,13 @@
 //!
 //! Layering: field validation mirrors
 //! `AssistantMCPServerSerializer` (`serializers.py:123-162`, shapes in
-//! `pidash_types::assistant::serializers`); the Django `URLField`
+//! `opendash_types::assistant::serializers`); the Django `URLField`
 //! check is [`django_url_valid`] below; slugs come from
-//! `pidash_db::assistant::models::assistant_mcp_server::tool_prefix`,
+//! `opendash_db::assistant::models::assistant_mcp_server::tool_prefix`,
 //! run-unique prefixes and the server cap from
-//! `pidash_services::assistant::mcp`, encryption from
-//! `pidash_services::assistant::crypto`, the host guard from
-//! `pidash_services::assistant::ssrf`. This module owns the HTTP shell
+//! `opendash_services::assistant::mcp`, encryption from
+//! `opendash_services::assistant::crypto`, the host guard from
+//! `opendash_services::assistant::ssrf`. This module owns the HTTP shell
 //! (routes, session auth), the validation envelope, the SQL text, and
 //! the response rendering.
 //!
@@ -44,7 +44,7 @@ use crate::state::AppState;
 
 use super::common::{parse_body, request_content_type, BodyField, BodyMap, ParsedBody};
 use super::{error_response, json_body, pool_of, request_actor, Denial};
-use pidash_compat::validate::{
+use opendash_compat::validate::{
     push_error, BLANK_MSG, INVALID_BOOL_MSG, INVALID_STR_MSG, NULL_MSG, REQUIRED_MSG,
 };
 
@@ -669,7 +669,7 @@ fn serialize_server(row: &ServerRow, effective_prefix: Option<&str>, timezone: &
     body.insert(
         "has_auth_header".to_string(),
         Value::Bool(
-            pidash_db::assistant::models::assistant_mcp_server::has_auth_header(
+            opendash_db::assistant::models::assistant_mcp_server::has_auth_header(
                 &row.auth_header_encrypted,
             ),
         ),
@@ -677,7 +677,7 @@ fn serialize_server(row: &ServerRow, effective_prefix: Option<&str>, timezone: &
     body.insert(
         "tool_prefix".to_string(),
         Value::String(
-            pidash_db::assistant::models::assistant_mcp_server::tool_prefix(&row.name, &row.id),
+            opendash_db::assistant::models::assistant_mcp_server::tool_prefix(&row.name, &row.id),
         ),
     );
     body.insert("is_enabled".to_string(), Value::Bool(row.is_enabled));
@@ -882,10 +882,10 @@ async fn apply_auth_header(
 
 /// Whether `url` fails the SSRF guard for this deployment.
 fn url_blocked(state: &AppState, url: &str) -> bool {
-    pidash_services::assistant::ssrf::is_blocked(
+    opendash_services::assistant::ssrf::is_blocked(
         url,
         state.settings().assistant.block_private_urls,
-        &pidash_services::assistant::ssrf::SystemResolver,
+        &opendash_services::assistant::ssrf::SystemResolver,
     )
 }
 
@@ -897,7 +897,7 @@ fn server_cap() -> usize {
     let override_value = std::env::var("ASSISTANT_MCP_MAX_SERVERS")
         .ok()
         .and_then(|raw| raw.parse::<i64>().ok());
-    pidash_services::assistant::mcp::max_servers(override_value)
+    opendash_services::assistant::mcp::max_servers(override_value)
 }
 
 /// `GET`: every own row in `created_at` order, resolved over the
@@ -926,11 +926,13 @@ async fn list_servers(
         .map(|row| {
             (
                 row.id.to_string(),
-                pidash_db::assistant::models::assistant_mcp_server::tool_prefix(&row.name, &row.id),
+                opendash_db::assistant::models::assistant_mcp_server::tool_prefix(
+                    &row.name, &row.id,
+                ),
             )
         })
         .collect();
-    let effective = pidash_services::assistant::mcp::unique_prefixes(&enabled);
+    let effective = opendash_services::assistant::mcp::unique_prefixes(&enabled);
     let body: Vec<Value> = rows
         .iter()
         .map(|row| {
@@ -1018,8 +1020,8 @@ async fn create_server(
     let is_enabled = attrs.is_enabled.unwrap_or(true);
     let saved = {
         use sea_orm::{ActiveModelTrait, Set};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
-        let model = pidash_db::entity::assistant_mcp_server::ActiveModel {
+        let db = opendash_db::pool::sea_orm_connection(&pool);
+        let model = opendash_db::entity::assistant_mcp_server::ActiveModel {
             id: Set(id),
             user_id: Set(actor.id),
             name: Set(name.clone()),
@@ -1032,7 +1034,7 @@ async fn create_server(
         model
             .insert(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
     };
     let saved = match saved {
         Ok(row) => row,
@@ -1135,34 +1137,34 @@ async fn patch_server(
     let saved = {
         use sea_orm::sea_query::Expr;
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
-        pidash_db::entity::assistant_mcp_server::Entity::update_many()
+        let db = opendash_db::pool::sea_orm_connection(&pool);
+        opendash_db::entity::assistant_mcp_server::Entity::update_many()
             .col_expr(
-                pidash_db::entity::assistant_mcp_server::Column::Name,
+                opendash_db::entity::assistant_mcp_server::Column::Name,
                 Expr::value(row.name.clone()),
             )
             .col_expr(
-                pidash_db::entity::assistant_mcp_server::Column::Url,
+                opendash_db::entity::assistant_mcp_server::Column::Url,
                 Expr::value(row.url.clone()),
             )
             .col_expr(
-                pidash_db::entity::assistant_mcp_server::Column::IsEnabled,
+                opendash_db::entity::assistant_mcp_server::Column::IsEnabled,
                 Expr::value(row.is_enabled),
             )
             .col_expr(
-                pidash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
+                opendash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
                 Expr::value(row.auth_header_encrypted.clone()),
             )
             .col_expr(
-                pidash_db::entity::assistant_mcp_server::Column::UpdatedAt,
+                opendash_db::entity::assistant_mcp_server::Column::UpdatedAt,
                 Expr::value(row.updated_at),
             )
-            .filter(pidash_db::entity::assistant_mcp_server::Column::Id.eq(server_id))
-            .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(actor.id))
+            .filter(opendash_db::entity::assistant_mcp_server::Column::Id.eq(server_id))
+            .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(actor.id))
             .exec(&db)
             .await
             .map(|_| ())
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
     };
     match saved {
         Ok(()) => {}
@@ -1205,13 +1207,13 @@ async fn delete_server(
     }
     let deleted = {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-        let db = pidash_db::pool::sea_orm_connection(&pool);
-        pidash_db::entity::assistant_mcp_server::Entity::delete_many()
-            .filter(pidash_db::entity::assistant_mcp_server::Column::Id.eq(server_id))
-            .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(actor.id))
+        let db = opendash_db::pool::sea_orm_connection(&pool);
+        opendash_db::entity::assistant_mcp_server::Entity::delete_many()
+            .filter(opendash_db::entity::assistant_mcp_server::Column::Id.eq(server_id))
+            .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(actor.id))
             .exec(&db)
             .await
-            .map_err(pidash_db::orm_tx::into_sqlx)
+            .map_err(opendash_db::orm_tx::into_sqlx)
             .map(|_| ())
     };
     match deleted {
@@ -1238,10 +1240,10 @@ async fn fetch_servers(
     user_id: &uuid::Uuid,
 ) -> Result<Vec<ServerRow>, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let rows = pidash_db::entity::assistant_mcp_server::Entity::find()
-        .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
-        .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::CreatedAt)
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let rows = opendash_db::entity::assistant_mcp_server::Entity::find()
+        .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
+        .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::CreatedAt)
         .all(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -1266,10 +1268,10 @@ async fn fetch_server(
     server_id: &uuid::Uuid,
 ) -> Result<Option<ServerRow>, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::assistant_mcp_server::Entity::find()
-        .filter(pidash_db::entity::assistant_mcp_server::Column::Id.eq(*server_id))
-        .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::assistant_mcp_server::Entity::find()
+        .filter(opendash_db::entity::assistant_mcp_server::Column::Id.eq(*server_id))
+        .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
         .one(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -1292,14 +1294,14 @@ async fn name_taken(
     exclude: Option<&uuid::Uuid>,
 ) -> Result<bool, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let mut query = pidash_db::entity::assistant_mcp_server::Entity::find()
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let mut query = opendash_db::entity::assistant_mcp_server::Entity::find()
         .select_only()
-        .column(pidash_db::entity::assistant_mcp_server::Column::Id)
-        .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
-        .filter(pidash_db::entity::assistant_mcp_server::Column::Name.eq(name.to_owned()));
+        .column(opendash_db::entity::assistant_mcp_server::Column::Id)
+        .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
+        .filter(opendash_db::entity::assistant_mcp_server::Column::Name.eq(name.to_owned()));
     if let Some(exclude) = exclude {
-        query = query.filter(pidash_db::entity::assistant_mcp_server::Column::Id.ne(*exclude));
+        query = query.filter(opendash_db::entity::assistant_mcp_server::Column::Id.ne(*exclude));
     }
     let row = query
         .limit(1)
@@ -1313,9 +1315,9 @@ async fn name_taken(
 /// `.filter(user=…).count()` for the server cap.
 async fn server_count(pool: &sqlx::PgPool, user_id: &uuid::Uuid) -> Result<i64, Denial> {
     use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let count = pidash_db::entity::assistant_mcp_server::Entity::find()
-        .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let count = opendash_db::entity::assistant_mcp_server::Entity::find()
+        .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(*user_id))
         .count(&db)
         .await
         .map_err(|_| Denial::ServerError)?;
@@ -1728,9 +1730,9 @@ mod tests {
     #[test]
     fn fetch_servers_seaorm_shape_pins_filter_and_order() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QueryTrait};
-        let sql = pidash_db::entity::assistant_mcp_server::Entity::find()
-            .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(uuid::Uuid::nil()))
-            .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::CreatedAt)
+        let sql = opendash_db::entity::assistant_mcp_server::Entity::find()
+            .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(uuid::Uuid::nil()))
+            .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::CreatedAt)
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(sql.contains("assistant_mcp_server"), "table: {sql}");
@@ -1741,18 +1743,18 @@ mod tests {
     #[test]
     fn enabled_servers_seaorm_shape_pins_filter_and_order() {
         use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait};
-        let sql = pidash_db::entity::assistant_mcp_server::Entity::find()
+        let sql = opendash_db::entity::assistant_mcp_server::Entity::find()
             .select_only()
             .columns([
-                pidash_db::entity::assistant_mcp_server::Column::Id,
-                pidash_db::entity::assistant_mcp_server::Column::Name,
-                pidash_db::entity::assistant_mcp_server::Column::Url,
-                pidash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
+                opendash_db::entity::assistant_mcp_server::Column::Id,
+                opendash_db::entity::assistant_mcp_server::Column::Name,
+                opendash_db::entity::assistant_mcp_server::Column::Url,
+                opendash_db::entity::assistant_mcp_server::Column::AuthHeaderEncrypted,
             ])
-            .filter(pidash_db::entity::assistant_mcp_server::Column::UserId.eq(uuid::Uuid::nil()))
-            .filter(pidash_db::entity::assistant_mcp_server::Column::IsEnabled.eq(true))
-            .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::CreatedAt)
-            .order_by_asc(pidash_db::entity::assistant_mcp_server::Column::Id)
+            .filter(opendash_db::entity::assistant_mcp_server::Column::UserId.eq(uuid::Uuid::nil()))
+            .filter(opendash_db::entity::assistant_mcp_server::Column::IsEnabled.eq(true))
+            .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::CreatedAt)
+            .order_by_asc(opendash_db::entity::assistant_mcp_server::Column::Id)
             .build(sea_orm::DbBackend::Postgres)
             .to_string();
         assert!(sql.contains("is_enabled"), "enabled filter: {sql}");
@@ -1774,9 +1776,9 @@ mod tests {
         // Seed via the same SeaORM write the handler uses, read back via fetch_servers/fetch_server.
         {
             use sea_orm::{ActiveModelTrait, Set};
-            let db = pidash_db::pool::sea_orm_connection(&pool);
+            let db = opendash_db::pool::sea_orm_connection(&pool);
             let now = chrono::Utc::now();
-            let row = pidash_db::entity::assistant_mcp_server::ActiveModel {
+            let row = opendash_db::entity::assistant_mcp_server::ActiveModel {
                 id: Set(uuid::Uuid::new_v4()),
                 user_id: Set(user_id),
                 name: Set("live-mcp".to_owned()),

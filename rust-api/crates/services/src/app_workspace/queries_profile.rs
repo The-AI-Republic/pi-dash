@@ -48,7 +48,7 @@
 //! - `crate::app_workspace::models_prefs::workspace_user_properties` (`TABLE`, `COLUMNS`,
 //!   `default_*`, scalar defaults) for the user-props get-or-create
 //!   builders ([`user_props_lookup_sql`], [`user_props_insert_sql`]).
-//! - `pidash_db::{filter, filterset, issue_filters}` (F-07): the
+//! - `opendash_db::{filter, filterset, issue_filters}` (F-07): the
 //!   `ComplexFilterBackend` + `IssueFilterSet` + legacy `issue_filters`
 //!   layers. They compile in the handlers (api crate); every builder that
 //!   sits under `**filters` takes the compiled fragment as `legacy_sql`
@@ -171,7 +171,7 @@ pub mod tables {
     pub const MODULES: &str = "modules";
 }
 
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 use tables::*;
 
 // ---------------------------------------------------------------------------
@@ -212,7 +212,7 @@ pub fn requester_membership_predicate(members: &str, viewer: &str) -> String {
 }
 
 /// Splice an optional compiled legacy-fragment (`issue_filters`,
-/// F-07 `pidash_db::issue_filters`) into a `WHERE` clause. `None`
+/// F-07 `opendash_db::issue_filters`) into a `WHERE` clause. `None`
 /// renders nothing; `Some` renders `AND ({legacy_sql})`. The handler
 /// renumbers the fragment's binds (Binder precedent).
 fn and_legacy(legacy_sql: Option<&str>) -> String {
@@ -462,8 +462,8 @@ pub fn stats_present_cycles_sql() -> String {
 /// Pipeline order the handlers follow (`:136-172`): legacy
 /// `issue_filters` compile → `order_by` default read → this base →
 /// `ComplexFilterBackend` + `IssueFilterSet` (`filter_queryset`, F-07
-/// `pidash_db::{filter, filterset}`) → legacy `**filters` (F-07
-/// `pidash_db::issue_filters`) → deepcopy the total-count queryset
+/// `opendash_db::{filter, filterset}`) → legacy `**filters` (F-07
+/// `opendash_db::issue_filters`) → deepcopy the total-count queryset
 /// (filters applied, annotations NOT) → [`profile_issues_annotations_sql`]
 /// → [`profile_issues_order`] → `issue_queryset_grouper` (api crate) →
 /// [`profile_group_mismatch`] → grouped/sub-grouped/flat paginate with

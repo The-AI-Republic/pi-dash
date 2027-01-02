@@ -186,7 +186,7 @@ pub mod workspace {
     /// the foundation port — never forked. Model-level validation runs
     /// only on `full_clean()`, never on `save()`.
     pub fn slug_is_restricted(value: &str) -> bool {
-        pidash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS.contains(&value)
+        opendash_types::license::serializers_workspace::RESTRICTED_WORKSPACE_SLUGS.contains(&value)
     }
 
     /// Error message of `slug_validator` (`workspace.py:116`).

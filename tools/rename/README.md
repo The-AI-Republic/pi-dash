@@ -45,11 +45,27 @@ never edited (regenerated per design §6.4).
 
 Two more slots keep the gates green without touching code. Renaming
 `[package] name` pins `[lib] name` to the old crate name when the manifest
-has a library target (no explicit `[lib]` yet, `src/lib.rs` present):
+has a library target (no explicit `[lib]` yet, `src/lib.rs` present) and
+`[crate_imports]` is empty:
 dependency keys stay old by design, so with the pin every
 `use pidash_*::…` path — other crates', the crate's own bins, tests and
 doctests — keeps resolving, and no `.rs` file has to change. Bin-only
 manifests (no `src/lib.rs`) never get a `[lib]` section.
+
+When `[crate_imports]` is populated in `code-map.toml` (OPENDASH-520),
+`--phase code` finishes the Rust crate-import rename: it drops those
+`[lib] name = "pidash_*"` pins, renames dependency keys from `pidash-*`
+to `opendash-*` (stripping redundant `package =` attributes, while
+keeping any `[workspace.dependencies]` alias still inherited by an
+untouched migration crate), rewrites crate identifiers in `.rs` code and
+doc comments (never string literals, except the `SURFACE.txt` snapshot
+strings in `rust-api/crates/sdk/tests/surface.rs`), and updates
+`pidash_*::` path references in `SURFACE.txt`, guard scripts, docs and
+contract tests. Migration directories (`rust-api/crates/migration/`,
+`rust-cloud/crates/cloud-migration/`) are never touched. For `.rs` files,
+`guard.py` check 3 accepts `cargo fmt` reformatting (whitespace, trailing
+commas, and `use` import sorting) while still rejecting any token,
+string or comment drift.
 `CONTRIBUTING.md` example commands (`cargo -p`) and the "Replace … with
 the crate you changed" prose follow the rename (the docs check requires
 every command there to name real crates). The `desktop/tests/*.py` shell

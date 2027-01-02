@@ -9,35 +9,35 @@
 //! PIDASHCONV-1520) so a `WriteTxn` after-commit step can call it:
 //!
 //! * the pre-save snapshot is
-//!   [`pidash_services::domain::transition::capture_prior_state_pool`],
+//!   [`opendash_services::domain::transition::capture_prior_state_pool`],
 //! * the completion comment and the transition fire core are
-//!   [`pidash_jobs::issue_transition`].
+//!   [`opendash_jobs::issue_transition`].
 //!
 //! This module keeps the save handlers' entry points at their existing
 //! paths: the pre-save snapshot re-export plus [`fire_issue_transition`],
-//! a thin caller of the public [`hooks::TransitionHook`][pidash_jobs::hooks::TransitionHook]
+//! a thin caller of the public [`hooks::TransitionHook`][opendash_jobs::hooks::TransitionHook]
 //! over this binary's state and pool with the api drains.
 //! [`AppTransitionHook`] is the same binding as an
-//! [`IssueTransitionHook`][pidash_services::domain::transition::IssueTransitionHook]
-//! for binaries that register it on a [`WriteTxn`][pidash_services::domain::WriteTxn]
+//! [`IssueTransitionHook`][opendash_services::domain::transition::IssueTransitionHook]
+//! for binaries that register it on a [`WriteTxn`][opendash_services::domain::WriteTxn]
 //! hook registry.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use pidash_jobs::hooks::{HookDeps, OutboxTaskSink, QueueTerminalEffectsDrain, TransitionHook};
-use pidash_jobs::issue_transition::{PodDrain, PublishEffectsDrain};
-use pidash_services::domain::transition::IssueTransitionHook;
-use pidash_services::orchestration::entries::{FireOutcome, FireRequest};
-use pidash_services::runner_runs::LifecycleEffect;
+use opendash_jobs::hooks::{HookDeps, OutboxTaskSink, QueueTerminalEffectsDrain, TransitionHook};
+use opendash_jobs::issue_transition::{PodDrain, PublishEffectsDrain};
+use opendash_services::domain::transition::IssueTransitionHook;
+use opendash_services::orchestration::entries::{FireOutcome, FireRequest};
+use opendash_services::runner_runs::LifecycleEffect;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::state::AppState;
 
 /// The pre-save `state_id` snapshot, re-exported from the domain layer.
-pub(crate) use pidash_services::domain::transition::capture_prior_state_pool;
+pub(crate) use opendash_services::domain::transition::capture_prior_state_pool;
 
 /// The api binary's post-commit drains for the jobs transition core:
 /// the `project_move_handoff` publish drain and the `runner_poll` pod
@@ -60,7 +60,7 @@ impl PublishEffectsDrain for TransitionDrains {
         Box::pin(async move {
             // Web request: the crum user is the requester.
             let ports = crate::runner_runs::LivePorts::new(pool.clone(), &state);
-            pidash_jobs::orchestration::drain_publish_effects(effects, |effect| {
+            opendash_jobs::orchestration::drain_publish_effects(effects, |effect| {
                 crate::runner_runs::run_endpoints::drain_lifecycle_effects(
                     &pool,
                     &ports,
@@ -106,7 +106,7 @@ pub async fn fire_issue_transition(
 
 /// The api binary's [`IssueTransitionHook`]: the public transition entry
 /// points bound to this binary's state and pool. Handlers that drive
-/// domain writes register it on the [`WriteTxn`][pidash_services::domain::WriteTxn]
+/// domain writes register it on the [`WriteTxn`][opendash_services::domain::WriteTxn]
 /// hook registry so after-commit steps can fire the orchestration.
 pub struct AppTransitionHook {
     state: AppState,
@@ -127,7 +127,7 @@ impl AppTransitionHook {
     /// universe, presence and verdicts the old `dispatch_deps_for_ids`
     /// pair read, once per fire instead of twice.
     fn hook_for(&self, actor_id: Uuid) -> TransitionHook {
-        use pidash_db::redis::client_from_settings;
+        use opendash_db::redis::client_from_settings;
         let settings = self.state.settings();
         let drains = Arc::new(TransitionDrains {
             pool: self.pool.clone(),
@@ -183,21 +183,21 @@ impl IssueTransitionHook for AppTransitionHook {
 /// the no-transition / lookup-failure paths those tests pin.
 #[cfg(test)]
 pub(crate) mod test_support {
-    use pidash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
-    use pidash_services::domain::identity::AgentUserCollisionError;
-    use pidash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
-    use pidash_services::orchestration::creation::{
+    use opendash_db::tasks_ticker::models::issue_agent_ticker::IssueAgentTicker;
+    use opendash_services::domain::identity::AgentUserCollisionError;
+    use opendash_services::orchestration::clock::{ClockWrite, ProjectClockPolicy};
+    use opendash_services::orchestration::creation::{
         CreationError, CreationSeam, DedicatedPinArgs, ExecutionError, ExecutionFields,
         ExecutionRequest, FinalizeAgentRunSeam, IssueView, LockedIssue, NewAgentRun,
         NewSystemComment, PinOutcome, PodView, ProjectView, RenderBundle, RenderedTurn, RunView,
         RunnerView, StateView, STATE_SELECT_SQL,
     };
-    use pidash_services::orchestration::entries::{
+    use opendash_services::orchestration::entries::{
         BindingView, EntriesSeam, NewSchedulerRun, PreflightSeam, ProjectRoleFacts, SchedulerView,
         WorkspaceView, PRIOR_STATE_SELECT_SQL,
     };
-    use pidash_services::prompting::composer::{OverrideIndex, OverrideRow};
-    use pidash_services::run_creation::executor_policy::UserFlags;
+    use opendash_services::prompting::composer::{OverrideIndex, OverrideRow};
+    use opendash_services::run_creation::executor_policy::UserFlags;
     use serde_json::Value;
     use sqlx::PgPool;
     use uuid::Uuid;

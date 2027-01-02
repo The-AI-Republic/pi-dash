@@ -78,7 +78,7 @@ pub struct LoggerUserId(pub Option<String>);
 tokio::task_local! {
     /// Per-request slot for the authenticated user id, scoped by
     /// [`TokenLogService`] around the inner service (the `replica_scope`
-    /// precedent in `pidash_db::pool`: ambient per-task state with no
+    /// precedent in `opendash_db::pool`: ambient per-task state with no
     /// signature threading). The `Arc` is shared so the read side needs
     /// no borrow of the scoped future.
     static LOGGER_USER_SLOT: std::sync::Arc<std::sync::Mutex<Option<String>>>;
@@ -268,7 +268,7 @@ impl ApiTokenLogRecord {
     /// The Celery `.delay(log_data=..., mongo_log=...)` call
     /// (`logger.py:149`) as a queue row: empty args, the two payloads as
     /// kwargs. The task name is the jobs crate's own const, not a copy.
-    pub fn process_logs_job(&self) -> pidash_jobs::queue::NewJob {
+    pub fn process_logs_job(&self) -> opendash_jobs::queue::NewJob {
         let kwargs = serde_json::Value::Object(serde_json::Map::from_iter([
             (
                 "log_data".to_string(),
@@ -279,8 +279,8 @@ impl ApiTokenLogRecord {
                 serde_json::Value::Object(self.mongo_log()),
             ),
         ]));
-        pidash_jobs::queue::NewJob::new(
-            pidash_jobs::tasks_webhooks::PROCESS_LOGS_TASK,
+        opendash_jobs::queue::NewJob::new(
+            opendash_jobs::tasks_webhooks::PROCESS_LOGS_TASK,
             serde_json::Value::Array(Vec::new()),
             kwargs,
         )
@@ -330,7 +330,7 @@ impl<S: LogSink> LogSink for QueueSink<S> {
             return;
         };
         let job = record.process_logs_job();
-        if let Err(error) = pidash_jobs::queue::enqueue(&pool, &job).await {
+        if let Err(error) = opendash_jobs::queue::enqueue(&pool, &job).await {
             tracing::warn!(
                 target: REQUEST_LOGGER_TARGET,
                 %error,

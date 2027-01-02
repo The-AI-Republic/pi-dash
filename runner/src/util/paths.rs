@@ -380,7 +380,7 @@ impl Paths {
     }
 
     pub fn ipc_socket_path(&self) -> PathBuf {
-        pidash_ipc::socket_path(&self.runtime_dir)
+        opendash_ipc::socket_path(&self.runtime_dir)
     }
 
     /// The `<data_dir>/runtime` socket a pre-PDASHOSS01-230 daemon used when
@@ -391,7 +391,7 @@ impl Paths {
     pub fn legacy_ipc_socket_path(&self) -> Option<PathBuf> {
         let legacy_runtime = self.data_dir.join("runtime");
         (legacy_runtime != self.runtime_dir)
-            .then(|| pidash_ipc::legacy_socket_path(&pidash_ipc::socket_path(&legacy_runtime)))
+            .then(|| opendash_ipc::legacy_socket_path(&opendash_ipc::socket_path(&legacy_runtime)))
             .flatten()
     }
 
@@ -629,7 +629,7 @@ mod tests {
             Some(
                 tmp.path()
                     .join("data/runtime")
-                    .join(pidash_ipc::LEGACY_IPC_SOCKET_NAME)
+                    .join(opendash_ipc::LEGACY_IPC_SOCKET_NAME)
             )
         );
     }

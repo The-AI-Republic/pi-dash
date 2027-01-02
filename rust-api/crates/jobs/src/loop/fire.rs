@@ -2,9 +2,9 @@
 //!
 //! Ports the fire half of `pi_dash/bgtasks/loop.py`
 //! (`fire_loop_target`, lines 184-226, `bind=True, max_retries=0`) via
-//! the D-03 queries layer ([`pidash_db::r#loop::queries`], owned by
+//! the D-03 queries layer ([`opendash_db::r#loop::queries`], owned by
 //! PIDASHCONV-154 — called, never re-ported), the shared predicate logic
-//! ([`pidash_services::r#loop::eligibility`]), the scanner's settings and
+//! ([`opendash_services::r#loop::eligibility`]), the scanner's settings and
 //! scheduling helpers ([`crate::loop_scan`], owned by PIDASHCONV-156 —
 //! called, never re-ported), and the dispatch half
 //! ([`crate::loop_dispatch`], the sibling module of this issue).
@@ -39,7 +39,7 @@
 //! * The eligibility re-check resolves the same four reads as the
 //!   scanner's advance pass (`loop/scan.rs`): master switch, opt-out set,
 //!   member role, LLM presence — then the shared fixed-precedence
-//!   [`check`][pidash_services::r#loop::eligibility::check]. The member
+//!   [`check`][opendash_services::r#loop::eligibility::check]. The member
 //!   role read is duplicated from `loop/scan.rs` (private there) rather
 //!   than editing that module: the fire re-check
 //!   (`eligibility.py:136-148`, `Meta.ordering` under `.first()`) is a
@@ -75,9 +75,9 @@ use crate::loop_scan::{
 use crate::queue::JobRow;
 use crate::worker::{HandlerError, Registry, Verdict};
 use crate::Error;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::r#loop::models::loop_job::{self, LoopJob};
-use pidash_db::r#loop::queries;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::r#loop::models::loop_job::{self, LoopJob};
+use opendash_db::r#loop::queries;
 
 // ---------------------------------------------------------------------------
 // Fire SQL owned by this module
@@ -271,7 +271,7 @@ pub async fn phase1_claim(
 ) -> Result<Phase1, Error> {
     let mut tx = pool.begin().await?;
     let claim: Option<FireClaim> = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let row = conn
             .query_one(DbBackend::Postgres.build(&fire_claim_select(*target_id)))
             .await
@@ -313,22 +313,22 @@ pub async fn phase1_claim(
     // the same transaction through `TxConn`; `fetch_member_role` stays
     // on the sqlx executor between them.
     let (master_paused, job_opted_out) = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         let master_paused = !queries::fetch_master_enabled(&conn, claim.user_id).await?;
         let off_ids = queries::fetch_off_job_ids(&conn, claim.user_id).await?;
         (master_paused, off_ids.contains(&job.id))
     };
     let role = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         fetch_member_role(&conn, &claim.workspace_id, &claim.user_id)
             .await?
             .map(|r| r as i32)
     };
     let has_llm = {
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         queries::fetch_user_has_llm(&conn, claim.user_id).await?
     };
-    let skip = pidash_services::r#loop::eligibility::check(
+    let skip = opendash_services::r#loop::eligibility::check(
         master_paused,
         job_opted_out,
         role,
@@ -338,7 +338,7 @@ pub async fn phase1_claim(
     match skip {
         Some(reason) => {
             {
-                let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                 conn.execute(DbBackend::Postgres.build(&fire_skip_update(
                     advanced,
                     *now,
@@ -358,7 +358,7 @@ pub async fn phase1_claim(
         }
         None => {
             {
-                let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+                let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
                 conn.execute(
                     DbBackend::Postgres.build(&fire_advance_update(advanced, *now, claim.id)),
                 )

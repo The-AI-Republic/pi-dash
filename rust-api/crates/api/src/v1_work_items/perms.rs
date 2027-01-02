@@ -7,7 +7,7 @@
 //!
 //! Shape of the port (the merged D-19 `v1_projects/perms.rs` pattern): the
 //! decision kernels live in the read-only F-06 foundation
-//! (`pidash_auth::permissions::project`); this module only pins which gate
+//! (`opendash_auth::permissions::project`); this module only pins which gate
 //! each D-18 route+method carries ([`gate_for`]), decides through the
 //! kernel ([`decide`]), and pins the byte-exact guard bodies the handlers
 //! answer. Row fetching stays with the handler layer (PIDASHCONV-673…680),
@@ -73,9 +73,9 @@
 //! Ported-from→HEAD on all D-18 guard and view sources, verified
 //! 2026-10-02 by PIDASHCONV-659).
 
-use pidash_auth::permissions::project;
-use pidash_auth::scope::TenantScope;
-use pidash_types::runner_runs::AgentRunStatus;
+use opendash_auth::permissions::project;
+use opendash_auth::scope::TenantScope;
+use opendash_types::runner_runs::AgentRunStatus;
 use uuid::Uuid;
 
 /// The DRF-default permission-denied body every D-18 class denial renders.
@@ -730,7 +730,7 @@ pub fn check_can_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_types::{ProjectId, WorkspaceId};
+    use opendash_types::{ProjectId, WorkspaceId};
     use serde_json::Value;
 
     fn fixture() -> Value {

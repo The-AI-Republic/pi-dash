@@ -5,7 +5,7 @@
 //! no AWS SDK. Signing itself is pure; credential *resolution* may hit
 //! IMDS (see [`crate::aws_credentials`]) but the signers only take the
 //! resolved [`AwsCredentials`]. Endpoint/region/bucket come from
-//! [`StorageSettings`](pidash_db::config::StorageSettings).
+//! [`StorageSettings`](opendash_db::config::StorageSettings).
 //!
 //! Endpoint parity: [`resolve_server_endpoint`] resolves exactly like
 //! `S3Storage(request)` with the default `is_server=False` (the avatar flow
@@ -15,7 +15,7 @@
 //! the scheme/host of the incoming request, same as the D-02 handlers.
 
 use hmac::{Hmac, Mac};
-use pidash_db::config::StorageSettings;
+use opendash_db::config::StorageSettings;
 use sha2::{Digest, Sha256};
 
 use crate::aws_credentials::{
@@ -91,7 +91,7 @@ pub fn validate_storage(storage: &StorageSettings) -> Result<(), StorageError> {
 /// Should be called per request: role credentials rotate about hourly, so
 /// they must not be cached in `StorageSettings`. The static path returns the
 /// boot-time keys (plus `AWS_SESSION_TOKEN`); the instance-role path hits
-/// the process-wide IMDS cache (`pidash_storage::aws_credentials`).
+/// the process-wide IMDS cache (`opendash_storage::aws_credentials`).
 pub async fn resolve_storage_credentials(
     storage: &StorageSettings,
 ) -> Result<AwsCredentials, StorageError> {
@@ -273,7 +273,7 @@ pub fn resolve_server_endpoint(
     scheme: &str,
     host: &str,
 ) -> Result<ResolvedEndpoint, StorageError> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(StorageError::Config(
             "region is not a valid host label".to_owned(),
         ));

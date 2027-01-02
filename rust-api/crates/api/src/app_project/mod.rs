@@ -7,7 +7,7 @@
 //! `ProjectEntityPermission` / `WorkspaceUserPermission` classes, the
 //! `can_mutate_states` state-write rule, and the `invalidate_cache` key
 //! semantics — all pure, over the read-only F-06 kernel in
-//! `pidash_auth::permissions`.
+//! `opendash_auth::permissions`.
 //!
 //! Route registration and handlers belong to the handler issues
 //! (PIDASHCONV-571/572/573/574); they consume this module's gates,

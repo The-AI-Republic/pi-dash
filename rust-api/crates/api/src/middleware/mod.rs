@@ -12,7 +12,7 @@
 //! | [`gzip`] | `django.middleware.gzip.GZipMiddleware` |
 //! | [`body_limit`] | `pi_dash.middleware.request_body_size.RequestBodySizeLimitMiddleware` + `DATA_UPLOAD_MAX_MEMORY_SIZE` |
 //! | [`logging`] | `pi_dash.middleware.logger.RequestLoggerMiddleware` + `APITokenLogMiddleware` |
-//! | [`session`] | `pi_dash.authentication.middleware.session.SessionMiddleware` (response half; the pure request half lives in [`pidash_auth::session`]) |
+//! | [`session`] | `pi_dash.authentication.middleware.session.SessionMiddleware` (response half; the pure request half lives in [`opendash_auth::session`]) |
 //!
 //! Deliberately not ported here: `WhiteNoiseMiddleware` (static files stay
 //! on the Django proxy), `CommonMiddleware`'s append-slash redirect (needs

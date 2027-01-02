@@ -24,10 +24,10 @@
 //! `license::owned`.
 //!
 //! Layering: permission gates come from [`super::perms`] (PIDASHCONV-367, Done);
-//! the read shapes and validators from `pidash_services::v1_projects::ser_workflow`
+//! the read shapes and validators from `opendash_services::v1_projects::ser_workflow`
 //! (PIDASHCONV-351, Done); the queryset SQL from
-//! `pidash_db::v1_projects::queries_stateest` (PIDASHCONV-366, Done); the row types
-//! from `pidash_db::v1_projects::models` (PIDASHCONV-352, Done); cursor math and the
+//! `opendash_db::v1_projects::queries_stateest` (PIDASHCONV-366, Done); the row types
+//! from `opendash_db::v1_projects::models` (PIDASHCONV-352, Done); cursor math and the
 //! 12-key envelope from [`crate::paginator`]; datetime rendering from
 //! [`crate::serializer`]. This module owns the HTTP shell (routes, API-key auth,
 //! the state gate, identifier routing), the write SQL, and the row fetching.
@@ -56,7 +56,7 @@
 //!   with no context (`views/state.py:279`), so `filter(project_id=None)`
 //!   matches zero rows and the flip is a no-op there; the triage rejection
 //!   still applies. The flip runs via
-//!   [`pidash_services::v1_projects::ser_workflow::state_validate`], which returns the
+//!   [`opendash_services::v1_projects::ser_workflow::state_validate`], which returns the
 //!   flip flag alongside the error so callers execute it even on rejection — but only
 //!   when field validation passed (DRF never calls `validate()` after field errors).
 //! * A caller-supplied `sequence` is overwritten by `State.save()` with
@@ -89,29 +89,29 @@ use uuid::Uuid;
 
 use sea_orm::{ColumnTrait, EntityTrait, FromQueryResult, JoinType, QueryFilter, QuerySelect};
 
-use pidash_auth::permissions::is_safe_method;
-use pidash_auth::permissions::project as perm_project;
-use pidash_auth::permissions::workspace as perm_workspace;
-use pidash_auth::scope::TenantScope;
-use pidash_auth::token as token_kernel;
-use pidash_db::entity::{
+use opendash_auth::permissions::is_safe_method;
+use opendash_auth::permissions::project as perm_project;
+use opendash_auth::permissions::workspace as perm_workspace;
+use opendash_auth::scope::TenantScope;
+use opendash_auth::token as token_kernel;
+use opendash_db::entity::{
     api_tokens, dev_machine, file_assets, issues, machine_token, project_members, projects, states,
     users, workspace_members, workspaces,
 };
-use pidash_db::v1_projects::models::state as state_model;
-use pidash_db::v1_projects::queries_stateest as state_q;
-use pidash_services::domain::projects as domain_projects;
-use pidash_services::v1_projects::ser_workflow as ser;
-use pidash_types::{ProjectId, WorkspaceId};
+use opendash_db::v1_projects::models::state as state_model;
+use opendash_db::v1_projects::queries_stateest as state_q;
+use opendash_services::domain::projects as domain_projects;
+use opendash_services::v1_projects::ser_workflow as ser;
+use opendash_types::{ProjectId, WorkspaceId};
 
 use super::perms::{decide, gate_for, V1ProjectsGate, V1Route, CLASS_DENIAL_BODY};
 use crate::license::AssetUrl;
 use crate::paginator::{self, Cursor, PageResponse};
 use crate::state::AppState;
 use crate::uuid_path::{classify_uuid_segment, UuidSegment};
-use pidash_compat::db::is_unique_violation;
-use pidash_compat::response::json_ok;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::db::is_unique_violation;
+use opendash_compat::response::json_ok;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 /// The `api_tokens` columns the validator reads (liveness, expiry).
 /// `token` is the presented value, not read back.
@@ -188,7 +188,7 @@ struct StateMutationLookup {
 
 /// SeaORM over the request pool (a wrapper, no I/O).
 fn orm(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +514,7 @@ async fn authenticate_api_token(pool: &sqlx::PgPool, raw: &str) -> Result<Identi
     // Same predicates as the kernel documents; every arm is the same 403.
     token_kernel::validate_api_token(Some(&kernel_row), raw, now_unix)
         .map_err(|_| HandlerError::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| HandlerError::ServerError)?
     {
@@ -522,8 +522,8 @@ async fn authenticate_api_token(pool: &sqlx::PgPool, raw: &str) -> Result<Identi
     }
     // `api_token.save(update_fields=["last_used"])`: operational failures 500
     // through the generic branch, like Python.
-    pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+        &opendash_db::pool::sea_orm_connection(pool),
         raw,
     )
     .await
@@ -586,7 +586,7 @@ async fn authenticate_machine_token(
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| HandlerError::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|_| HandlerError::ServerError)?
     {
@@ -607,16 +607,16 @@ async fn authenticate_machine_token(
         .await
         .map_err(|_| HandlerError::ServerError)?;
     if member.is_none() {
-        pidash_services::domain::tokens::revoke_machine_token_by_hash(
-            &pidash_db::pool::sea_orm_connection(pool),
+        opendash_services::domain::tokens::revoke_machine_token_by_hash(
+            &opendash_db::pool::sea_orm_connection(pool),
             &presented_hash,
         )
         .await
         .map_err(|_| HandlerError::ServerError)?;
         return Err(HandlerError::InvalidToken);
     }
-    pidash_services::domain::tokens::touch_machine_token_last_used_by_hash(
-        &pidash_db::pool::sea_orm_connection(pool),
+    opendash_services::domain::tokens::touch_machine_token_last_used_by_hash(
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await
@@ -886,7 +886,7 @@ async fn resolve_state_gate(
 // Query params, `fields` / `expand`, rendering
 // ---------------------------------------------------------------------------
 
-use pidash_compat::http::{query_last, QueryMap};
+use opendash_compat::http::{query_last, QueryMap};
 
 /// `BaseAPIView.fields` / `.expand` (`views/base.py:203-211`): comma-split,
 /// empties dropped, `None` when empty.
@@ -2030,9 +2030,9 @@ async fn create_state_inner(
     // Each external field saves independently (missing or explicit null → null).
     let external_source = input.external_source.clone().flatten();
     let external_id = input.external_id.clone().flatten();
-    let insert = pidash_services::domain::projects::states::create(
-        &pidash_db::pool::sea_orm_connection(&pool),
-        &pidash_services::domain::projects::states::NewState {
+    let insert = opendash_services::domain::projects::states::create(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        &opendash_services::domain::projects::states::NewState {
             project_id: gate.project_id,
             workspace_id,
             name: &name,
@@ -2113,7 +2113,7 @@ fn micros_now() -> chrono::DateTime<chrono::Utc> {
 /// via the default-manager scope in the domain twin).
 async fn run_default_flip(pool: &sqlx::PgPool, project_id: Uuid) -> Result<(), HandlerError> {
     domain_projects::states::clear_project_defaults(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         project_id,
     )
     .await
@@ -2483,9 +2483,9 @@ async fn patch_state_inner(
     row.slug = state_model::slugify_name(&row.name);
     row.updated_at = micros_now();
     row.updated_by_id = Some(gate.actor.id);
-    match pidash_services::domain::projects::states::save(
-        &pidash_db::pool::sea_orm_connection(&pool),
-        &pidash_services::domain::projects::states::SaveState {
+    match opendash_services::domain::projects::states::save(
+        &opendash_db::pool::sea_orm_connection(&pool),
+        &opendash_services::domain::projects::states::SaveState {
             id: row.id,
             updated_at: row.updated_at,
             updated_by: row.updated_by_id,
@@ -2631,8 +2631,8 @@ async fn delete_state_inner(
         ));
     }
     let now = micros_now();
-    pidash_services::domain::projects::states::soft_delete(
-        &pidash_db::pool::sea_orm_connection(&pool),
+    opendash_services::domain::projects::states::soft_delete(
+        &opendash_db::pool::sea_orm_connection(&pool),
         state_id,
         gate.actor.id,
         now,

@@ -36,7 +36,7 @@
 //! a Rust `String` cannot hold a surrogate. The golden records U+FFFD for
 //! those cases with this note as the justification.
 
-use pidash_types::html_entities::{c1_remap, html_unescape, lookup_bare_entity};
+use opendash_types::html_entities::{c1_remap, html_unescape, lookup_bare_entity};
 
 /// What [`normalize_bs`] found: the normalized HTML plus every
 /// `<mention-component>` span in output coordinates, document order

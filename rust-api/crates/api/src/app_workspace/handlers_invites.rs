@@ -14,11 +14,11 @@
 //!   (`join_request.py:156-255`)
 //!
 //! Wiring only, no new logic: shapes from
-//! `pidash_services::app_workspace::ser_invite` (PIDASHCONV-601) and
+//! `opendash_services::app_workspace::ser_invite` (PIDASHCONV-601) and
 //! `ser_workspace` (PIDASHCONV-600), SQL predicates from
-//! `pidash_services::app_workspace::queries_membership` (PIDASHCONV-609),
+//! `opendash_services::app_workspace::queries_membership` (PIDASHCONV-609),
 //! gates from [`super::gates`] (PIDASHCONV-613), enqueues from
-//! `pidash_services::app_workspace::tasks` (PIDASHCONV-614). Fixture:
+//! `opendash_services::app_workspace::tasks` (PIDASHCONV-614). Fixture:
 //! `rust-api/fixtures/app_workspace/handlers/routes.golden.json` (F-W24-15;
 //! trace: `rust-api/fixtures/app_workspace/TRACE.md`).
 //!
@@ -92,11 +92,11 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use chrono::{DateTime, SubsecRound, Utc};
 use http_body_util::BodyExt;
-use pidash_db::entity::{
+use opendash_db::entity::{
     file_assets, users, workspace_join_requests, workspace_member_invites, workspace_members,
     workspaces,
 };
-use pidash_db::orm_tx;
+use opendash_db::orm_tx;
 use sea_orm::prelude::DateTimeWithTimeZone;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{
@@ -106,21 +106,21 @@ use sea_orm::{
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 
-use pidash_services::app_project::ser_member as lite_ws;
-use pidash_services::app_project::ser_shared as lite_user;
-use pidash_services::app_workspace::{
+use opendash_services::app_project::ser_member as lite_ws;
+use opendash_services::app_project::ser_shared as lite_user;
+use opendash_services::app_workspace::{
     models_workspace, queries_membership as queries, ser_invite, ser_workspace, tasks,
 };
-use pidash_services::domain::identity;
-use pidash_services::domain::workspaces::members;
+use opendash_services::domain::identity;
+use opendash_services::domain::workspaces::members;
 
 use super::gates;
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
-use pidash_compat::db::is_integrity_error;
-use pidash_compat::py::py_strip;
-use pidash_compat::response::json_response;
-pub use pidash_compat::response::SERVER_ERROR_BODY;
+use opendash_compat::db::is_integrity_error;
+use opendash_compat::py::py_strip;
+use opendash_compat::response::json_response;
+pub use opendash_compat::response::SERVER_ERROR_BODY;
 
 // ---------------------------------------------------------------------------
 // Exact bodies
@@ -1024,7 +1024,7 @@ async fn resolve_class_admin(
             .await
             .map_err(|_| Denial::ServerError)?
             .ok_or(Denial::Unauthorized)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = admin_gate_select(slug, actor.id)
         .into_model::<GateRow>()
         .one(&db)
@@ -1057,7 +1057,7 @@ async fn resolve_class_owner(
             .await
             .map_err(|_| Denial::ServerError)?
             .ok_or(Denial::Unauthorized)?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = owner_gate_select(slug, actor.id)
         .into_model::<OwnerGateRow>()
         .one(&db)
@@ -1162,13 +1162,13 @@ async fn enqueue_best_effort(
     args: Vec<Value>,
     kwargs: Map<String, Value>,
 ) {
-    let message = pidash_jobs::TaskMessage::new(task, args, kwargs);
-    let job = pidash_jobs::queue::NewJob::new(
+    let message = opendash_jobs::TaskMessage::new(task, args, kwargs);
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = job.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1185,11 +1185,11 @@ async fn enqueue_invitation(pool: &PgPool, emit: &tasks::WorkspaceInvitationEmit
 /// using=None)` (`db/mixins.py:77-78`): three positional args, `using`
 /// stays a null kwarg — exactly as Python's `.delay(label, name, pk,
 /// using=using)` call sends it with `using=None`.
-fn soft_delete_message(pk: &uuid::Uuid) -> pidash_jobs::TaskMessage {
+fn soft_delete_message(pk: &uuid::Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("workspacememberinvite".to_owned()),
@@ -1555,7 +1555,7 @@ async fn fetch_user_lites(
     if user_ids.is_empty() {
         return Ok(out);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = users::Entity::find()
         .select_only()
         .columns([
@@ -1591,7 +1591,7 @@ async fn fetch_workspace_lites(
     if workspace_ids.is_empty() {
         return Ok(out);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = workspaces::Entity::find()
         .select_only()
         .columns([
@@ -1626,7 +1626,7 @@ async fn fetch_assets(
     if asset_ids.is_empty() {
         return Ok(out);
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows = file_assets::Entity::find()
         .select_only()
         .columns([
@@ -2467,7 +2467,7 @@ async fn validate_patch_user(pool: &PgPool, value: &Value) -> Result<Option<uuid
         Value::Null => unreachable!("null returned above"),
     };
     // `queryset.get(pk=...)`: `users` has no soft-delete scope.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let hit: Option<uuid::Uuid> = users::Entity::find()
         .select_only()
         .column(users::Column::Id)
@@ -2620,7 +2620,7 @@ async fn fetch_invite(
     pk: &uuid::Uuid,
     slug: &str,
 ) -> Result<Option<InviteRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     fetch_invite_select(*pk, slug)
         .one(&db)
         .await
@@ -2644,7 +2644,7 @@ async fn invite_list(
         Ok(resolved) => resolved,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<InviteRow> = match workspace_member_invites::Entity::find()
         .filter(workspace_member_invites::Column::WorkspaceId.eq(gate.workspace_id))
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
@@ -2764,7 +2764,7 @@ async fn invite_create(
     // The workspace (`:70`): a direct `Workspace.objects.get` (live-only
     // base manager — the scope stays). On a deleted workspace the
     // unscoped gate passed and this 404s late, exactly like Django.
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let workspace_id_opt: Option<uuid::Uuid> = match workspaces::Entity::find()
         .select_only()
         .column(workspaces::Column::Id)
@@ -2876,7 +2876,7 @@ async fn invite_create(
     // column carries a DB default — the literals below are required,
     // not cosmetic (PIDASHCONV-751: omitting `accepted` 400s).
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_sea: DateTimeWithTimeZone = now.into();
         for batch in pending.chunks(queries::INVITE_BULK_BATCH_SIZE as usize) {
             let rows: Vec<workspace_member_invites::ActiveModel> = batch
@@ -3095,7 +3095,7 @@ async fn invite_patch(
     let created_by_id = patch.created_by.unwrap_or(row.created_by_id);
     let updated_by_id = Some(actor.id);
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_sea: DateTimeWithTimeZone = now.into();
         let deleted_sea: Option<DateTimeWithTimeZone> = deleted_at.map(|dt| dt.into());
         if let Err(error) = workspace_member_invites::Entity::update_many()
@@ -3179,7 +3179,7 @@ async fn invite_destroy(
     // the mixin.
     let now = Utc::now();
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_sea: DateTimeWithTimeZone = now.into();
         if let Err(error) = workspace_member_invites::Entity::update_many()
             .col_expr(
@@ -3300,7 +3300,7 @@ async fn join_post(
     let (updated_by_id, created_by_id) =
         audit_columns_on_update(responder_id, invite.created_by_id);
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_sea: DateTimeWithTimeZone = now.into();
         // `accepted` is NOT NULL but the prep can be None (explicit null) — the
         // DB must see NULL to raise the IntegrityError 400.
@@ -3346,7 +3346,7 @@ async fn join_post(
     }
     // Accepted: the invitee may have no account yet (`:183`) — then the
     // accepted message still answers and the invite is KEPT (stuck).
-    let db_join = pidash_db::pool::sea_orm_connection(pool);
+    let db_join = opendash_db::pool::sea_orm_connection(pool);
     let user_id_opt: Option<uuid::Uuid> = match users::Entity::find()
         .select_only()
         .column(users::Column::Id)
@@ -3413,7 +3413,7 @@ async fn join_post(
         let (updated_by_id, created_by_id) =
             audit_columns_on_update(responder_id, member_created_by);
         if let Err(error) = members::update_role(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &members::RoleUpdate {
                 id: member_id,
                 role: invite.role,
@@ -3430,7 +3430,7 @@ async fn join_post(
             return Denial::ServerError.into_response();
         }
     } else if let Err(error) = members::add(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         &members::NewMember {
             workspace_id: invite.workspace_id,
             user_id: Some(user_id),
@@ -3455,7 +3455,7 @@ async fn join_post(
     // `user.last_workspace_id = ...; user.save()` (`:204-205`): `User`
     // has no such column, so Django drops the pointer and the save only
     // stamps `updated_at` ([`queries::user_touch_sql`]).
-    if identity::touch_user_updated_at(&pidash_db::pool::sea_orm_connection(pool), user_id, now)
+    if identity::touch_user_updated_at(&opendash_db::pool::sea_orm_connection(pool), user_id, now)
         .await
         .is_err()
     {
@@ -3481,7 +3481,7 @@ async fn join_post(
     let (accept_updated_by, accept_created_by) =
         audit_columns_on_update(responder_id, invite.created_by_id);
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_sea: DateTimeWithTimeZone = now.into();
         let res = workspace_member_invites::Entity::update_many()
             .col_expr(
@@ -3584,7 +3584,7 @@ async fn my_invites_list(
     let Some(email) = actor.email.as_deref() else {
         return (StatusCode::OK, Json(Value::Array(vec![]))).into_response();
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<InviteRow> = match workspace_member_invites::Entity::find()
         .filter(workspace_member_invites::Column::Email.eq(email))
         .filter(workspace_member_invites::Column::DeletedAt.is_null())
@@ -3773,7 +3773,7 @@ async fn my_invites_create(
     if ids.is_empty() {
         return StatusCode::NO_CONTENT.into_response();
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let invites: Vec<InviteRow> = match workspace_member_invites::Entity::find()
         .filter(workspace_member_invites::Column::Id.is_in(ids.clone()))
         .filter(workspace_member_invites::Column::Email.eq(email))
@@ -3802,7 +3802,7 @@ async fn my_invites_create(
         };
         bust_members_key(&state, &workspace_row.slug).await;
         if let Err(error) = members::activate_by_membership(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             invite.workspace_id,
             user_id,
             invite.role,
@@ -3858,7 +3858,7 @@ async fn my_invites_create(
             })
             .collect();
         if let Err(error) = members::bulk_add(
-            &pidash_db::pool::sea_orm_connection(pool),
+            &opendash_db::pool::sea_orm_connection(pool),
             &rows,
             &view_props,
             &issue_props,
@@ -3873,7 +3873,7 @@ async fn my_invites_create(
         }
         let invite_ids: Vec<uuid::Uuid> = invites.iter().map(|i| i.id).collect();
         let now_sea: DateTimeWithTimeZone = now.into();
-        let db2 = pidash_db::pool::sea_orm_connection(pool);
+        let db2 = opendash_db::pool::sea_orm_connection(pool);
         let upd = workspace_member_invites::Entity::update_many()
             .col_expr(
                 workspace_member_invites::Column::DeletedAt,
@@ -3932,7 +3932,7 @@ async fn user_join_requests_list(
         Ok(actor) => actor,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<JoinRequestRow> = match workspace_join_requests::Entity::find()
         .filter(workspace_join_requests::Column::RequesterId.eq(actor.id))
         .filter(workspace_join_requests::Column::DeletedAt.is_null())
@@ -4021,7 +4021,7 @@ async fn user_join_requests_create(
     // email, UNION workspaces it owns. UNION is split into two SeaORM
     // reads and deduped in Rust (one UNION statement has no single-entity
     // form; two reads preserve exact set semantics without raw SQL).
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let via_member: Vec<uuid::Uuid> = match workspace_members::Entity::find()
         .select_only()
         .column(workspace_members::Column::WorkspaceId)
@@ -4235,7 +4235,7 @@ async fn fetch_join_request(
     pk: &uuid::Uuid,
     slug: &str,
 ) -> Result<Option<JoinRequestRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     fetch_join_request_select(*pk, slug)
         .one(&db)
         .await
@@ -4258,7 +4258,7 @@ async fn admin_join_requests_list(
         Ok(resolved) => resolved,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<JoinRequestRow> = match workspace_join_requests::Entity::find()
         .filter(workspace_join_requests::Column::WorkspaceId.eq(workspace_id))
         .filter(workspace_join_requests::Column::Status.eq("PENDING"))
@@ -4404,7 +4404,7 @@ async fn join_request_approve(
             // The reactivate `.save()` stamps `updated_by` with the
             // approver (`db/models/base.py:42`).
             members::update_role(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 &members::RoleUpdate {
                     id: member_id,
                     role: request_role,
@@ -4419,7 +4419,7 @@ async fn join_request_approve(
             // (`db/models/base.py:37-39`), so the column stays unset —
             // while the JSON props ride the model defaults (`:207-213`).
             members::add(
-                &pidash_db::orm_tx::TxConn::new(&mut tx),
+                &opendash_db::orm_tx::TxConn::new(&mut tx),
                 &members::NewMember {
                     workspace_id,
                     user_id: Some(requester_id),
@@ -4437,7 +4437,7 @@ async fn join_request_approve(
             .await?;
         }
         identity::set_last_workspace(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             requester_id,
             workspace_id,
         )
@@ -4536,7 +4536,7 @@ async fn join_request_deny(
     // The deny `.save()` stamps `updated_by` with the denier
     // (`db/models/base.py:42`; same id as `responded_by`, hence `$2`).
     {
-        let db = pidash_db::pool::sea_orm_connection(pool);
+        let db = opendash_db::pool::sea_orm_connection(pool);
         let now_sea: DateTimeWithTimeZone = now.into();
         let res = workspace_join_requests::Entity::update_many()
             .col_expr(
@@ -4681,7 +4681,7 @@ mod tests {
         let message = soft_delete_message(&id);
         assert_eq!(
             message.task,
-            pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
+            opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK
         );
         assert_eq!(
             message.args,
@@ -6082,40 +6082,40 @@ mod tests {
         .await
         .expect("seed invite");
 
-        let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
+        let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
         #[derive(Debug, sea_orm::FromQueryResult)]
         #[allow(dead_code)]
         struct R {
             workspace_id: uuid::Uuid,
             role: i16,
         }
-        let row: Option<R> = pidash_db::entity::workspace_members::Entity::find()
+        let row: Option<R> = opendash_db::entity::workspace_members::Entity::find()
             .select_only()
-            .column_as(pidash_db::entity::workspaces::Column::Id, "workspace_id")
-            .column_as(pidash_db::entity::workspace_members::Column::Role, "role")
+            .column_as(opendash_db::entity::workspaces::Column::Id, "workspace_id")
+            .column_as(opendash_db::entity::workspace_members::Column::Role, "role")
             .join(
                 sea_orm::JoinType::InnerJoin,
-                pidash_db::entity::workspace_members::Relation::Workspaces.def(),
+                opendash_db::entity::workspace_members::Relation::Workspaces.def(),
             )
-            .filter(pidash_db::entity::workspaces::Column::Slug.eq("acme"))
-            .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(user_id))
-            .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-            .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
-            .filter(pidash_db::entity::workspace_members::Column::Role.is_in([20i16, 15i16]))
+            .filter(opendash_db::entity::workspaces::Column::Slug.eq("acme"))
+            .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(user_id))
+            .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+            .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
+            .filter(opendash_db::entity::workspace_members::Column::Role.is_in([20i16, 15i16]))
             .into_model::<R>()
             .one(&conn)
             .await
             .expect("gate");
         assert_eq!(row.expect("hit").workspace_id, ws_id);
         // fetch invite via same join shape as fetch_invite_select
-        let invite = pidash_db::entity::workspace_member_invites::Entity::find()
+        let invite = opendash_db::entity::workspace_member_invites::Entity::find()
             .join(
                 sea_orm::JoinType::InnerJoin,
-                pidash_db::entity::workspace_member_invites::Relation::Workspaces.def(),
+                opendash_db::entity::workspace_member_invites::Relation::Workspaces.def(),
             )
-            .filter(pidash_db::entity::workspace_member_invites::Column::Id.eq(invite_id))
-            .filter(pidash_db::entity::workspaces::Column::Slug.eq("acme"))
-            .filter(pidash_db::entity::workspace_member_invites::Column::DeletedAt.is_null())
+            .filter(opendash_db::entity::workspace_member_invites::Column::Id.eq(invite_id))
+            .filter(opendash_db::entity::workspaces::Column::Slug.eq("acme"))
+            .filter(opendash_db::entity::workspace_member_invites::Column::DeletedAt.is_null())
             .one(&conn)
             .await
             .expect("fetch invite");
@@ -6147,8 +6147,8 @@ mod tests {
         let now_sea: sea_orm::prelude::DateTimeWithTimeZone = now.into();
         let id = uuid::Uuid::new_v4();
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-            let am = pidash_db::entity::workspace_member_invites::ActiveModel {
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+            let am = opendash_db::entity::workspace_member_invites::ActiveModel {
                 id: Set(id),
                 created_at: Set(now_sea),
                 updated_at: Set(now_sea),
@@ -6165,7 +6165,7 @@ mod tests {
             };
             am.insert(&conn).await.expect("first insert");
             // Second insert with same id must be ignored by ON CONFLICT DO NOTHING
-            let rows = vec![pidash_db::entity::workspace_member_invites::ActiveModel {
+            let rows = vec![opendash_db::entity::workspace_member_invites::ActiveModel {
                 id: Set(id),
                 created_at: Set(now_sea),
                 updated_at: Set(now_sea),
@@ -6180,7 +6180,7 @@ mod tests {
                 role: Set(5),
                 workspace_id: Set(ws_id),
             }];
-            pidash_db::entity::workspace_member_invites::Entity::insert_many(rows)
+            opendash_db::entity::workspace_member_invites::Entity::insert_many(rows)
                 .on_conflict(OnConflict::new().do_nothing().to_owned())
                 .exec_without_returning(&conn)
                 .await
@@ -6219,8 +6219,8 @@ mod tests {
         let now = chrono::Utc::now();
         let now_sea: sea_orm::prelude::DateTimeWithTimeZone = now.into();
         {
-            let conn = pidash_db::orm_tx::TxConn::new(&mut tx);
-            let am = pidash_db::entity::workspace_join_requests::ActiveModel {
+            let conn = opendash_db::orm_tx::TxConn::new(&mut tx);
+            let am = opendash_db::entity::workspace_join_requests::ActiveModel {
                 id: Set(uuid::Uuid::new_v4()),
                 created_at: Set(now_sea),
                 updated_at: Set(now_sea),
@@ -6237,35 +6237,35 @@ mod tests {
                 deleted_at: Set(None),
             };
             am.insert(&conn).await.expect("insert");
-            let hit = pidash_db::entity::workspace_join_requests::Entity::find()
+            let hit = opendash_db::entity::workspace_join_requests::Entity::find()
                 .select_only()
-                .column(pidash_db::entity::workspace_join_requests::Column::Id)
+                .column(opendash_db::entity::workspace_join_requests::Column::Id)
                 .filter(
-                    pidash_db::entity::workspace_join_requests::Column::RequesterId.eq(requester),
+                    opendash_db::entity::workspace_join_requests::Column::RequesterId.eq(requester),
                 )
-                .filter(pidash_db::entity::workspace_join_requests::Column::WorkspaceId.eq(ws_id))
-                .filter(pidash_db::entity::workspace_join_requests::Column::Status.eq("PENDING"))
-                .filter(pidash_db::entity::workspace_join_requests::Column::DeletedAt.is_null())
+                .filter(opendash_db::entity::workspace_join_requests::Column::WorkspaceId.eq(ws_id))
+                .filter(opendash_db::entity::workspace_join_requests::Column::Status.eq("PENDING"))
+                .filter(opendash_db::entity::workspace_join_requests::Column::DeletedAt.is_null())
                 .into_tuple::<uuid::Uuid>()
                 .one(&conn)
                 .await
                 .expect("pending check");
             assert!(hit.is_some());
             // Update to APPROVED via update_many
-            pidash_db::entity::workspace_join_requests::Entity::update_many()
+            opendash_db::entity::workspace_join_requests::Entity::update_many()
                 .col_expr(
-                    pidash_db::entity::workspace_join_requests::Column::Status,
+                    opendash_db::entity::workspace_join_requests::Column::Status,
                     sea_orm::sea_query::Expr::value("APPROVED".to_owned()),
                 )
                 .filter(
-                    pidash_db::entity::workspace_join_requests::Column::RequesterId.eq(requester),
+                    opendash_db::entity::workspace_join_requests::Column::RequesterId.eq(requester),
                 )
                 .exec(&conn)
                 .await
                 .expect("approve");
-            let after = pidash_db::entity::workspace_join_requests::Entity::find()
+            let after = opendash_db::entity::workspace_join_requests::Entity::find()
                 .filter(
-                    pidash_db::entity::workspace_join_requests::Column::RequesterId.eq(requester),
+                    opendash_db::entity::workspace_join_requests::Column::RequesterId.eq(requester),
                 )
                 .one(&conn)
                 .await

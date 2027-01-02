@@ -49,12 +49,12 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
-use pidash_services::assistant::crypto::{decrypt, encrypt, CryptoConfig, CryptoError};
-use pidash_services::assistant::ssrf::{is_blocked, SystemResolver};
-use pidash_types::assistant::errors::AssistantError;
+use opendash_services::assistant::crypto::{decrypt, encrypt, CryptoConfig, CryptoError};
+use opendash_services::assistant::ssrf::{is_blocked, SystemResolver};
+use opendash_types::assistant::errors::AssistantError;
 
 use crate::state::AppState;
-pub use pidash_compat::response::{json_response, SERVER_ERROR_BODY};
+pub use opendash_compat::response::{json_response, SERVER_ERROR_BODY};
 
 // ---------------------------------------------------------------------------
 // failure rendering
@@ -931,7 +931,7 @@ pub fn crypto_config(state: &AppState) -> CryptoConfig {
 
 /// [`crypto_config`] over bare settings, for the state-carried CE model
 /// seam (which holds the resolved settings, not the request state).
-pub fn crypto_config_from_settings(settings: &pidash_db::config::Settings) -> CryptoConfig {
+pub fn crypto_config_from_settings(settings: &opendash_db::config::Settings) -> CryptoConfig {
     let assistant = &settings.assistant;
     CryptoConfig {
         backend: assistant.crypto_backend.clone(),
@@ -991,16 +991,16 @@ pub async fn workspace_role(
 ) -> Result<Option<i32>, Failure> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, RelationTrait};
     use sea_query::JoinType;
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::workspace_members::Entity::find()
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::workspace_members::Entity::find()
         .join(
             JoinType::InnerJoin,
-            pidash_db::entity::workspace_members::Relation::Workspaces.def(),
+            opendash_db::entity::workspace_members::Relation::Workspaces.def(),
         )
-        .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
-        .filter(pidash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
-        .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-        .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
+        .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
+        .filter(opendash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
+        .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+        .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
         .one(&db)
         .await
         .map_err(|_| Failure::server_error())?;
@@ -1322,17 +1322,17 @@ pub async fn role_for(pool: &PgPool, user_id: &Uuid, slug: &str) -> Result<Optio
     // into `i32` fails whenever a row exists.
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait};
     use sea_query::JoinType;
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::workspace_members::Entity::find()
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::workspace_members::Entity::find()
         .join(
             JoinType::InnerJoin,
-            pidash_db::entity::workspace_members::Relation::Workspaces.def(),
+            opendash_db::entity::workspace_members::Relation::Workspaces.def(),
         )
-        .filter(pidash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
-        .filter(pidash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
-        .filter(pidash_db::entity::workspace_members::Column::IsActive.eq(true))
-        .filter(pidash_db::entity::workspace_members::Column::DeletedAt.is_null())
-        .order_by_desc(pidash_db::entity::workspace_members::Column::CreatedAt)
+        .filter(opendash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
+        .filter(opendash_db::entity::workspace_members::Column::MemberId.eq(*user_id))
+        .filter(opendash_db::entity::workspace_members::Column::IsActive.eq(true))
+        .filter(opendash_db::entity::workspace_members::Column::DeletedAt.is_null())
+        .order_by_desc(opendash_db::entity::workspace_members::Column::CreatedAt)
         .one(&db)
         .await
         .map_err(|_| server_error())?;
@@ -1373,16 +1373,16 @@ pub async fn owned_thread(
 ) -> Result<Option<ThreadRow>, Response> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, RelationTrait};
     use sea_query::JoinType;
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::assistant_thread::Entity::find()
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::assistant_thread::Entity::find()
         .join(
             JoinType::InnerJoin,
-            pidash_db::entity::assistant_thread::Relation::Workspaces.def(),
+            opendash_db::entity::assistant_thread::Relation::Workspaces.def(),
         )
-        .filter(pidash_db::entity::assistant_thread::Column::Id.eq(*thread_id))
-        .filter(pidash_db::entity::assistant_thread::Column::UserId.eq(*user_id))
-        .filter(pidash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
-        .order_by_desc(pidash_db::entity::assistant_thread::Column::UpdatedAt)
+        .filter(opendash_db::entity::assistant_thread::Column::Id.eq(*thread_id))
+        .filter(opendash_db::entity::assistant_thread::Column::UserId.eq(*user_id))
+        .filter(opendash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
+        .order_by_desc(opendash_db::entity::assistant_thread::Column::UpdatedAt)
         .one(&db)
         .await
         .map_err(|_| server_error())?;
@@ -1405,9 +1405,9 @@ pub async fn owned_thread(
 /// ported as written.
 pub async fn workspace_id_for_slug(pool: &PgPool, slug: &str) -> Result<Option<Uuid>, Response> {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let row = pidash_db::entity::workspaces::Entity::find()
-        .filter(pidash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
+    let db = opendash_db::pool::sea_orm_connection(pool);
+    let row = opendash_db::entity::workspaces::Entity::find()
+        .filter(opendash_db::entity::workspaces::Column::Slug.eq(slug.to_owned()))
         .one(&db)
         .await
         .map_err(|_| server_error())?;

@@ -4,7 +4,7 @@
 //!
 //! The save has three statements, in Django order: the comment `INSERT`
 //! (stripped recompute runs in the
-//! [`before_save`](pidash_db::entity::comment_hooks) hook), the
+//! [`before_save`](opendash_db::entity::comment_hooks) hook), the
 //! `Description.objects.create` (`issue.py:623-627`), and the
 //! `save(update_fields=["description_id"])` link (`issue.py:628`) — a
 //! single-column `UPDATE` that leaves `updated_at`/`updated_by` alone.
@@ -26,10 +26,10 @@ use sea_orm::{
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use pidash_db::entity::descriptions;
-use pidash_db::entity::issue_comments;
-use pidash_db::ops::repair::NewDescription;
-use pidash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::entity::descriptions;
+use opendash_db::entity::issue_comments;
+use opendash_db::ops::repair::NewDescription;
+use opendash_db::orm_tx::{into_sqlx, TxConn};
 
 use super::activity::{TaskEnqueueHook, ISSUE_ACTIVITY_TASK, MODEL_ACTIVITY_TASK};
 use super::ctx::WriteCtx;
@@ -1826,7 +1826,7 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "create").await;
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = write_ctx(seed.actor);
         let enqueue = Arc::new(RecordingEnqueue {
             calls: Mutex::new(Vec::new()),
@@ -1887,7 +1887,7 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "empty").await;
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = write_ctx(seed.actor);
         let enqueue = Arc::new(RecordingEnqueue {
             calls: Mutex::new(Vec::new()),
@@ -1928,7 +1928,7 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "subset").await;
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = write_ctx(seed.actor);
         let enqueue = Arc::new(RecordingEnqueue {
             calls: Mutex::new(Vec::new()),
@@ -2014,7 +2014,7 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "touch").await;
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = write_ctx(seed.actor);
         let enqueue = Arc::new(RecordingEnqueue {
             calls: Mutex::new(Vec::new()),
@@ -2086,7 +2086,7 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "del").await;
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = write_ctx(seed.actor);
         let enqueue = Arc::new(RecordingEnqueue {
             calls: Mutex::new(Vec::new()),
@@ -2164,7 +2164,7 @@ mod tests {
         };
         let seed = seed_world(&pool, "twin").await;
         let scope = ScopedIssue::resolve(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             seed.issue_id,
             seed.project_id,
         )
@@ -2203,14 +2203,14 @@ mod tests {
             edited_at: None,
         };
         let mut tx = pool.begin().await.expect("begin");
-        insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &values)
+        insert_comment_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &values)
             .await
             .expect("insert");
-        insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &values)
+        insert_description_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &values)
             .await
             .expect("desc");
         link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             values.id,
             values.description_id,
         )
@@ -2241,7 +2241,7 @@ mod tests {
             return;
         };
         let seed = seed_world(&pool, "restamp").await;
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let ctx = write_ctx(seed.actor);
         let enqueue = Arc::new(RecordingEnqueue {
             calls: Mutex::new(Vec::new()),
@@ -2269,9 +2269,14 @@ mod tests {
         let stamp = chrono::DateTime::parse_from_rfc3339("2020-01-02T03:04:05Z")
             .expect("stamp")
             .with_timezone(&Utc);
-        restamp_comment_created(&pidash_db::pool::sea_orm_connection(&pool), id, stamp, None)
-            .await
-            .expect("restamp");
+        restamp_comment_created(
+            &opendash_db::pool::sea_orm_connection(&pool),
+            id,
+            stamp,
+            None,
+        )
+        .await
+        .expect("restamp");
         let after: (chrono::DateTime<Utc>, Option<Uuid>, chrono::DateTime<Utc>) = sqlx::query_as(
             "SELECT created_at, created_by_id, updated_at FROM issue_comments WHERE id = $1",
         )
@@ -2291,7 +2296,7 @@ mod tests {
         };
         let seed = seed_world(&pool, "mcpupd").await;
         let scope = ScopedIssue::resolve(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             seed.issue_id,
             seed.project_id,
         )
@@ -2335,14 +2340,14 @@ mod tests {
             edited_at: None,
         };
         let mut tx = pool.begin().await.expect("begin");
-        insert_comment_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &values)
+        insert_comment_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &values)
             .await
             .expect("insert");
-        insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &values)
+        insert_description_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &values)
             .await
             .expect("desc");
         link_comment_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             values.id,
             values.description_id,
         )
@@ -2368,11 +2373,14 @@ mod tests {
             html: "<p>v2</p>",
             stripped: Some("v2"),
         };
-        insert_description_values(&pidash_db::pool::sea_orm_connection(&pool), &minted_values)
-            .await
-            .expect("mint");
+        insert_description_values(
+            &opendash_db::pool::sea_orm_connection(&pool),
+            &minted_values,
+        )
+        .await
+        .expect("mint");
         update_comment_row(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             values.id,
             stamp,
             updater.actor,
@@ -2426,7 +2434,7 @@ mod tests {
         };
         let seed = seed_world(&pool, "sync").await;
         let scope = ScopedIssue::resolve(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             seed.issue_id,
             seed.project_id,
         )
@@ -2485,10 +2493,10 @@ mod tests {
             edited_at: None,
         };
         let mut tx = pool.begin().await.expect("begin");
-        insert_description_row(&pidash_db::orm_tx::TxConn::new(&mut tx), &values)
+        insert_description_row(&opendash_db::orm_tx::TxConn::new(&mut tx), &values)
             .await
             .expect("desc");
-        insert_comment_row_linked(&pidash_db::orm_tx::TxConn::new(&mut tx), &values)
+        insert_comment_row_linked(&opendash_db::orm_tx::TxConn::new(&mut tx), &values)
             .await
             .expect("insert");
         tx.commit().await.expect("commit");
@@ -2524,26 +2532,26 @@ mod tests {
             actor: seed.actor,
         };
         let mut tx = pool.begin().await.expect("begin");
-        update_sync_comment(&pidash_db::orm_tx::TxConn::new(&mut tx), &update)
+        update_sync_comment(&opendash_db::orm_tx::TxConn::new(&mut tx), &update)
             .await
             .expect("update");
         let synced_at = Utc::now();
         sync_description_html(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             values.description_id,
             "<p>v2</p>",
         )
         .await
         .expect("sync html");
         sync_description_stripped(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             values.description_id,
             "v2",
         )
         .await
         .expect("sync stripped");
         touch_synced_description(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             values.description_id,
             None,
             synced_at,
@@ -2617,7 +2625,7 @@ mod tests {
         .execute(&pool)
         .await
         .expect("temp issue");
-        let db = pidash_db::sea_orm_connection(&pool);
+        let db = opendash_db::sea_orm_connection(&pool);
         let scope = ScopedIssue::resolve(&db, uid(5), uid(4))
             .await
             .expect("twin scope");

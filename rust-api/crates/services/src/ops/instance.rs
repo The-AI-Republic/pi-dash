@@ -3,7 +3,7 @@
 //! the scheduler dry-run verdict rows plus their human/JSON renders.
 //!
 //! Verdict *computation* (cron conversion, RRULE next-fires) calls
-//! `pidash_jobs::tasks_ticker::rrule`, which this crate cannot depend
+//! `opendash_jobs::tasks_ticker::rrule`, which this crate cannot depend
 //! on, so it lives in the binary next to the I/O; everything here is
 //! pure formatting over caller-supplied rows.
 

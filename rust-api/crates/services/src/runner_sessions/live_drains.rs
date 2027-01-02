@@ -56,12 +56,12 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::config::RunnerSettings;
-use pidash_db::entity::{agent_run, dev_machine, pod, runner};
-use pidash_db::orm_tx::into_sqlx;
-use pidash_db::runner_sessions::machine_outbox::MachineOutboxError;
-use pidash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
-use pidash_db::runner_sessions::RunnerSession;
+use opendash_db::config::RunnerSettings;
+use opendash_db::entity::{agent_run, dev_machine, pod, runner};
+use opendash_db::orm_tx::into_sqlx;
+use opendash_db::runner_sessions::machine_outbox::MachineOutboxError;
+use opendash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
+use opendash_db::runner_sessions::RunnerSession;
 
 use super::drain::{self as drain_kernel, DispatchFacts};
 use super::guards::alive_threshold;
@@ -120,7 +120,7 @@ impl PubsubStore for PoolPubsubStore {
         dev_machine_id: Uuid,
         message: &Map<String, Value>,
     ) -> Result<Option<String>, MachineOutboxError> {
-        pidash_db::runner_sessions::machine_outbox::enqueue_for_machine(
+        opendash_db::runner_sessions::machine_outbox::enqueue_for_machine(
             self.redis.as_ref(),
             &self.pool,
             &self.runner,
@@ -135,7 +135,7 @@ impl PubsubStore for PoolPubsubStore {
         runner_id: Uuid,
     ) -> Result<Vec<RunnerSession>, OutboxError> {
         pubsub_kernel::active_runner_sessions(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             runner_id,
         )
         .await
@@ -148,7 +148,7 @@ impl PubsubStore for PoolPubsubStore {
         reason: &str,
     ) -> Result<(), OutboxError> {
         crate::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(&self.pool),
+            &opendash_db::pool::sea_orm_connection(&self.pool),
             session_id,
             now_micros(),
             reason,
@@ -375,7 +375,7 @@ pub async fn drain_for_runner_by_id(
     runner: &RunnerSettings,
     runner_id: Uuid,
 ) -> Result<bool, DrainError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = runner::Entity::find_by_id(runner_id).one(&db).await?;
     if row.is_none() {
         return Ok(false);
@@ -393,7 +393,7 @@ async fn drain_for_runner(
     runner: &RunnerSettings,
     runner_id: Uuid,
 ) -> Result<bool, DrainError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let txn = db.begin().await?;
     let threshold = alive_threshold(now_micros());
     let locked = txn
@@ -484,7 +484,7 @@ pub async fn drain_pod_by_id(
     runner: &RunnerSettings,
     pod_id: Uuid,
 ) -> Result<usize, DrainError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let pod = pod::Entity::find()
         .filter(pod::Column::Id.eq(pod_id))
         .filter(pod::Column::DeletedAt.is_null())
@@ -508,7 +508,7 @@ async fn drain_pod(
     runner: &RunnerSettings,
     pod_id: Uuid,
 ) -> Result<usize, DrainError> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let txn = db.begin().await?;
     let threshold = alive_threshold(now_micros());
     let runners = txn

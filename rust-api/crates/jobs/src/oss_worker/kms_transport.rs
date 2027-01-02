@@ -2,7 +2,7 @@
 
 //! Production KMS wire for the assistant crypto backend (D-06, stage 5).
 //!
-//! Implements [`KmsTransport`](pidash_services::assistant::crypto::KmsTransport)
+//! Implements [`KmsTransport`](opendash_services::assistant::crypto::KmsTransport)
 //! — the `boto3.client("kms")` contract `crypto.py:86-96` relies on — over
 //! the KMS JSON API (`application/x-amz-json-1.1`, `X-Amz-Target:
 //! TrentService.Encrypt/Decrypt/ReEncrypt`) with SigV4 signing. The
@@ -33,13 +33,13 @@
 //! intact. Unit tests pin the SigV4 canonical request against the AWS
 //! `get-vanilla` test-suite vector instead of the network.
 //!
-//! Moved from `pidash_api::assistant::kms` in PIDASHCONV-918 (that path
+//! Moved from `opendash_api::assistant::kms` in PIDASHCONV-918 (that path
 //! re-exports [`HttpKmsTransport`]); the worker's key resolver is the
 //! transport's second caller, and `pidash-jobs` cannot depend on
 //! `pidash-api`.
 
-use pidash_services::assistant::crypto::{CryptoConfig, KmsTransport, KmsTransportError};
-use pidash_storage::aws_credentials::CredentialSource;
+use opendash_services::assistant::crypto::{CryptoConfig, KmsTransport, KmsTransportError};
+use opendash_storage::aws_credentials::CredentialSource;
 
 /// KMS JSON protocol version header (`application/x-amz-json-1.1`).
 const KMS_JSON_VERSION: &str = "application/x-amz-json-1.1";
@@ -412,8 +412,8 @@ mod tests {
     async fn signs_with_instance_role_credentials() {
         use axum::http::HeaderMap;
         use base64::Engine as _;
-        use pidash_storage::aws_credentials::tests::{imds_router, serve, FakeImds};
-        use pidash_storage::aws_credentials::InstanceRoleProvider;
+        use opendash_storage::aws_credentials::tests::{imds_router, serve, FakeImds};
+        use opendash_storage::aws_credentials::InstanceRoleProvider;
         use std::sync::atomic::AtomicUsize;
         use std::sync::{Arc, Mutex};
 

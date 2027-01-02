@@ -19,15 +19,15 @@ def run(root, allow, *mode):
 
 
 HANDLER_SRC = """\
-use pidash_services::domain::issues::partial_update;
-use pidash_services::read::DecodedIssue;
+use opendash_services::domain::issues::partial_update;
+use opendash_services::read::DecodedIssue;
 
 pub async fn update(pool: &sqlx::PgPool) {
-    let _ = pidash_services::read::fetch_one(pool).await;
+    let _ = opendash_services::read::fetch_one(pool).await;
     let _ = Entity::find().all(pool).await;
     let _ = pool.begin().await;
-    let _ = pidash_services::domain::issues::partial_update(pool).await;
-    let _ = pidash_storage::put(pool).await;
+    let _ = opendash_services::domain::issues::partial_update(pool).await;
+    let _ = opendash_storage::put(pool).await;
 }
 
 async fn actor() {}

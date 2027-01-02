@@ -2,7 +2,7 @@
 //!
 //! `register_activity_task` takes a synchronous [`RedisOrigin`] (`set_ex`
 //! returns a `Result`, it does not await), while the foundation handle
-//! (`pidash_db::redis::RedisHandle`) is async-only — so this module owns
+//! (`opendash_db::redis::RedisHandle`) is async-only — so this module owns
 //! the thin sync adapter over the same locked `redis` crate (moved from
 //! the binary in PIDASHCONV-918 so both binaries share it).
 //!
@@ -57,7 +57,7 @@ impl OriginRedis {
                 );
                 Self { client: None }
             }
-            Some(url) => match pidash_db::redis::open_client(url.as_str()) {
+            Some(url) => match opendash_db::redis::open_client(url.as_str()) {
                 Ok(client) => Self {
                     client: Some(client),
                 },

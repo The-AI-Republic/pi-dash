@@ -20,7 +20,7 @@
 //! Translation notes:
 //!
 //! * Settings arrive as the central structs
-//!   (`pidash_db::config::PidashAgentSettings`); no
+//!   (`opendash_db::config::PidashAgentSettings`); no
 //!   parallel settings struct is defined. `AgentExecutorKind` membership and
 //!   `PidashAgentReason` codes reuse L1; `PidashAgentAvailability`, `UserFlags`,
 //!   `READ_TOOLS` / `WRITE_TOOLS`, and the `pidash_agent_is_enabled` switch
@@ -52,8 +52,8 @@
 //! documented-by-design and translated as-is.
 
 use super::executor_policy::{pidash_agent_is_enabled, PidashAgentAvailability, UserFlags};
-use pidash_db::config::PidashAgentSettings;
-use pidash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
+use opendash_db::config::PidashAgentSettings;
+use opendash_types::agent_runs::{AgentExecutorKind, PidashAgentReason};
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -215,7 +215,7 @@ pub async fn pidash_agent_probe(
     project_id: uuid::Uuid,
     workspace_id: uuid::Uuid,
 ) -> Result<Option<uuid::Uuid>, sea_orm::DbErr> {
-    use pidash_db::entity::{pod, runner};
+    use opendash_db::entity::{pod, runner};
     use sea_orm::{ColumnTrait, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect};
     let to_pod: sea_orm::RelationDef = runner::Entity::belongs_to(pod::Entity)
         .from(runner::Column::PodId)

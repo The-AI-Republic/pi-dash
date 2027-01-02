@@ -12,15 +12,15 @@
 //!   `UNAUTHENTICATED_BODY` when anonymous); every other gate answers
 //!   the view-inline `{"error": …}` bodies below.
 //! * SQL text comes from the merged queries builders
-//!   ([`manage_reads`](pidash_services::runner_enroll::queries::manage_reads)
-//!   M-series/R-series, [`catalog_reads`](pidash_services::runner_enroll::queries::catalog_reads)
+//!   ([`manage_reads`](opendash_services::runner_enroll::queries::manage_reads)
+//!   M-series/R-series, [`catalog_reads`](opendash_services::runner_enroll::queries::catalog_reads)
 //!   P-series); this module binds the documented `$N` params positionally
 //!   and owns the `BEGIN`/`COMMIT` boundaries (the pod-move patch tx, the
 //!   promote-demote tx, the delete tx) plus the guard→error mapping.
 //! * Row decode is positional over the builders' pinned column orders
 //!   (the `chat.rs` `fetch_runner_detail` precedent — 21+ columns exceed
 //!   sqlx's 16-tuple `FromRow`); rendering goes through the merged
-//!   [`shapes`](pidash_services::runner_enroll::serializers::shapes) kernels,
+//!   [`shapes`](opendash_services::runner_enroll::serializers::shapes) kernels,
 //!   so key order and omission rules are never re-derived here.
 //! * Request bodies parse through the shared JSON layer
 //!   ([`crate::v1_cycles_modules::json`]); unparseable JSON is
@@ -98,26 +98,26 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use chrono::{DateTime, Utc};
 use http_body_util::BodyExt as _;
-use pidash_db::orm_tx::TxConn;
-use pidash_services::runner_enroll::queries::manage_reads::RunnerJoinRow;
+use opendash_db::orm_tx::TxConn;
+use opendash_services::runner_enroll::queries::manage_reads::RunnerJoinRow;
 use sea_orm::EntityTrait;
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_auth::permissions::membership;
-use pidash_auth::permissions::runner as runner_perm;
-use pidash_auth::scope::TenantScope;
-use pidash_services::runner_enroll::pod_naming;
-use pidash_services::runner_enroll::queries::{catalog_reads, manage_reads};
-use pidash_services::runner_enroll::serializers::shapes;
-use pidash_types::{UserId, WorkspaceId};
+use opendash_auth::permissions::membership;
+use opendash_auth::permissions::runner as runner_perm;
+use opendash_auth::scope::TenantScope;
+use opendash_services::runner_enroll::pod_naming;
+use opendash_services::runner_enroll::queries::{catalog_reads, manage_reads};
+use opendash_services::runner_enroll::serializers::shapes;
+use opendash_types::{UserId, WorkspaceId};
 
 use crate::middleware::SessionHandle;
 use crate::runner_runs::{json_response, pool_of, server_error};
 use crate::state::AppState;
 use crate::v1_cycles_modules::json::{self, JObject, JVal, JsonFail};
-use pidash_compat::py::py_strip;
+use opendash_compat::py::py_strip;
 
 // ---------------------------------------------------------------------------
 // Error bodies (D13-F7 `handlers/endpoints.golden.json`, key order verbatim
@@ -218,7 +218,7 @@ async fn workspace_role(
     user_id: Uuid,
 ) -> Result<Option<i32>, Response> {
     let role = manage_reads::workspace_role(
-        &pidash_db::pool::sea_orm_connection(executor),
+        &opendash_db::pool::sea_orm_connection(executor),
         workspace_id,
         user_id,
     )
@@ -227,7 +227,7 @@ async fn workspace_role(
     Ok(role.map(i32::from))
 }
 
-use pidash_compat::http::query_param;
+use opendash_compat::http::query_param;
 
 /// UUID-typed query/body strings: Django's `UUIDField.get_prep_value`
 /// raises `ValidationError` (an unhandled 500) on garbage — the
@@ -465,8 +465,8 @@ fn is_pidash_agent_runner(executor: &RunnerOwned) -> bool {
 /// Drain a runner after commit (the `_apply_pod_dispatch_change` pod-member
 /// arm, `drain_for_runner_by_id` on commit).
 async fn drain_runner_after_commit(pool: &PgPool, state: &AppState, runner_id: Uuid) {
-    let redis = pidash_db::redis::client_from_settings(state.settings());
-    let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+    let redis = opendash_db::redis::client_from_settings(state.settings());
+    let _ = opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -480,9 +480,9 @@ async fn drain_pods_after_commit(pool: &PgPool, state: &AppState, pods: &[Uuid])
     if pods.is_empty() {
         return;
     }
-    let redis = pidash_db::redis::client_from_settings(state.settings());
+    let redis = opendash_db::redis::client_from_settings(state.settings());
     for pod in pods {
-        let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+        let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
             pool,
             redis.as_ref(),
             &state.settings().runner,
@@ -521,8 +521,8 @@ struct PodOwned {
     updated_at: DateTime<Utc>,
 }
 
-impl From<pidash_db::entity::pod::Model> for PodOwned {
-    fn from(pod: pidash_db::entity::pod::Model) -> Self {
+impl From<opendash_db::entity::pod::Model> for PodOwned {
+    fn from(pod: opendash_db::entity::pod::Model) -> Self {
         Self {
             id: pod.id,
             workspace_id: pod.workspace_id,
@@ -741,7 +741,7 @@ async fn fetch_live_state(
     runner_id: Uuid,
 ) -> Result<Option<LiveStateOwned>, Response> {
     let row =
-        manage_reads::runner_live_state(&pidash_db::pool::sea_orm_connection(pool), runner_id)
+        manage_reads::runner_live_state(&opendash_db::pool::sea_orm_connection(pool), runner_id)
             .await
             .map_err(|_| server_error())?;
     let Some(row) = row else {
@@ -795,7 +795,12 @@ async fn fetch_project_facts(
     pool: &PgPool,
     project_id: Uuid,
 ) -> Result<Option<ProjectFacts>, Response> {
-    project_facts(&pidash_db::pool::sea_orm_connection(pool), project_id, true).await
+    project_facts(
+        &opendash_db::pool::sea_orm_connection(pool),
+        project_id,
+        true,
+    )
+    .await
 }
 
 /// The forward-FK `pod.project` read (`PodMiniSerializer`
@@ -809,7 +814,7 @@ async fn fetch_project_facts_base(
     project_id: Uuid,
 ) -> Result<Option<ProjectFacts>, Response> {
     project_facts(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         project_id,
         false,
     )
@@ -894,7 +899,7 @@ async fn render_pod(
     project_identifier: Option<String>,
 ) -> Result<String, Response> {
     let runner_count =
-        catalog_reads::pod_runner_count(&pidash_db::pool::sea_orm_connection(pool), pod.id)
+        catalog_reads::pod_runner_count(&opendash_db::pool::sea_orm_connection(pool), pod.id)
             .await
             .map_err(|_| server_error())?;
     let runner_count = i64::try_from(runner_count).map_err(|_| server_error())?;
@@ -968,7 +973,7 @@ impl DevMachineRender {
 fn render_machine(machine: &DevMachineOwned) -> Result<String, Response> {
     let now = Utc::now();
     let sign_in_state =
-        pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
             &machine.engine_sign_in_state,
             machine.engine_credential_expires_at,
             now,
@@ -1082,7 +1087,7 @@ impl RunnerRender {
         let dev_machine = match self.dev_machine_detail.as_ref() {
             Some(detail) => {
                 dev_mini_state =
-                    pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                         &detail.engine_sign_in_state,
                         detail.engine_credential_expires_at,
                         now,
@@ -1291,8 +1296,8 @@ async fn render_runner_parts_ctx(
     let eligibility = match assignable_for {
         None => RunnerEligibility::default(),
         Some(issue_id) => {
-            let orm = pidash_db::pool::sea_orm_connection(pool);
-            let Some(runner_row) = pidash_db::entity::runner::Entity::find_by_id(runner.id)
+            let orm = opendash_db::pool::sea_orm_connection(pool);
+            let Some(runner_row) = opendash_db::entity::runner::Entity::find_by_id(runner.id)
                 .one(&orm)
                 .await
                 .map_err(|_| server_error())?
@@ -1300,13 +1305,13 @@ async fn render_runner_parts_ctx(
                 return Err(server_error());
             };
             let issue = match issue_id {
-                Some(id) => pidash_db::entity::issues::Entity::find_by_id(id)
+                Some(id) => opendash_db::entity::issues::Entity::find_by_id(id)
                     .one(&orm)
                     .await
                     .map_err(|_| server_error())?,
                 None => None,
             };
-            let check = pidash_services::domain::issue_assignment::AssignmentCheck {
+            let check = opendash_services::domain::issue_assignment::AssignmentCheck {
                 user_id: viewer_id,
                 issue_id,
                 pod_id: None,
@@ -1314,17 +1319,17 @@ async fn render_runner_parts_ctx(
                 issue: issue.as_ref(),
             };
             let (assignable, code) =
-                pidash_services::domain::issue_assignment::assignable_for_runner(
+                opendash_services::domain::issue_assignment::assignable_for_runner(
                     &orm,
                     &runner_row,
                     &check,
                 )
                 .await
                 .map_err(|_| server_error())?;
-            let busy = pidash_services::domain::issue_assignment::is_busy(&orm, runner.id)
+            let busy = opendash_services::domain::issue_assignment::is_busy(&orm, runner.id)
                 .await
                 .map_err(|_| server_error())?;
-            let depth = pidash_services::domain::issue_assignment::queue_depth(&orm, runner.id)
+            let depth = opendash_services::domain::issue_assignment::queue_depth(&orm, runner.id)
                 .await
                 .map_err(|_| server_error())?;
             RunnerEligibility {
@@ -1424,7 +1429,7 @@ pub async fn dev_machines_list(
     let cutoff =
         now_micros() - chrono::Duration::seconds(manage_reads::CONTROL_PRESENCE_WINDOW_SECS);
     let rows = match manage_reads::machine_list(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         user_id,
         workspace_id,
         visibility,
@@ -1473,7 +1478,7 @@ async fn scope_machine_patch(
     workspace_id: Uuid,
     machine_id: Uuid,
 ) -> Result<bool, Response> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let machine = manage_reads::machine_gate(&db, machine_id)
         .await
         .map_err(|_| server_error())?;
@@ -1553,9 +1558,9 @@ pub async fn dev_machine_patch(
         return server_error();
     };
     let map = crate::v1_cycles_modules::json::to_serde_publish_map(object);
-    let values = match pidash_services::runner_enroll::machine_controls::parse_machine_controls(
+    let values = match opendash_services::runner_enroll::machine_controls::parse_machine_controls(
         &map,
-        &pidash_services::runner_enroll::machine_controls::WEB_FIELDS,
+        &opendash_services::runner_enroll::machine_controls::WEB_FIELDS,
     ) {
         Ok(values) => values,
         Err(message) => return machine_control_denial(&message),
@@ -1571,7 +1576,7 @@ pub async fn dev_machine_patch(
     };
     let updated = {
         let conn = TxConn::new(&mut tx);
-        pidash_services::runner_enroll::machine_controls::update_machine_controls(
+        opendash_services::runner_enroll::machine_controls::update_machine_controls(
             &conn,
             machine_id,
             user_id,
@@ -1588,9 +1593,9 @@ pub async fn dev_machine_patch(
             }
             // Post-commit drains for the owner-pause flip (Django on_commit).
             if !effects.drain_pod_ids.is_empty() || !effects.drain_runner_ids.is_empty() {
-                let redis = pidash_db::redis::client_from_settings(state.settings());
+                let redis = opendash_db::redis::client_from_settings(state.settings());
                 for pod_id in &effects.drain_pod_ids {
-                    let _ = pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+                    let _ = opendash_services::runner_sessions::live_drains::drain_pod_by_id(
                         &pool,
                         redis.as_ref(),
                         &state.settings().runner,
@@ -1599,32 +1604,33 @@ pub async fn dev_machine_patch(
                     .await;
                 }
                 for runner_id in &effects.drain_runner_ids {
-                    let _ = pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
-                        &pool,
-                        redis.as_ref(),
-                        &state.settings().runner,
-                        *runner_id,
-                    )
-                    .await;
+                    let _ =
+                        opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+                            &pool,
+                            redis.as_ref(),
+                            &state.settings().runner,
+                            *runner_id,
+                        )
+                        .await;
                 }
             }
             updated
         }
-        Err(pidash_services::runner_enroll::machine_controls::UpdateError::Failure(failure)) => {
+        Err(opendash_services::runner_enroll::machine_controls::UpdateError::Failure(failure)) => {
             let _ = tx.rollback().await;
             return match failure {
-                pidash_services::runner_enroll::machine_controls::MachineControlFailure::NotFound => {
+                opendash_services::runner_enroll::machine_controls::MachineControlFailure::NotFound => {
                     not_found()
                 }
-                pidash_services::runner_enroll::machine_controls::MachineControlFailure::Forbidden => {
+                opendash_services::runner_enroll::machine_controls::MachineControlFailure::Forbidden => {
                     forbidden()
                 }
-                pidash_services::runner_enroll::machine_controls::MachineControlFailure::Revoked => {
+                opendash_services::runner_enroll::machine_controls::MachineControlFailure::Revoked => {
                     conflict(DEV_MACHINE_REVOKED_BODY)
                 }
             };
         }
-        Err(pidash_services::runner_enroll::machine_controls::UpdateError::Db(_)) => {
+        Err(opendash_services::runner_enroll::machine_controls::UpdateError::Db(_)) => {
             return server_error();
         }
     };
@@ -1634,7 +1640,7 @@ pub async fn dev_machine_patch(
     let cutoff =
         now_micros() - chrono::Duration::seconds(manage_reads::CONTROL_PRESENCE_WINDOW_SECS);
     let row = match manage_reads::machine_serialize(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         machine_id,
         user_id,
         workspace_id,
@@ -1657,7 +1663,7 @@ pub async fn dev_machine_patch(
             // machine is never reported offline, and read engine fields
             // from the updated model.
             let conn_state = match manage_reads::machine_connection_state(
-                &pidash_db::pool::sea_orm_connection(&pool),
+                &opendash_db::pool::sea_orm_connection(&pool),
                 machine_id,
                 cutoff,
             )
@@ -1668,7 +1674,7 @@ pub async fn dev_machine_patch(
             };
             let now = Utc::now();
             let sign_in_state =
-                pidash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
+                opendash_services::domain::pidash_agent_credential::current_pidash_agent_sign_in_state(
                     &updated.model.engine_sign_in_state,
                     updated
                         .model
@@ -1820,8 +1826,8 @@ pub async fn runners_list(
         Some(raw) if raw == "new" => Some(None),
         Some(raw) => match raw.parse::<Uuid>() {
             Ok(id) => {
-                let orm = pidash_db::pool::sea_orm_connection(&pool);
-                let found = pidash_db::entity::issues::Entity::find_by_id(id)
+                let orm = opendash_db::pool::sea_orm_connection(&pool);
+                let found = opendash_db::entity::issues::Entity::find_by_id(id)
                     .one(&orm)
                     .await
                     .unwrap_or(None);
@@ -1832,7 +1838,7 @@ pub async fn runners_list(
     };
     let visibility: i16 = runner_perm::VISIBILITY_PRIVATE as i16;
     let rows = match manage_reads::runner_list(
-        &pidash_db::pool::sea_orm_connection(&pool),
+        &opendash_db::pool::sea_orm_connection(&pool),
         workspace_id,
         user_id,
         visibility,
@@ -1872,7 +1878,7 @@ struct RunnerHit {
 /// 404 `not found`, non-member of the runner's workspace → 403
 /// `forbidden`. The member query runs only for a present row.
 async fn get_runner(pool: &PgPool, user_id: Uuid, runner_id: Uuid) -> Result<RunnerHit, Response> {
-    let row = manage_reads::runner_detail(&pidash_db::pool::sea_orm_connection(pool), runner_id)
+    let row = manage_reads::runner_detail(&opendash_db::pool::sea_orm_connection(pool), runner_id)
         .await
         .map_err(|_| server_error())?;
     let Some(row) = row else {
@@ -2092,7 +2098,7 @@ pub async fn runner_patch(
         // above).
         if manage_reads::is_real_move(&target.id, &runner.pod_id)
             && target.project_id == hit.row.pod_project_id
-            && pidash_services::domain::issue_assignment::follow_pod_move(
+            && opendash_services::domain::issue_assignment::follow_pod_move(
                 &TxConn::new(&mut tx),
                 runner.id,
                 target.id,
@@ -2107,7 +2113,7 @@ pub async fn runner_patch(
         let mut drain_pods: Vec<Uuid> = Vec::new();
         if dispatch_changed {
             if new_dispatch.as_deref() == Some("pinned_only") && is_pidash_agent_runner(&runner) {
-                match pidash_services::runner_enroll::dispatch_rules::release_locality_pins(
+                match opendash_services::runner_enroll::dispatch_rules::release_locality_pins(
                     &TxConn::new(&mut tx),
                     &[runner.id],
                 )
@@ -2163,7 +2169,7 @@ pub async fn runner_patch(
             let mut drain_runner = false;
             let mut drain_pods: Vec<Uuid> = Vec::new();
             if new_dispatch.as_deref() == Some("pinned_only") && is_pidash_agent_runner(&runner) {
-                match pidash_services::runner_enroll::dispatch_rules::release_locality_pins(
+                match opendash_services::runner_enroll::dispatch_rules::release_locality_pins(
                     &TxConn::new(&mut tx),
                     &[runner.id],
                 )
@@ -2194,7 +2200,7 @@ pub async fn runner_patch(
             // Rename-only: a standalone autocommit save, no transaction.
             let now = now_micros();
             if manage_reads::patch_runner(
-                &pidash_db::pool::sea_orm_connection(&pool),
+                &opendash_db::pool::sea_orm_connection(&pool),
                 runner.id,
                 None,
                 new_name.as_deref(),
@@ -2254,7 +2260,7 @@ pub async fn pods_list(
         Ok(preamble) => preamble,
         Err(response) => return response,
     };
-    let rows: Vec<pidash_db::entity::pod::Model> =
+    let rows: Vec<opendash_db::entity::pod::Model> =
         if let Some(raw) = query_param(&params, "project") {
             let project_id = match parse_uuid(&raw) {
                 Ok(project_id) => project_id,
@@ -2275,7 +2281,7 @@ pub async fn pods_list(
                 return forbidden();
             }
             match catalog_reads::pods_by_project(
-                &pidash_db::pool::sea_orm_connection(&pool),
+                &opendash_db::pool::sea_orm_connection(&pool),
                 project_id,
             )
             .await
@@ -2299,7 +2305,7 @@ pub async fn pods_list(
                 return forbidden();
             }
             match catalog_reads::pods_by_workspace(
-                &pidash_db::pool::sea_orm_connection(&pool),
+                &opendash_db::pool::sea_orm_connection(&pool),
                 workspace_id,
             )
             .await
@@ -2403,8 +2409,8 @@ pub async fn pods_create(
     let updated_at = now_micros();
     let pod_id = Uuid::new_v4();
     let inserted = catalog_reads::insert_pod(
-        &pidash_db::pool::sea_orm_connection(&pool),
-        pidash_db::entity::pod::Model {
+        &opendash_db::pool::sea_orm_connection(&pool),
+        opendash_db::entity::pod::Model {
             id: pod_id,
             name: final_name.clone(),
             description: description.clone(),
@@ -2452,7 +2458,7 @@ struct PodHit {
 /// `_get_pod` (`pods.py:139-145`): the P3 read, then the None-vs-False
 /// contract — missing (or tombstoned) → 404, non-member → 403.
 async fn get_pod(pool: &PgPool, user_id: Uuid, pod_id: Uuid) -> Result<PodHit, Response> {
-    let pod = catalog_reads::pod_by_id(&pidash_db::pool::sea_orm_connection(pool), pod_id, false)
+    let pod = catalog_reads::pod_by_id(&opendash_db::pool::sea_orm_connection(pool), pod_id, false)
         .await
         .map_err(|_| server_error())?;
     let Some(pod) = pod else {
@@ -2629,7 +2635,7 @@ pub async fn pod_patch(
         }
         let now = now_micros();
         if catalog_reads::patch_pod(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             pod.id,
             update_name.then_some(pod.name.as_str()),
             update_description.then_some(pod.description.as_str()),
@@ -2733,7 +2739,7 @@ pub async fn pod_delete(
         {
             return server_error();
         }
-        if pidash_services::domain::issues::clear_assigned_pod(&conn, pod_id)
+        if opendash_services::domain::issues::clear_assigned_pod(&conn, pod_id)
             .await
             .is_err()
         {
@@ -3271,7 +3277,7 @@ mod tests {
             .map(|(key, value)| {
                 (
                     (*key).to_owned(),
-                    pidash_compat::http::OneOrMany::One((*value).to_owned()),
+                    opendash_compat::http::OneOrMany::One((*value).to_owned()),
                 )
             })
             .collect()

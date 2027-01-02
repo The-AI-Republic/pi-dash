@@ -49,20 +49,20 @@
 //!
 //! * Auth: D-13 [`authenticate_access_token`](crate::runner_enroll::auth::authenticate_access_token)
 //!   (PIDASHCONV-589); the 401 re-renders lowercase-compact with the
-//!   `Bearer` challenge through [`pidash_types::runner_sessions`]
+//!   `Bearer` challenge through [`opendash_types::runner_sessions`]
 //!   (the [`machine`](super::machine) precedent — `auth.rs` still
 //!   emits capital-`Detail` until PIDASHCONV-718 lands).
 //! * Body: [`crate::runner_enroll::read_request_data`] (CPython-exact
 //!   JSON, lowercase 400s, non-JSON content proxied to Django), then
 //!   [`json::to_serde_publish`](crate::v1_cycles_modules::json::to_serde_publish)
 //!   for the kernel maps.
-//! * Plans: [`session_service`](pidash_services::runner_sessions::session_service)
+//! * Plans: [`session_service`](opendash_services::runner_sessions::session_service)
 //!   (hello, reaper, slug, resume, redeliver),
-//!   [`chat`](pidash_services::runner_runs::chat) (release rows),
-//!   [`finalization`](pidash_services::runner_runs::finalization)
+//!   [`chat`](opendash_services::runner_runs::chat) (release rows),
+//!   [`finalization`](opendash_services::runner_runs::finalization)
 //!   (reap finalizes),
-//!   [`live_drains`](pidash_services::runner_sessions::live_drains)
-//!   (drains) + [`pubsub`](pidash_services::runner_sessions::pubsub)
+//!   [`live_drains`](opendash_services::runner_sessions::live_drains)
+//!   (drains) + [`pubsub`](opendash_services::runner_sessions::pubsub)
 //!   (sends). Kernel SQL runs verbatim where already parameterized;
 //!   the Django-literal chat builders execute as parameterized
 //!   equivalents (same predicates, locks, order — the L8 `chat.rs`
@@ -71,7 +71,7 @@
 //!   `drain_chat_effects` over a local `RunnerPorts` with real D-14
 //!   drains; the D-12/D-11/D-10 arms delegate to `LivePorts` (the
 //!   fleet-wide merged pattern — those providers land later).
-//! * Bodies: [`pidash_types::runner_sessions`] response builders;
+//! * Bodies: [`opendash_types::runner_sessions`] response builders;
 //!   shared [`crate::runner_runs`] response helpers.
 //!
 //! # Ported bugs (translate, don't redesign; also listed in the PR)
@@ -132,22 +132,22 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use pidash_db::orm_tx::{into_sqlx, TxConn};
-use pidash_db::redis::client_from_settings;
-use pidash_db::runner_sessions::models::runner_session;
-use pidash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
-use pidash_services::runner_enroll::revoke as finalize_orm;
-use pidash_services::runner_enroll::tokens as enroll_tokens;
-use pidash_services::runner_runs::chat as chat_kernel;
-use pidash_services::runner_runs::chat::ChatEffect;
-use pidash_services::runner_runs::finalization;
-use pidash_services::runner_runs::LifecycleEffect;
-use pidash_services::runner_sessions::pubsub as pubsub_kernel;
-use pidash_services::runner_sessions::pubsub::PubsubStore;
-use pidash_services::runner_sessions::session_service as session_kernel;
-use pidash_types::runner_runs::AgentRunStatus;
-use pidash_types::runner_sessions::keys::runner as runner_keys;
-use pidash_types::runner_sessions::{
+use opendash_db::orm_tx::{into_sqlx, TxConn};
+use opendash_db::redis::client_from_settings;
+use opendash_db::runner_sessions::models::runner_session;
+use opendash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
+use opendash_services::runner_enroll::revoke as finalize_orm;
+use opendash_services::runner_enroll::tokens as enroll_tokens;
+use opendash_services::runner_runs::chat as chat_kernel;
+use opendash_services::runner_runs::chat::ChatEffect;
+use opendash_services::runner_runs::finalization;
+use opendash_services::runner_runs::LifecycleEffect;
+use opendash_services::runner_sessions::pubsub as pubsub_kernel;
+use opendash_services::runner_sessions::pubsub::PubsubStore;
+use opendash_services::runner_sessions::session_service as session_kernel;
+use opendash_types::runner_runs::AgentRunStatus;
+use opendash_types::runner_sessions::keys::runner as runner_keys;
+use opendash_types::runner_sessions::{
     project_mismatch_drf, protocol_version_unsupported_drf, runner_id_mismatch_drf,
     runner_open_201, runner_state_locked_drf, unauthorized_drf, HttpResponse,
 };
@@ -164,7 +164,7 @@ use crate::runner_runs::{
 };
 use crate::state::AppState;
 use crate::v1_cycles_modules::json;
-use pidash_compat::py::py_str;
+use opendash_compat::py::py_str;
 
 use super::statements;
 
@@ -535,10 +535,10 @@ impl PubsubStore for SessionPubsub<'_, '_> {
         &self,
         dev_machine_id: Uuid,
         message: &Map<String, Value>,
-    ) -> Result<Option<String>, pidash_db::runner_sessions::machine_outbox::MachineOutboxError>
+    ) -> Result<Option<String>, opendash_db::runner_sessions::machine_outbox::MachineOutboxError>
     {
         let redis = client_from_settings(self.state.settings());
-        pidash_db::runner_sessions::machine_outbox::enqueue_for_machine(
+        opendash_db::runner_sessions::machine_outbox::enqueue_for_machine(
             redis.as_ref(),
             self.pool,
             &self.state.settings().runner,
@@ -551,9 +551,9 @@ impl PubsubStore for SessionPubsub<'_, '_> {
     async fn active_runner_sessions(
         &self,
         runner_id: Uuid,
-    ) -> Result<Vec<pidash_db::runner_sessions::RunnerSession>, OutboxError> {
+    ) -> Result<Vec<opendash_db::runner_sessions::RunnerSession>, OutboxError> {
         pubsub_kernel::active_runner_sessions(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+            &opendash_db::pool::sea_orm_connection(self.pool),
             runner_id,
         )
         .await
@@ -565,8 +565,8 @@ impl PubsubStore for SessionPubsub<'_, '_> {
         session_id: Uuid,
         reason: &str,
     ) -> Result<(), OutboxError> {
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::pool::sea_orm_connection(self.pool),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::pool::sea_orm_connection(self.pool),
             session_id,
             Utc::now(),
             reason,
@@ -665,10 +665,10 @@ impl RunnerPorts for SessionPorts<'_> {
 
     async fn post_run_orchestration_in_tx<'t>(
         &self,
-        tx: pidash_db::tx::Transaction<'t>,
+        tx: opendash_db::tx::Transaction<'t>,
         pool: &'t PgPool,
         run_id: Uuid,
-    ) -> Result<pidash_db::tx::Transaction<'t>, PortError> {
+    ) -> Result<opendash_db::tx::Transaction<'t>, PortError> {
         self.live
             .post_run_orchestration_in_tx(tx, pool, run_id)
             .await
@@ -702,7 +702,7 @@ impl RunnerPorts for SessionPorts<'_> {
 
     fn issue_transition_hook(
         &self,
-    ) -> std::sync::Arc<dyn pidash_services::domain::transition::IssueTransitionHook> {
+    ) -> std::sync::Arc<dyn opendash_services::domain::transition::IssueTransitionHook> {
         self.live.issue_transition_hook()
     }
 }
@@ -720,7 +720,7 @@ async fn drain_for_runner_by_id(
     runner_id: Uuid,
 ) -> Result<(), String> {
     let redis = client_from_settings(state.settings());
-    pidash_services::runner_sessions::live_drains::drain_for_runner_by_id(
+    opendash_services::runner_sessions::live_drains::drain_for_runner_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -739,7 +739,7 @@ async fn drain_for_runner_by_id(
 /// failure now propagates with no info line, exactly as Python.
 async fn drain_pod_by_id(pool: &PgPool, state: &AppState, pod_id: Uuid) -> Result<(), String> {
     let redis = client_from_settings(state.settings());
-    pidash_services::runner_sessions::live_drains::drain_pod_by_id(
+    opendash_services::runner_sessions::live_drains::drain_pod_by_id(
         pool,
         redis.as_ref(),
         &state.settings().runner,
@@ -916,7 +916,7 @@ async fn execute_release_on_open(
     if !session_kernel::should_release_on_open(body.get("in_flight_run")) {
         return Ok(());
     }
-    let released = pidash_services::runner_sessions::live_drains::release_runner_if_idle(
+    let released = opendash_services::runner_sessions::live_drains::release_runner_if_idle(
         &TxConn::new(tx),
         runner_id,
     )
@@ -1098,7 +1098,7 @@ async fn open_transaction(
     // runner first, so locking the session first deadlocked against
     // them and the open answered 500 (PDASHOSS01-507).
     {
-        use pidash_db::entity::runner as runner_entity;
+        use opendash_db::entity::runner as runner_entity;
         use sea_orm::{EntityTrait, QuerySelect};
         runner_entity::Entity::find_by_id(runner.id)
             .lock_exclusive()
@@ -1113,8 +1113,8 @@ async fn open_transaction(
     let mut old_session_id = None;
     if let Some(prior) = prior {
         old_session_id = Some(prior.id.to_string());
-        pidash_services::domain::tokens::revoke_runner_session(
-            &pidash_db::orm_tx::TxConn::new(&mut tx),
+        opendash_services::domain::tokens::revoke_runner_session(
+            &opendash_db::orm_tx::TxConn::new(&mut tx),
             prior.id,
             Utc::now(),
             REASON_EVICTED_BY_NEW_SESSION,
@@ -1125,15 +1125,15 @@ async fn open_transaction(
     // `create(… last_seen_at=now())`: the kwarg `now()` evaluates
     // first, then `auto_now_add` stamps `created_at` — the domain
     // driver keeps that order.
-    let capabilities = pidash_services::runner_runs::capacity::parse_session_capabilities(body);
+    let capabilities = opendash_services::runner_runs::capacity::parse_session_capabilities(body);
     let capabilities_value = serde_json::Value::Array(
         capabilities
             .into_iter()
             .map(serde_json::Value::String)
             .collect(),
     );
-    pidash_services::domain::tokens::open_runner_session(
-        &pidash_db::orm_tx::TxConn::new(&mut tx),
+    opendash_services::domain::tokens::open_runner_session(
+        &opendash_db::orm_tx::TxConn::new(&mut tx),
         new_sid,
         runner.id,
         runner_session::DEFAULT_PROTOCOL_VERSION,
@@ -1223,7 +1223,7 @@ async fn resolve_runner_project(
     runner_id: Uuid,
 ) -> Result<Option<(Uuid, String)>, Response> {
     let row = statements::resolve_runner_slug_select(runner_id)
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| server_error())?;
     let Some((pod_id, project_id, identifier)) = row else {
@@ -1258,9 +1258,9 @@ async fn check_project_slug(
         return Ok(());
     };
     let sent = py_str(slug);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let in_history =
-        pidash_services::domain::projects::project_had_identifier(&db, *project_id, &sent)
+        opendash_services::domain::projects::project_had_identifier(&db, *project_id, &sent)
             .await
             .map_err(|_| server_error())?;
     if in_history {
@@ -1283,7 +1283,7 @@ async fn open_resume_ack(
     // (`ValidationError` → 500, no query); the typed bind then needs
     // no `uuid = text` operator either.
     let run_uuid: Uuid = run_id.parse().map_err(|_| server_error())?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = statements::resume_ack_lookup_select(run_uuid, runner_id)
         .one(&db)
         .await
@@ -1329,7 +1329,7 @@ async fn open_redeliver(
         .map(str::parse)
         .transpose()
         .map_err(|_| server_error())?;
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let cancel_row = statements::redeliver_cancel_select(runner_id, skip_id)
         .one(&db)
         .await
@@ -1669,7 +1669,7 @@ async fn runner_session_delete_inner(
     // Canonical (lowercase) rendering: the marker key must match what
     // the open/poll paths write however the URL spelled the id.
     let sid_str = sid.to_string();
-    let db = pidash_db::pool::sea_orm_connection(&pool);
+    let db = opendash_db::pool::sea_orm_connection(&pool);
     let row = match runner_session::delete_get_select(sid, runner_id)
         .one(&db)
         .await
@@ -1686,7 +1686,7 @@ async fn runner_session_delete_inner(
         }
         return StatusCode::NO_CONTENT.into_response();
     }
-    if pidash_services::domain::tokens::revoke_runner_session(
+    if opendash_services::domain::tokens::revoke_runner_session(
         &db,
         sid,
         Utc::now(),
@@ -2170,25 +2170,25 @@ mod tests {
         .await
         .expect("temp history table");
 
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
         let ws = Uuid::new_v4();
         let p1 = Uuid::new_v4();
         let p2 = Uuid::new_v4();
         let now = Utc::now();
 
         // p1: AA -> BB -> CC
-        pidash_services::domain::projects::record_identifier_rename(
+        opendash_services::domain::projects::record_identifier_rename(
             &db, ws, p1, "AA", "BB", now, None,
         )
         .await
         .expect("AA->BB");
-        pidash_services::domain::projects::record_identifier_rename(
+        opendash_services::domain::projects::record_identifier_rename(
             &db, ws, p1, "BB", "CC", now, None,
         )
         .await
         .expect("BB->CC");
         // p2 in the same workspace: OLD2 -> CUR2
-        pidash_services::domain::projects::record_identifier_rename(
+        opendash_services::domain::projects::record_identifier_rename(
             &db, ws, p2, "OLD2", "CUR2", now, None,
         )
         .await

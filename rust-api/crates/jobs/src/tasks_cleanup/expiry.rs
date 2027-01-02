@@ -2,7 +2,7 @@
 //!
 //! Port of `apps/api/pi_dash/bgtasks/exporter_expired_task.py:22-53`.
 //! The scan SQL ([`scan_sql_for`]) and the per-row plan
-//! ([`pidash_services::tasks_cleanup::exports::plan_expiry_deletes`])
+//! ([`opendash_services::tasks_cleanup::exports::plan_expiry_deletes`])
 //! are reused, never re-implemented; this module owns the task name,
 //! the store traits, the live S3 deleter and [`register_expiry`].
 //!
@@ -30,7 +30,7 @@
 //! (`:28-35`), else regional (`:36-42`). The non-MinIO arm passes
 //! `region_name` only — it IGNORES `AWS_S3_ENDPOINT_URL`, unlike
 //! `upload_to_s3`, whose three arms
-//! ([`pidash_services::tasks_cleanup::exports::select_s3_branch`])
+//! ([`opendash_services::tasks_cleanup::exports::select_s3_branch`])
 //! include an explicit-endpoint branch. So this deleter branches on
 //! `USE_MINIO` alone: MinIO signs path-style against the verbatim
 //! endpoint URL, regional signs virtual-hosted against the derived AWS
@@ -75,11 +75,11 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use pidash_db::config::{Settings, StorageSettings};
-use pidash_db::entity::exporters;
-use pidash_db::orm_tx::into_sqlx;
-use pidash_services::tasks_cleanup::exports as logic;
-use pidash_types::tasks_cleanup::exports_dto::DELETE_OLD_S3_LINK_TASK_NAME;
+use opendash_db::config::{Settings, StorageSettings};
+use opendash_db::entity::exporters;
+use opendash_db::orm_tx::into_sqlx;
+use opendash_services::tasks_cleanup::exports as logic;
+use opendash_types::tasks_cleanup::exports_dto::DELETE_OLD_S3_LINK_TASK_NAME;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use crate::worker::{Handler, Registry, Verdict};
@@ -210,7 +210,7 @@ fn build_s3_client() -> Result<reqwest::Client, String> {
         .map_err(|error| format!("s3 misconfigured: cannot build s3 client: {error}"))
 }
 
-/// Live S3 deleter over [`pidash_storage`] SigV4 + reqwest (the one
+/// Live S3 deleter over [`opendash_storage`] SigV4 + reqwest (the one
 /// shared signer — no AWS SDK): one signed `DELETE` per key, executed
 /// for real. Construction does no I/O (the client connects lazily),
 /// so registration stays provable with no network; every failure —
@@ -250,7 +250,7 @@ impl LiveS3Deleter {
     }
 
     /// The arm-adjusted storage the signer resolves: both arms ride
-    /// the shared [`pidash_storage::resolve_server_endpoint`] branches
+    /// the shared [`opendash_storage::resolve_server_endpoint`] branches
     /// with task-correct inputs, so no URL building is duplicated here.
     fn signing_storage(&self) -> Result<StorageSettings, String> {
         let mut storage = self.storage.clone();
@@ -292,16 +292,16 @@ impl LiveS3Deleter {
         key: &str,
         amz_date: &str,
         date_stamp: &str,
-    ) -> Result<pidash_storage::SignedRequest, String> {
+    ) -> Result<opendash_storage::SignedRequest, String> {
         let storage = self.signing_storage()?;
-        let creds = pidash_storage::resolve_storage_credentials(&storage)
+        let creds = opendash_storage::resolve_storage_credentials(&storage)
             .await
             .map_err(|error| format!("s3 misconfigured: {error}"))?;
         let mut resolved = storage.clone();
         resolved.access_key_id = creds.access_key.clone();
         resolved.secret_access_key = creds.secret_key.clone();
         resolved.session_token = creds.session_token.clone();
-        pidash_storage::sign_delete(&resolved, "", "", key, amz_date, date_stamp)
+        opendash_storage::sign_delete(&resolved, "", "", key, amz_date, date_stamp)
             .map_err(|error| format!("s3 delete {key}: {error}"))
     }
 }
@@ -325,7 +325,7 @@ impl ObjectDeleter for LiveS3Deleter {
         } else {
             &self.region_raw
         };
-        if !pidash_db::config::is_valid_region_name(region) {
+        if !opendash_db::config::is_valid_region_name(region) {
             return Err(format!(
                 "s3 misconfigured: region {region:?} is not a valid host label"
             ));
@@ -443,7 +443,7 @@ impl ExpiryStore for PgExpiryStore {
         &self,
         now: DateTime<Utc>,
     ) -> Result<Vec<(Option<String>, Uuid)>, String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         // Keep the original `(Option<String>, Uuid)` decode shape: the
         // `key` column is non-null in the schema, but the old reader
         // tolerated NULL and the plan's truthiness rule consumes it.
@@ -455,7 +455,7 @@ impl ExpiryStore for PgExpiryStore {
     }
 
     async fn clear_url(&self, id: Uuid) -> Result<(), String> {
-        let conn = pidash_db::pool::sea_orm_connection(&self.pool);
+        let conn = opendash_db::pool::sea_orm_connection(&self.pool);
         exporters::Entity::update_many()
             .col_expr(
                 exporters::Column::Url,

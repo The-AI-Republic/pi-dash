@@ -1,7 +1,7 @@
 //! Issue operations: create, partial update and project move.
 //!
 //! The serializer step of the v1 work-item write endpoints, moved from
-//! `pidash_api::v1_work_items::handlers_core` (OVL-14, PIDASHCONV-1649):
+//! `opendash_api::v1_work_items::handlers_core` (OVL-14, PIDASHCONV-1649):
 //! `IssueSerializer(data, context={...}).save()` for create,
 //! `IssueSerializer(issue, data, partial=True).save()` for update
 //! (`app/serializers/issue.py`, driven by `IssueListCreateAPIEndpoint`
@@ -21,8 +21,8 @@ use serde_json::{Map, Value};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use pidash_compat::py::py_strip;
-use pidash_db::entity::{
+use opendash_compat::py::py_strip;
+use opendash_db::entity::{
     agent_run, estimate_points, issue_assignees, issue_labels, issue_types, issues, labels, pod,
     project_issue_types, project_members, states, users, workspaces,
 };
@@ -227,7 +227,7 @@ fn normalize_view_body(
 /// bodies dump list fields as `QueryDict` last-wins scalars, JSON bodies
 /// dump as-is (arrays are real data there).
 fn requested_data_text(normalized: &Value) -> String {
-    pidash_compat::py::django_dumps(normalized)
+    opendash_compat::py::django_dumps(normalized)
 }
 
 /// Project a form body the way `normalize_description_input` sees it:
@@ -236,7 +236,7 @@ fn requested_data_text(normalized: &Value) -> String {
 fn form_dict_for_normalize(value: &Value) -> Value {
     let mut projected = value.clone();
     if let Value::Object(map) = &mut projected {
-        pidash_compat::http::project_list_scalars(map, &["assignees", "labels"]);
+        opendash_compat::http::project_list_scalars(map, &["assignees", "labels"]);
     }
     projected
 }
@@ -673,7 +673,7 @@ fn parse_drf_datetime(value: &Value, tz: &Tz, tz_name: &str) -> Result<DateTime<
         Value::String(text) => text.as_str(),
         _ => return Err(DATETIME_INVALID_MESSAGE.to_owned()),
     };
-    let parsed = pidash_compat::datetime::parse_django_datetime(text)
+    let parsed = opendash_compat::datetime::parse_django_datetime(text)
         .ok_or_else(|| DATETIME_INVALID_MESSAGE.to_owned())?;
     if let Some(offset_micros) = parsed.offset_micros {
         let utc = parsed.naive - chrono::Duration::microseconds(offset_micros);
@@ -831,7 +831,7 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let rows: Vec<Uuid> = match table {
         // `User.objects` is Django's plain `UserManager` (no liveness
         // scope — deactivated users still validate).
@@ -913,10 +913,10 @@ async fn probe_exists(pool: &PgPool, table: PkTable, ids: &[Uuid]) -> Result<Vec
         // `Runner.objects` — the runner table carries no soft-delete
         // column, so every row validates as existing.
         PkTable::Runners => {
-            pidash_db::entity::runner::Entity::find()
+            opendash_db::entity::runner::Entity::find()
                 .select_only()
-                .column(pidash_db::entity::runner::Column::Id)
-                .filter(pidash_db::entity::runner::Column::Id.is_in(ids.to_vec()))
+                .column(opendash_db::entity::runner::Column::Id)
+                .filter(opendash_db::entity::runner::Column::Id.is_in(ids.to_vec()))
                 .into_tuple()
                 .all(&db)
                 .await
@@ -2727,7 +2727,7 @@ async fn fetch_default_issue_type(pool: &PgPool, project_id: &Uuid) -> Result<Op
         .select_only()
         .column(issue_types::Column::Id)
         .into_model::<DefaultTypeRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "write-default-type"))?;
     Ok(row.map(|row| row.id))
@@ -2756,7 +2756,7 @@ async fn issue_has_active_run(pool: &PgPool, issue_id: &Uuid) -> Result<bool, Er
         .filter(agent_run::Column::WorkItemId.eq(*issue_id))
         .filter(agent_run::Column::Status.is_in(NON_TERMINAL_STATUSES.to_vec()))
         .into_tuple::<Uuid>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "write-active-run"))?;
     Ok(hit.is_some())
@@ -2775,7 +2775,7 @@ async fn fetch_pod_project_id(pool: &PgPool, pod_id: &Uuid) -> Result<Option<Uui
         .select_only()
         .column(pod::Column::ProjectId)
         .into_model::<PodProjectRow>()
-        .one(&pidash_db::pool::sea_orm_connection(pool))
+        .one(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "write-pod-project"))?;
     Ok(row.map(|row| row.project_id))
@@ -2791,8 +2791,8 @@ async fn fetch_assigned_runner_detail(
     let Some(runner_id) = runner_id else {
         return Ok(None);
     };
-    let orm = pidash_db::pool::sea_orm_connection(pool);
-    let Some(runner) = pidash_db::entity::runner::Entity::find_by_id(runner_id)
+    let orm = opendash_db::pool::sea_orm_connection(pool);
+    let Some(runner) = opendash_db::entity::runner::Entity::find_by_id(runner_id)
         .one(&orm)
         .await
         .map_err(|_| Error::ServerError)?
@@ -2828,7 +2828,7 @@ async fn filter_assignee_ids(
         .select_only()
         .column(project_members::Column::MemberId)
         .into_model::<MemberIdRow>()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "write-assignee-filter"))?;
     Ok(rows.into_iter().filter_map(|row| row.member_id).collect())
@@ -2855,7 +2855,7 @@ async fn filter_label_ids(
         .select_only()
         .column(labels::Column::Id)
         .into_model::<LabelIdRow>()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|error| db_error(error, "write-label-filter"))?;
     Ok(rows.into_iter().map(|row| row.id).collect())
@@ -2909,7 +2909,7 @@ async fn run_write_validate(
                 }
             }
             Some(value) => {
-                let Some(kind) = pidash_types::agent_runs::normalize_executor_write(value) else {
+                let Some(kind) = opendash_types::agent_runs::normalize_executor_write(value) else {
                     return Err(fail(ValidateError::ExecutorUnknown));
                 };
                 let normalized = kind.value().to_owned();
@@ -2958,7 +2958,7 @@ async fn run_write_validate(
     // position as Django's `validate()` — after the pod block, before
     // the executor normalize. The E-check needs the requested pod.
     if parsed.assigned_runner.is_some() {
-        let orm = pidash_db::pool::sea_orm_connection(pool);
+        let orm = opendash_db::pool::sea_orm_connection(pool);
         let write = crate::domain::issue_assignment::ExecutionTargetWrite {
             issue_id: instance.and_then(|current| current.id.parse::<Uuid>().ok()),
             runner_present: true,
@@ -3045,7 +3045,7 @@ async fn run_write_validate(
             .filter(states::Column::Group.ne("triage"))
             .filter(states::Column::IsHidden.eq(false))
             .into_tuple::<Uuid>()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
             .map_err(|error| db_error(error, "write-state-check"))?;
         if hit.is_none() {
@@ -3061,7 +3061,7 @@ async fn run_write_validate(
             .filter(issues::Column::Id.eq(parent_id))
             .filter(issues::Column::DeletedAt.is_null())
             .into_tuple::<Uuid>()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
             .map_err(|error| db_error(error, "write-parent-check"))?;
         if hit.is_none() {
@@ -3077,7 +3077,7 @@ async fn run_write_validate(
             .filter(estimate_points::Column::Id.eq(estimate_id))
             .filter(estimate_points::Column::DeletedAt.is_null())
             .into_tuple::<Uuid>()
-            .one(&pidash_db::pool::sea_orm_connection(pool))
+            .one(&opendash_db::pool::sea_orm_connection(pool))
             .await
             .map_err(|error| db_error(error, "write-estimate-check"))?;
         if hit.is_none() {
@@ -3231,7 +3231,7 @@ async fn external_dup_first(
     source: &str,
     external_id: &str,
 ) -> Result<Option<Uuid>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let query = || external_dup_query(project_id, slug, Some(source), external_id);
     let hit = query()
         .select_only()
@@ -3636,7 +3636,7 @@ pub async fn create(
     // The 201 renders the PRE-override in-memory instance: refetch the
     // row, then restore the insert-time `created_at` / `created_by`.
     let mut decoded = fetch_issue_for_write(&deps.pool, slug, &project_id, &new_id, &tz).await?;
-    decoded.created_at = pidash_compat::datetime::render_datetime_in(&created_at, &tz);
+    decoded.created_at = opendash_compat::datetime::render_datetime_in(&created_at, &tz);
     decoded.created_at_dt = created_at;
     decoded.created_by = Some(ctx.actor.user_id.to_string());
     let rendered = render_write_response(
@@ -3662,7 +3662,7 @@ async fn external_dup_first_nullable(
     source: Option<&str>,
     external_id: &str,
 ) -> Result<Option<Uuid>, Error> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let query = || external_dup_query(project_id, slug, source, external_id);
     let hit = query()
         .select_only()
@@ -3989,7 +3989,7 @@ pub async fn update(
 // Move (`IssueMoveAPIView`, `views/issue.py:910-937`): the serializer step
 // of the project move — `move_issue` (state/label remap, sequence,
 // handoff) plus the render. Moved from
-// `pidash_api::v1_work_items::handlers_move_search` (OVL-14,
+// `opendash_api::v1_work_items::handlers_move_search` (OVL-14,
 // PIDASHCONV-1649).
 // ---------------------------------------------------------------------------
 
@@ -4189,7 +4189,7 @@ async fn render_moved_issue_api(
         .select_only()
         .column(issue_assignees::Column::AssigneeId)
         .into_tuple()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Error::ServerError)?
         .into_iter()
@@ -4202,7 +4202,7 @@ async fn render_moved_issue_api(
         .select_only()
         .column(issue_labels::Column::LabelId)
         .into_tuple()
-        .all(&pidash_db::pool::sea_orm_connection(pool))
+        .all(&opendash_db::pool::sea_orm_connection(pool))
         .await
         .map_err(|_| Error::ServerError)?
         .into_iter()
@@ -4246,16 +4246,16 @@ async fn render_moved_issue_api(
     };
 
     let id = issue.id.to_string();
-    let created_at = pidash_compat::datetime::render_datetime_in(&issue.created_at, tz);
-    let updated_at = pidash_compat::datetime::render_datetime_in(&issue.updated_at, tz);
+    let created_at = opendash_compat::datetime::render_datetime_in(&issue.created_at, tz);
+    let updated_at = opendash_compat::datetime::render_datetime_in(&issue.updated_at, tz);
     let deleted_at = issue
         .deleted_at
         .as_ref()
-        .map(|dt| pidash_compat::datetime::render_datetime_in(dt, tz));
+        .map(|dt| opendash_compat::datetime::render_datetime_in(dt, tz));
     let completed_at = issue
         .completed_at
         .as_ref()
-        .map(|dt| pidash_compat::datetime::render_datetime_in(dt, tz));
+        .map(|dt| opendash_compat::datetime::render_datetime_in(dt, tz));
     let archived_at = issue
         .archived_at
         .as_ref()
@@ -4273,7 +4273,7 @@ async fn render_moved_issue_api(
         .await
         .map_err(|_| Error::ServerError)?;
     let state_detail = crate::read::fetch_state_detail_parts(
-        &pidash_db::pool::sea_orm_connection(pool),
+        &opendash_db::pool::sea_orm_connection(pool),
         issue.state_id,
     )
     .await
@@ -4781,7 +4781,7 @@ mod move_tests {
         scope: &MoveScope,
         actor: Uuid,
     ) -> Result<Outcome, Error> {
-        let db = pidash_db::sea_orm_connection(pool);
+        let db = opendash_db::sea_orm_connection(pool);
         let ctx = WriteCtx::new(WriteActor {
             user_id: actor,
             timezone: Some("UTC".to_owned()),

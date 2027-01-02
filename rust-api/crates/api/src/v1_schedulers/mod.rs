@@ -76,8 +76,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use crate::state::AppState;
-pub use pidash_compat::response::{json_ok, SERVER_ERROR_BODY};
-use pidash_db::entity::{
+pub use opendash_compat::response::{json_ok, SERVER_ERROR_BODY};
+use opendash_db::entity::{
     api_tokens, dev_machine, machine_token, project_members, users, workspace_members, workspaces,
 };
 
@@ -236,7 +236,7 @@ pub fn db_error<E: std::fmt::Display>(error: E, site: &str) -> Denial {
 // Query params
 // ---------------------------------------------------------------------------
 
-pub use pidash_compat::http::{fields_param, query_last, OneOrMany, QueryMap};
+pub use opendash_compat::http::{fields_param, query_last, OneOrMany, QueryMap};
 
 // ---------------------------------------------------------------------------
 // Authentication (`APIKeyAuthentication`)
@@ -259,25 +259,25 @@ pub struct Actor {
 /// returns `None`); the permission layer then 401s before any view code.
 pub async fn actor(pool: &PgPool, headers: &HeaderMap, secret_key: &[u8]) -> Result<Actor, Denial> {
     let raw = headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     if raw.is_empty() {
         return Err(Denial::Unauthorized);
     }
-    let user_id = match pidash_auth::token::classify_token(raw) {
+    let user_id = match opendash_auth::token::classify_token(raw) {
         None => return Err(Denial::Unauthorized),
-        Some(pidash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
-        Some(pidash_auth::token::TokenKind::Machine) => {
+        Some(opendash_auth::token::TokenKind::Api) => resolve_api_token(pool, raw).await?,
+        Some(opendash_auth::token::TokenKind::Machine) => {
             resolve_machine_token(pool, raw, secret_key).await?
         }
     };
     let timezone = load_timezone_name(pool, &user_id).await?;
     // `api_tokens.last_used` is stamped on every validated call
     // (`api_authentication.py:41-44`); machine tokens stamp `last_used_at`.
-    if !raw.starts_with(pidash_auth::token::MACHINE_TOKEN_PREFIX) {
-        let _ = pidash_services::domain::tokens::touch_api_token_last_used_by_token(
-            &pidash_db::pool::sea_orm_connection(pool),
+    if !raw.starts_with(opendash_auth::token::MACHINE_TOKEN_PREFIX) {
+        let _ = opendash_services::domain::tokens::touch_api_token_last_used_by_token(
+            &opendash_db::pool::sea_orm_connection(pool),
             raw,
         )
         .await;
@@ -304,7 +304,7 @@ struct ApiTokenLookupRow {
 }
 
 async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = api_tokens::Entity::find()
         .select_only()
         .columns([
@@ -324,14 +324,14 @@ async fn resolve_api_token(pool: &PgPool, presented: &str) -> Result<uuid::Uuid,
     };
     let user_id = row.user_id;
     let now_unix = chrono::Utc::now().timestamp();
-    let row = pidash_auth::token::ApiTokenRow {
+    let row = opendash_auth::token::ApiTokenRow {
         token: row.token,
         is_active: row.is_active,
         expired_at_unix: row.expired_at.map(|dt| dt.timestamp()),
     };
-    pidash_auth::token::validate_api_token(Some(&row), presented, now_unix)
+    opendash_auth::token::validate_api_token(Some(&row), presented, now_unix)
         .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -361,8 +361,8 @@ async fn resolve_machine_token(
     presented: &str,
     secret_key: &[u8],
 ) -> Result<uuid::Uuid, Denial> {
-    let presented_hash = pidash_auth::token::hash_token(presented, secret_key);
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let presented_hash = opendash_auth::token::hash_token(presented, secret_key);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = machine_token::Entity::find()
         .select_only()
         .columns([
@@ -393,7 +393,7 @@ async fn resolve_machine_token(
     };
     let user_id = row.user_id;
     let workspace_id = row.workspace_id;
-    let static_row = pidash_auth::token::MachineTokenRow {
+    let static_row = opendash_auth::token::MachineTokenRow {
         token_hash: row.token_hash,
         revoked_at_unix: row.revoked_at.map(|dt| dt.timestamp()),
         dev_machine_revoked: row.dev_revoked_at.is_some(),
@@ -401,13 +401,13 @@ async fn resolve_machine_token(
     };
     // Hash match is implied by the lookup; the kernel still checks the
     // revocation and expiry arms.
-    pidash_auth::token::validate_machine_token_static(
+    opendash_auth::token::validate_machine_token_static(
         Some(&static_row),
         &presented_hash,
         chrono::Utc::now().timestamp(),
     )
     .map_err(|_| Denial::InvalidToken)?;
-    if !pidash_services::read::is_user_active(pool, user_id)
+    if !opendash_services::read::is_user_active(pool, user_id)
         .await
         .map_err(|error| db_error(&error, error.site()))?
     {
@@ -424,15 +424,15 @@ async fn resolve_machine_token(
         .await
         .map_err(|error| db_error(error, "machine-token-member"))?;
     if !member {
-        let _ = pidash_services::domain::tokens::revoke_machine_token_by_hash(
-            &pidash_db::pool::sea_orm_connection(pool),
+        let _ = opendash_services::domain::tokens::revoke_machine_token_by_hash(
+            &opendash_db::pool::sea_orm_connection(pool),
             &presented_hash,
         )
         .await;
         return Err(Denial::InvalidToken);
     }
-    let _ = pidash_services::domain::tokens::touch_machine_token_last_used_by_hash(
-        &pidash_db::pool::sea_orm_connection(pool),
+    let _ = opendash_services::domain::tokens::touch_machine_token_last_used_by_hash(
+        &opendash_db::pool::sea_orm_connection(pool),
         &presented_hash,
     )
     .await;
@@ -443,7 +443,7 @@ async fn resolve_machine_token(
 /// name, loaded but NOT parsed — parsing happens after the gate in
 /// [`activate_timezone`].
 async fn load_timezone_name(pool: &PgPool, user_id: &uuid::Uuid) -> Result<Option<String>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     #[derive(FromQueryResult)]
     struct TimezoneRow {
         user_timezone: Option<String>,
@@ -503,7 +503,7 @@ pub async fn preamble(
     // Anonymous callers 401 before any pool or database access
     // (`APIKeyAuthentication.authenticate` returns `None` without a key).
     if headers
-        .get(pidash_auth::token::API_KEY_HEADER)
+        .get(opendash_auth::token::API_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .is_empty()
@@ -527,7 +527,7 @@ pub(crate) async fn workspace_id_by_slug(
     pool: &PgPool,
     slug: &str,
 ) -> Result<Option<uuid::Uuid>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
+    let db = opendash_db::pool::sea_orm_connection(pool);
     let row = workspaces::Entity::find()
         .select_only()
         .columns([workspaces::Column::Id])
@@ -553,8 +553,8 @@ pub async fn rewrite_project_id(
     workspace_slug: &str,
     raw: &str,
 ) -> Result<uuid::Uuid, Denial> {
-    use pidash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
-    use pidash_db::v1_projects::queries_projmem as q;
+    use opendash_db::v1_projects::models::project::{classify_lookup, ProjectLookup};
+    use opendash_db::v1_projects::queries_projmem as q;
     let scope = q::TenantScope {
         workspace_slug,
         actor_id: uuid::Uuid::nil(),
@@ -562,7 +562,7 @@ pub async fn rewrite_project_id(
     match classify_lookup(raw) {
         ProjectLookup::Pk(id) => Ok(id),
         ProjectLookup::Identifier(_) => {
-            q::fetch_project_id(&pidash_db::pool::sea_orm_connection(pool), &scope, raw)
+            q::fetch_project_id(&opendash_db::pool::sea_orm_connection(pool), &scope, raw)
                 .await
                 .map_err(|error| db_error(error, "project-resolve"))?
                 .ok_or(Denial::ProjectNotFound)
@@ -579,12 +579,12 @@ pub async fn require_workspace_entity(
     workspace_slug: &str,
     user_id: &uuid::Uuid,
 ) -> Result<(), Denial> {
-    use pidash_auth::permissions::workspace;
-    use pidash_auth::scope::TenantScope;
+    use opendash_auth::permissions::workspace;
+    use opendash_auth::scope::TenantScope;
     let is_member = match workspace_id {
         None => false,
         Some(wid) => {
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             workspace_members::Entity::find()
                 .filter(workspace_members::Column::WorkspaceId.eq(*wid))
                 .filter(workspace_members::Column::MemberId.eq(*user_id))
@@ -595,9 +595,9 @@ pub async fn require_workspace_entity(
                 .map_err(|error| db_error(error, "ws-member"))?
         }
     };
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     let facts = workspace::WorkspaceFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
         authenticated: true,
         has_admin_or_member_role: false,
         has_admin_role: false,
@@ -628,12 +628,12 @@ pub async fn require_project_entity(
     project_id: &uuid::Uuid,
     route: perms::V1Route,
 ) -> Result<(), Denial> {
-    use pidash_auth::permissions::{project, workspace};
-    use pidash_auth::scope::TenantScope;
+    use opendash_auth::permissions::{project, workspace};
+    use opendash_auth::scope::TenantScope;
     let is_member = match workspace_id {
         None => false,
         Some(wid) => {
-            let db = pidash_db::pool::sea_orm_connection(pool);
+            let db = opendash_db::pool::sea_orm_connection(pool);
             project_members::Entity::find()
                 .filter(project_members::Column::WorkspaceId.eq(*wid))
                 .filter(project_members::Column::MemberId.eq(*user_id))
@@ -645,10 +645,10 @@ pub async fn require_project_entity(
                 .map_err(|error| db_error(error, "project-member"))?
         }
     };
-    let scope = TenantScope::new(pidash_types::WorkspaceId::from(workspace_slug.to_owned()));
+    let scope = TenantScope::new(opendash_types::WorkspaceId::from(workspace_slug.to_owned()));
     let pf = project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
-        project_id: pidash_types::ProjectId::from(project_id.to_string()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        project_id: opendash_types::ProjectId::from(project_id.to_string()),
         authenticated: true,
         is_workspace_member: false,
         has_workspace_admin_or_member: false,
@@ -662,7 +662,7 @@ pub async fn require_project_entity(
         has_project_identifier: false,
     };
     let wf = workspace::WorkspaceFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
         authenticated: true,
         has_admin_or_member_role: false,
         has_admin_role: false,
@@ -676,10 +676,10 @@ pub async fn require_project_entity(
     }
 }
 
-fn project_facts_none(workspace_slug: &str) -> pidash_auth::permissions::project::ProjectFacts {
-    pidash_auth::permissions::project::ProjectFacts {
-        workspace: pidash_types::WorkspaceId::from(workspace_slug.to_owned()),
-        project_id: pidash_types::ProjectId::from(uuid::Uuid::nil().to_string()),
+fn project_facts_none(workspace_slug: &str) -> opendash_auth::permissions::project::ProjectFacts {
+    opendash_auth::permissions::project::ProjectFacts {
+        workspace: opendash_types::WorkspaceId::from(workspace_slug.to_owned()),
+        project_id: opendash_types::ProjectId::from(uuid::Uuid::nil().to_string()),
         authenticated: true,
         is_workspace_member: false,
         has_workspace_admin_or_member: false,
@@ -696,7 +696,7 @@ fn project_facts_none(workspace_slug: &str) -> pidash_auth::permissions::project
 /// body): a disabled instance answers 404
 /// [`crate::app_scheduler::gate::DISABLED_BODY`]. Runs after the gate (DRF
 /// `initial()` precedes the body), before any object lookup.
-pub fn ensure_feature_enabled(settings: &pidash_db::config::Settings) -> Result<(), Denial> {
+pub fn ensure_feature_enabled(settings: &opendash_db::config::Settings) -> Result<(), Denial> {
     if settings.scheduler_enabled {
         Ok(())
     } else {

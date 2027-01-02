@@ -13,7 +13,7 @@
 //!   effects, commits, then drains them before responding — Python's
 //!   synchronous `on_commit` order. Each drain site keeps Python's
 //!   isolation, documented at the call.
-//! * L4 plans execute here: [`pidash_services::runner_runs`] planners
+//! * L4 plans execute here: [`opendash_services::runner_runs`] planners
 //!   decide, this module binds and runs. Param-style kernel SQL
 //!   (`$N`, `lifecycle`/`finalization`) runs verbatim; `SELECT`s are
 //!   behavior-equal targeted column reads (the L2 rows carry no
@@ -56,17 +56,17 @@ use serde_json::Value;
 use sqlx::{Acquire, PgPool};
 use uuid::Uuid;
 
-use pidash_db::entity as orm;
-use pidash_db::orm_tx::TxConn;
-use pidash_db::pool::sea_orm_connection;
-use pidash_services::domain::comments as comment_domain;
-use pidash_services::domain::scope::{ScopeError, ScopedIssue};
-use pidash_services::runner_runs::failure_effects;
-use pidash_services::runner_runs::finalization as finalize_kernel;
-use pidash_services::runner_runs::lifecycle as lifecycle_kernel;
-use pidash_services::runner_runs::{LifecycleEffect, LiveStateUsageFacts};
-use pidash_services::runner_sessions::live_drains;
-use pidash_types::runner_runs::{
+use opendash_db::entity as orm;
+use opendash_db::orm_tx::TxConn;
+use opendash_db::pool::sea_orm_connection;
+use opendash_services::domain::comments as comment_domain;
+use opendash_services::domain::scope::{ScopeError, ScopedIssue};
+use opendash_services::runner_runs::failure_effects;
+use opendash_services::runner_runs::finalization as finalize_kernel;
+use opendash_services::runner_runs::lifecycle as lifecycle_kernel;
+use opendash_services::runner_runs::{LifecycleEffect, LiveStateUsageFacts};
+use opendash_services::runner_sessions::live_drains;
+use opendash_types::runner_runs::{
     AgentRunStatus, DevMachineInfo, RunnerInfo, TERMINAL_RUN_STATUSES,
 };
 
@@ -76,8 +76,8 @@ use super::{
     view_response, DaemonRunner, LivePorts, RunnerPorts, ALLOW_RUN_DAEMON,
 };
 use crate::state::AppState;
-use pidash_compat::db::is_unique_violation;
-use pidash_compat::py::py_str;
+use opendash_compat::db::is_unique_violation;
+use opendash_compat::py::py_str;
 
 /// `agent_run` status flip shared by `accept`, `approvals`,
 /// `awaiting-reauth` and `resumed` (`run.save(update_fields=["status"])`).
@@ -194,7 +194,7 @@ pub fn event_batch_items(data: &Value) -> Result<Vec<&Value>, FrameError> {
 }
 
 // `py_str_value`/`py_repr_value`/`py_repr_str` moved to
-// `pidash_compat::py::py_str` (identical body, PIDASHCONV-1623).
+// `opendash_compat::py::py_str` (identical body, PIDASHCONV-1623).
 
 /// `(request.data.get("reason") or "")` then `== name`
 /// (`run_endpoints.py:356,380,403`): falsy maps to `""`, strings
@@ -493,7 +493,7 @@ pub async fn record_dedupe(
             Ok(true)
         }
         Err(error) => {
-            let unique_violation = is_unique_violation(&pidash_db::orm_tx::into_sqlx(error));
+            let unique_violation = is_unique_violation(&opendash_db::orm_tx::into_sqlx(error));
             savepoint.rollback().await.map_err(|_| server_error())?;
             if unique_violation {
                 Ok(false)
@@ -531,7 +531,7 @@ pub async fn insert_comment(
         .await
         .map_err(|error| match error {
             ScopeError::NotFound => sqlx::Error::RowNotFound,
-            ScopeError::Db(error) => pidash_db::orm_tx::into_sqlx(error),
+            ScopeError::Db(error) => opendash_db::orm_tx::into_sqlx(error),
         })?;
     let rows = comment_domain::CommentRows {
         id: insert.comment_id,
@@ -560,10 +560,10 @@ pub async fn insert_comment(
         labels: &empty_list,
         edited_at: None,
     };
-    comment_domain::insert_comment_row(&pidash_db::orm_tx::TxConn::new(tx), &rows).await?;
-    comment_domain::insert_description_row(&pidash_db::orm_tx::TxConn::new(tx), &rows).await?;
+    comment_domain::insert_comment_row(&opendash_db::orm_tx::TxConn::new(tx), &rows).await?;
+    comment_domain::insert_description_row(&opendash_db::orm_tx::TxConn::new(tx), &rows).await?;
     comment_domain::link_comment_description(
-        &pidash_db::orm_tx::TxConn::new(tx),
+        &opendash_db::orm_tx::TxConn::new(tx),
         rows.id,
         rows.description_id,
     )
@@ -897,7 +897,9 @@ pub async fn execute_terminal_effects(
 ) -> Result<bool, TerminalEffectsError> {
     let db = |error: sqlx::Error| TerminalEffectsError::Database(error.to_string());
     let orm_err = |error: sea_orm::DbErr| TerminalEffectsError::Database(error.to_string());
-    let mut hooks = pidash_db::tx::Transaction::begin(pool).await.map_err(db)?;
+    let mut hooks = opendash_db::tx::Transaction::begin(pool)
+        .await
+        .map_err(db)?;
     // Lock order: issue → run (`finalization.py:115-125`).
     let (_work_item_id, locked) = {
         let conn = TxConn::new(hooks.inner());
@@ -967,7 +969,7 @@ pub async fn execute_terminal_effects(
                 .await
                 .map_err(|error| TerminalEffectsError::Ports(format!("{error:?}")))?;
         }
-        if pidash_services::runner_runs::sample::is_sample_run(&locked.run_config) {
+        if opendash_services::runner_runs::sample::is_sample_run(&locked.run_config) {
             // The first-run sample (PDASHOSS01-395): post the verified
             // result and move the issue to Done, isolated behind its own
             // savepoint like the scheduler hook.
@@ -1032,7 +1034,7 @@ pub async fn execute_terminal_effects(
     if let Some(state_move) = sample_state_move {
         // The sample's move to Done fires its `issue.save()` signals
         // once the hooks transaction has committed.
-        pidash_services::runner_runs::sample::fire_state_move(
+        opendash_services::runner_runs::sample::fire_state_move(
             ports.issue_transition_hook().as_ref(),
             state_move,
         )
@@ -1240,15 +1242,15 @@ async fn apply_sample_hook(
     ports: &impl RunnerPorts,
     run_id: Uuid,
     created_by: Option<Uuid>,
-) -> Result<Option<pidash_services::runner_runs::sample::SampleStateMove>, TerminalEffectsError> {
+) -> Result<Option<opendash_services::runner_runs::sample::SampleStateMove>, TerminalEffectsError> {
     let agent_user_id = ports
         .agent_system_user_id()
         .await
         .map_err(|error| TerminalEffectsError::Ports(format!("{error:?}")))?;
-    pidash_services::runner_runs::sample::apply_sample_result(
+    opendash_services::runner_runs::sample::apply_sample_result(
         hooks,
         run_id,
-        pidash_services::runner_runs::sample::SampleActors {
+        opendash_services::runner_runs::sample::SampleActors {
             agent_user_id,
             created_by,
         },
@@ -1268,7 +1270,7 @@ async fn apply_scheduler_hook(
     refusal_category: &str,
     error: &str,
 ) -> Result<(), TerminalEffectsError> {
-    use pidash_services::runner_runs::SchedulerHookPlan;
+    use opendash_services::runner_runs::SchedulerHookPlan;
     let db = |error: sea_orm::DbErr| TerminalEffectsError::Database(error.to_string());
     let conn = TxConn::new(hooks);
     let last_error: Option<String> = orm::scheduler_bindings::Entity::find()
@@ -1279,11 +1281,11 @@ async fn apply_scheduler_hook(
         .one(&conn)
         .await
         .map_err(db)?;
-    let facts = last_error.map(|last_error| pidash_services::runner_runs::BindingFacts {
+    let facts = last_error.map(|last_error| opendash_services::runner_runs::BindingFacts {
         id: binding_id,
         last_error,
     });
-    let plan = pidash_services::runner_runs::plan_scheduler_hook(
+    let plan = opendash_services::runner_runs::plan_scheduler_hook(
         facts.as_ref(),
         status,
         refusal_category,
@@ -1294,7 +1296,7 @@ async fn apply_scheduler_hook(
         SchedulerHookPlan::ClearError { .. } => String::new(),
         SchedulerHookPlan::SetError { message, .. } => message,
     };
-    let updated = pidash_services::runner_runs::scheduler_hook::update_scheduler_binding(
+    let updated = opendash_services::runner_runs::scheduler_hook::update_scheduler_binding(
         &conn,
         binding_id,
         &message,
@@ -1568,7 +1570,7 @@ async fn run_accept_inner(
         // locked is subset (id/runner/pod/status) — fetch protocol/token for fencing
         let (protocol, stored_token) = {
             let conn = TxConn::new(&mut tx);
-            use pidash_db::entity::agent_run;
+            use opendash_db::entity::agent_run;
             use sea_orm::{ColumnTrait, QueryFilter};
             let row = agent_run::Entity::find_by_id(locked.id)
                 .select_only()
@@ -1593,14 +1595,14 @@ async fn run_accept_inner(
             .and_then(|o| o.get("session_id"))
             .and_then(|v| v.as_str())
             .and_then(|s| {
-                pidash_services::runner_runs::capacity::parse_uuid(&serde_json::Value::String(
+                opendash_services::runner_runs::capacity::parse_uuid(&serde_json::Value::String(
                     s.to_owned(),
                 ))
             });
         // Active session for runner (already locked runner row? fetch)
         let active_session_id = {
             let conn = TxConn::new(&mut tx);
-            use pidash_db::entity::runner_session;
+            use opendash_db::entity::runner_session;
             use sea_orm::{ColumnTrait, QueryFilter};
             runner_session::Entity::find()
                 .filter(runner_session::Column::RunnerId.eq(locked.runner_id.unwrap_or(locked.id)))
@@ -1617,10 +1619,10 @@ async fn run_accept_inner(
                 if v.is_null() {
                     None
                 } else {
-                    pidash_services::runner_runs::capacity::parse_uuid(v)
+                    opendash_services::runner_runs::capacity::parse_uuid(v)
                 }
             });
-        if let Err(kind) = pidash_services::runner_runs::capacity::fence_attempt(
+        if let Err(kind) = opendash_services::runner_runs::capacity::fence_attempt(
             protocol,
             session_id,
             active_session_id,

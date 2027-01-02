@@ -98,7 +98,7 @@ impl Error {
             Error::Conflict(body) => (409, body.clone()),
             Error::PreconditionFailed(body) => (412, body.clone()),
             Error::Rejection { status, message } => (*status, error_body(message)),
-            Error::ServerError => (500, pidash_compat::response::SERVER_ERROR_BODY.to_owned()),
+            Error::ServerError => (500, opendash_compat::response::SERVER_ERROR_BODY.to_owned()),
         }
     }
 }
@@ -167,7 +167,7 @@ mod tests {
         );
         let (status, body) = Error::ServerError.status_and_body();
         assert_eq!(status, 500);
-        assert_eq!(body, pidash_compat::response::SERVER_ERROR_BODY);
+        assert_eq!(body, opendash_compat::response::SERVER_ERROR_BODY);
     }
 
     #[test]

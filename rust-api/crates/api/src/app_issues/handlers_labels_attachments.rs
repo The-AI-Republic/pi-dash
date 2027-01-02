@@ -26,12 +26,12 @@
 //!   `GET`/`PATCH`/`DELETE .../attachments/{pk}/`
 //!
 //! Layering: label read shapes + `validate_name` come from
-//! `pidash_services::app_issues::serializers_label` (PIDASHCONV-710); label /
-//! asset column consts from `pidash_db::app_issues::{models_core, models_links}`;
-//! the `asset_url` property from `pidash_db::app_assets::columns`; body
+//! `opendash_services::app_issues::serializers_label` (PIDASHCONV-710); label /
+//! asset column consts from `opendash_db::app_issues::{models_core, models_links}`;
+//! the `asset_url` property from `opendash_db::app_assets::columns`; body
 //! negotiation + CPython JSON errors from the shared `v1_cycles_modules`
 //! ports (the `app_workspace` precedent); cache invalidation through
-//! `pidash_db::redis::RedisHandle`; task publishes as best-effort
+//! `opendash_db::redis::RedisHandle`; task publishes as best-effort
 //! `rust_job_queue` rows (the space-intake precedent). The full 25-key app
 //! `IssueAttachmentSerializer` read shape (`:867-882`) is inlined here: the
 //! merged space `issue_graph` port covers the 24-key *space* class only (no
@@ -94,17 +94,17 @@ use crate::v1_cycles_modules::json::{
     parse_request_data, to_serde_publish, JsonFail, JSON_PARSE_PREFIX,
 };
 
-use pidash_compat::py::py_json_string;
-use pidash_compat::response::{json_created, json_ok, no_content};
-use pidash_db::entity::{
+use opendash_compat::py::py_json_string;
+use opendash_compat::response::{json_created, json_ok, no_content};
+use opendash_db::entity::{
     draft_issues, file_assets, issue_comments, labels, pages, project_members, users, workspaces,
 };
-use pidash_db::orm_tx::{is_integrity_violation, TxConn};
-use pidash_db::redis::RedisHandle;
-use pidash_services::app_issues::serializers_label::{
+use opendash_db::orm_tx::{is_integrity_violation, TxConn};
+use opendash_db::redis::RedisHandle;
+use opendash_services::app_issues::serializers_label::{
     app_label_to_representation, label_name_conflict, AppLabelRow, LABEL_NAME_CONFLICT_BODY,
 };
-use pidash_services::read;
+use opendash_services::read;
 use sea_orm::sea_query::{Expr, InsertStatement, OnConflict, Query, SimpleExpr};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr,
@@ -1170,7 +1170,7 @@ fn actor_user_id(extension: Option<axum::Extension<SessionHandle>>) -> Result<Uu
 
 /// A SeaORM connection over the request pool (no I/O).
 fn orm(pool: &sqlx::PgPool) -> DatabaseConnection {
-    pidash_db::pool::sea_orm_connection(pool)
+    opendash_db::pool::sea_orm_connection(pool)
 }
 
 /// Any database failure is the generic 500.
@@ -1370,8 +1370,8 @@ async fn invalidate_workspace_labels(
 
 // ---- task publishes -----------------------------------------------------------
 
-// Canonical task name lives in `pidash_services::domain::activity`.
-use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
+// Canonical task name lives in `opendash_services::domain::activity`.
+use opendash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// `base_host(request, is_app=True)` (`utils/host.py:17-66`): `APP_BASE_URL`
 /// wins when set, else `WEB_URL`; unset is `ImproperlyConfigured` → 500.
@@ -1397,7 +1397,7 @@ fn issue_activity_message(
     project_id: &Uuid,
     epoch: i64,
     origin: &str,
-) -> pidash_jobs::TaskMessage {
+) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::with_capacity(9);
     kwargs.insert("type".to_owned(), Value::String(activity_type.to_owned()));
     kwargs.insert("requested_data".to_owned(), Value::Null);
@@ -1414,15 +1414,15 @@ fn issue_activity_message(
     kwargs.insert("epoch".to_owned(), Value::from(epoch));
     kwargs.insert("notification".to_owned(), Value::Bool(true));
     kwargs.insert("origin".to_owned(), Value::String(origin.to_owned()));
-    pidash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
+    opendash_jobs::TaskMessage::new(ISSUE_ACTIVITY_TASK, vec![], kwargs)
 }
 
 /// `get_asset_object_metadata.delay(str(asset.id))` (`attachment.py:227`):
 /// one positional arg, no kwargs, fired only when `storage_metadata` is
 /// falsy (`None` or `{}`).
-fn asset_metadata_message(asset_id: &Uuid) -> pidash_jobs::TaskMessage {
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::space::GET_ASSET_OBJECT_METADATA_TASK,
+fn asset_metadata_message(asset_id: &Uuid) -> opendash_jobs::TaskMessage {
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::space::GET_ASSET_OBJECT_METADATA_TASK,
         vec![Value::String(asset_id.to_string())],
         Map::new(),
     )
@@ -1432,11 +1432,11 @@ fn asset_metadata_message(asset_id: &Uuid) -> pidash_jobs::TaskMessage {
 /// (`db/mixins.py:78`, via `Label.delete()`): three positional args,
 /// `using` stays a null kwarg — exactly as Python's
 /// `.delay(label, name, pk, using=using)` call sends it.
-fn label_soft_delete_message(pk: &Uuid) -> pidash_jobs::TaskMessage {
+fn label_soft_delete_message(pk: &Uuid) -> opendash_jobs::TaskMessage {
     let mut kwargs = Map::new();
     kwargs.insert("using".to_owned(), Value::Null);
-    pidash_jobs::TaskMessage::new(
-        pidash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
+    opendash_jobs::TaskMessage::new(
+        opendash_jobs::tasks_cleanup::deletion::SOFT_DELETE_TASK,
         vec![
             Value::String("db".to_owned()),
             Value::String("label".to_owned()),
@@ -1448,13 +1448,13 @@ fn label_soft_delete_message(pk: &Uuid) -> pidash_jobs::TaskMessage {
 
 /// Best-effort deferred publish (the space-intake precedent): without the
 /// queue the response still stands.
-async fn enqueue_message(pool: &sqlx::PgPool, message: pidash_jobs::TaskMessage) {
-    let job = pidash_jobs::queue::NewJob::new(
+async fn enqueue_message(pool: &sqlx::PgPool, message: opendash_jobs::TaskMessage) {
+    let job = opendash_jobs::queue::NewJob::new(
         message.task.clone(),
         Value::Array(message.args.clone()),
         Value::Object(message.kwargs.clone()),
     );
-    if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
+    if let Err(error) = opendash_jobs::queue::enqueue(pool, &job).await {
         tracing::warn!(%error, task = message.task.as_str(), "task enqueue failed; response stands");
     }
 }
@@ -1593,12 +1593,12 @@ impl std::error::Error for InvalidEndpoint {}
 /// endpoint for every region (`use_global_endpoint`,
 /// `botocore/signers.py:859`); header auth keeps the regional host.
 fn endpoint_parts(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     presign: bool,
 ) -> Result<(String, String), InvalidEndpoint> {
-    if !pidash_db::config::is_valid_region_name(&storage.region) {
+    if !opendash_db::config::is_valid_region_name(&storage.region) {
         return Err(InvalidEndpoint);
     }
     // `MINIO_ENDPOINT_SSL=1` signs https in MinIO mode (`storage.py:46-51`).
@@ -1675,7 +1675,7 @@ fn disposition_value(filename: &Filename) -> String {
 /// filename=...)` (`attachment.py:183-187`, `storage.py:126-153`):
 /// presigned GET with the attachment disposition above.
 fn presigned_get_url(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1759,7 +1759,7 @@ fn presigned_get_url(
 /// (`attachment.py:135`, `storage.py:79-113`): `{"url","fields"}` with
 /// botocore's field order and the `storage.py` condition order.
 fn presigned_post(
-    storage: &pidash_db::config::StorageSettings,
+    storage: &opendash_db::config::StorageSettings,
     scheme: &str,
     host: &str,
     object_name: &str,
@@ -1974,7 +1974,7 @@ fn render_asset(row: &AssetRow, slug: &str, timezone: &Tz) -> Result<String, Den
     let id = row.id.to_string();
     let project_id = row.project_id.map(|id| id.to_string());
     let issue_id = row.issue_id.map(|id| id.to_string());
-    let asset_url = pidash_db::app_assets::columns::asset_url(
+    let asset_url = opendash_db::app_assets::columns::asset_url(
         row.entity_type.as_deref(),
         &id,
         slug,
@@ -2286,7 +2286,7 @@ pub async fn label_create(
 
     let workspace_id = project_workspace_id(&db, &project_id).await?;
     let largest = max_sort_order(&db, project_id).await.map_err(db_denial)?;
-    let sort_order = pidash_db::app_issues::models_core::label::new_sort_order(largest)
+    let sort_order = opendash_db::app_issues::models_core::label::new_sort_order(largest)
         .unwrap_or_else(|| write.sort_order.unwrap_or(65535.0));
     let now = Utc::now();
     let inserted = labels::ActiveModel {
@@ -3254,7 +3254,7 @@ pub async fn v2_create(
     let timezone = actor_timezone(&db, &user_id).await?;
     let attachment = render_asset(&row, &workspace_slug, &timezone)?;
     let host = host_of(&parts.headers).ok_or(Denial::ServerError)?;
-    let storage_owned = pidash_storage::resolve_storage_settings(&state.settings().storage)
+    let storage_owned = opendash_storage::resolve_storage_settings(&state.settings().storage)
         .await
         .map_err(|_| Denial::ServerError)?;
     let upload_data = presigned_post(
@@ -3267,7 +3267,7 @@ pub async fn v2_create(
         &now,
     )
     .map_err(|_| Denial::ServerError)?;
-    let asset_url = pidash_db::app_assets::columns::asset_url(
+    let asset_url = opendash_db::app_assets::columns::asset_url(
         Some("ISSUE_ATTACHMENT"),
         &id.to_string(),
         &workspace_slug,
@@ -3336,7 +3336,7 @@ pub async fn v2_detail(
     };
     let (parts, _) = split_parts(req).await?;
     let host = host_of(&parts.headers).ok_or(Denial::ServerError)?;
-    let storage_owned = pidash_storage::resolve_storage_settings(&state.settings().storage)
+    let storage_owned = opendash_storage::resolve_storage_settings(&state.settings().storage)
         .await
         .map_err(|_| Denial::ServerError)?;
     let url = presigned_get_url(
@@ -3497,10 +3497,10 @@ pub async fn v2_delete(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_db::config::StorageSettings;
+    use opendash_db::config::StorageSettings;
 
     fn origin_state(app_base_url: Option<&str>, web_url: Option<&str>) -> AppState {
-        let mut settings = pidash_db::config::Settings::test_defaults();
+        let mut settings = opendash_db::config::Settings::test_defaults();
         settings.urls.app_base_url = app_base_url.map(str::to_owned);
         settings.urls.web_url = web_url.map(str::to_owned);
         AppState::with_settings("test", settings)
@@ -4666,7 +4666,7 @@ mod tests {
         ] {
             sqlx::query(&sql).execute(&pool).await.expect("seed");
         }
-        let db = pidash_db::pool::sea_orm_connection(&pool);
+        let db = opendash_db::pool::sea_orm_connection(&pool);
 
         // Label reads.
         let listed = label_list_rows(&db, "acme", project, member)

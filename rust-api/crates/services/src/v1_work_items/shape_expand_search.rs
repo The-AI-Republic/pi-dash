@@ -130,7 +130,7 @@
 //!
 //! Ported from `01a93e17216faea7bfc156b0f864cbbe420d1c52`.
 
-use pidash_types::v1_cycles_modules::cycle_shapes::CycleReadView;
+use opendash_types::v1_cycles_modules::cycle_shapes::CycleReadView;
 use serde::ser::SerializeStruct;
 use serde::Serialize;
 use serde_json::{Map, Value};

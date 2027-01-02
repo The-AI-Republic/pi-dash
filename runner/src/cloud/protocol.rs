@@ -6,7 +6,7 @@ use uuid::Uuid;
 // These wire enums moved to the shared `pidash-ipc` crate (PDASHOSS01-158);
 // re-exported here so every `cloud::protocol::{RunnerStatus, ApprovalKind,
 // ApprovalDecision}` call site is unchanged.
-pub use pidash_ipc::dto::{ApprovalDecision, ApprovalKind, ApprovalMode, RunnerStatus};
+pub use opendash_ipc::dto::{ApprovalDecision, ApprovalKind, ApprovalMode, RunnerStatus};
 
 /// Wire version — bump on incompatible shape changes.
 ///
@@ -86,7 +86,7 @@ pub struct RunEventRecord {
 // Same shape as the daemon's observability snapshot — including the
 // cache / reasoning breakdown and the verbatim `raw` usage object — so the
 // terminal run frames carry everything the agent reported (PDASHOSS01-188).
-pub use pidash_ipc::dto::TokenUsage;
+pub use opendash_ipc::dto::TokenUsage;
 
 /// Messages the runner sends to the cloud.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -554,20 +554,20 @@ pub struct MachinePollBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PidashAgentStateReport {
     /// `available` / `signed_out` / `expiring` / `unavailable`.
-    pub state: pidash_ipc::protocol::EngineState,
+    pub state: opendash_ipc::protocol::EngineState,
     /// Why it is not available (`engine_sign_in_required`,
     /// `gateway_session_revoked`, `wallet_empty`, `profile_unavailable`,
     /// `engine_disabled`, or a local `engine_not_installed` /
     /// `profile_pending`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason_code: Option<String>,
-    pub sign_in_state: pidash_ipc::protocol::EngineSignInState,
+    pub sign_in_state: opendash_ipc::protocol::EngineSignInState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_expires_at: Option<DateTime<Utc>>,
 }
 
-impl From<&pidash_ipc::protocol::EngineStatusInfo> for PidashAgentStateReport {
-    fn from(s: &pidash_ipc::protocol::EngineStatusInfo) -> Self {
+impl From<&opendash_ipc::protocol::EngineStatusInfo> for PidashAgentStateReport {
+    fn from(s: &opendash_ipc::protocol::EngineStatusInfo) -> Self {
         Self {
             state: s.state,
             reason_code: s.reason_code.clone(),
@@ -1032,9 +1032,9 @@ mod tests {
         let body = MachinePollBody {
             ack: vec!["1-0".into()],
             engine_state: Some(PidashAgentStateReport {
-                state: pidash_ipc::protocol::EngineState::SignedOut,
+                state: opendash_ipc::protocol::EngineState::SignedOut,
                 reason_code: Some("engine_sign_in_required".into()),
-                sign_in_state: pidash_ipc::protocol::EngineSignInState::Expired,
+                sign_in_state: opendash_ipc::protocol::EngineSignInState::Expired,
                 credential_expires_at: None,
             }),
         };

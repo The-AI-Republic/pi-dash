@@ -1,6 +1,6 @@
 //! CE assistant model-provider seam (PIDASHCONV-914).
 //!
-//! Implements [`AssistantModelSeam`](pidash_services::extensions::AssistantModelSeam)
+//! Implements [`AssistantModelSeam`](opendash_services::extensions::AssistantModelSeam)
 //! for the open-source build: BYOK only, with the title transport the
 //! serving boundary owns. The serving state carries one of these by
 //! default; the private overlay crate installs its own implementation
@@ -8,7 +8,7 @@
 //!
 //! The pure decisions (`has_usable_llm_config`, `pidash_agent_profile`,
 //! `pidash_agent_credential`) are the trait defaults, which delegate to
-//! the ported [`pidash_services::assistant::seams`] logic — there is
+//! the ported [`opendash_services::assistant::seams`] logic — there is
 //! exactly one CE implementation of each. Only title generation is
 //! spelled out here: it needs decrypt + provider HTTP, which live at
 //! this layer (the `title` layering rule), so the trait declares it and
@@ -24,11 +24,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use pidash_db::config::Settings;
-use pidash_services::assistant::llm as llm_service;
-use pidash_services::assistant::title as title_service;
-use pidash_services::extensions::{AssistantModelSeam, SeamFuture, TitleError, TitleRequest};
-use pidash_types::assistant::errors::AssistantError;
+use opendash_db::config::Settings;
+use opendash_services::assistant::llm as llm_service;
+use opendash_services::assistant::title as title_service;
+use opendash_services::extensions::{AssistantModelSeam, SeamFuture, TitleError, TitleRequest};
+use opendash_types::assistant::errors::AssistantError;
 
 /// CE assistant seam: BYOK only. Holds the resolved settings so title
 /// decrypt reads the same effective crypto config as every handler.
@@ -46,12 +46,12 @@ impl CeAssistantSeam {
 /// Map a decrypt failure the way the views' `try/except AssistantError`
 /// does (the `crypto_failure` split): data problems render as the
 /// wrapped assistant error, operational problems answer the generic 500.
-fn map_crypto_error(err: pidash_services::assistant::crypto::CryptoError) -> TitleError {
+fn map_crypto_error(err: opendash_services::assistant::crypto::CryptoError) -> TitleError {
     match err {
-        pidash_services::assistant::crypto::CryptoError::NotConfigured(assistant) => {
+        opendash_services::assistant::crypto::CryptoError::NotConfigured(assistant) => {
             TitleError::Assistant(assistant)
         }
-        pidash_services::assistant::crypto::CryptoError::Transport(_) => TitleError::ServerError,
+        opendash_services::assistant::crypto::CryptoError::Transport(_) => TitleError::ServerError,
     }
 }
 
@@ -194,7 +194,7 @@ async fn run_title(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pidash_services::extensions::{ByokTitleInputs, CredentialError};
+    use opendash_services::extensions::{ByokTitleInputs, CredentialError};
 
     fn seam() -> CeAssistantSeam {
         CeAssistantSeam::new(Arc::new(Settings::test_defaults()))

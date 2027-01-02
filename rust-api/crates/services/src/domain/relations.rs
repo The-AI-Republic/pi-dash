@@ -9,8 +9,8 @@
 //! [`WriteTxn`]: super::txn::WriteTxn
 
 use chrono::{DateTime, Utc};
-use pidash_db::entity::issue_relations;
-use pidash_db::orm_tx::into_sqlx;
+use opendash_db::entity::issue_relations;
+use opendash_db::orm_tx::into_sqlx;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
@@ -285,7 +285,7 @@ mod tests {
             relation_type: "blocked_by",
         };
         assert!(
-            relate_row_or_nothing(&pidash_db::pool::sea_orm_connection(&pool), &row)
+            relate_row_or_nothing(&opendash_db::pool::sea_orm_connection(&pool), &row)
                 .await
                 .expect("first")
         );
@@ -302,12 +302,12 @@ mod tests {
             relation_type: "blocked_by",
         };
         assert!(
-            !relate_row_or_nothing(&pidash_db::pool::sea_orm_connection(&pool), &row2)
+            !relate_row_or_nothing(&opendash_db::pool::sea_orm_connection(&pool), &row2)
                 .await
                 .expect("second")
         );
         // The bare insert surfaces 23505 for the caller's re-read.
-        let err = relate_row(&pidash_db::pool::sea_orm_connection(&pool), &row2)
+        let err = relate_row(&opendash_db::pool::sea_orm_connection(&pool), &row2)
             .await
             .expect_err("conflict");
         let code = match &err {
@@ -333,7 +333,7 @@ mod tests {
         let now = Utc::now();
         let id = Uuid::new_v4();
         relate_row(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &RelationRow {
                 id,
                 created_at: now,
@@ -351,7 +351,7 @@ mod tests {
         .expect("relate");
         let stamp = Utc::now();
         let affected = soft_delete_relation_row(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             id,
             actor,
             stamp,
@@ -369,7 +369,7 @@ mod tests {
         assert!(row.0.is_some());
         assert_eq!(row.1, Some(actor));
         let again = soft_delete_relation_row(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             id,
             actor,
             stamp,
@@ -388,7 +388,7 @@ mod tests {
         let (actor, workspace_id, project_id, _) = seed_pair(&pool, "fk").await;
         let now = Utc::now();
         let err = relate_row(
-            &pidash_db::pool::sea_orm_connection(&pool),
+            &opendash_db::pool::sea_orm_connection(&pool),
             &RelationRow {
                 id: Uuid::new_v4(),
                 created_at: now,
@@ -454,7 +454,7 @@ mod tests {
                 relation_type: "blocked_by",
             },
         ];
-        relate_rows_or_nothing(&pidash_db::pool::sea_orm_connection(&pool), &bad)
+        relate_rows_or_nothing(&opendash_db::pool::sea_orm_connection(&pool), &bad)
             .await
             .expect_err("fk");
         let count: (i64,) = sqlx::query_as(
@@ -478,10 +478,10 @@ mod tests {
             related_issue_id: sibling.0,
             relation_type: "blocked_by",
         }];
-        relate_rows_or_nothing(&pidash_db::pool::sea_orm_connection(&pool), &good)
+        relate_rows_or_nothing(&opendash_db::pool::sea_orm_connection(&pool), &good)
             .await
             .expect("write");
-        relate_rows_or_nothing(&pidash_db::pool::sea_orm_connection(&pool), &good)
+        relate_rows_or_nothing(&opendash_db::pool::sea_orm_connection(&pool), &good)
             .await
             .expect("repeat");
         let count: (i64,) = sqlx::query_as(
@@ -492,7 +492,7 @@ mod tests {
         .await
         .expect("count");
         assert_eq!(count.0, 1);
-        relate_rows_or_nothing(&pidash_db::pool::sea_orm_connection(&pool), &[])
+        relate_rows_or_nothing(&opendash_db::pool::sea_orm_connection(&pool), &[])
             .await
             .expect("empty");
     }

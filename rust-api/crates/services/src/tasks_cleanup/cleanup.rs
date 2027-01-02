@@ -6,12 +6,12 @@
 //! `HARD_DELETE_AFTER_DAYS` retention cutoff.
 //!
 //! The queryset SQL lives in
-//! [`pidash_db::tasks_cleanup::cleanup_queries`], the Mongo document shapes
-//! in [`pidash_types::tasks_cleanup::cleanup_dto`]; this module ties them
+//! [`opendash_db::tasks_cleanup::cleanup_queries`], the Mongo document shapes
+//! in [`opendash_types::tasks_cleanup::cleanup_dto`]; this module ties them
 //! together per task. Beat entries are owned by F-09 (already transcribed
-//! in `pidash_jobs::schedule`); the scheduler loop is untouched.
+//! in `opendash_jobs::schedule`); the scheduler loop is untouched.
 
-use pidash_db::tasks_cleanup::cleanup_queries::{
+use opendash_db::tasks_cleanup::cleanup_queries::{
     self, CleanupError, CleanupTask, MongoSink, TaskOutcome,
 };
 
@@ -107,7 +107,7 @@ pub fn retention_cutoff_days() -> Result<i64, Error> {
 /// each batch to Mongo (when configured), and hard-delete it from
 /// Postgres. Mirrors `process_cleanup_task` end to end.
 pub async fn run_cleanup_task(
-    pools: &pidash_db::Pools,
+    pools: &opendash_db::Pools,
     mongo: Option<&MongoSink>,
     spec: &TaskSpec,
 ) -> Result<TaskOutcome, Error> {
@@ -127,7 +127,7 @@ pub async fn run_cleanup_task(
 
 /// Run a cleanup task by Celery name (worker dispatch entry point).
 pub async fn run_named_task(
-    pools: &pidash_db::Pools,
+    pools: &opendash_db::Pools,
     mongo: Option<&MongoSink>,
     task_name: &str,
 ) -> Result<TaskOutcome, Error> {

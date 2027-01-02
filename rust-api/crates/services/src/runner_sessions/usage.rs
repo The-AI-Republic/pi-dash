@@ -5,7 +5,7 @@
 //! `upsert_runner_live_state` (`session_service.py:389`) stores the poll's
 //! `tokens` object through `normalize_usage`
 //! (`runner/services/usage.py:129-148`). That module is fully ported by
-//! D-15 L1 ([`pidash_types::runner_runs::usage`], PIDASHCONV-534's
+//! D-15 L1 ([`opendash_types::runner_runs::usage`], PIDASHCONV-534's
 //! dependency chain, merged) — this module re-exports the L1 function
 //! plus its public key tables so the upsert compiles against this
 //! domain's path and `cloud_agent/runtime.py` reuses this port later,
@@ -26,7 +26,7 @@
 //! notes apply: the computed `total` skips the range check, `int()`
 //! string quirks are ASCII-only).
 
-pub use pidash_types::runner_runs::usage::{
+pub use opendash_types::runner_runs::usage::{
     coerce_token, normalize_usage, BIGINT_MAX, CANONICAL_USAGE_KEYS,
 };
 

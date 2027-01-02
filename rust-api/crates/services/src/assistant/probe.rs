@@ -2,7 +2,7 @@
 //!
 //! The non-HTTP half of `UserLLMConfigTestEndpoint._run_test`
 //! (`assistant/views/llm_config.py:160-185`), moved out of
-//! `pidash_api::assistant::llm_config` so the cloud overlay's config
+//! `opendash_api::assistant::llm_config` so the cloud overlay's config
 //! twin (`rust-cloud/.../assistant/config.rs`, which copied
 //! `classify_probe` and `probe_provider` line for line) calls it
 //! instead.
@@ -20,7 +20,7 @@
 //! roots to the baked-in webpki roots instead of building bare.
 //! Unset env builds exactly the bare client.
 
-use pidash_types::assistant::serializers;
+use opendash_types::assistant::serializers;
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

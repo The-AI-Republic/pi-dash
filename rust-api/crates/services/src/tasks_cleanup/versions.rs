@@ -7,7 +7,7 @@
 //! Every function here is pure over injected values so the
 //! `rust-api/fixtures/tasks_cleanup/versions.json` vectors replay without a
 //! database; the jobs layer drives them against Postgres. SQL text lives in
-//! [`pidash_db::tasks_cleanup::version_queries`]; Celery names and handlers
+//! [`opendash_db::tasks_cleanup::version_queries`]; Celery names and handlers
 //! live in `pidash-jobs`' `tasks_cleanup` module.
 //!
 //! Timestamps (`now`) and fresh row ids are caller-provided so tests freeze
@@ -85,7 +85,7 @@ pub const DESCRIPTION_SYNC_DEFAULT_BATCH_SIZE: i64 = 5000;
 
 /// `bulk_create(..., batch_size=1000)` chunk size of `sync_issue_version`
 /// (`issue_version_sync.py:214`). Single owner: the db query module.
-pub use pidash_db::tasks_cleanup::version_queries::ISSUE_VERSION_BULK_BATCH_SIZE;
+pub use opendash_db::tasks_cleanup::version_queries::ISSUE_VERSION_BULK_BATCH_SIZE;
 
 /// Coalesce/update window (`issue_version_sync.py:50`,
 /// `issue_description_version_task.py:16`, `PAGE_VERSION_TASK_TIMEOUT`).
@@ -325,7 +325,7 @@ pub fn empty_sub_pages() -> Value {
 /// kept as text). Delegates to the shared MLStripper port so this call
 /// site can never drift from the `app_pages` one (PIDASHCONV-1296).
 pub fn derive_stripped(html: Option<&str>) -> Option<String> {
-    pidash_db::app_pages::strip::sync_description_stripped(html)
+    opendash_db::app_pages::strip::sync_description_stripped(html)
 }
 
 // ---------------------------------------------------------------------------
