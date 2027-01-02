@@ -667,11 +667,12 @@ def test_v1_workspace_list_visibility_and_pagination(fam, conn):
     assert {row["id"] for row in bare} >= {f["sched"]["a"]["id"]}
 
     # Project list: ordered, limited, binding references echoed to the
-    # project in the URL.
+    # project in the URL. The name starts with a digit so it sorts before
+    # "A Sched ..." under every database collation.
     owner_key = f["keys"]["owner"]
     second = _scheduler(
         conn, f["ws"]["id"], f["tag"],
-        name=f"AA Second {f['tag']}", slug=f"second-{f['tag']}",
+        name=f"0 Second {f['tag']}", slug=f"second-{f['tag']}",
         created_by_id=f["users"]["owner"]["id"],
     )
     installed = send(
