@@ -6014,50 +6014,34 @@ pub async fn remove_cycle_issue_inner(
     cycle_id: &uuid::Uuid,
     issue_id: &uuid::Uuid,
 ) -> Result<Response, Denial> {
+    use pidash_services::operations::authz::ProjectRef;
+    use pidash_services::operations::cycle::remove_issue as cycle_remove_issue;
+
     let pre = preamble(state, headers, slug).await?;
-    let project_id = rewrite_project_id(&pre.pool, slug, project_raw).await?;
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    require_gate(
-        &pre.pool,
-        &workspace_id,
-        slug,
-        &pre.actor.id,
-        &project_id,
-        "DELETE",
-        PATH_CYCLE_ISSUE_DETAIL,
-    )
-    .await?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = cycle_op_actor(&pre.actor, headers);
+    let grant =
+        cycle_remove_issue::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
+            .await
+            .map_err(cycle_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
-    let scope = TenantScope { slug, project_id };
-    let stmt = queries::cycle_issue_detail_lookup(&scope, *cycle_id, *issue_id);
-    let row = fetch_row(&pre.pool, &stmt, "cycle-issue-remove-get").await?;
-    let Some(row) = row else {
+    let grant = cycle_remove_issue::open_with_authz(&deps, grant, *cycle_id, *issue_id)
+        .await
+        .map_err(cycle_op_denial)?;
+    let Some(snapshot) = grant.snapshot().cloned() else {
         return Err(Denial::NotFound);
     };
-    let bridge_id = row_uuid(&row, "id", "cycle-issue-remove-get")?;
-    // The view never touches `.cycle` (`views/cycle.py:1086-1114`): the
-    // activity payload carries URL kwargs only, so a missing or
-    // soft-deleted cycle row still 204s (verified live).
-    // Instance `delete()`: `deleted_at = now()` then `save()` (whose
-    // `auto_now` samples again) plus the CRUM `updated_by`.
-    let deleted_at = micros_now();
-    let updated_at = micros_now();
-    cycle_issues::Entity::update_many()
-        .col_expr(cycle_issues::Column::DeletedAt, Expr::value(deleted_at))
-        .col_expr(cycle_issues::Column::UpdatedAt, Expr::value(updated_at))
-        .col_expr(cycle_issues::Column::UpdatedById, Expr::value(pre.actor.id))
-        .filter(cycle_issues::Column::Id.eq(bridge_id))
-        .exec(&orm(&pre.pool))
+    cycle_remove_issue::apply(&deps, grant)
         .await
-        .map_err(|error| orm_write_error(error, "cycle-issue-remove-soft"))?;
-    enqueue_soft_delete(&pre.pool, "cycleissue", &bridge_id).await;
+        .map_err(cycle_op_denial)?;
+    enqueue_soft_delete(&pre.pool, "cycleissue", &snapshot.id).await;
     let job = pidash_jobs::v1_cycles_modules::publish::cycle_issue_removed_job(
         &cycle_id.to_string(),
         &issue_id.to_string(),
         &pre.actor.id.to_string(),
-        &project_id.to_string(),
+        &snapshot.project_id.to_string(),
         micros_now().timestamp(),
     );
     enqueue_best_effort(&pre.pool, &job).await;
@@ -6069,7 +6053,7 @@ pub async fn remove_cycle_issue_inner(
 // ---------------------------------------------------------------------------
 
 /// Map an operation error onto the v1 wire denial for the archive paths.
-fn archive_op_denial(error: pidash_services::operations::error::OpError) -> Denial {
+fn cycle_op_denial(error: pidash_services::operations::error::OpError) -> Denial {
     use pidash_services::operations::error::{Entity as ErrorEntity, OpError, RuleViolation};
     match error {
         OpError::Unauthenticated => Denial::Unauthorized,
@@ -6082,10 +6066,7 @@ fn archive_op_denial(error: pidash_services::operations::error::OpError) -> Deni
 }
 
 /// The operation actor for this v1 request.
-fn archive_op_actor(
-    actor: &Actor,
-    headers: &HeaderMap,
-) -> pidash_services::operations::actor::Actor {
+fn cycle_op_actor(actor: &Actor, headers: &HeaderMap) -> pidash_services::operations::actor::Actor {
     use pidash_services::operations::actor::{Actor as OpActor, Surface};
     OpActor {
         user_id: actor.id,
@@ -6112,20 +6093,20 @@ pub async fn archive_cycle_inner(
 
     let pre = preamble(state, headers, slug).await?;
     let deps = state.v1_deps().ok_or(Denial::ServerError)?;
-    let op_actor = archive_op_actor(&pre.actor, headers);
+    let op_actor = cycle_op_actor(&pre.actor, headers);
     let grant =
         cycle_archive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
             .await
-            .map_err(archive_op_denial)?;
+            .map_err(cycle_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
     let grant = cycle_archive::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(cycle_op_denial)?;
     cycle_archive::apply(&deps, grant)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(cycle_op_denial)?;
     Ok(no_content())
 }
 
@@ -6145,20 +6126,20 @@ pub async fn unarchive_cycle_inner(
 
     let pre = preamble(state, headers, slug).await?;
     let deps = state.v1_deps().ok_or(Denial::ServerError)?;
-    let op_actor = archive_op_actor(&pre.actor, headers);
+    let op_actor = cycle_op_actor(&pre.actor, headers);
     let grant =
         cycle_unarchive::authorize(&deps, &op_actor, ProjectRef::from_path(slug, project_raw))
             .await
-            .map_err(archive_op_denial)?;
+            .map_err(cycle_op_denial)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     activate_timezone(pre.actor.timezone.as_deref())?;
     let grant = cycle_unarchive::open_with_authz(&deps, grant, *pk)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(cycle_op_denial)?;
     cycle_unarchive::apply(&deps, grant)
         .await
-        .map_err(archive_op_denial)?;
+        .map_err(cycle_op_denial)?;
     Ok(no_content())
 }
 

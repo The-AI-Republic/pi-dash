@@ -528,6 +528,61 @@ def test_cycle_archive_workspace_admin_guest_bypass(admin_client, db_conn):
         db_conn.commit()
 
 
+
+def test_cycle_remove_issue_workspace_admin_guest_bypass(
+    admin_client, db_conn
+):
+    """DIFF-109: cycle.remove_issue applies the web workspace-admin
+    exception on v1 (DR-86)."""
+    user = db.create_user(db_conn, "i14wsadmincycremove")
+    uid = user["id"]
+    ws_member = db.add_workspace_member(db_conn, db.WS_A_ID, uid, role=20)
+    proj_member = db.add_project_member(
+        db_conn, db.WS_A_ID, PROJ, uid, role=5
+    )
+    token = db.create_api_token(db_conn, uid, "i14wsadmincycremove")
+    cid = _new_draft_cycle(admin_client, "CT i14 wsadmin remove")
+    r = admin_client.post(
+        api.cycle_issues_url(SLUG, PROJ, cid),
+        json={"issues": [db.ISSUE_BACKLOG_ID]},
+    )
+    assert r.status_code == 200, r.text[:300]
+    try:
+        with api.client_for(token["token"]) as client:
+            r = client.delete(
+                api.cycle_issue_detail_url(
+                    SLUG, PROJ, cid, db.ISSUE_BACKLOG_ID
+                )
+            )
+            assert r.status_code == 204, r.text[:300]
+            r = client.delete(
+                api.cycle_issue_detail_url(
+                    SLUG, PROJ, cid, db.ISSUE_BACKLOG_ID
+                )
+            )
+            assert r.status_code == 404, r.text[:300]
+            assert r.json() == NOT_FOUND
+    finally:
+        with db_conn.cursor() as cur:
+            # The remove stamped updated_by_id to the token user.
+            cur.execute(
+                "delete from cycle_issues where cycle_id = %s", [cid]
+            )
+            cur.execute("delete from cycles where id = %s", [cid])
+            cur.execute(
+                "delete from api_tokens where id = %s", [token["id"]]
+            )
+            cur.execute(
+                "delete from project_members where id = %s",
+                [proj_member["id"]],
+            )
+            cur.execute(
+                "delete from workspace_members where id = %s",
+                [ws_member["id"]],
+            )
+            cur.execute("delete from users where id = %s", [uid])
+        db_conn.commit()
+
 # ---------------------------------------------------------------------------
 # Cycle writes
 # ---------------------------------------------------------------------------
