@@ -91,9 +91,9 @@ describe("devMachinesDocumentTitle", () => {
 
 describe("DevMachinesScreen", () => {
   it("renders the heading, the slot controls and the table", () => {
-    setup({ actions: <button type="button">Add runner</button> });
+    setup({ actions: <button type="button">Add AI Worker</button> });
     expect(screen.getByRole("heading", { name: DEV_MACHINES_PAGE_TITLE })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add runner" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add AI Worker" })).toBeInTheDocument();
     expect(screen.getByText("machine one")).toBeInTheDocument();
   });
 

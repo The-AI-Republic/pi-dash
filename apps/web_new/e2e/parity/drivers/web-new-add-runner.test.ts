@@ -60,7 +60,7 @@ function dialogStub(overrides: Record<string, unknown> = {}) {
 }
 
 describe("addRunner entry points", () => {
-  it("opens the workspace runners page and clicks Add runner", async () => {
+  it("opens the workspace runners page and clicks Add AI Worker", async () => {
     const add = stubLocator({ count: vi.fn(async () => 1) });
     const dialog = dialogStub();
     const page = pageStub({
@@ -71,6 +71,8 @@ describe("addRunner entry points", () => {
     await driver.addRunnerOpenFromRunners("acme");
 
     expect(page.goto).toHaveBeenCalledWith("/acme/runners", { timeout: 60_000 });
+    // The control's copy is "Add AI Worker" since PDASHOSS01-141.
+    expect(page.getByRole).toHaveBeenCalledWith("button", { name: "Add AI Worker", exact: true });
     expect(add.click).toHaveBeenCalled();
   });
 

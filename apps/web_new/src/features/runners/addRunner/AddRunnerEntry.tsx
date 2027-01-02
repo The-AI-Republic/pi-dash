@@ -11,7 +11,9 @@ import * as React from "react";
 import { useRunnersArea } from "../area.js";
 import { AddRunnerModal } from "./AddRunnerModal.js";
 
-export const ADD_RUNNER_LABEL = "Add runner";
+// User-facing name of this control. The area is "AI Workers"; the modal,
+// routes and the CLI verb keep the technical "runner" noun for now.
+export const ADD_RUNNER_LABEL = "Add AI Worker";
 
 export function AddRunnerEntry(): React.ReactElement {
   const area = useRunnersArea();

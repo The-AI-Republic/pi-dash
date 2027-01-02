@@ -14163,7 +14163,9 @@ export class WebNewDriver implements ParityDriver {
   async runnersSectionHeadings(): Promise<string[]> {
     const main = this.page.getByRole("main");
     const out: string[] = [];
-    for (const title of ["Add runner", "Pods", "AI Workers"]) {
+    // "Add AI Worker" is the entry control's copy (PDASHOSS01-141); the old
+    // app still reads "Add runner", which the oracle's own driver reads.
+    for (const title of ["Add AI Worker", "Pods", "AI Workers"]) {
       if ((await main.getByText(title, { exact: true }).count()) > 0) out.push(title);
     }
     return out;
@@ -17992,7 +17994,7 @@ export class WebNewDriver implements ParityDriver {
   }
 
   private async addRunnerOpenModal(): Promise<void> {
-    const open = this.page.getByRole("button", { name: "Add runner", exact: true }).first();
+    const open = this.page.getByRole("button", { name: "Add AI Worker", exact: true }).first();
     await open.waitFor({ timeout: WebNewDriver.WAIT_MS });
     await open.click({ timeout: WebNewDriver.WAIT_MS });
     await this.page
