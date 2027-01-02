@@ -84,16 +84,22 @@ The endpoint authenticates the runner (`authenticate_daemon`) and checks
 ### Runner-side filtering and size cap
 
 - Drop high-frequency token-delta frames: `codex_event` entries whose
-  `method` is `stream_event`, starts with `stream_event/`, or equals
-  `item/agentMessage/delta`.
+  `method` is `stream_event`, starts with `stream_event/`, or ends with
+  `delta` case-insensitively (Codex's `item/agentMessage/delta`,
+  `item/reasoning/textDelta`, `item/commandExecution/outputDelta`,
+  `item/fileChange/outputDelta`, ...). This matches the web model's filter.
 - Keep every other line (header, lifecycle, approvals, raw frames, footer).
+- The runner streams the history file line by line (never loading the whole
+  unpruned file into memory) and stops reading at the cap.
 - Hard cap: at most 4 MiB of filtered JSONL; stop at a line boundary and
   set `truncated: true`. After gzip, if the compressed payload exceeds
   3 MiB (base64 ≈ 4 MiB, under the API's 5 MiB request limit), drop trailing
   lines until it fits and keep `truncated: true`.
 - Runner opt-out: `[daemon] allow_transcript_requests = false` in
   `config.toml` replies `status: "disabled"` without reading the file.
-- Missing file → `status: "not_found"`.
+- Missing or unreadable file, or a failure building the payload → always
+  reply `status: "not_found"` (the user sees **no longer available** rather
+  than a silent timeout).
 
 ### Web API
 
@@ -102,9 +108,11 @@ The endpoint authenticates the runner (`authenticate_daemon`) and checks
 - `401` unauthenticated, `404` unknown run.
 - `403 {"error":"forbidden"}` unless the caller owns the runner **and** its
   dev machine (when one is attached). The runner is never contacted on 403.
+  A run with no runner (`runner_id` NULL: a cloud run, or a run whose
+  runner was deleted) or whose runner row is gone has no owner, so everyone
+  gets 403 — the rule-consistent answer; nothing distinguishes that case
+  from any other non-owner.
 - `runner_version` below `0.1.44` → `200 {"state":"runner_too_old"}`.
-- Runner row missing (removed runner, its data dir deleted) → `200
-{"state":"no_longer_available"}`.
 - No active runner session (outbox `RunnerOffline`) → `200
 {"state":"runner_offline"}`.
 - Reply `not_found` → `{"state":"no_longer_available"}`; reply `disabled` →
@@ -112,7 +120,11 @@ The endpoint authenticates the runner (`authenticate_daemon`) and checks
 off on this runner."}`; reply `available` →
   `{"state":"available","truncated":<bool>,"entries":[<parsed JSONL
 lines>]}`.
-- No reply within 45 s → `{"state":"timed_out"}`.
+- No reply within one configured runner long-poll slice
+  (`LONG_POLL_INTERVAL_SECS`, default 25 s, up to 55 s) plus 20 s for the
+  file read and upload (default 45 s, max 75 s) →
+  `{"state":"timed_out"}`. The web client waits 90 s so it never gives up
+  before the server does.
 
 The five UI states are available, no longer available, runner offline,
 runner too old and timed out.
@@ -122,13 +134,20 @@ runner too old and timed out.
 Server-side, owner-only: `runner.owner_id == actor.id` and, when
 `runner.dev_machine_id` is set, `dev_machine.owner_id == actor.id`.
 Workspace admins and the run creator get 403 unless they own the runner.
-The web button is rendered only when the signed-in user matches the
-runner's owner.
+The web button is rendered only when the signed-in user owns the run's
+runner and, when attached, its dev machine. It reads the workspace-wide
+runner list (a project-scoped list hides runners in another project's pod)
+and the caller's own dev-machine list (`GET /api/runners/dev-machines/`
+returns only the caller's machines, so membership means ownership). A
+deleted runner clears `agent_run.runner_id`, which the server treats as
+403 for everyone, so the button is hidden there too; the **no longer
+available** state is reached when the runner itself answers `not_found`
+(the local file was pruned or deleted) or `disabled`.
 
 ### Web viewer
 
-- Button: **View transcript** on the AgentRun detail pane (local runs with
-  a runner owned by the user).
+- Button: **View transcript** on the AgentRun detail pane (hidden unless
+  the signed-in user owns the run's runner and its dev machine).
 - Viewer renders entries in order: prompt (from the run detail, since the
   history header only stores a 160-char preview), agent prose, tool calls,
   tool results, lifecycle/footer rows.
@@ -139,8 +158,8 @@ runner's owner.
 - Cursor (`assistant/message`, `user/message`, `tool_call/started|completed`)
   and Muse (`assistant/message`, `user/toolResult`, `muse/*` bookkeeping
   skipped) frames use the same block renderer or a simple readable fallback
-  (method + JSON body). Delta frames (`stream_event/*`,
-  `item/agentMessage/delta`) are ignored if an older runner sends them.
+  (method + JSON body). Delta frames (`stream_event/*` and any `*delta`
+  method) are ignored if an older runner sends them.
 
 ### Known gaps / follow-ups
 
@@ -148,6 +167,7 @@ runner's owner.
   step; transcripts are sent as recorded and may contain command output or
   file contents with secrets. A runner-side redaction pass is a follow-up.
 - **No local pruning.** History files are never deleted by this feature;
-  a 30-day default retention is a follow-up.
+  a 30-day default retention is a follow-up. The runner streams the file
+  line by line so an unpruned history file does not spike daemon memory.
 - Transcripts for in-progress runs reflect what has been flushed to the
   JSONL so far; live streaming is out of scope.

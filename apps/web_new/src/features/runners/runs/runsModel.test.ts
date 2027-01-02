@@ -174,13 +174,23 @@ describe("run executor label from the runner", () => {
 });
 
 describe("canViewRunTranscript", () => {
+  const runner = { id: "r1", owner: "u1", dev_machine: null };
+
   it("allows only the owner of the run's runner", () => {
-    expect(canViewRunTranscript({ runner: "r1" }, [{ id: "r1", owner: "u1" }], "u1")).toBe(true);
-    expect(canViewRunTranscript({ runner: "r1" }, [{ id: "r1", owner: "u1" }], "u2")).toBe(false);
-    expect(canViewRunTranscript({ runner: "r1" }, [], "u1")).toBe(false);
-    expect(canViewRunTranscript({ runner: null }, [{ id: "r1", owner: "u1" }], "u1")).toBe(false);
-    expect(canViewRunTranscript(null, [{ id: "r1", owner: "u1" }], "u1")).toBe(false);
-    expect(canViewRunTranscript({ runner: "r1" }, [{ id: "r1", owner: "u1" }], null)).toBe(false);
-    expect(canViewRunTranscript({ runner: "r1" }, undefined, "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [runner], [], "u1")).toBe(true);
+    expect(canViewRunTranscript({ runner: "r1" }, [runner], [], "u2")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [], [], "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: null }, [runner], [], "u1")).toBe(false);
+    expect(canViewRunTranscript(null, [runner], [], "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [runner], [], null)).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, undefined, [], "u1")).toBe(false);
+  });
+
+  it("also requires owning the attached dev machine", () => {
+    const attached = { id: "r1", owner: "u1", dev_machine: "m1" };
+    expect(canViewRunTranscript({ runner: "r1" }, [attached], [{ id: "m1" }], "u1")).toBe(true);
+    expect(canViewRunTranscript({ runner: "r1" }, [attached], [], "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [attached], [{ id: "m2" }], "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [attached], undefined, "u1")).toBe(false);
   });
 });

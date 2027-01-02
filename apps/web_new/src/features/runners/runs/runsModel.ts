@@ -8,7 +8,7 @@
 import type { BadgeTone } from "@open-dash/kit";
 
 export { parseRunsPage, runsHref, runsPageSearch } from "./runsPage.js";
-import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/api-client";
+import type { AgentRun, DevMachine, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/api-client";
 
 import { PIDASH_AGENT_NAME, isPidashAgentRunner, runnerDisplayName } from "../../../shared/lib/runnerIdentity.js";
 
@@ -117,17 +117,26 @@ export function eventTime(iso: string): string {
 
 /**
  * Whether the signed-in user may view this run's local transcript
- * (PDASHOSS01-178): only the owner of the run's runner. The server
- * enforces the same rule and answers 403 to everyone else; this only
- * decides whether to show the button.
+ * (PDASHOSS01-178): only the owner of the run's runner and, when one is
+ * attached, of its dev machine. The server enforces the same rule and
+ * answers 403 (before contacting the runner) to everyone else, including
+ * workspace admins and the run creator; this only decides whether to show
+ * the button. `runners` must be the workspace-wide list (a project-scoped
+ * list hides a runner in another project's pod), and `machines` is the
+ * caller's own dev-machine list, so membership means the caller owns the
+ * attached machine. A deleted runner clears `run.runner`, and the server
+ * treats that as 403 for everyone, so the button stays hidden.
  */
 export function canViewRunTranscript(
   run: Pick<AgentRun, "runner"> | null | undefined,
-  runners: readonly Pick<Runner, "id" | "owner">[] | undefined,
+  runners: readonly Pick<Runner, "id" | "owner" | "dev_machine">[] | undefined,
+  machines: readonly Pick<DevMachine, "id">[] | undefined,
   userId: string | null | undefined
 ): boolean {
   if (run === null || run === undefined || userId === null || userId === undefined) return false;
   if (run.runner === null) return false;
   const runner = runners?.find((entry) => entry.id === run.runner);
-  return runner !== undefined && runner.owner === userId;
+  if (runner === undefined || runner.owner !== userId) return false;
+  if (runner.dev_machine === null || runner.dev_machine === undefined) return true;
+  return machines?.some((machine) => machine.id === runner.dev_machine) === true;
 }

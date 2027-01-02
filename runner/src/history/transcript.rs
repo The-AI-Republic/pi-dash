@@ -8,7 +8,7 @@
 //! `ClientMsg::TranscriptReply`. The cloud relays it to the waiting browser
 //! request and never stores it.
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 
 use base64::Engine as _;
 use flate2::Compression;
@@ -24,20 +24,45 @@ pub const TRANSCRIPT_MAX_GZIP_BYTES: usize = 3 * 1024 * 1024;
 
 /// High-frequency token-delta frames dropped from the transcript. They
 /// carry partial chunks of text already present in the completed frames.
+/// Any `*Delta` / `*/delta` method is partial output (Codex uses
+/// `item/agentMessage/delta`, `item/reasoning/textDelta`,
+/// `item/commandExecution/outputDelta`, `item/fileChange/outputDelta`),
+/// matching the web viewer's filter.
 pub fn is_transcript_delta_method(method: &str) -> bool {
-    method == "stream_event"
-        || method.starts_with("stream_event/")
-        || method == "item/agentMessage/delta"
+    if method == "stream_event" || method.starts_with("stream_event/") {
+        return true;
+    }
+    method.to_ascii_lowercase().ends_with("delta")
 }
 
 /// Filter raw JSONL text: drop delta frames and unparseable lines, then
 /// keep whole lines until `max_filtered_bytes` would be exceeded.
 /// Returns the kept lines and whether anything was dropped for size.
 pub fn filter_transcript_lines(raw: &str, max_filtered_bytes: usize) -> (Vec<String>, bool) {
+    filter_transcript_reader(BufReader::new(raw.as_bytes()), max_filtered_bytes)
+}
+
+/// Streaming form of [`filter_transcript_lines`]: reads one line at a time
+/// so a large (unpruned) history file never needs to fit in memory whole.
+pub fn filter_transcript_reader<R: BufRead>(
+    mut reader: R,
+    max_filtered_bytes: usize,
+) -> (Vec<String>, bool) {
     let mut kept: Vec<String> = Vec::new();
     let mut used = 0usize;
     let mut truncated = false;
-    for raw_line in raw.lines() {
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => {
+                truncated = true;
+                break;
+            }
+        }
+        let raw_line = String::from_utf8_lossy(&buf);
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
@@ -91,7 +116,21 @@ pub fn build_transcript_payload(
     max_filtered_bytes: usize,
     max_gzip_bytes: usize,
 ) -> TranscriptPayload {
-    let (mut lines, mut truncated) = filter_transcript_lines(raw, max_filtered_bytes);
+    build_transcript_payload_from_reader(
+        BufReader::new(raw.as_bytes()),
+        max_filtered_bytes,
+        max_gzip_bytes,
+    )
+}
+
+/// Streaming form of [`build_transcript_payload`] over any reader (used
+/// with the history file so it is read line by line).
+pub fn build_transcript_payload_from_reader<R: BufRead>(
+    reader: R,
+    max_filtered_bytes: usize,
+    max_gzip_bytes: usize,
+) -> TranscriptPayload {
+    let (mut lines, mut truncated) = filter_transcript_reader(reader, max_filtered_bytes);
     loop {
         let gzip = gzip_lines(&lines).unwrap_or_default();
         if gzip.len() <= max_gzip_bytes {
@@ -150,6 +189,18 @@ mod tests {
             line(
                 "codex_event",
                 serde_json::json!({"method": "item/agentMessage/delta", "params": {"delta": "y"}}),
+            ),
+            line(
+                "codex_event",
+                serde_json::json!({"method": "item/reasoning/textDelta", "params": {"delta": "r"}}),
+            ),
+            line(
+                "codex_event",
+                serde_json::json!({"method": "item/commandExecution/outputDelta", "params": {"delta": "o"}}),
+            ),
+            line(
+                "codex_event",
+                serde_json::json!({"method": "item/fileChange/outputDelta", "params": {"delta": "f"}}),
             ),
             line(
                 "codex_event",
@@ -257,6 +308,37 @@ mod tests {
         assert!(tiny.gzip.len() <= 1024);
         assert!(tiny.gzip.len() <= full.gzip.len() || full.truncated);
         assert!(gunzip(&tiny.gzip).lines().count() < 200);
+    }
+
+    #[test]
+    fn streaming_reader_matches_string_filter_and_stops_at_cap() {
+        let first = line(
+            "codex_event",
+            serde_json::json!({"method": "item/completed", "params": {"n": 1}}),
+        );
+        let second = line(
+            "codex_event",
+            serde_json::json!({"method": "item/completed", "params": {"n": 2}}),
+        );
+        let raw = format!(
+            "{first}\n{}\n{second}\n",
+            line(
+                "codex_event",
+                serde_json::json!({"method": "item/reasoning/textDelta", "params": {"delta": "x"}})
+            )
+        );
+        let (kept, truncated) = filter_transcript_reader(raw.as_bytes(), first.len() + 1);
+        assert!(truncated);
+        assert_eq!(kept, vec![first]);
+        let payload = build_transcript_payload_from_reader(
+            raw.as_bytes(),
+            TRANSCRIPT_MAX_FILTERED_BYTES,
+            TRANSCRIPT_MAX_GZIP_BYTES,
+        );
+        assert!(!payload.truncated);
+        let text = gunzip(&payload.gzip);
+        assert_eq!(text.lines().count(), 2);
+        assert!(!text.contains("Delta"));
     }
 
     #[test]

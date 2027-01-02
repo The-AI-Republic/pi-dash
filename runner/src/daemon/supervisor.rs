@@ -2432,17 +2432,49 @@ async fn handle_transcript_request(
             .await;
         return;
     }
+    enum ReadOutcome {
+        Ready(crate::history::transcript::TranscriptPayload),
+        Missing,
+        Unreadable(std::io::Error),
+    }
     let path = runner_paths.runs_dir().join(format!("{run_id}.jsonl"));
-    let raw = match tokio::fs::read_to_string(&path).await {
-        Ok(raw) => raw,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+    // Stream the history file line by line on the blocking pool: history is
+    // unpruned and can be large, so it must never be loaded whole.
+    let outcome = match tokio::task::spawn_blocking(move || {
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return ReadOutcome::Missing,
+            Err(err) => return ReadOutcome::Unreadable(err),
+        };
+        ReadOutcome::Ready(
+            crate::history::transcript::build_transcript_payload_from_reader(
+                std::io::BufReader::new(file),
+                crate::history::transcript::TRANSCRIPT_MAX_FILTERED_BYTES,
+                crate::history::transcript::TRANSCRIPT_MAX_GZIP_BYTES,
+            ),
+        )
+    })
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(err) => {
+            tracing::warn!(%run_id, error = %err, "transcript request: payload build task failed");
+            let _ = out
+                .send(reply(TranscriptStatus::NotFound, false, None))
+                .await;
+            return;
+        }
+    };
+    let payload = match outcome {
+        ReadOutcome::Ready(payload) => payload,
+        ReadOutcome::Missing => {
             tracing::debug!(%run_id, "transcript request: history file missing");
             let _ = out
                 .send(reply(TranscriptStatus::NotFound, false, None))
                 .await;
             return;
         }
-        Err(err) => {
+        ReadOutcome::Unreadable(err) => {
             tracing::warn!(
                 %run_id,
                 error = %err,
@@ -2451,21 +2483,6 @@ async fn handle_transcript_request(
             let _ = out
                 .send(reply(TranscriptStatus::NotFound, false, None))
                 .await;
-            return;
-        }
-    };
-    let payload = match tokio::task::spawn_blocking(move || {
-        crate::history::transcript::build_transcript_payload(
-            &raw,
-            crate::history::transcript::TRANSCRIPT_MAX_FILTERED_BYTES,
-            crate::history::transcript::TRANSCRIPT_MAX_GZIP_BYTES,
-        )
-    })
-    .await
-    {
-        Ok(payload) => payload,
-        Err(err) => {
-            tracing::warn!(%run_id, error = %err, "transcript request: payload build task failed");
             return;
         }
     };
@@ -10871,6 +10888,9 @@ done
             r#"{"kind":"header","run_id":"r","work_item_id":null,"prompt_preview":"p","started_at":"2027-01-02T00:00:00Z","repo_url":null}"#,
             r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"stream_event/content_block_delta","params":{}}"#,
             r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/agentMessage/delta","params":{}}"#,
+            r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/reasoning/textDelta","params":{}}"#,
+            r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/commandExecution/outputDelta","params":{}}"#,
+            r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/fileChange/outputDelta","params":{}}"#,
             r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/completed","params":{"item":{"id":"i","type":"agentMessage","text":"hello"}}}"#,
         ]
         .join("\n");

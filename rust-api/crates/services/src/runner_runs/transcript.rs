@@ -19,12 +19,12 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use flate2::read::GzDecoder;
-use pidash_db::config::RunnerSettings;
-use pidash_db::entity as orm;
-use pidash_db::pool::sea_orm_connection;
-use pidash_db::redis::{open_client, RedisHandle};
-use pidash_db::runner_sessions::outbox as session_outbox;
-use pidash_db::runner_sessions::outbox::OutboxError;
+use opendash_db::config::RunnerSettings;
+use opendash_db::entity as orm;
+use opendash_db::pool::sea_orm_connection;
+use opendash_db::redis::{open_client, RedisHandle};
+use opendash_db::runner_sessions::outbox as session_outbox;
+use opendash_db::runner_sessions::outbox::OutboxError;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
@@ -34,10 +34,19 @@ use uuid::Uuid;
 /// `runner_too_old` state and are never sent the message.
 pub const TRANSCRIPT_MIN_RUNNER_VERSION: &str = "0.1.44";
 
-/// How long the request waits for the runner's reply. The runner's
-/// long-poll slice is ~25 s, so this covers a full poll cycle plus the
-/// file read and upload.
-pub const TRANSCRIPT_WAIT_TIMEOUT: Duration = Duration::from_secs(45);
+/// Extra time on top of one runner long-poll slice for the runner to read
+/// the history file and upload the reply. The default slice is 25 s, so
+/// the default wait is 45 s; `LONG_POLL_INTERVAL_SECS` can be up to 55 s,
+/// so the wait is always derived from the configured interval rather than
+/// fixed.
+pub const TRANSCRIPT_UPLOAD_MARGIN_SECS: u64 = 20;
+
+/// How long the request waits for the runner's reply: one configured
+/// long-poll slice plus [`TRANSCRIPT_UPLOAD_MARGIN_SECS`].
+pub fn transcript_wait_timeout(long_poll_interval_secs: i64) -> Duration {
+    let interval = u64::try_from(long_poll_interval_secs).unwrap_or(25).max(1);
+    Duration::from_secs(interval + TRANSCRIPT_UPLOAD_MARGIN_SECS)
+}
 
 /// Pub/sub channel prefix for one in-flight transcript request. The
 /// channel holds nothing; messages are delivered only to a live
@@ -62,8 +71,8 @@ pub enum TranscriptOutcome {
         truncated: bool,
         entries: Vec<Value>,
     },
-    /// Runner answered `not_found` / `disabled`, no runner is attached, or
-    /// the runner row is gone.
+    /// Runner answered `not_found` / `disabled`: the local history file is
+    /// gone or the runner refuses transcript requests.
     NoLongerAvailable { detail: Option<String> },
     /// The runner has no active session; the request was not buffered.
     RunnerOffline,
@@ -219,7 +228,11 @@ struct TranscriptTarget {
 enum TargetLookup {
     Found(TranscriptTarget),
     RunNotFound,
-    NoLongerAvailable,
+    /// The run has no runner (cloud runs, or a runner that was deleted) or
+    /// its runner row is gone, so nobody can be the runner owner. Callers
+    /// get `Forbidden`, matching the rule that everyone without access
+    /// gets a 403 before any runner contact.
+    Forbidden,
     Internal,
 }
 
@@ -238,7 +251,7 @@ async fn lookup_target(pool: &sqlx::PgPool, run_id: Uuid) -> TargetLookup {
         Err(_) => return TargetLookup::Internal,
     };
     let Some(runner_id) = run else {
-        return TargetLookup::NoLongerAvailable;
+        return TargetLookup::Forbidden;
     };
 
     use orm::runner::{Column as RunnerColumn, Entity as RunnerEntity};
@@ -255,7 +268,7 @@ async fn lookup_target(pool: &sqlx::PgPool, run_id: Uuid) -> TargetLookup {
         .await;
     let (runner_owner_id, runner_version, dev_machine_id) = match runner {
         Ok(Some(row)) => row,
-        Ok(None) => return TargetLookup::NoLongerAvailable,
+        Ok(None) => return TargetLookup::Forbidden,
         Err(_) => return TargetLookup::Internal,
     };
     let dev_machine_owner_id = match dev_machine_id {
@@ -296,9 +309,7 @@ pub async fn fetch_run_transcript(
     let target = match lookup_target(pool, run_id).await {
         TargetLookup::Found(target) => target,
         TargetLookup::RunNotFound => return TranscriptOutcome::RunNotFound,
-        TargetLookup::NoLongerAvailable => {
-            return TranscriptOutcome::NoLongerAvailable { detail: None };
-        }
+        TargetLookup::Forbidden => return TranscriptOutcome::Forbidden,
         TargetLookup::Internal => return TranscriptOutcome::Internal,
     };
     if !is_transcript_owner(
@@ -344,7 +355,8 @@ pub async fn fetch_run_transcript(
         Err(_) => return TranscriptOutcome::Internal,
     }
 
-    let deadline = tokio::time::Instant::now() + TRANSCRIPT_WAIT_TIMEOUT;
+    let deadline =
+        tokio::time::Instant::now() + transcript_wait_timeout(settings.long_poll_interval_secs);
     loop {
         let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
             return TranscriptOutcome::TimedOut;
@@ -426,6 +438,15 @@ mod tests {
         assert!(!runner_supports_transcript(""));
         assert!(!runner_supports_transcript("unknown"));
         assert!(!runner_supports_transcript("0.1.44.1"));
+    }
+
+    #[test]
+    fn wait_timeout_follows_the_configured_long_poll_interval() {
+        assert_eq!(transcript_wait_timeout(25), Duration::from_secs(45));
+        assert_eq!(transcript_wait_timeout(55), Duration::from_secs(75));
+        assert_eq!(transcript_wait_timeout(1), Duration::from_secs(21));
+        assert_eq!(transcript_wait_timeout(0), Duration::from_secs(21));
+        assert_eq!(transcript_wait_timeout(-5), Duration::from_secs(45));
     }
 
     #[test]

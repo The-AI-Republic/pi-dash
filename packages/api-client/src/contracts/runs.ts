@@ -359,8 +359,11 @@ export const RunTranscript = z.union([
 ]);
 export type RunTranscript = z.infer<typeof RunTranscript>;
 
-/** The server waits 45 s for the runner; leave headroom for the hop. */
-export const RUN_TRANSCRIPT_TIMEOUT_MS = 60_000;
+/**
+ * The server waits one configured runner long-poll slice (up to 55 s) plus
+ * 20 s for the file read and upload; leave headroom for the HTTP hops.
+ */
+export const RUN_TRANSCRIPT_TIMEOUT_MS = 90_000;
 
 /**
  * Ask the run's runner for its local transcript on demand. Owner-only:

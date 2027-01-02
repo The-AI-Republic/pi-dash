@@ -13,6 +13,7 @@ import * as React from "react";
 import type { AgentRun, RunTranscript } from "@open-dash/api-client";
 import { useMe } from "../../../core/session/index.js";
 import { useRunnersArea } from "../area.js";
+import { useDevMachines } from "../api/devMachines.js";
 import { useRunners } from "../api/queries.js";
 import { fetchRunTranscript, useCancelRun, useRun, useRuns } from "../api/runs.js";
 import { RUN_CANCEL_FAILED, RUN_CANCEL_FAILED_TITLE, RunDetail } from "./RunDetail.js";
@@ -43,6 +44,12 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
   // Shares the overview's list cache: names engine runs by their machine.
   const runners = useRunners(area.scope.workspaceSlug, area.workspaceId, area.scope.projectId ?? null, area.allowed);
   const me = useMe();
+  // Transcript access is owner-only on the runner AND its dev machine, so
+  // the gate needs the workspace-wide runner list (a project-scoped list
+  // hides runners in another project's pod) plus the caller's own machines.
+  const hasRunner = detail.data?.runner != null;
+  const transcriptRunners = useRunners(area.scope.workspaceSlug, area.workspaceId, null, area.allowed && hasRunner);
+  const machines = useDevMachines(area.scope.workspaceSlug, area.workspaceId, area.allowed && hasRunner);
   const [transcript, setTranscript] = React.useState<{ runId: string; result: RunTranscript } | null>(null);
   const [transcriptLoading, setTranscriptLoading] = React.useState(false);
   const [transcriptError, setTranscriptError] = React.useState(false);
@@ -127,7 +134,12 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
             const href = schedulerBindingHref(run);
             return href === null ? null : `/${area.scope.workspaceSlug}${href}`;
           }}
-          canViewTranscript={canViewRunTranscript(detail.data ?? null, runners.data, me.data?.id ?? null)}
+          canViewTranscript={canViewRunTranscript(
+            detail.data ?? null,
+            transcriptRunners.data,
+            machines.data,
+            me.data?.id ?? null
+          )}
           transcript={transcript !== null && transcript.runId === selectedRunId ? transcript.result : null}
           transcriptLoading={transcriptLoading}
           transcriptError={transcriptError}

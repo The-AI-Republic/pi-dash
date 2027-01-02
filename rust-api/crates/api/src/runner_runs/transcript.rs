@@ -1,6 +1,6 @@
 //! Agent-run transcript endpoints (PDASHOSS01-178, new system only).
 //!
-//! Thin HTTP layer over `pidash_services::runner_runs::transcript`, which
+//! Thin HTTP layer over `opendash_services::runner_runs::transcript`, which
 //! owns the ownership lookup, the outbox request, the ephemeral Redis
 //! pub/sub relay and the gzip decode. The cloud never stores or caches
 //! transcript content.
@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use pidash_services::runner_runs::transcript::{self as transcript_service, TranscriptOutcome};
+use opendash_services::runner_runs::transcript::{self as transcript_service, TranscriptOutcome};
 
 use super::run_endpoints::resolve_run;
 use super::{

@@ -22,9 +22,10 @@ vi.mock("../../../shared/shell/index.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../../shared/shell/index.js")>();
   return { ...original, notifyError: (title: string, description?: string) => notifyError(title, description) };
 });
+const areaState = vi.hoisted(() => ({ projectId: null as string | null }));
 vi.mock("../area.js", () => ({
   useRunnersArea: () => ({
-    scope: { workspaceSlug: "acme" },
+    scope: { workspaceSlug: "acme", projectId: areaState.projectId },
     workspaceId: "ws-id",
     access: "allowed",
     allowed: true,
@@ -53,6 +54,11 @@ const runnerMocks = vi.hoisted(() => ({ useRunners: vi.fn() }));
 vi.mock("../api/queries.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../api/queries.js")>();
   return { ...original, ...runnerMocks };
+});
+const machineMocks = vi.hoisted(() => ({ useDevMachines: vi.fn() }));
+vi.mock("../api/devMachines.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../api/devMachines.js")>();
+  return { ...original, ...machineMocks };
 });
 
 const { schedulerBindingHref, RunsScreen } = await import("./RunsScreen.js");
@@ -84,7 +90,9 @@ function renderScreen(page = 2, selectedRunId: string | null = null) {
 beforeEach(() => {
   navigate.mockClear();
   notifyError.mockClear();
+  areaState.projectId = null;
   runnerMocks.useRunners.mockReturnValue({ data: undefined });
+  machineMocks.useDevMachines.mockReturnValue({ data: [] });
   sessionMocks.useMe.mockReturnValue({ data: { id: "user-1" } });
   queryMocks.fetchRunTranscript.mockResolvedValue({ state: "runner_offline" });
   stubQueries();
@@ -463,6 +471,42 @@ describe("transcript access", () => {
     screen.getByTestId("run-view-transcript").click();
     await waitFor(() => expect(queryMocks.fetchRunTranscript).toHaveBeenCalledWith("run-1"));
     await waitFor(() => expect(screen.getByTestId("transcript-block-prose")).toHaveTextContent("done"));
+  });
+
+  it("uses the workspace-wide runner list on a project route", () => {
+    areaState.projectId = "proj-1";
+    runnerMocks.useRunners.mockImplementation((_slug: string, _ws: string, projectId: string | null) =>
+      projectId === null ? { data: [{ id: "runner-1", owner: "user-1", dev_machine: null }] } : { data: undefined }
+    );
+    stubQueries({
+      detail: { data: { ...RUN_ROW, runner: "runner-1" } },
+    });
+    renderScreen(1, "run-1");
+    expect(screen.getByTestId("run-view-transcript")).toBeInTheDocument();
+  });
+
+  it("hides the button when the attached dev machine is not the caller's", () => {
+    runnerMocks.useRunners.mockReturnValue({
+      data: [{ id: "runner-1", owner: "user-1", dev_machine: "m-1" }],
+    });
+    machineMocks.useDevMachines.mockReturnValue({ data: [{ id: "m-2" }] });
+    stubQueries({
+      detail: { data: { ...RUN_ROW, runner: "runner-1" } },
+    });
+    renderScreen(1, "run-1");
+    expect(screen.queryByTestId("run-view-transcript")).toBeNull();
+  });
+
+  it("shows the button when the caller owns the attached dev machine", () => {
+    runnerMocks.useRunners.mockReturnValue({
+      data: [{ id: "runner-1", owner: "user-1", dev_machine: "m-1" }],
+    });
+    machineMocks.useDevMachines.mockReturnValue({ data: [{ id: "m-1" }] });
+    stubQueries({
+      detail: { data: { ...RUN_ROW, runner: "runner-1" } },
+    });
+    renderScreen(1, "run-1");
+    expect(screen.getByTestId("run-view-transcript")).toBeInTheDocument();
   });
 
   it("ignores a transcript reply that arrives after another run is selected", async () => {
