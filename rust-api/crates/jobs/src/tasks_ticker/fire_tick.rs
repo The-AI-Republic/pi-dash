@@ -1009,7 +1009,7 @@ pub fn parse_fire_tick_arg(job: &JobRow) -> Result<Uuid, String> {
 }
 
 /// Register the local `fire_tick` handler, flipping ownership of
-/// `pi_dash.bgtasks.agent_ticker.fire_tick` from the Python plane to this
+/// `open_dash.bgtasks.agent_ticker.fire_tick` from the Python plane to this
 /// binary (the coexistence rule: a registered name runs locally, everything
 /// else forwards — [`crate::worker::route_for`]).
 pub fn register_fire_tick(registry: &mut Registry, pool: PgPool, seam: Arc<dyn FireTickSeam>) {
@@ -1520,7 +1520,7 @@ mod tests {
     // publishes.
     #[test]
     fn fire_tick_message_is_celery_wire_identical() {
-        assert_eq!(FIRE_TICK_TASK, "pi_dash.bgtasks.agent_ticker.fire_tick");
+        assert_eq!(FIRE_TICK_TASK, "open_dash.bgtasks.agent_ticker.fire_tick");
         assert_eq!(super::super::scan::FIRE_TICK_TASK, FIRE_TICK_TASK);
         let id = Uuid::parse_str("123e4567-e89b-12d3-a456-426614174000").unwrap();
         let message = fire_message(FIRE_TICK_TASK, &id);

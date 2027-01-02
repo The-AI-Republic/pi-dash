@@ -2143,13 +2143,13 @@ mod tests {
         assert_eq!(calls.len(), 2);
         assert_eq!(
             calls[0].0,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             calls[0].2.get("epoch"),
             Some(&serde_json::Value::from(now.timestamp()))
         );
-        assert_eq!(calls[1].0, "pi_dash.bgtasks.webhook_task.model_activity");
+        assert_eq!(calls[1].0, "open_dash.bgtasks.webhook_task.model_activity");
     }
 
     fn outcome_name(outcome: &MoveDomainOutcome) -> &'static str {

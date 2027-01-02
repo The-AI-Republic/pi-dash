@@ -766,7 +766,7 @@ fn user_asset_url(asset_id: &Uuid) -> Value {
 async fn publish_metadata(pool: &sqlx::PgPool, asset_id: &Uuid) {
     let job = pidash_jobs::v1_assets::tasks::metadata_job(&asset_id.to_string());
     if let Err(error) = pidash_jobs::queue::enqueue(pool, &job).await {
-        tracing::warn!(%error, task = "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata", "task enqueue failed; response stands");
+        tracing::warn!(%error, task = "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata", "task enqueue failed; response stands");
     }
 }
 
@@ -1893,7 +1893,7 @@ mod tests {
         let job = metadata_job("123e4567-e89b-12d3-a456-426614174000");
         assert_eq!(
             job.task,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         assert_eq!(
             job.kwargs,

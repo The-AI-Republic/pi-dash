@@ -295,7 +295,7 @@ mod tests {
     fn task_name_matches_python() {
         assert_eq!(
             CRAWL_TASK_NAME,
-            "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title"
+            "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title"
         );
         assert_eq!(TASK_NAMES, [CRAWL_TASK_NAME]);
         assert_eq!(LINK_CRAWL_TASK_NAME, CRAWL_TASK_NAME);
@@ -580,7 +580,7 @@ mod tests {
         assert_eq!(names.len(), 1);
         for name in names {
             assert!(
-                name.starts_with("pi_dash.bgtasks.work_item_link_task."),
+                name.starts_with("open_dash.bgtasks.work_item_link_task."),
                 "unexpected task name {name}"
             );
         }

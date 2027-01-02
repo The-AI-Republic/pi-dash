@@ -34,254 +34,24 @@ The PR that introduces this file is itself exempt: it must NOT carry the
 
 ## A. Server to clients on the wire
 
-Since design P6 (rev 4) the server also accepts the Open Dash spelling of
-A1, A2, A4, A5, A6, A8, A10 and A12 (job names, token issuer, session
-cookies, run and skip-dispatch headers, done-signal fence, API-key prefix,
-desktop session key). Nothing emits the new spelling yet, so every entry
-below stays frozen: it is still what is sent and stored.
+Since design P6 step 2 (`OPENDASH-502`), writers emit the Open Dash spelling
+of A1, A5, A6, A8, A11, A12, and A13; the legacy Pi Dash spellings of those
+are allowed only in their respective fallback seams until P6 step 3
+(`OPENDASH-503`) removes them. A2 and A4 are held back: their writers still
+emit the legacy spelling because the Django fallback (the prod rollback
+target) reads only that spelling.
 
 ### A1. Job names `pi_dash.bgtasks.*`
 
-Owner: OSS (`rust-api`); consumed by private `rust-cloud` and
-`contract-tests/parity/job_inventory.py`. Reason: stored in the Postgres
-`rust_job_queue` table (no broker); during a rolling deploy a row written
-by an old pod and claimed by a new worker fails with
-`unknown task <name>`. Job names are the full dotted task paths below.
+Owner: OSS (`rust-api`); consumed by private `rust-cloud`. Legacy spelling,
+allowed only in its seam (design §5 P6, OPENDASH-502). `rust-api` now
+registers and enqueues background jobs under `open_dash.bgtasks.*` and
+`open_dash.license.bgtasks.*`; `rust-api/crates/jobs/src/worker.rs` keeps
+resolving queued `pi_dash.*` rows via its seam constant until P6 step 3
+(`OPENDASH-503`):
 
 ```frozen
-pi_dash.bgtasks.agent_ticker.fire_tick
-```
-
-```frozen
-pi_dash.bgtasks.agent_ticker.scan_due_tickers
-```
-
-```frozen
-pi_dash.bgtasks.analytic_plot_export.analytic_export_task
-```
-
-```frozen
-pi_dash.bgtasks.analytic_plot_export.export_analytics_to_csv_email
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_api_logs
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_email_notification_logs
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_issue_description_versions
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_page_versions
-```
-
-```frozen
-pi_dash.bgtasks.cleanup_task.delete_webhook_logs
-```
-
-```frozen
-pi_dash.bgtasks.copy_s3_object.copy_s3_objects_of_description_and_assets
-```
-
-```frozen
-pi_dash.bgtasks.deletion_task.hard_delete
-```
-
-```frozen
-pi_dash.bgtasks.deletion_task.restore_related_objects
-```
-
-```frozen
-pi_dash.bgtasks.deletion_task.soft_delete_related_objects
-```
-
-```frozen
-pi_dash.bgtasks.dummy_data_task.create_dummy_data
-```
-
-```frozen
-pi_dash.bgtasks.email_notification_task.send_email_notification
-```
-
-```frozen
-pi_dash.bgtasks.email_notification_task.stack_email_notification
-```
-
-```frozen
-pi_dash.bgtasks.event_tracking_task.track_event
-```
-
-```frozen
-pi_dash.bgtasks.export_task.issue_export_task
-```
-
-```frozen
-pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link
-```
-
-```frozen
-pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset
-```
-
-```frozen
-pi_dash.bgtasks.forgot_password_task.forgot_password
-```
-
-```frozen
-pi_dash.bgtasks.git_sync_task.post_completion_comment
-```
-
-```frozen
-pi_dash.bgtasks.git_sync_task.sync_all_bindings
-```
-
-```frozen
-pi_dash.bgtasks.git_sync_task.sync_one_binding
-```
-
-```frozen
-pi_dash.bgtasks.github_sync_task.sync_one_repo
-```
-
-```frozen
-pi_dash.bgtasks.issue_activities_task.issue_activity
-```
-
-```frozen
-pi_dash.bgtasks.issue_automation_task.archive_and_close_old_issues
-```
-
-```frozen
-pi_dash.bgtasks.issue_automation_task.archive_old_issues
-```
-
-```frozen
-pi_dash.bgtasks.issue_description_version_sync.schedule_issue_description_version
-```
-
-```frozen
-pi_dash.bgtasks.issue_description_version_sync.sync_issue_description_version
-```
-
-```frozen
-pi_dash.bgtasks.issue_description_version_task.issue_description_version_task
-```
-
-```frozen
-pi_dash.bgtasks.issue_version_sync.issue_task
-```
-
-```frozen
-pi_dash.bgtasks.issue_version_sync.schedule_issue_version
-```
-
-```frozen
-pi_dash.bgtasks.issue_version_sync.sync_issue_version
-```
-
-```frozen
-pi_dash.bgtasks.logger_task.process_logs
-```
-
-```frozen
-pi_dash.bgtasks.loop.fire_loop_target
-```
-
-```frozen
-pi_dash.bgtasks.loop.scan_due_targets
-```
-
-```frozen
-pi_dash.bgtasks.magic_link_code_task.magic_link
-```
-
-```frozen
-pi_dash.bgtasks.notification_task.notifications
-```
-
-```frozen
-pi_dash.bgtasks.page_transaction_task.page_transaction
-```
-
-```frozen
-pi_dash.bgtasks.page_version_task.track_page_version
-```
-
-```frozen
-pi_dash.bgtasks.project_add_user_email_task.project_add_user_email
-```
-
-```frozen
-pi_dash.bgtasks.project_invitation_task.project_invitation
-```
-
-```frozen
-pi_dash.bgtasks.recent_visited_task.recent_visited_task
-```
-
-```frozen
-pi_dash.bgtasks.scheduler.fire_scheduler_binding
-```
-
-```frozen
-pi_dash.bgtasks.scheduler.scan_due_bindings
-```
-
-```frozen
-pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata
-```
-
-```frozen
-pi_dash.bgtasks.user_activation_email_task.user_activation_email
-```
-
-```frozen
-pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email
-```
-
-```frozen
-pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation
-```
-
-```frozen
-pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.model_activity
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.webhook_activity
-```
-
-```frozen
-pi_dash.bgtasks.webhook_task.webhook_send_task
-```
-
-```frozen
-pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title
-```
-
-```frozen
-pi_dash.bgtasks.workspace_invitation_task.workspace_invitation
-```
-
-```frozen
-pi_dash.bgtasks.workspace_seed_task.workspace_seed
-```
-
-```frozen
-pi_dash.license.bgtasks.tracer.instance_traces
+pub const LEGACY_TASK_NAMESPACE: &str = "pi_dash.";
 ```
 
 ### A2. Runner-token issuer `pi-dash-cloud`
@@ -311,7 +81,14 @@ PLATFORM_IOS_AUDIENCE", "pi-dash"
 
 ### A4. Session cookies
 
-Owner: Private. Reason: live browser sessions.
+Owner: Private (`rust-cloud`). Reason: live browser sessions. P6 step 1 is
+done: `rust-cloud` reads both spellings (`auth/drf.rs::twin_cookie_name`).
+The writer stays on these names (OPENDASH-502): the Django fallback
+(`pi_dash_cloud/airepublic/middleware.py`, `drf.py`) reads only the
+configured legacy cookie and is still deployed as the prod rollback target,
+so a switch would sign every user out on rollback. Setting the new names
+switches once that fallback is retired, together with clearing the legacy
+cookies on sign-in and sign-out.
 
 ```frozen
 pidash_access

@@ -1418,7 +1418,7 @@ mod tests {
     fn wire_name_matches_python_task() {
         assert_eq!(
             TASK_NAME,
-            "pi_dash.bgtasks.dummy_data_task.create_dummy_data"
+            "open_dash.bgtasks.dummy_data_task.create_dummy_data"
         );
     }
 

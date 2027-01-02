@@ -57,7 +57,7 @@ pub use pidash_services::domain::activity::ISSUE_ACTIVITY_TASK;
 
 /// Celery wire name for `get_asset_object_metadata` (bare default).
 pub const GET_ASSET_OBJECT_METADATA_TASK: &str =
-    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
+    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
 
 /// Activity `type` strings, one per `issue_activity.delay` call site.
 pub const COMMENT_CREATED: &str = "comment.activity.created";
@@ -434,11 +434,11 @@ mod tests {
     fn task_names_match_shared_task_defaults() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             GET_ASSET_OBJECT_METADATA_TASK,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
     }
 

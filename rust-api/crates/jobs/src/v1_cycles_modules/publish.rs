@@ -762,11 +762,11 @@ mod tests {
     fn task_names_match_python() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK_NAME,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         let fx: Value = serde_json::from_str(FIXTURE).expect("fixture parses");
         assert_eq!(fx["fixture"], json!("FX-CYCMOD-07"));

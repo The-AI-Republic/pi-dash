@@ -78,30 +78,30 @@ use serde_json::{Map, Value};
 /// `webhook_activity` (`webhook_task.py:376`): full Celery name. A plain
 /// `@shared_task` — no bind, no autoretry. Body in D-08
 /// (`tasks_webhooks::webhook_fanout::WEBHOOK_ACTIVITY_TASK_NAME`, same string).
-pub const WEBHOOK_ACTIVITY_TASK: &str = "pi_dash.bgtasks.webhook_task.webhook_activity";
+pub const WEBHOOK_ACTIVITY_TASK: &str = "open_dash.bgtasks.webhook_task.webhook_activity";
 /// Re-export of the canonical [`crate::domain::activity::MODEL_ACTIVITY_TASK`].
 pub use crate::domain::activity::MODEL_ACTIVITY_TASK;
 /// `webhook_send_task` (`webhook_task.py:264-275`): full Celery name
 /// (`bind=True`, autoretry on `RequestException`, `retry_backoff=600`,
 /// `max_retries=5`, `retry_jitter=True`). Body in D-08
 /// (`tasks_webhooks::webhook_send::WEBHOOK_SEND_TASK_NAME`, same string).
-pub const WEBHOOK_SEND_TASK: &str = "pi_dash.bgtasks.webhook_task.webhook_send_task";
+pub const WEBHOOK_SEND_TASK: &str = "open_dash.bgtasks.webhook_task.webhook_send_task";
 /// `send_webhook_deactivation_email` (`webhook_task.py:191`): full Celery
 /// name, plain `@shared_task`. Body in D-08
 /// (`tasks_webhooks::webhook_send::DEACTIVATION_EMAIL_TASK_NAME`, same string).
 pub const DEACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email";
+    "open_dash.bgtasks.webhook_task.send_webhook_deactivation_email";
 
 /// `sync_all_bindings` (`git_sync_task.py:213`, plain `@shared_task`).
 /// Body in D-05 (`integrations::git_sync::SYNC_ALL_BINDINGS_TASK`, same string).
-pub const GIT_SYNC_ALL_BINDINGS_TASK: &str = "pi_dash.bgtasks.git_sync_task.sync_all_bindings";
+pub const GIT_SYNC_ALL_BINDINGS_TASK: &str = "open_dash.bgtasks.git_sync_task.sync_all_bindings";
 /// `sync_one_binding` (`git_sync_task.py:223`, `bind=True, max_retries=3`).
 /// Body in D-05 (`SYNC_ONE_BINDING_TASK`, same string).
-pub const GIT_SYNC_ONE_BINDING_TASK: &str = "pi_dash.bgtasks.git_sync_task.sync_one_binding";
+pub const GIT_SYNC_ONE_BINDING_TASK: &str = "open_dash.bgtasks.git_sync_task.sync_one_binding";
 /// `post_completion_comment` (`git_sync_task.py:281`, plain
 /// `@shared_task`). Body in D-05 (`POST_COMPLETION_COMMENT_TASK`, same string).
 pub const GIT_POST_COMPLETION_COMMENT_TASK: &str =
-    "pi_dash.bgtasks.git_sync_task.post_completion_comment";
+    "open_dash.bgtasks.git_sync_task.post_completion_comment";
 
 /// Every Celery task name this dispatch surface enqueues under, in Python
 /// definition order (webhook tasks, then git sync).
@@ -412,27 +412,27 @@ mod tests {
         // cannot import pidash-jobs, so the pin is by value).
         assert_eq!(
             WEBHOOK_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.webhook_activity"
+            "open_dash.bgtasks.webhook_task.webhook_activity"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             WEBHOOK_SEND_TASK,
-            "pi_dash.bgtasks.webhook_task.webhook_send_task"
+            "open_dash.bgtasks.webhook_task.webhook_send_task"
         );
         assert_eq!(
             DEACTIVATION_EMAIL_TASK,
-            "pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email"
+            "open_dash.bgtasks.webhook_task.send_webhook_deactivation_email"
         );
         assert_eq!(
             GIT_SYNC_ONE_BINDING_TASK,
-            "pi_dash.bgtasks.git_sync_task.sync_one_binding"
+            "open_dash.bgtasks.git_sync_task.sync_one_binding"
         );
         assert_eq!(
             GIT_POST_COMPLETION_COMMENT_TASK,
-            "pi_dash.bgtasks.git_sync_task.post_completion_comment"
+            "open_dash.bgtasks.git_sync_task.post_completion_comment"
         );
         assert_eq!(TASK_NAMES.len(), 7);
     }
@@ -637,7 +637,7 @@ mod tests {
             let (args, kwargs) = sync_positional_wire(id);
             assert_eq!(args, json!([id]), "task {task}");
             assert!(kwargs.is_empty(), "task {task}");
-            assert!(task.contains("pi_dash.bgtasks."));
+            assert!(task.contains("open_dash.bgtasks."));
         }
     }
 
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(GITHUB_SYNC_BEAT_NAME, "github-issue-sync-every-4h");
         assert_eq!(
             GITHUB_SYNC_BEAT_TASK,
-            "pi_dash.bgtasks.git_sync_task.sync_all_bindings"
+            "open_dash.bgtasks.git_sync_task.sync_all_bindings"
         );
         assert_eq!(GITHUB_SYNC_BEAT_SCHEDULE, "crontab(minute=0, hour=*/4)");
     }
