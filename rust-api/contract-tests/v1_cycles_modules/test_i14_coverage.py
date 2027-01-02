@@ -1318,6 +1318,61 @@ def test_module_delete_creator_rule_and_permissions(
     assert row is not None and row[2] is not None
 
 
+def test_module_remove_issue_workspace_admin_guest_bypass(
+    admin_client, db_conn
+):
+    """DIFF-112: module.remove_issue applies the web workspace-admin
+    exception on v1 (DR-86)."""
+    user = db.create_user(db_conn, "i14wsadminmodremove")
+    uid = user["id"]
+    ws_member = db.add_workspace_member(db_conn, db.WS_A_ID, uid, role=20)
+    proj_member = db.add_project_member(
+        db_conn, db.WS_A_ID, PROJ, uid, role=5
+    )
+    token = db.create_api_token(db_conn, uid, "i14wsadminmodremove")
+    mid = _new_module(admin_client, "CT i14 wsadmin remove mod")
+    r = admin_client.post(
+        api.module_issues_url(SLUG, PROJ, mid),
+        json={"issues": [db.ISSUE_BACKLOG_ID]},
+    )
+    assert r.status_code == 200, r.text[:300]
+    try:
+        with api.client_for(token["token"]) as client:
+            r = client.delete(
+                api.module_issue_detail_url(
+                    SLUG, PROJ, mid, db.ISSUE_BACKLOG_ID
+                )
+            )
+            assert r.status_code == 204, r.text[:300]
+            r = client.delete(
+                api.module_issue_detail_url(
+                    SLUG, PROJ, mid, db.ISSUE_BACKLOG_ID
+                )
+            )
+            assert r.status_code == 404, r.text[:300]
+            assert r.json() == NOT_FOUND
+    finally:
+        with db_conn.cursor() as cur:
+            # The remove stamped updated_by_id to the token user.
+            cur.execute(
+                "delete from module_issues where module_id = %s", [mid]
+            )
+            cur.execute("delete from modules where id = %s", [mid])
+            cur.execute(
+                "delete from api_tokens where id = %s", [token["id"]]
+            )
+            cur.execute(
+                "delete from project_members where id = %s",
+                [proj_member["id"]],
+            )
+            cur.execute(
+                "delete from workspace_members where id = %s",
+                [ws_member["id"]],
+            )
+            cur.execute("delete from users where id = %s", [uid])
+        db_conn.commit()
+
+
 def test_module_issues_add_list_remove(
     admin_client, member_client, guest_client, outsider_client, anon_client,
     db_conn,
