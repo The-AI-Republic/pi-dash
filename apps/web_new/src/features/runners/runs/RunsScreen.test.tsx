@@ -6,7 +6,7 @@
 // and drops page one's query; selection keeps the page; cancel toasts on
 // failure; the pane state derives from the detail query.
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -463,5 +463,52 @@ describe("transcript access", () => {
     screen.getByTestId("run-view-transcript").click();
     await waitFor(() => expect(queryMocks.fetchRunTranscript).toHaveBeenCalledWith("run-1"));
     await waitFor(() => expect(screen.getByTestId("transcript-block-prose")).toHaveTextContent("done"));
+  });
+
+  it("ignores a transcript reply that arrives after another run is selected", async () => {
+    let resolveTranscript: (value: unknown) => void = () => undefined;
+    queryMocks.fetchRunTranscript.mockReturnValue(
+      new Promise((resolve) => {
+        resolveTranscript = resolve;
+      })
+    );
+    runnerMocks.useRunners.mockReturnValue({
+      data: [{ id: "runner-1", owner: "user-1" }],
+    });
+    stubQueries({
+      detail: { data: { ...RUN_ROW, id: "run-1", runner: "runner-1" } },
+    });
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RunsScreen search={{ page: 1 }} selectedRunId="run-1" />
+      </QueryClientProvider>
+    );
+    screen.getByTestId("run-view-transcript").click();
+    await waitFor(() => expect(queryMocks.fetchRunTranscript).toHaveBeenCalledWith("run-1"));
+    stubQueries({
+      detail: { data: { ...RUN_ROW, id: "run-2", prompt: "second", runner: "runner-1" } },
+    });
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <RunsScreen search={{ page: 1 }} selectedRunId="run-2" />
+      </QueryClientProvider>
+    );
+    await act(async () => {
+      resolveTranscript({
+        state: "available",
+        truncated: false,
+        entries: [
+          {
+            kind: "codex_event",
+            method: "item/completed",
+            params: { item: { id: "i1", type: "agentMessage", text: "first run reply" } },
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("first run reply")).toBeNull();
+    expect(screen.queryByTestId("transcript-block-prose")).toBeNull();
   });
 });

@@ -27,10 +27,10 @@ use pidash_services::runner_runs::transcript::{self as transcript_service, Trans
 
 use super::run_endpoints::resolve_run;
 use super::{
-    ALLOW_RUN_DAEMON, ALLOW_RUN_TRANSCRIPT, authenticate_daemon, is_uuid_path_segment,
-    json_response, pool_of, server_error, view_response,
+    authenticate_daemon, is_uuid_path_segment, json_response, pool_of, server_error, view_response,
+    ALLOW_RUN_DAEMON, ALLOW_RUN_TRANSCRIPT,
 };
-use crate::license::{UNAUTHENTICATED_BODY, resolve_actor};
+use crate::license::{resolve_actor, UNAUTHENTICATED_BODY};
 use crate::middleware::SessionHandle;
 use crate::state::AppState;
 
@@ -75,10 +75,7 @@ impl RunnerReplyBody {
 
 fn outcome_response(outcome: TranscriptOutcome) -> Response {
     match outcome {
-        TranscriptOutcome::Available {
-            truncated,
-            entries,
-        } => json_response(
+        TranscriptOutcome::Available { truncated, entries } => json_response(
             StatusCode::OK,
             json!({
                 "state": "available",
@@ -90,7 +87,9 @@ fn outcome_response(outcome: TranscriptOutcome) -> Response {
         TranscriptOutcome::NoLongerAvailable { detail: None } => {
             state_response("no_longer_available")
         }
-        TranscriptOutcome::NoLongerAvailable { detail: Some(detail) } => json_response(
+        TranscriptOutcome::NoLongerAvailable {
+            detail: Some(detail),
+        } => json_response(
             StatusCode::OK,
             json!({
                 "state": "no_longer_available",
@@ -182,11 +181,7 @@ pub async fn daemon_transcript_reply(
     )
 }
 
-async fn daemon_transcript_reply_inner(
-    state: AppState,
-    run_raw: String,
-    req: Request,
-) -> Response {
+async fn daemon_transcript_reply_inner(state: AppState, run_raw: String, req: Request) -> Response {
     if !is_uuid_path_segment(&run_raw) {
         return json_response(
             StatusCode::NOT_FOUND,
@@ -300,10 +295,7 @@ mod tests {
             status_of(TranscriptOutcome::RunnerOffline).0,
             StatusCode::OK
         );
-        assert_eq!(
-            status_of(TranscriptOutcome::RunnerTooOld).0,
-            StatusCode::OK
-        );
+        assert_eq!(status_of(TranscriptOutcome::RunnerTooOld).0, StatusCode::OK);
         assert_eq!(status_of(TranscriptOutcome::TimedOut).0, StatusCode::OK);
         assert_eq!(
             status_of(TranscriptOutcome::NoLongerAvailable { detail: None }).0,

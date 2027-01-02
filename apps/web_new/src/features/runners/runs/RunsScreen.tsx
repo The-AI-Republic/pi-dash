@@ -43,11 +43,15 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
   // Shares the overview's list cache: names engine runs by their machine.
   const runners = useRunners(area.scope.workspaceSlug, area.workspaceId, area.scope.projectId ?? null, area.allowed);
   const me = useMe();
-  const [transcript, setTranscript] = React.useState<RunTranscript | null>(null);
+  const [transcript, setTranscript] = React.useState<{ runId: string; result: RunTranscript } | null>(null);
   const [transcriptLoading, setTranscriptLoading] = React.useState(false);
   const [transcriptError, setTranscriptError] = React.useState(false);
+  // Bumped whenever the selected run changes or a new request starts, so a
+  // slow reply for a previous run never lands on the newly selected one.
+  const transcriptRequest = React.useRef(0);
 
   React.useEffect(() => {
+    transcriptRequest.current += 1;
     setTranscript(null);
     setTranscriptLoading(false);
     setTranscriptError(false);
@@ -55,14 +59,20 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
 
   async function viewTranscript(): Promise<void> {
     if (selectedRunId === null) return;
+    const runId = selectedRunId;
+    const requestId = transcriptRequest.current + 1;
+    transcriptRequest.current = requestId;
     setTranscriptLoading(true);
     setTranscriptError(false);
     try {
-      setTranscript(await fetchRunTranscript(selectedRunId));
+      const result = await fetchRunTranscript(runId);
+      if (transcriptRequest.current !== requestId) return;
+      setTranscript({ runId, result });
     } catch {
+      if (transcriptRequest.current !== requestId) return;
       setTranscriptError(true);
     } finally {
-      setTranscriptLoading(false);
+      if (transcriptRequest.current === requestId) setTranscriptLoading(false);
     }
   }
 
@@ -118,7 +128,7 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
             return href === null ? null : `/${area.scope.workspaceSlug}${href}`;
           }}
           canViewTranscript={canViewRunTranscript(detail.data ?? null, runners.data, me.data?.id ?? null)}
-          transcript={transcript}
+          transcript={transcript !== null && transcript.runId === selectedRunId ? transcript.result : null}
           transcriptLoading={transcriptLoading}
           transcriptError={transcriptError}
           onViewTranscript={() => void viewTranscript()}

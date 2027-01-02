@@ -22,11 +22,11 @@ use flate2::read::GzDecoder;
 use pidash_db::config::RunnerSettings;
 use pidash_db::entity as orm;
 use pidash_db::pool::sea_orm_connection;
-use pidash_db::redis::{RedisHandle, open_client};
+use pidash_db::redis::{open_client, RedisHandle};
 use pidash_db::runner_sessions::outbox as session_outbox;
 use pidash_db::runner_sessions::outbox::OutboxError;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 /// Lowest runner version that understands `ServerMsg::TranscriptRequest`.
@@ -105,8 +105,8 @@ pub fn parse_runner_version(raw: &str) -> Option<(u64, u64, u64)> {
 /// unparsable or empty version (a runner that never reported one) is
 /// treated as too old.
 pub fn runner_supports_transcript(runner_version: &str) -> bool {
-    let floor = parse_runner_version(TRANSCRIPT_MIN_RUNNER_VERSION)
-        .expect("floor version is valid semver");
+    let floor =
+        parse_runner_version(TRANSCRIPT_MIN_RUNNER_VERSION).expect("floor version is valid semver");
     match parse_runner_version(runner_version) {
         Some(version) => version >= floor,
         None => false,
@@ -167,10 +167,7 @@ pub fn render_available(
             serde_json::from_str::<Value>(line).ok()
         })
         .collect();
-    Ok(TranscriptOutcome::Available {
-        truncated,
-        entries,
-    })
+    Ok(TranscriptOutcome::Available { truncated, entries })
 }
 
 /// Publish one reply frame on the request's ephemeral channel. Keeps
@@ -465,8 +462,8 @@ mod tests {
 
     #[test]
     fn render_available_decodes_gzip_lines() {
-        use flate2::Compression;
         use flate2::write::GzEncoder;
+        use flate2::Compression;
         use std::io::Write as _;
 
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
@@ -477,10 +474,7 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(&gzip);
         let outcome = render_available(true, &b64).expect("decodes");
         match outcome {
-            TranscriptOutcome::Available {
-                truncated,
-                entries,
-            } => {
+            TranscriptOutcome::Available { truncated, entries } => {
                 assert!(truncated);
                 assert_eq!(entries.len(), 2);
                 assert_eq!(entries[0]["kind"], json!("header"));

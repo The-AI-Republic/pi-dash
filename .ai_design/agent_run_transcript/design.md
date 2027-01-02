@@ -91,7 +91,7 @@ The endpoint authenticates the runner (`authenticate_daemon`) and checks
   set `truncated: true`. After gzip, if the compressed payload exceeds
   3 MiB (base64 ≈ 4 MiB, under the API's 5 MiB request limit), drop trailing
   lines until it fits and keep `truncated: true`.
-- Runner opt-out: `[runner] allow_transcript_requests = false` in
+- Runner opt-out: `[daemon] allow_transcript_requests = false` in
   `config.toml` replies `status: "disabled"` without reading the file.
 - Missing file → `status: "not_found"`.
 
