@@ -83,11 +83,21 @@ pub enum Action {
     ModuleRemoveIssue,
     ModuleUnarchive,
     ModuleUpdate,
+    SchedulerCreate,
+    SchedulerDelete,
+    SchedulerList,
+    SchedulerPatch,
+    SchedulerRunNow,
+    SchedulerRuns,
+    SchedulerBindingInstall,
+    SchedulerBindingList,
+    SchedulerBindingPatch,
+    SchedulerBindingUninstall,
 }
 
 impl Action {
     /// Every action in the table, in stable order.
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 43] = [
         Action::CycleAddIssues,
         Action::CycleArchive,
         Action::CycleArchivedList,
@@ -121,6 +131,16 @@ impl Action {
         Action::ModuleRemoveIssue,
         Action::ModuleUnarchive,
         Action::ModuleUpdate,
+        Action::SchedulerCreate,
+        Action::SchedulerDelete,
+        Action::SchedulerList,
+        Action::SchedulerPatch,
+        Action::SchedulerRunNow,
+        Action::SchedulerRuns,
+        Action::SchedulerBindingInstall,
+        Action::SchedulerBindingList,
+        Action::SchedulerBindingPatch,
+        Action::SchedulerBindingUninstall,
     ];
 
     /// The catalogue action id.
@@ -159,6 +179,16 @@ impl Action {
             Action::ModuleRemoveIssue => "module.remove_issue",
             Action::ModuleUnarchive => "module.unarchive",
             Action::ModuleUpdate => "module.update",
+            Action::SchedulerCreate => "scheduler.create",
+            Action::SchedulerDelete => "scheduler.delete",
+            Action::SchedulerList => "scheduler.list",
+            Action::SchedulerPatch => "scheduler.patch",
+            Action::SchedulerRunNow => "scheduler.run_now",
+            Action::SchedulerRuns => "scheduler.runs",
+            Action::SchedulerBindingInstall => "scheduler_binding.install",
+            Action::SchedulerBindingList => "scheduler_binding.list",
+            Action::SchedulerBindingPatch => "scheduler_binding.patch",
+            Action::SchedulerBindingUninstall => "scheduler_binding.uninstall",
         }
     }
 }
@@ -737,6 +767,126 @@ pub const fn rule(action: Action) -> Rule {
         Action::ModuleUpdate => Rule {
             level: Level::Project,
             roles: RoleSet::ADMIN_MEMBER,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerCreate => Rule {
+            level: Level::Workspace,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerDelete => Rule {
+            level: Level::Workspace,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerList => Rule {
+            level: Level::Workspace,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerPatch => Rule {
+            level: Level::Workspace,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: false,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerRunNow => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Refuse,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerRuns => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerBindingInstall => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerBindingList => Rule {
+            level: Level::Project,
+            roles: RoleSet::ALL,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerBindingPatch => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
+            creator_bypass: false,
+            owner_only: false,
+            workspace_admin_bypass: true,
+            archived: ArchivedRule::Allow,
+            require_active_user: true,
+            settings: &[],
+            role_only_fields: &[],
+            custom: None,
+        },
+        Action::SchedulerBindingUninstall => Rule {
+            level: Level::Project,
+            roles: RoleSet::ADMIN,
             creator_bypass: false,
             owner_only: false,
             workspace_admin_bypass: true,
@@ -1802,7 +1952,7 @@ struct BeforeRow {
     mcp: &'static str,
 }
 
-const BEFORE_ROWS: [BeforeRow; 33] = [
+const BEFORE_ROWS: [BeforeRow; 43] = [
     BeforeRow {
         action: Action::CycleAddIssues,
         web: "project Admin/Member, workspace-admin bypass; archived project allowed",
@@ -2000,6 +2150,66 @@ const BEFORE_ROWS: [BeforeRow; 33] = [
         web: "PATCH project Admin/Member, workspace-admin bypass; PUT Gate::Open IsAuthenticated only (PB-0384); archived guard on PATCH",
         v1: "project Admin/Member; archived edit 400",
         mcp: "not exposed",
+    },
+    BeforeRow {
+        action: Action::SchedulerCreate,
+        web: "workspace Admin; archived projects unaffected (workspace-scoped)",
+        v1: "workspace Admin/Member then workspace Admin decorator; archived projects unaffected",
+        mcp: "same as v1 via workspace admin gate",
+    },
+    BeforeRow {
+        action: Action::SchedulerDelete,
+        web: "workspace Admin; archived projects unaffected (workspace-scoped)",
+        v1: "workspace Admin/Member then workspace Admin decorator; archived projects unaffected",
+        mcp: "same as v1 via workspace admin gate",
+    },
+    BeforeRow {
+        action: Action::SchedulerList,
+        web: "any active workspace member; active_binding_count counts all live workspace bindings",
+        v1: "any active workspace member; bindings limited to non-archived projects with active membership",
+        mcp: "same as v1",
+    },
+    BeforeRow {
+        action: Action::SchedulerPatch,
+        web: "workspace Admin; archived projects unaffected (workspace-scoped)",
+        v1: "workspace Admin/Member then workspace Admin decorator; archived projects unaffected",
+        mcp: "same as v1 via workspace admin gate",
+    },
+    BeforeRow {
+        action: Action::SchedulerRunNow,
+        web: "not exposed",
+        v1: "project Admin/Member then project Admin or workspace-admin decorator; archived project 409 project_archived",
+        mcp: "same as v1; archived project 409",
+    },
+    BeforeRow {
+        action: Action::SchedulerRuns,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; private-runner runs filtered; archived project included",
+        v1: "project active member (ProjectEntity GET); all runs; archived project included",
+        mcp: "same as v1",
+    },
+    BeforeRow {
+        action: Action::SchedulerBindingInstall,
+        web: "project Admin with workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member then project Admin or workspace-admin decorator; archived project allowed",
+        mcp: "same as v1",
+    },
+    BeforeRow {
+        action: Action::SchedulerBindingList,
+        web: "project active member (Admin/Member/Guest), workspace-admin bypass; archived project included",
+        v1: "project active member (ProjectEntity GET); archived project included",
+        mcp: "same as v1",
+    },
+    BeforeRow {
+        action: Action::SchedulerBindingPatch,
+        web: "project Admin with workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member then project Admin or workspace-admin decorator; archived project allowed",
+        mcp: "same as v1",
+    },
+    BeforeRow {
+        action: Action::SchedulerBindingUninstall,
+        web: "project Admin with workspace-admin bypass; archived project allowed",
+        v1: "project Admin/Member then project Admin or workspace-admin decorator; archived project allowed",
+        mcp: "same as v1",
     },
 ];
 
@@ -2248,11 +2458,11 @@ mod tests {
 
     #[test]
     fn rule_table_covers_every_action() {
-        assert_eq!(Action::ALL.len(), 33);
+        assert_eq!(Action::ALL.len(), 43);
         let mut ids: Vec<&str> = Action::ALL.iter().map(|action| action.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 33);
+        assert_eq!(ids.len(), 43);
         for row in &BEFORE_ROWS {
             assert!(Action::ALL.contains(&row.action));
         }
@@ -2837,6 +3047,100 @@ mod tests {
             .build(DbBackend::Postgres)
             .to_string();
         assert!(workspace_id_sql.contains(r#""workspaces"."slug" = "#));
+    }
+
+    #[test]
+    fn scheduler_rules_follow_converged_frontend_decisions() {
+        // Workspace-scoped definition actions: list admits every active
+        // workspace role; create/patch/delete require workspace Admin on
+        // web and v1/MCP. Archived projects do not apply.
+        let list = rule(Action::SchedulerList);
+        assert_eq!(list.level, Level::Workspace);
+        assert_eq!(list.roles, RoleSet::ALL);
+        assert_eq!(list.archived, ArchivedRule::Allow);
+        assert!(list.require_active_user);
+        for action in [
+            Action::SchedulerCreate,
+            Action::SchedulerPatch,
+            Action::SchedulerDelete,
+        ] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Workspace, "{}", action.as_str());
+            assert_eq!(action_rule.roles, RoleSet::ADMIN, "{}", action.as_str());
+            assert_eq!(
+                action_rule.archived,
+                ArchivedRule::Allow,
+                "{}",
+                action.as_str()
+            );
+            assert!(action_rule.require_active_user, "{}", action.as_str());
+            assert!(!action_rule.creator_bypass, "{}", action.as_str());
+            assert!(!action_rule.workspace_admin_bypass, "{}", action.as_str());
+        }
+
+        // Project-scoped reads admit every project role with the web
+        // workspace-admin bypass; no guest scope and archived projects are
+        // allowed per action (DR-121).
+        for action in [Action::SchedulerBindingList, Action::SchedulerRuns] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Project, "{}", action.as_str());
+            assert_eq!(action_rule.roles, RoleSet::ALL, "{}", action.as_str());
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert_eq!(
+                action_rule.archived,
+                ArchivedRule::Allow,
+                "{}",
+                action.as_str()
+            );
+            assert!(action_rule.settings.is_empty(), "{}", action.as_str());
+        }
+
+        // Project-scoped writes require project Admin with the workspace-
+        // admin exception (DR-117: web ProjectAdmin admits a workspace admin
+        // with any active project membership). run_now refuses an archived
+        // project (DR-121, DIFF-47).
+        for action in [
+            Action::SchedulerBindingInstall,
+            Action::SchedulerBindingPatch,
+            Action::SchedulerBindingUninstall,
+            Action::SchedulerRunNow,
+        ] {
+            let action_rule = rule(action);
+            assert_eq!(action_rule.level, Level::Project, "{}", action.as_str());
+            assert_eq!(action_rule.roles, RoleSet::ADMIN, "{}", action.as_str());
+            assert!(action_rule.workspace_admin_bypass, "{}", action.as_str());
+            assert!(!action_rule.creator_bypass, "{}", action.as_str());
+            let expected_archived = if action == Action::SchedulerRunNow {
+                ArchivedRule::Refuse
+            } else {
+                ArchivedRule::Allow
+            };
+            assert_eq!(
+                action_rule.archived,
+                expected_archived,
+                "{}",
+                action.as_str()
+            );
+        }
+
+        // A workspace admin holding a project Guest membership passes the
+        // project Admin exception on binding writes (DR-117); a plain
+        // project Member does not.
+        let guest_admin = facts_with(&[Role::Guest], &[Role::Admin]);
+        assert_eq!(
+            decide_project_basis(rule(Action::SchedulerBindingPatch), &guest_admin, None).unwrap(),
+            GrantBasis::WorkspaceAdmin
+        );
+        let member = facts_with(&[Role::Member], &[Role::Member]);
+        assert_eq!(
+            decide_project_basis(rule(Action::SchedulerBindingPatch), &member, None).unwrap_err(),
+            OpError::Forbidden(ForbidReason::RoleTooLow)
+        );
+        let outsider = facts_with(&[], &[]);
+        assert_eq!(
+            decide_project_basis(rule(Action::SchedulerBindingPatch), &outsider, None).unwrap_err(),
+            OpError::Forbidden(ForbidReason::NotMember)
+        );
     }
 
     #[test]
