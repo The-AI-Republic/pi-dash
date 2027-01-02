@@ -12,15 +12,19 @@
 //! [`AppState`]: pidash_api::AppState
 
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use pidash_db::config::Settings;
 use sea_orm::DatabaseConnection;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use crate::domain::activity::TaskEnqueueHook;
-use crate::domain::issues_move::MovePostCommitHook;
+use crate::domain::issues_move::{MoveCreationOutboxes, MoveDrainError, MovePostCommitHook};
 use crate::domain::transition::IssueTransitionHook;
+use crate::orchestration::entries::{FireOutcome, FireRequest};
 
 /// How post-write effects are drained for this frontend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +136,85 @@ impl Deps {
     /// The Redis cache client, when cache is enabled.
     pub fn redis(&self) -> Option<&redis::Client> {
         self.redis.as_ref()
+    }
+
+    /// Read-only operation deps over a pool and settings, for a frontend
+    /// service entry that has no ORM handle and only runs reads (the MCP
+    /// scheduler entries). The ORM handle is derived from the pool the
+    /// same way read loaders derive theirs; the write hooks are no-ops and
+    /// never fire because no write operation runs on these deps.
+    pub fn read_only(pool: PgPool, settings: Arc<Settings>) -> Self {
+        let orm = crate::read::connection_from_pool(&pool);
+        Self::new(
+            pool,
+            orm,
+            Arc::new(NoopTransition),
+            Arc::new(NoopEnqueue),
+            Arc::new(NoopMove),
+            EffectPolicy::Inline,
+            settings,
+        )
+    }
+}
+
+struct NoopTransition;
+
+impl IssueTransitionHook for NoopTransition {
+    fn enqueue_completion_comment(
+        &self,
+        _issue_id: Uuid,
+        _prev_state_id: Option<Uuid>,
+        _current_state_id: Option<Uuid>,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {})
+    }
+
+    fn fire(
+        &self,
+        _actor_id: Uuid,
+        _request: FireRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<FireOutcome, ()>> + Send + '_>> {
+        Box::pin(async { Ok(FireOutcome::NoTransition) })
+    }
+}
+
+struct NoopEnqueue;
+
+impl TaskEnqueueHook for NoopEnqueue {
+    fn enqueue_task(
+        &self,
+        _task: &str,
+        _args: Vec<serde_json::Value>,
+        _kwargs: serde_json::Map<String, serde_json::Value>,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {})
+    }
+}
+
+struct NoopMove;
+
+impl MovePostCommitHook for NoopMove {
+    fn drain_creation(
+        &self,
+        _outboxes: MoveCreationOutboxes,
+        _terminal_created_by: Option<Uuid>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), MoveDrainError>> + Send + '_>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn drain_pod(
+        &self,
+        _pod_id: Uuid,
+    ) -> Pin<Box<dyn Future<Output = Result<(), MoveDrainError>> + Send + '_>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn send_cancel(
+        &self,
+        _runner_id: Uuid,
+        _run_id: Uuid,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {})
     }
 }
 

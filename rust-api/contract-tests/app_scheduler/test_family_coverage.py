@@ -399,7 +399,10 @@ def test_web_archived_project_has_no_special_handling(org):
     assert detail.json()["active_binding_count"] == 1
     rows = org.request("GET", sched_list(org), "admin").json()
     row = next(row for row in rows if row["id"] == sched["id"])
-    assert row["active_binding_count"] == 1
+    # DR-116 / DIFF-108: the workspace list counts only visible bindings
+    # (non-archived projects with an active membership); detail still
+    # counts the archived project's binding (asserted above).
+    assert row["active_binding_count"] == 0
 
     # Writes still work on an archived project.
     patched = org.request(

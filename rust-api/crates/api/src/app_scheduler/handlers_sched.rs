@@ -82,6 +82,10 @@ use sqlx::PgPool;
 use pidash_db::entity::{scheduler_bindings, schedulers, workspaces};
 use pidash_db::orm_tx;
 use pidash_services::app_scheduler::shape;
+use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+use pidash_services::operations::authz::WorkspaceRef;
+use pidash_services::operations::error::OpError;
+use pidash_services::operations::scheduler::list as scheduler_list_op;
 use sea_orm::sea_query::{Expr, Func, JoinType};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter,
@@ -286,15 +290,6 @@ fn annotated_scheduler_statement() -> sea_orm::Select<schedulers::Entity> {
             schedulers::Relation::SchedulerBindings.def(),
         )
         .group_by(schedulers::Column::Id)
-}
-
-/// R1 scheduler list: live schedulers of one workspace ordered by name,
-/// each with its annotated count.
-fn scheduler_list_statement(workspace_id: uuid::Uuid) -> sea_orm::Select<schedulers::Entity> {
-    annotated_scheduler_statement()
-        .filter(schedulers::Column::DeletedAt.is_null())
-        .filter(schedulers::Column::WorkspaceId.eq(workspace_id))
-        .order_by_asc(schedulers::Column::Name)
 }
 
 /// R2 scheduler detail: one live scheduler by id in the named
@@ -831,42 +826,111 @@ async fn read_json_body(req: Request) -> Result<Value, Denial> {
     serde_json::from_slice(&bytes).map_err(|_| Denial::BadDetail(JSON_PARSE_ERROR.to_owned()))
 }
 
+/// Build the operation actor for this session-authenticated web request.
+fn scheduler_operation_actor(resolved: &crate::license::Actor) -> OpActor {
+    OpActor {
+        user_id: resolved.id,
+        timezone: Some(resolved.timezone.name().to_owned()),
+        credential: Credential::Session,
+        surface: Surface::Web,
+        run: None,
+    }
+}
+
+/// Render a scheduler-list operation refusal: the disabled feature keeps
+/// its exact 404 body, authorization errors render through the web
+/// surface, and any other failure is a 500.
+fn scheduler_list_error_response(error: scheduler_list_op::SchedulerListError) -> Response {
+    match error {
+        scheduler_list_op::SchedulerListError::Auth(error) => {
+            crate::surface::web::render_error(error)
+        }
+        scheduler_list_op::SchedulerListError::Disabled => {
+            gate::Denial::FeatureDisabled.into_response()
+        }
+        scheduler_list_op::SchedulerListError::BadDetail(_)
+        | scheduler_list_op::SchedulerListError::ServerError => {
+            crate::surface::web::render_error(OpError::Internal)
+        }
+    }
+}
+
 /// `GET /api/workspaces/<slug>/schedulers/` (`views.py:55-72`): any
 /// workspace member lists the workspace's schedulers ordered by name,
-/// each with its annotated `active_binding_count`.
+/// each with its visible `active_binding_count` (DR-116).
 pub async fn scheduler_list(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     extension: Option<Extension<SessionHandle>>,
 ) -> Response {
-    let gate = match gate::resolve_gate(&state, &Gate::WorkspaceOpen, &slug, None, extension).await
-    {
-        Ok(gate) => gate,
-        Err(denial) => return denial.into_response(),
-    };
-    if let Err(denial) = gate::ensure_feature_enabled(state.settings()) {
-        return denial.into_response();
-    }
     let pool = match pool_of(&state) {
         Ok(pool) => pool,
         Err(denial) => return denial.into_response(),
     };
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let rows: Vec<AnnotatedSchedulerRow> = match scheduler_list_statement(gate.workspace_id)
-        .into_model::<AnnotatedSchedulerRow>()
-        .all(&db)
-        .await
+    let resolved = match crate::license::resolve_actor(
+        pool,
+        state.settings().secret_key.as_bytes(),
+        extension,
+    )
+    .await
     {
-        Ok(rows) => rows,
-        Err(_) => return Denial::ServerError.into_response(),
+        Ok(Some(actor)) => actor,
+        Ok(None) => return gate::Denial::Unauthorized.into_response(),
+        Err(_) => return gate::Denial::ServerError.into_response(),
     };
-    let rendered: Vec<Value> = rows
+    let deps = match state.web_deps() {
+        Some(deps) => deps,
+        None => return gate::Denial::ServerError.into_response(),
+    };
+    let op_actor = scheduler_operation_actor(&resolved);
+    let grant = match scheduler_list_op::authorize_workspace_list(
+        &deps,
+        &op_actor,
+        WorkspaceRef::new(&slug),
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return scheduler_list_error_response(error),
+    };
+    let page = match scheduler_list_op::list_workspace(
+        &deps,
+        &grant,
+        &scheduler_list_op::ListQuery::web(),
+    )
+    .await
+    {
+        Ok(page) => page,
+        Err(error) => return scheduler_list_error_response(error),
+    };
+    let rendered: Vec<Value> = page
+        .rows
         .iter()
         .map(|row| {
+            let count = page
+                .bindings
+                .get(&row.id)
+                .map_or(0, |bindings| bindings.len() as i64);
+            let web_row = SchedulerRow {
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+                created_by_id: None,
+                updated_by_id: None,
+                deleted_at: None,
+                id: row.id,
+                workspace_id: row.workspace_id,
+                slug: row.slug.clone(),
+                name: row.name.clone(),
+                description: row.description.clone(),
+                prompt: row.prompt.clone(),
+                source: row.source.clone(),
+                is_enabled: row.is_enabled,
+                color: row.color.clone(),
+            };
             render_scheduler_row(
-                &row.record(),
-                shape::resolve_active_binding_count(Some(row._active_binding_count), 0),
-                &gate.timezone,
+                &web_row,
+                shape::resolve_active_binding_count(Some(count), 0),
+                &resolved.timezone,
             )
         })
         .collect();
@@ -1413,31 +1477,20 @@ mod tests {
             .expect("uuid")
     }
 
-    /// The R1 list keeps the old join/filter/order shape: full
-    /// projection, the bindings left join, live rows only, name order,
-    /// and the unique `_active_binding_count` alias.
+    /// The workspace list reads through the shared loader: live rows of
+    /// one workspace, full projection, name order.
     #[test]
-    fn list_statement_pins_join_filters_and_order() {
+    fn list_loader_pins_filters_projection_and_order() {
         use sea_orm::{DbBackend, QueryTrait};
-        let sql = scheduler_list_statement(workspace_id())
+        let sql = pidash_services::read::scheduler::workspace_schedulers_query(workspace_id())
             .build(DbBackend::Postgres)
             .to_string();
         assert!(sql.contains("FROM"), "list from: {sql}");
-        assert!(sql.contains("LEFT JOIN"), "list left join: {sql}");
-        assert!(
-            sql.contains("\"scheduler_bindings\""),
-            "list bindings join: {sql}"
-        );
         assert!(
             sql.contains("\"deleted_at\" IS NULL"),
             "list live rows: {sql}"
         );
-        assert!(
-            sql.contains("\"_active_binding_count\""),
-            "list count alias: {sql}"
-        );
-        assert!(sql.contains("CASE"), "list filtered count: {sql}");
-        assert!(sql.contains("GROUP BY"), "list group: {sql}");
+        assert!(sql.contains("\"workspace_id\""), "list workspace: {sql}");
         assert!(sql.contains("ORDER BY"), "list order: {sql}");
         assert!(sql.contains("\"name\""), "list orders by name: {sql}");
         assert!(

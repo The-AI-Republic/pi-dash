@@ -502,6 +502,7 @@ pub mod operations {
     pub use pidash_services::operations::relations;
     pub use pidash_services::operations::requested_data_text;
     pub use pidash_services::operations::requested_data_value;
+    pub use pidash_services::operations::scheduler;
     // NEWPIDASH-37: api-backed (the scheduler cores live in `pidash_api`),
     // same contract as the services-backed submodules.
     pub use pidash_api::v1_schedulers::service as schedulers;

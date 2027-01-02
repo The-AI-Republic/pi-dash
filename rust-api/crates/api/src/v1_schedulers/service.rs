@@ -18,6 +18,7 @@
 //! of leaking existence; a slug miss answers the core's unknown-id 404.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::response::Response;
 use serde_json::Value;
@@ -25,13 +26,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use pidash_compat::http::{OneOrMany, QueryMap};
+use pidash_services::operations::actor::{Actor as OpActor, Credential, Surface};
+use pidash_services::operations::authz::WorkspaceRef;
+use pidash_services::operations::deps::Deps;
+use pidash_services::operations::scheduler::list as scheduler_list;
 
 use super::handlers;
 use super::perms;
 use super::writes;
 use super::{
-    activate_timezone, ensure_feature_enabled, require_project_entity, require_workspace_entity,
-    rewrite_project_id,
+    activate_timezone, ensure_feature_enabled, require_project_entity, rewrite_project_id,
 };
 
 /// Re-exported so non-HTTP callers can name the entries' error type.
@@ -182,6 +186,13 @@ async fn authorize_write(
 // Reads
 // ---------------------------------------------------------------------------
 
+/// Operation deps for the read-only MCP service entries: the JSON caller
+/// is authenticated by the overlay, the pool backs both the shared authz
+/// and the read loaders, and no write hook can be reached.
+fn service_deps(ctx: &ServiceCtx, settings: &pidash_db::config::Settings) -> Deps {
+    Deps::read_only(ctx.pool.clone(), Arc::new(settings.clone()))
+}
+
 /// `GET /api/v1/workspaces/<slug>/schedulers/`: workspace definitions
 /// with the caller's visible bindings, paginated.
 pub async fn list_definitions(
@@ -189,23 +200,30 @@ pub async fn list_definitions(
     settings: &pidash_db::config::Settings,
     params: &ListParams,
 ) -> Result<Outcome, Denial> {
-    let wid = workspace_id(&ctx.pool, &ctx.workspace_slug).await?;
-    require_workspace_entity(&ctx.pool, wid.as_ref(), &ctx.workspace_slug, &ctx.user_id).await?;
-    ensure_feature_enabled(settings)?;
-    let timezone = activate_timezone(ctx.actor_timezone.as_deref())?;
-    let workspace_id = wid.ok_or(Denial::Forbidden)?;
-    let query = params.query_map();
-    outcome_of(
-        handlers::ws_scheduler_list_core(
-            &ctx.pool,
-            &ctx.user_id,
-            &workspace_id,
-            &ctx.workspace_slug,
-            &timezone,
-            &query,
-        )
-        .await,
+    let deps = service_deps(ctx, settings);
+    let actor = OpActor {
+        user_id: ctx.user_id,
+        timezone: ctx.actor_timezone.clone(),
+        credential: Credential::ApiToken,
+        surface: Surface::Mcp,
+        run: None,
+    };
+    let grant = scheduler_list::authorize_workspace_list(
+        &deps,
+        &actor,
+        WorkspaceRef::new(&ctx.workspace_slug),
     )
+    .await
+    .map_err(handlers::scheduler_list_error)?;
+    let timezone = activate_timezone(ctx.actor_timezone.as_deref())?;
+    let query = params.query_map();
+    let list_query = handlers::parse_workspace_list_query(&query)?;
+    let page = scheduler_list::list_workspace(&deps, &grant, &list_query)
+        .await
+        .map_err(handlers::scheduler_list_error)?;
+    outcome_of(handlers::render_workspace_scheduler_list(
+        page, &timezone, &query,
+    ))
     .await
 }
 

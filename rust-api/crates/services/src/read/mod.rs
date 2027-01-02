@@ -30,6 +30,7 @@ pub mod project;
 pub mod projects;
 pub mod relations;
 pub mod render;
+pub mod scheduler;
 pub mod search;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -37,6 +38,12 @@ pub mod work_items;
 pub mod workspace;
 
 use std::fmt;
+
+/// Derive a SeaORM connection from a sqlx pool (the same handle every
+/// loader builds on demand).
+pub fn connection_from_pool(pool: &sqlx::PgPool) -> sea_orm::DatabaseConnection {
+    pidash_db::pool::sea_orm_connection(pool)
+}
 
 /// A database/driver failure at a named query site.
 ///
