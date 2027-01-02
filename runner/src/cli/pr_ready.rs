@@ -39,7 +39,7 @@ use serde_json::Value;
 /// Environment variable carrying the runner's `mark_pr_ready_on_finish`
 /// setting into the agent process: `0` turns marking ready off. Absent
 /// (an older daemon, a manual `pidash run finish`) reads as on.
-pub const PR_READY_ENV: &str = "PIDASH_PR_READY_ON_FINISH";
+pub const PR_READY_ENV: &str = "OPENDASH_PR_READY_ON_FINISH";
 
 /// Whether the setting in [`PR_READY_ENV`] allows marking pull requests
 /// ready. Only an explicit "off" value disables it.

@@ -2501,7 +2501,7 @@ impl AssignContext {
         })
     }
 
-    /// The `PIDASH_AGENT_NAME` value for this run:
+    /// The `OPENDASH_AGENT_NAME` value for this run:
     /// `<display name> (<model>)`, e.g. `Claude Code (claude-opus-4-8)`.
     /// The model is the assign's expected model, else the runner's
     /// configured default, else omitted (NEWPIDASH-320 §6.3, decision D5).
@@ -2519,38 +2519,79 @@ impl AssignContext {
     }
 }
 
-/// Write the run's workpad snapshot to `<working_dir>/.pidash/` before
-/// the agent launches (NEWPIDASH-320 §6.1): `workpad.md` (empty when the
-/// workpad is empty) plus its `workpad.sha256` guard file. The CLI's
-/// `workpad update` sends the hash back as `if_body_sha256` and rewrites
-/// it from each response.
+/// Write the run's workpad snapshot to `<working_dir>/.opendash/` before
+/// the agent launches (NEWPIDASH-320 §6.1, OPENDASH-518): `workpad.md` (empty
+/// when the workpad is empty) plus its `workpad.sha256` guard file. The CLI's
+/// `workpad update` sends the hash back as `if_body_sha256` and rewrites it
+/// from each response.
 fn materialise_workpad_snapshot(
     working_dir: &std::path::Path,
     body: &str,
     sha256: &str,
 ) -> std::io::Result<()> {
-    let dir = working_dir.join(".pidash");
-    std::fs::create_dir_all(&dir)?;
+    let dir = crate::util::work_folder::ensure_work_folder(working_dir)?;
     std::fs::write(dir.join("workpad.md"), body)?;
     std::fs::write(dir.join("workpad.sha256"), format!("{sha256}\n"))?;
     Ok(())
 }
 
-/// Remove a stale workpad snapshot from `<working_dir>/.pidash/`
-/// (NEWPIDASH-320 review): an assign without a snapshot (a scheduler run,
-/// or any run from a server older than the unified workpad) owns no
-/// workpad, and the runner reuses one `working_dir` across runs, so a
-/// previous run's `workpad.md` + `workpad.sha256` must not leak into it. Best-effort like the write
-/// path — missing files are fine, other errors warn.
+/// Remove a stale workpad snapshot from `<working_dir>/.opendash/`
+/// (NEWPIDASH-320 review, OPENDASH-518): an assign without a snapshot (a
+/// scheduler run, or any run from a server older than the unified workpad)
+/// owns no workpad, and the runner reuses one `working_dir` across runs, so a
+/// previous run's `workpad.md` + `workpad.sha256` must not leak into it.
+/// Best-effort like the write path — missing files are fine, other errors
+/// warn. Leaves `.pidash/` untouched.
 fn discard_stale_workpad_snapshot(working_dir: &std::path::Path) {
+    let dir = crate::util::work_folder::work_folder(working_dir);
     for name in ["workpad.md", "workpad.sha256"] {
-        let path = working_dir.join(".pidash").join(name);
+        let path = dir.join(name);
         if let Err(err) = std::fs::remove_file(&path)
             && err.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(path = %path.display(), error = %err, "stale workpad snapshot delete failed; continuing without the file");
         }
     }
+}
+
+/// Prepare the per-run work folder in the required order (OPENDASH-518):
+///
+/// 1. Exclude `.opendash/` and `.pidash/` in `.git/info/exclude` BEFORE
+///    creating or copying `.opendash/`, so agents cannot commit it by accident.
+/// 2. Ensure `.opendash/` exists (copying `.pidash/` safely when only the old
+///    folder exists; a failed copy logs a warning and leaves an empty
+///    `.opendash/`).
+/// 3. Write this run's workpad snapshot or discard any stale workpad snapshot
+///    in `.opendash/` (after the copy, so a previous run's workpad never comes
+///    back through the copy).
+/// 4. Discard any stale run-end hook from both `.opendash/` and `.pidash/`
+///    (after the copy, so a previous run's hook never comes back through the
+///    copy or runs at the end of this run).
+fn prepare_run_work_folder(
+    workspace_path: &std::path::Path,
+    run_id: uuid::Uuid,
+    workpad_body: Option<&str>,
+    workpad_sha256: Option<&str>,
+) {
+    // 1. Git exclude before copy/create.
+    if let Err(err) = crate::cli::context::exclude_pidash_from_git(workspace_path) {
+        tracing::warn!(%run_id, error = %err, ".opendash/.pidash git exclude failed");
+    }
+    // 2. Copy-on-first-use (or create empty `.opendash/`); never fail the run.
+    if let Err(err) = crate::util::work_folder::ensure_work_folder(workspace_path) {
+        tracing::warn!(%run_id, error = %err, ".opendash work folder setup failed; continuing");
+    }
+    // 3. Workpad snapshot write or stale-snapshot cleanup in `.opendash/`.
+    if let Some(body) = workpad_body {
+        let sha = workpad_sha256.unwrap_or("");
+        if let Err(err) = materialise_workpad_snapshot(workspace_path, body, sha) {
+            tracing::warn!(%run_id, error = %err, "workpad snapshot write failed; continuing without the file");
+        }
+    } else {
+        discard_stale_workpad_snapshot(workspace_path);
+    }
+    // 4. Stale hook cleanup in both `.opendash/` and `.pidash/`.
+    containment::discard_stale_hook(workspace_path);
 }
 
 struct CurrentChat {
@@ -3850,9 +3891,9 @@ impl RunnerLoop {
                     // re-Hello for the dead runner_id and the cloud
                     // would tear it down again on every boot.
                     //
-                    // The systemd unit (`pidash.service`) hosts every
+                    // The systemd unit (`opendash.service`) hosts every
                     // runner under one process, so we deliberately
-                    // never touch it here — only `pidash uninstall`
+                    // never touch it here — only `opendash uninstall`
                     // does. If this was the last runner, log a hint
                     // so the operator knows they can remove the unit.
                     let target_runner_id = self.runner_paths.runner_id;
@@ -3877,7 +3918,7 @@ impl RunnerLoop {
                                 tracing::warn!(
                                     "config.toml has no remaining runners; \
                                      run `opendash uninstall` to remove the \
-                                     pidash.service systemd unit if you \
+                                     opendash.service systemd unit if you \
                                      no longer need the daemon on this host.",
                                 );
                             }
@@ -5492,7 +5533,7 @@ impl AssignWorker {
         let mut guard = containment::create_run_group(run_id);
         // Scope the run context over everything this run does so every
         // agent subprocess the bridges spawn (and re-spawn per turn)
-        // inherits `PIDASH_RUN_ID` plus the issue/project/agent names —
+        // inherits `OPENDASH_RUN_ID` plus the issue/project/agent names —
         // see `util::shell::RUN_ENV`. Chat turns never enter this scope,
         // so they export none of them.
         // Pin every agent run's `pidash` to this daemon binary
@@ -5513,8 +5554,8 @@ impl AssignWorker {
                 runner_bin_dir: Some(crate::util::shell::ensure_daemon_pidash_link(
                     &self.daemon_paths.data_dir,
                 )),
-                config_dir: std::env::var_os("PIDASH_CONFIG_DIR").map(PathBuf::from),
-                data_dir: std::env::var_os("PIDASH_DATA_DIR").map(PathBuf::from),
+                config_dir: std::env::var_os("OPENDASH_CONFIG_DIR").map(PathBuf::from),
+                data_dir: std::env::var_os("OPENDASH_DATA_DIR").map(PathBuf::from),
                 runner_exe: crate::util::shell::current_exe_canonical(),
                 issue_identifier: context.issue_identifier.clone(),
                 project_identifier: context.project_identifier.clone(),
@@ -5604,33 +5645,17 @@ impl AssignWorker {
                 return Ok(());
             }
         }
-        // Workpad snapshot (NEWPIDASH-320 §6.1): for issue runs (In
-        // Progress, review and test; unified workpad U1) the server attached
-        // `workpad_body` + `workpad_sha256` to the assign. Materialise them
-        // as files before the agent launches so the prompt never needs a
-        // re-fetch. An assign without them (scheduler runs, older servers)
-        // drops a previous run's files (the runner reuses one
-        // `working_dir` across runs) so they can't leak into this run. A
-        // stale or missing file is never fatal — the CLI falls back to
-        // `workpad get --to-file`.
-        if let Some(body) = context.workpad_body.as_deref() {
-            let sha = context.workpad_sha256.as_deref().unwrap_or("");
-            if let Err(err) = materialise_workpad_snapshot(&workspace_path, body, sha) {
-                tracing::warn!(%run_id, error = %err, "workpad snapshot write failed; continuing without the file");
-            }
-        } else {
-            discard_stale_workpad_snapshot(&workspace_path);
-        }
-        // The `.pidash/` scratch dir must never be committed, whatever the
-        // run carries (reuses the CLI context helper).
-        if let Err(err) = crate::cli::context::exclude_pidash_from_git(&workspace_path) {
-            tracing::warn!(%run_id, error = %err, ".pidash git exclude failed");
-        }
-        // Fresh run starts clean: drop any hook left by a previous run
-        // (the daemon-start sweep is the only other consumer), then
-        // record the workspace so containment cleanup can find a hook
-        // this run writes.
-        containment::discard_stale_hook(&workspace_path);
+        // Work folder setup (NEWPIDASH-320 §6.1, OPENDASH-518): exclude from
+        // git before creating/copying `.opendash/`, copy `.pidash/` on first
+        // use, then write or discard the workpad snapshot and discard stale
+        // hooks so a previous run's workpad or hook can never come back
+        // through the copy.
+        prepare_run_work_folder(
+            &workspace_path,
+            run_id,
+            context.workpad_body.as_deref(),
+            context.workpad_sha256.as_deref(),
+        );
         guard.set_workspace(workspace_path.clone());
         let live_project_slug = self.state.project_slug().await;
         if let Some(project_ref) = live_project_slug
@@ -5645,7 +5670,7 @@ impl AssignWorker {
         {
             tracing::debug!(
                 error = %err,
-                "skipping .pidash/context.md refresh after workspace resolution",
+                "skipping .opendash/context.md refresh after workspace resolution",
             );
         }
 
@@ -5985,6 +6010,8 @@ impl AssignWorker {
         let mut cancelled = false;
         let mut run_events = RunEventMirror::new(cursor.run_id());
         let mut token_meter = crate::daemon::observability::RunTokenMeter::default();
+        let mut work_check =
+            crate::daemon::work_check::WorkCheck::for_agent(self.runner_config.agent.kind);
         loop {
             // Re-evaluate at every loop entry. A pending approval is a
             // human-wait, which is legitimate silence: it keeps the activity
@@ -6082,6 +6109,7 @@ impl AssignWorker {
                                 workspace_root,
                                 &mut run_events,
                                 &mut token_meter,
+                                &mut work_check,
                             )
                             .await?
                         {
@@ -6196,6 +6224,7 @@ impl AssignWorker {
         assemble_failure_detail(base, last_cmd.as_ref(), &stderr, Utc::now())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn handle_bridge_event(
         &mut self,
         ev: BridgeEvent,
@@ -6204,8 +6233,17 @@ impl AssignWorker {
         workspace_root: &std::path::Path,
         run_events: &mut RunEventMirror,
         token_meter: &mut crate::daemon::observability::RunTokenMeter,
+        work_check: &mut crate::daemon::work_check::WorkCheck,
     ) -> Result<Option<Outcome>> {
         self.state.incr_current_run_events().await;
+        // OPENDASH-524: tally tool calls and the agent's last message so a
+        // run that completes without doing anything is flagged on its
+        // done_payload (display only; the run still completes).
+        match &ev {
+            BridgeEvent::Raw { method, params, .. } => work_check.observe_raw(method, params),
+            BridgeEvent::ApprovalRequest { .. } => work_check.observe_approval_request(),
+            _ => {}
+        }
         // Observability: every bridge event bumps last_event_at + stamps
         // a structure-only kind/summary. The summary is sanitised inside
         // `summary_of` — never includes prompt or model output.
@@ -6554,6 +6592,7 @@ impl AssignWorker {
             } => {
                 run_events.flush_before_lifecycle(&self.out).await;
                 let metadata = self.run_metadata().await;
+                let done_payload = work_check.annotate(done_payload);
                 // A sample succeeds only when the runner's own check of the
                 // output passes; the agent's word is not enough.
                 let done_payload = match self.sample.as_ref() {
@@ -6807,7 +6846,7 @@ mod tests {
     use std::path::PathBuf;
     use tokio::sync::Notify;
 
-    /// NEWPIDASH-320 §6.3, decision D5: `PIDASH_AGENT_NAME` is
+    /// NEWPIDASH-320 §6.3, decision D5: `OPENDASH_AGENT_NAME` is
     /// `<display name> (<model>)`, with the assign's expected model first,
     /// else the runner default, else the bare display name.
     #[test]
@@ -6828,20 +6867,20 @@ mod tests {
         assert_eq!(ctx.agent_name(AgentKind::MuseCode, None, None), "Muse Code");
     }
 
-    /// NEWPIDASH-320 §6.1: the workpad snapshot lands as two files under
-    /// `.pidash/`, byte-verbatim (the CLI sends the file content back
-    /// unchanged, so the guard hash must match exactly).
+    /// NEWPIDASH-320 §6.1 / OPENDASH-518: the workpad snapshot lands as two
+    /// files under `.opendash/`, byte-verbatim (the CLI sends the file content
+    /// back unchanged, so the guard hash must match exactly).
     #[test]
     fn workpad_snapshot_writes_body_and_hash_files() {
         let dir = tempfile::tempdir().expect("tempdir");
         let body = "# Plan\n\n- [ ] 1. Parent task\n";
         materialise_workpad_snapshot(dir.path(), body, "deadbeef").expect("snapshot");
         assert_eq!(
-            std::fs::read_to_string(dir.path().join(".pidash/workpad.md")).expect("body"),
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.md")).expect("body"),
             body
         );
         assert_eq!(
-            std::fs::read_to_string(dir.path().join(".pidash/workpad.sha256")).expect("hash"),
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.sha256")).expect("hash"),
             "deadbeef\n"
         );
     }
@@ -6851,22 +6890,133 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         materialise_workpad_snapshot(dir.path(), "", "e3b0c4").expect("snapshot");
         assert_eq!(
-            std::fs::read_to_string(dir.path().join(".pidash/workpad.md")).expect("body"),
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.md")).expect("body"),
             ""
         );
     }
 
-    /// NEWPIDASH-320 review: an assign without a snapshot (scheduler runs)
-    /// must not see a previous run's files: they are removed — and missing files are fine.
+    /// NEWPIDASH-320 review / OPENDASH-518: an assign without a snapshot
+    /// (scheduler runs) must not see a previous run's files: they are removed
+    /// — and missing files are fine.
     #[test]
     fn stale_workpad_snapshot_is_discarded() {
         let dir = tempfile::tempdir().expect("tempdir");
         materialise_workpad_snapshot(dir.path(), "stale", "deadbeef").expect("snapshot");
         discard_stale_workpad_snapshot(dir.path());
-        assert!(!dir.path().join(".pidash/workpad.md").exists());
-        assert!(!dir.path().join(".pidash/workpad.sha256").exists());
+        assert!(!dir.path().join(".opendash/workpad.md").exists());
+        assert!(!dir.path().join(".opendash/workpad.sha256").exists());
         // Idempotent: nothing there is not an error.
         discard_stale_workpad_snapshot(dir.path());
+    }
+
+    /// OPENDASH-518: when only `.pidash/` exists at run start and holds a
+    /// previous run's workpad and run-end hook, copying happens first and then
+    /// stale workpad / hook cleanup runs, so neither comes back through the
+    /// copy while other files in `.pidash/` do copy and `.pidash/` stays
+    /// intact (except the discarded stale hook).
+    #[test]
+    fn prepare_run_work_folder_prevents_stale_workpad_and_hook_from_returning_through_copy() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        let legacy = dir.path().join(".pidash");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("workpad.md"), "stale-workpad").unwrap();
+        std::fs::write(legacy.join("workpad.sha256"), "stale-sha\n").unwrap();
+        std::fs::write(legacy.join("run-end-hook"), "echo stale-hook\n").unwrap();
+        std::fs::write(legacy.join("keep.txt"), "carry-over").unwrap();
+
+        // Scheduler / no-workpad run: stale workpad and hook must not survive.
+        prepare_run_work_folder(dir.path(), uuid::Uuid::new_v4(), None, None);
+
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".opendash/keep.txt")).unwrap(),
+            "carry-over"
+        );
+        assert!(!dir.path().join(".opendash/workpad.md").exists());
+        assert!(!dir.path().join(".opendash/workpad.sha256").exists());
+        assert!(!dir.path().join(".opendash/run-end-hook").exists());
+        assert!(!dir.path().join(".pidash/run-end-hook").exists());
+        // Legacy `.pidash/` files other than the stale hook are unchanged.
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("workpad.md")).unwrap(),
+            "stale-workpad"
+        );
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("keep.txt")).unwrap(),
+            "carry-over"
+        );
+        // Git exclude received both entries.
+        let exclude = std::fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
+        assert!(exclude.contains(".opendash/"));
+        assert!(exclude.contains(".pidash/"));
+    }
+
+    #[test]
+    fn prepare_run_work_folder_overwrites_copied_workpad_with_fresh_snapshot() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let legacy = dir.path().join(".pidash");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("workpad.md"), "stale-workpad").unwrap();
+        std::fs::write(legacy.join("workpad.sha256"), "stale-sha\n").unwrap();
+        std::fs::write(legacy.join("run-end-hook"), "echo stale-hook\n").unwrap();
+
+        prepare_run_work_folder(
+            dir.path(),
+            uuid::Uuid::new_v4(),
+            Some("fresh-workpad"),
+            Some("fresh-sha"),
+        );
+
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.md")).unwrap(),
+            "fresh-workpad"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.sha256")).unwrap(),
+            "fresh-sha\n"
+        );
+        assert!(!dir.path().join(".opendash/run-end-hook").exists());
+        assert!(!dir.path().join(".pidash/run-end-hook").exists());
+        assert_eq!(
+            std::fs::read_to_string(legacy.join("workpad.md")).unwrap(),
+            "stale-workpad"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepare_run_work_folder_still_starts_when_copy_fails() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let legacy = dir.path().join(".pidash");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("partial.txt"), "do-not-leak").unwrap();
+        let blocked = legacy.join("blocked.txt");
+        std::fs::write(&blocked, "secret").unwrap();
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let enforced = std::fs::read(&blocked).is_err();
+
+        prepare_run_work_folder(
+            dir.path(),
+            uuid::Uuid::new_v4(),
+            Some("new-run-workpad"),
+            Some("new-sha"),
+        );
+
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        assert!(dir.path().join(".opendash").is_dir());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.md")).unwrap(),
+            "new-run-workpad"
+        );
+        if enforced {
+            assert!(
+                !dir.path().join(".opendash/partial.txt").exists(),
+                "failed copy must not leave partial files in .opendash/"
+            );
+        }
     }
 
     #[tokio::test]
@@ -10068,6 +10218,9 @@ done
             hist,
             run_events: RunEventMirror::new(run_id),
             token_meter: crate::daemon::observability::RunTokenMeter::default(),
+            work_check: crate::daemon::work_check::WorkCheck::for_agent(
+                crate::config::schema::AgentKind::Codex,
+            ),
             rx,
             run_id,
             wd,
@@ -10081,6 +10234,7 @@ done
         hist: HistoryWriter,
         run_events: RunEventMirror,
         token_meter: crate::daemon::observability::RunTokenMeter,
+        work_check: crate::daemon::work_check::WorkCheck,
         rx: mpsc::Receiver<Envelope<ClientMsg>>,
         run_id: uuid::Uuid,
         wd: PathBuf,
@@ -10098,6 +10252,7 @@ done
                     &self.wd,
                     &mut self.run_events,
                     &mut self.token_meter,
+                    &mut self.work_check,
                 )
                 .await
                 .expect("handle event")
@@ -10306,6 +10461,75 @@ done
             detail.is_none(),
             "no RunFailed may be sent for an unavailable free quota, got: {detail:?}"
         );
+    }
+
+    /// The RunCompleted done_payload sent since the rig was built, if any.
+    async fn completed_payload(rig: &mut NoticeRig) -> Option<serde_json::Value> {
+        let deadline = std::time::Instant::now() + Duration::from_millis(400);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let Ok(Some(msg)) = tokio::time::timeout(remaining, rig.rx.recv()).await else {
+                return None;
+            };
+            if let ClientMsg::RunCompleted { done_payload, .. } = msg.body {
+                return Some(done_payload);
+            }
+        }
+    }
+
+    /// OPENDASH-524: an issue run that completes without one tool call is
+    /// recorded in done_payload with the agent's last message; the run still
+    /// completes.
+    #[tokio::test]
+    async fn run_lane_completion_without_tool_calls_is_flagged() {
+        let mut rig = notice_rig(None).await;
+        rig.drive(BridgeEvent::Raw {
+            run_id: rig.run_id,
+            method: "item/completed".into(),
+            params: serde_json::json!({"item": {"type": "agentMessage", "text": "Usage limit reached, stopping."}}),
+        })
+        .await;
+        let out = rig
+            .drive(BridgeEvent::Completed {
+                run_id: rig.run_id,
+                done_payload: serde_json::json!({"conclusion": "success"}),
+            })
+            .await;
+        assert_eq!(outcome_label(&out).as_deref(), Some("completed"));
+        let payload = completed_payload(&mut rig)
+            .await
+            .expect("RunCompleted sent");
+        assert_eq!(payload["no_tool_calls"], serde_json::json!(true));
+        assert_eq!(
+            payload["last_agent_message"],
+            serde_json::json!("Usage limit reached, stopping.")
+        );
+        assert_eq!(payload["conclusion"], serde_json::json!("success"));
+        rig.bridge.shutdown(Duration::from_secs(1)).await.ok();
+    }
+
+    #[tokio::test]
+    async fn run_lane_completion_after_a_tool_call_is_not_flagged() {
+        let mut rig = notice_rig(None).await;
+        rig.drive(BridgeEvent::Raw {
+            run_id: rig.run_id,
+            method: "item/started".into(),
+            params: serde_json::json!({"item": {"type": "commandExecution", "command": "ls", "cwd": "/tmp", "id": "c1"}}),
+        })
+        .await;
+        rig.drive(BridgeEvent::Completed {
+            run_id: rig.run_id,
+            done_payload: serde_json::json!({"conclusion": "success"}),
+        })
+        .await;
+        let payload = completed_payload(&mut rig)
+            .await
+            .expect("RunCompleted sent");
+        assert_eq!(payload, serde_json::json!({"conclusion": "success"}));
+        rig.bridge.shutdown(Duration::from_secs(1)).await.ok();
     }
 
     #[tokio::test]

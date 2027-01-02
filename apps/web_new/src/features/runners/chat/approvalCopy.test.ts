@@ -61,8 +61,9 @@ describe("approval modes", () => {
   });
 
   it("keeps one storage key per runner under the protocol prefix", () => {
-    expect(APPROVAL_MODE_KEY_PREFIX).toBe("pidash:chat-approval-mode:");
-    expect(approvalModeKey("r-1")).toBe("pidash:chat-approval-mode:r-1");
+    expect(APPROVAL_MODE_KEY_PREFIX).toBe("opendash:chat-approval-mode:");
+    expect(approvalModeKey("r-1")).toBe("opendash:chat-approval-mode:r-1");
+    expect(approvalModeKey("pidash-builtin")).toBe("opendash:chat-approval-mode:opendash-builtin");
   });
 });
 
@@ -84,6 +85,20 @@ describe("storedApprovalMode and rememberApprovalMode", () => {
     expect(profile.entries.get(approvalModeKey("r-1"))).toBe("ask");
     expect(storedApprovalMode("r-1", profile)).toBe("ask");
     expect(storedApprovalMode("r-2", profile)).toBe("full_access");
+  });
+
+  it("copies legacy pidash approval modes on load without deleting the legacy keys", () => {
+    const profile = storage({
+      "pidash:chat-approval-mode:pidash-builtin": "ask",
+      "pidash:chat-approval-mode:r-legacy": "workspace",
+    });
+    expect(storedApprovalMode("opendash-builtin", profile)).toBe("ask");
+    expect(profile.entries.get("opendash:chat-approval-mode:opendash-builtin")).toBe("ask");
+    expect(profile.entries.get("pidash:chat-approval-mode:pidash-builtin")).toBe("ask");
+
+    expect(storedApprovalMode("r-legacy", profile)).toBe("workspace");
+    expect(profile.entries.get("opendash:chat-approval-mode:r-legacy")).toBe("workspace");
+    expect(profile.entries.get("pidash:chat-approval-mode:r-legacy")).toBe("workspace");
   });
 
   it("reads an unavailable profile as the default and survives a refused write", () => {

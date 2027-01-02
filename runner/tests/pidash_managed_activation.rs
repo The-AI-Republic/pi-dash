@@ -42,9 +42,16 @@ async fn enrollment_activates_second_project_without_restarting_the_daemon() {
     }))
     .unwrap();
     file::write_config(&paths, &config).unwrap();
-    let mut daemon = tokio::process::Command::new(env!("CARGO_BIN_EXE_pidash"))
-        .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-        .env("PIDASH_DATA_DIR", &paths.data_dir)
+    let mut daemon_cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_pidash"));
+    for (k, _) in std::env::vars_os() {
+        let s = k.to_string_lossy();
+        if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+            daemon_cmd.env_remove(k);
+        }
+    }
+    let mut daemon = daemon_cmd
+        .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+        .env("OPENDASH_DATA_DIR", &paths.data_dir)
         .args(["__run", "--offline"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -78,9 +85,16 @@ async fn enrollment_activates_second_project_without_restarting_the_daemon() {
     .unwrap();
 
     for _ in 0..2 {
-        let result = tokio::process::Command::new(env!("CARGO_BIN_EXE_pidash"))
-            .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-            .env("PIDASH_DATA_DIR", &paths.data_dir)
+        let mut enroll_cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_pidash"));
+        for (k, _) in std::env::vars_os() {
+            let s = k.to_string_lossy();
+            if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+                enroll_cmd.env_remove(k);
+            }
+        }
+        let result = enroll_cmd
+            .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+            .env("OPENDASH_DATA_DIR", &paths.data_dir)
             .args([
                 "__managed",
                 "enroll",

@@ -66,35 +66,37 @@ function rowsInEntry(entry: unknown, projectId: string): number {
  * gives it none of this module's scope.
  */
 export function desktopCachePayload(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const database = "pidash-web-new";
-    const store = "keyvalue";
-    const key = "pidash.desktop:tanstack-query-cache";
-    try {
-      const open = globalThis.indexedDB.open(database, 1);
-      open.onsuccess = () => {
-        const db = open.result;
-        if (!db.objectStoreNames.contains(store)) {
-          db.close();
-          resolve(null);
-          return;
-        }
-        const request = db.transaction(store, "readonly").objectStore(store).get(key);
-        request.onsuccess = () => {
-          const value: unknown = request.result;
-          db.close();
-          resolve(typeof value === "string" ? value : null);
+  const readOne = (database: string, key: string): Promise<string | null> =>
+    new Promise((resolve) => {
+      const store = "keyvalue";
+      try {
+        const open = globalThis.indexedDB.open(database, 1);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains(store)) {
+            db.close();
+            resolve(null);
+            return;
+          }
+          const request = db.transaction(store, "readonly").objectStore(store).get(key);
+          request.onsuccess = () => {
+            const value: unknown = request.result;
+            db.close();
+            resolve(typeof value === "string" ? value : null);
+          };
+          request.onerror = () => {
+            db.close();
+            resolve(null);
+          };
         };
-        request.onerror = () => {
-          db.close();
-          resolve(null);
-        };
-      };
-      open.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
+        open.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  return readOne("opendash-web-new", "opendash.desktop:tanstack-query-cache").then((value) =>
+    value !== null ? value : readOne("pidash-web-new", "pidash.desktop:tanstack-query-cache")
+  );
 }
 
 /**

@@ -17,11 +17,11 @@
 //! operator sees in their terminal.
 //!
 //! The script we pass to `-c` is:
-//!   `[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null; exec "$@"`
+//!   `[ -n "${OPENDASH_AGENT_CWD-}" ] && builtin cd -- "$OPENDASH_AGENT_CWD" >/dev/null; exec "$@"`
 //! (abridged: the real [`SHELL_SCRIPT`] also re-exports Open Dash's env).
 //!
 //! Two things earn their keep there:
-//!   * `cd -- "$PIDASH_AGENT_CWD"` re-asserts the caller's requested cwd
+//!   * `cd -- "$OPENDASH_AGENT_CWD"` re-asserts the caller's requested cwd
 //!     *after* rc files have run. Without it, any `cd` statement in the
 //!     operator's `.bashrc` (surprisingly common — `cd ~/projects` at the
 //!     end of an rc file, or a tmux "open in default dir" hook) silently
@@ -65,7 +65,7 @@ tokio::task_local! {
     /// drives one `AgentRun` (see `Supervisor::handle_assign`). Every bridge
     /// builds its agent `Command` through [`login_shell_command`] from
     /// inside that task, so reading it here is the one place that reaches
-    /// all of them — the value lands on the child as `PIDASH_RUN_ID`, which
+    /// all of them — the value lands on the child as `OPENDASH_RUN_ID`, which
     /// the agent's `pidash` invocations forward on every write. Chat
     /// sessions never set it. Design: `.ai_design/ticking_relevance` §5.6.
     pub static RUN_ENV: RunEnv;
@@ -92,7 +92,7 @@ pub struct RunEnv {
     /// `PATH` after rc files run so the agent always invokes the daemon's
     /// build, never a shadowing `pidash` from the operator's `PATH`.
     pub runner_bin_dir: Option<PathBuf>,
-    /// The daemon's own `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR`, forwarded
+    /// The daemon's own `OPENDASH_CONFIG_DIR` / `OPENDASH_DATA_DIR`, forwarded
     /// for every run (not only managed ones) so the agent's `pidash` calls
     /// land on the same tree the daemon uses.
     pub config_dir: Option<PathBuf>,
@@ -116,30 +116,30 @@ pub struct RunEnv {
 }
 
 /// Environment variable name the agent reads for its run id.
-pub const RUN_ID_ENV: &str = "PIDASH_RUN_ID";
+pub const RUN_ID_ENV: &str = "OPENDASH_RUN_ID";
 
 /// Outer (daemon-set) name for the directory holding the daemon's own
 /// `pidash` symlink. Re-exported onto `PATH` by [`SHELL_SCRIPT`] after the
 /// login shell's rc files run, so it wins over anything they prepend.
-pub const RUNNER_BIN_ENV: &str = "PIDASH_RUNNER_BIN";
+pub const RUNNER_BIN_ENV: &str = "OPENDASH_RUNNER_BIN";
 
 /// Outer (daemon-set) name for the daemon binary's canonical path.
 /// Re-exported as [`RUNNER_EXE_ENV`] by [`SHELL_SCRIPT`] after rc files run.
-pub const RUNNER_EXE_OUTER_ENV: &str = "PIDASH_AGENT_RUNNER_EXE";
+pub const RUNNER_EXE_OUTER_ENV: &str = "OPENDASH_AGENT_RUNNER_EXE";
 
 /// Agent-visible name of the daemon binary's canonical path. The CLI warns
 /// on stderr when it runs under [`RUN_ID_ENV`] and its own canonical path
 /// differs from this (NEWPIDASH-363 safety net).
-pub const RUNNER_EXE_ENV: &str = "PIDASH_RUNNER_EXE";
+pub const RUNNER_EXE_ENV: &str = "OPENDASH_RUNNER_EXE";
 
 /// Environment variable naming the run's issue (NEWPIDASH-320 §6.3).
-pub const ISSUE_IDENTIFIER_ENV: &str = "PIDASH_ISSUE_IDENTIFIER";
+pub const ISSUE_IDENTIFIER_ENV: &str = "OPENDASH_ISSUE_IDENTIFIER";
 
 /// Environment variable naming the run's project (NEWPIDASH-320 §6.3).
-pub const PROJECT_ENV: &str = "PIDASH_PROJECT";
+pub const PROJECT_ENV: &str = "OPENDASH_PROJECT";
 
 /// Environment variable naming the agent (NEWPIDASH-320 §6.3).
-pub const AGENT_NAME_ENV: &str = "PIDASH_AGENT_NAME";
+pub const AGENT_NAME_ENV: &str = "OPENDASH_AGENT_NAME";
 
 /// Environment variable carrying the runner's draft pull request setting
 /// (`1` or `0`; PDASHOSS01-436). Read by `cli::pr_ready`.
@@ -147,10 +147,10 @@ pub const PR_READY_ENV: &str = crate::cli::pr_ready::PR_READY_ENV;
 
 /// Apply the task-scoped per-run environment, when there is one.
 ///
-/// The `PIDASH_*` namespacing is the rc-file hardening (see the module
+/// The `OPENDASH_*` namespacing is the rc-file hardening (see the module
 /// docs): rc files set names like `CODEX_HOME` and `PATH`, never these,
 /// so plain inheritance through the login shell is exactly as safe as
-/// `PIDASH_RUN_ID` has always been.
+/// `OPENDASH_RUN_ID` has always been.
 fn apply_run_env(cmd: &mut Command) {
     if let Ok(env) = RUN_ENV.try_with(|e| e.clone()) {
         cmd.env(RUN_ID_ENV, env.run_id.to_string());
@@ -183,10 +183,10 @@ fn apply_run_env(cmd: &mut Command) {
             cmd.env(RUNNER_BIN_ENV, dir.as_os_str());
         }
         if let Some(dir) = &env.config_dir {
-            cmd.env("PIDASH_AGENT_CONFIG_DIR", dir.as_os_str());
+            cmd.env("OPENDASH_AGENT_CONFIG_DIR", dir.as_os_str());
         }
         if let Some(dir) = &env.data_dir {
-            cmd.env("PIDASH_AGENT_DATA_DIR", dir.as_os_str());
+            cmd.env("OPENDASH_AGENT_DATA_DIR", dir.as_os_str());
         }
         if let Some(exe) = &env.runner_exe {
             cmd.env(RUNNER_EXE_OUTER_ENV, exe.as_os_str());
@@ -216,10 +216,10 @@ fn apply_run_env_windows(cmd: &mut Command, env: &RunEnv) {
         }
     }
     if let Some(dir) = &env.config_dir {
-        cmd.env("PIDASH_CONFIG_DIR", dir.as_os_str());
+        cmd.env("OPENDASH_CONFIG_DIR", dir.as_os_str());
     }
     if let Some(dir) = &env.data_dir {
-        cmd.env("PIDASH_DATA_DIR", dir.as_os_str());
+        cmd.env("OPENDASH_DATA_DIR", dir.as_os_str());
     }
     if let Some(exe) = &env.runner_exe {
         cmd.env(RUNNER_EXE_ENV, exe.as_os_str());
@@ -231,24 +231,24 @@ fn apply_run_env_windows(cmd: &mut Command, env: &RunEnv) {
 /// `bash -ilc` sources `~/.bash_profile` / `~/.bashrc`, which happens after the
 /// values we set with `Command::env` are applied — so a user with
 /// `export CODEX_HOME=...` or a `PATH` rewrite in their profile would silently
-/// win over the daemon. Passing our values under `PIDASH_*` names and
+/// win over the daemon. Passing our values under `OPENDASH_*` names and
 /// re-exporting them here is the same trick the working directory has always
 /// used, extended to the Open Dash Agent's environment and to the per-run
 /// daemon pin (NEWPIDASH-363).
 ///
-/// Every clause is a no-op when its `PIDASH_*` variable is unset, so a
+/// Every clause is a no-op when its `OPENDASH_*` variable is unset, so a
 /// run without that piece of per-run environment produces exactly the
 /// command line it always did.
 #[cfg(not(target_os = "windows"))]
-const SHELL_SCRIPT: &str = r#"[ -n "${PIDASH_AGENT_CWD-}" ] && builtin cd -- "$PIDASH_AGENT_CWD" >/dev/null
-[ -n "${PIDASH_CODEX_HOME-}" ] && export CODEX_HOME="$PIDASH_CODEX_HOME"
-[ -n "${PIDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$PIDASH_AGENT_PATH_PREPEND:$PATH"
-[ -n "${PIDASH_RUNNER_BIN-}" ] && export PATH="$PIDASH_RUNNER_BIN:$PATH"
-[ -n "${PIDASH_AGENT_CONFIG_DIR-}" ] && export PIDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR" OPENDASH_CONFIG_DIR="$PIDASH_AGENT_CONFIG_DIR"
-[ -n "${PIDASH_AGENT_DATA_DIR-}" ] && export PIDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR" OPENDASH_DATA_DIR="$PIDASH_AGENT_DATA_DIR"
-[ -n "${PIDASH_AGENT_RUNNER_EXE-}" ] && export PIDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE" OPENDASH_RUNNER_EXE="$PIDASH_AGENT_RUNNER_EXE"
-[ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] &&   export PIDASH_GATEWAY_TOKEN="$(cat "$PIDASH_MODEL_TOKEN_FILE")"
-[ -n "${PIDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$PIDASH_MODEL_TOKEN_FILE" ] && export OPENDASH_GATEWAY_TOKEN="$PIDASH_GATEWAY_TOKEN"
+const SHELL_SCRIPT: &str = r#"[ -n "${OPENDASH_AGENT_CWD-}" ] && builtin cd -- "$OPENDASH_AGENT_CWD" >/dev/null
+[ -n "${OPENDASH_CODEX_HOME-}" ] && export CODEX_HOME="$OPENDASH_CODEX_HOME"
+[ -n "${OPENDASH_AGENT_PATH_PREPEND-}" ] && export PATH="$OPENDASH_AGENT_PATH_PREPEND:$PATH"
+[ -n "${OPENDASH_RUNNER_BIN-}" ] && export PATH="$OPENDASH_RUNNER_BIN:$PATH"
+[ -n "${OPENDASH_AGENT_CONFIG_DIR-}" ] && export OPENDASH_CONFIG_DIR="$OPENDASH_AGENT_CONFIG_DIR" PIDASH_CONFIG_DIR="$OPENDASH_AGENT_CONFIG_DIR"
+[ -n "${OPENDASH_AGENT_DATA_DIR-}" ] && export OPENDASH_DATA_DIR="$OPENDASH_AGENT_DATA_DIR" PIDASH_DATA_DIR="$OPENDASH_AGENT_DATA_DIR"
+[ -n "${OPENDASH_AGENT_RUNNER_EXE-}" ] && export OPENDASH_RUNNER_EXE="$OPENDASH_AGENT_RUNNER_EXE" PIDASH_RUNNER_EXE="$OPENDASH_AGENT_RUNNER_EXE"
+[ -n "${OPENDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$OPENDASH_MODEL_TOKEN_FILE" ] && export OPENDASH_GATEWAY_TOKEN="$(cat "$OPENDASH_MODEL_TOKEN_FILE")"
+[ -n "${OPENDASH_MODEL_TOKEN_FILE-}" ] && [ -r "$OPENDASH_MODEL_TOKEN_FILE" ] && export PIDASH_GATEWAY_TOKEN="$OPENDASH_GATEWAY_TOKEN"
 exec "$@""#;
 
 /// Open Dash-controlled environment for a spawned agent process.
@@ -264,9 +264,9 @@ pub struct AgentEnv {
     pub codex_home: Option<PathBuf>,
     /// Directory prepended to the agent's `PATH` (holds the bundled CLI).
     pub path_prepend: Option<PathBuf>,
-    /// `PIDASH_CONFIG_DIR` for the agent's own `pidash` invocations.
+    /// `OPENDASH_CONFIG_DIR` for the agent's own `opendash` invocations.
     pub config_dir: Option<PathBuf>,
-    /// `PIDASH_DATA_DIR` for the agent's own `pidash` invocations.
+    /// `OPENDASH_DATA_DIR` for the agent's own `opendash` invocations.
     pub data_dir: Option<PathBuf>,
     /// File the model credential is read from, once per spawn.
     pub model_token_file: Option<PathBuf>,
@@ -281,25 +281,25 @@ impl AgentEnv {
             && self.model_token_file.is_none()
     }
 
-    /// Apply to a [`Command`] under `PIDASH_*` names.
+    /// Apply to a [`Command`] under `OPENDASH_*` names.
     ///
     /// On Unix the wrapper script re-exports them after rc files run; on
     /// Windows there is no shell, so the direct names are set as well.
     fn apply(&self, cmd: &mut Command) {
         if let Some(v) = &self.codex_home {
-            cmd.env("PIDASH_CODEX_HOME", v.as_os_str());
+            cmd.env("OPENDASH_CODEX_HOME", v.as_os_str());
         }
         if let Some(v) = &self.path_prepend {
-            cmd.env("PIDASH_AGENT_PATH_PREPEND", v.as_os_str());
+            cmd.env("OPENDASH_AGENT_PATH_PREPEND", v.as_os_str());
         }
         if let Some(v) = &self.config_dir {
-            cmd.env("PIDASH_AGENT_CONFIG_DIR", v.as_os_str());
+            cmd.env("OPENDASH_AGENT_CONFIG_DIR", v.as_os_str());
         }
         if let Some(v) = &self.data_dir {
-            cmd.env("PIDASH_AGENT_DATA_DIR", v.as_os_str());
+            cmd.env("OPENDASH_AGENT_DATA_DIR", v.as_os_str());
         }
         if let Some(v) = &self.model_token_file {
-            cmd.env("PIDASH_MODEL_TOKEN_FILE", v.as_os_str());
+            cmd.env("OPENDASH_MODEL_TOKEN_FILE", v.as_os_str());
         }
     }
 }
@@ -398,7 +398,7 @@ fn same_binary(a: &Path, b: &Path) -> bool {
 
 /// Build the one-line stderr warning for when the running `pidash` is not
 /// the daemon's binary. Returns `None` unless the caller runs inside an
-/// agent run (`run_id_present`, i.e. `PIDASH_RUN_ID` is set) and an expected
+/// agent run (`run_id_present`, i.e. `OPENDASH_RUN_ID` is set) and an expected
 /// daemon path is known yet differs from the running binary. Never fails:
 /// the caller prints the message and carries on with the command.
 pub fn runner_exe_mismatch_message(
@@ -456,7 +456,7 @@ pub fn login_shell_command(program: &str, args: &[&str], cwd: Option<&Path>) -> 
 /// Windows variant of [`login_shell_command_with_env`].
 ///
 /// There is no shell here, so nothing can clobber what we set — the values are
-/// exported under both the `PIDASH_*` names (for parity with Unix) and their
+/// exported under both the `OPENDASH_*` names (for parity with Unix) and their
 /// real names, and the credential is read from disk by the daemon rather than
 /// by a shell.
 #[cfg(target_os = "windows")]
@@ -476,10 +476,10 @@ pub fn login_shell_command_with_env(
         cmd.env("CODEX_HOME", v.as_os_str());
     }
     if let Some(v) = &env.config_dir {
-        cmd.env("PIDASH_CONFIG_DIR", v.as_os_str());
+        cmd.env("OPENDASH_CONFIG_DIR", v.as_os_str());
     }
     if let Some(v) = &env.data_dir {
-        cmd.env("PIDASH_DATA_DIR", v.as_os_str());
+        cmd.env("OPENDASH_DATA_DIR", v.as_os_str());
     }
     if let Some(dir) = &env.path_prepend {
         let existing = std::env::var_os("PATH").unwrap_or_default();
@@ -496,7 +496,7 @@ pub fn login_shell_command_with_env(
         if let Ok(token) = std::fs::read_to_string(path) {
             let token = token.trim();
             if !token.is_empty() {
-                cmd.env("PIDASH_GATEWAY_TOKEN", token);
+                cmd.env("OPENDASH_GATEWAY_TOKEN", token);
             }
         }
     }
@@ -523,7 +523,7 @@ pub fn login_shell_command(program: &str, args: &[&str], cwd: Option<&Path>) -> 
 
 /// [`login_shell_command`] plus an Open Dash-controlled environment for the agent.
 ///
-/// The values are passed under `PIDASH_*` names and re-exported by
+/// The values are passed under `OPENDASH_*` names and re-exported by
 /// [`SHELL_SCRIPT`] *after* the login shell's rc files run, so a user profile
 /// cannot override them. With an empty [`AgentEnv`] this is exactly
 /// [`login_shell_command`].
@@ -544,11 +544,11 @@ pub fn login_shell_command_with_env(
     cmd.env("LC_MESSAGES", "C");
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
-        cmd.env("PIDASH_AGENT_CWD", cwd.as_os_str());
+        cmd.env("OPENDASH_AGENT_CWD", cwd.as_os_str());
     }
     env.apply(&mut cmd);
     // Plain `env`, not re-exported by the script: the login shell's rc
-    // files have no reason to touch `PIDASH_RUN_ID`, and `exec "$@"`
+    // files have no reason to touch `OPENDASH_RUN_ID`, and `exec "$@"`
     // inherits it.
     apply_run_env(&mut cmd);
     super::env_names::mirror_command_env(&mut cmd);
@@ -830,7 +830,7 @@ mod tests {
     #[test]
     fn cwd_none_does_not_set_pidash_agent_cwd() {
         let cmd = login_shell_command("claude", &["--version"], None);
-        assert_eq!(env_value(&cmd, "PIDASH_AGENT_CWD"), None);
+        assert_eq!(env_value(&cmd, "OPENDASH_AGENT_CWD"), None);
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -839,7 +839,7 @@ mod tests {
         let cwd = PathBuf::from("/tmp/pidash-workspace");
         let cmd = login_shell_command("claude", &["--version"], Some(&cwd));
         assert_eq!(
-            env_value(&cmd, "PIDASH_AGENT_CWD"),
+            env_value(&cmd, "OPENDASH_AGENT_CWD"),
             Some(OsString::from("/tmp/pidash-workspace"))
         );
         assert_eq!(cmd.as_std().get_current_dir(), Some(Path::new(&cwd)));
@@ -858,7 +858,7 @@ mod tests {
                 OsString::from("sonnet-4"),
             ]
         );
-        assert_eq!(env_value(&cmd, "PIDASH_AGENT_CWD"), None);
+        assert_eq!(env_value(&cmd, "OPENDASH_AGENT_CWD"), None);
     }
 
     #[test]
@@ -869,7 +869,7 @@ mod tests {
         assert_eq!(cmd.as_std().get_program(), "codex");
         assert_eq!(argv(&cmd), vec![OsString::from("app-server")]);
         assert_eq!(cmd.as_std().get_current_dir(), Some(Path::new(&cwd)));
-        assert_eq!(env_value(&cmd, "PIDASH_AGENT_CWD"), None);
+        assert_eq!(env_value(&cmd, "OPENDASH_AGENT_CWD"), None);
     }
 
     #[test]
@@ -1061,18 +1061,18 @@ mod tests {
 
     #[test]
     fn empty_agent_env_changes_nothing() {
-        // The user-enrolled path must stay byte-identical: no PIDASH_* env
+        // The user-enrolled path must stay byte-identical: no OPENDASH_* env
         // beyond the cwd marker, and the same argv as before.
         let plain = login_shell_command("codex", &["app-server"], None);
         let with_empty =
             login_shell_command_with_env("codex", &["app-server"], None, &AgentEnv::default());
         assert_eq!(argv(&plain), argv(&with_empty));
         for key in [
-            "PIDASH_CODEX_HOME",
-            "PIDASH_AGENT_PATH_PREPEND",
-            "PIDASH_AGENT_CONFIG_DIR",
-            "PIDASH_AGENT_DATA_DIR",
-            "PIDASH_MODEL_TOKEN_FILE",
+            "OPENDASH_CODEX_HOME",
+            "OPENDASH_AGENT_PATH_PREPEND",
+            "OPENDASH_AGENT_CONFIG_DIR",
+            "OPENDASH_AGENT_DATA_DIR",
+            "OPENDASH_MODEL_TOKEN_FILE",
         ] {
             assert_eq!(env_value(&with_empty, key), None, "{key} should be unset");
         }
@@ -1081,25 +1081,25 @@ mod tests {
     }
 
     #[test]
-    fn managed_env_is_passed_under_pidash_names() {
-        // The values must travel under PIDASH_* names, never as the real
+    fn managed_env_is_passed_under_opendash_names() {
+        // The values must travel under OPENDASH_* names, never as the real
         // names on the outer bash — otherwise rc files would clobber them
         // and the re-export in SHELL_SCRIPT would have nothing to restore.
         let cmd = login_shell_command_with_env("codex", &["app-server"], None, &managed_env());
         assert_eq!(
-            env_value(&cmd, "PIDASH_CODEX_HOME"),
+            env_value(&cmd, "OPENDASH_CODEX_HOME"),
             Some(OsString::from("/managed/codex-home"))
         );
         assert_eq!(
-            env_value(&cmd, "PIDASH_AGENT_PATH_PREPEND"),
+            env_value(&cmd, "OPENDASH_AGENT_PATH_PREPEND"),
             Some(OsString::from("/managed/bin"))
         );
         assert_eq!(
-            env_value(&cmd, "PIDASH_AGENT_CONFIG_DIR"),
+            env_value(&cmd, "OPENDASH_AGENT_CONFIG_DIR"),
             Some(OsString::from("/managed/pidash"))
         );
         assert_eq!(
-            env_value(&cmd, "PIDASH_MODEL_TOKEN_FILE"),
+            env_value(&cmd, "OPENDASH_MODEL_TOKEN_FILE"),
             Some(OsString::from("/managed/runtime/model.token"))
         );
         // The credential must never appear on the command line.
@@ -1110,7 +1110,7 @@ mod tests {
         assert!(
             !joined
                 .iter()
-                .any(|a| a.contains("model.token") && !a.contains("PIDASH_MODEL_TOKEN_FILE")),
+                .any(|a| a.contains("model.token") && !a.contains("OPENDASH_MODEL_TOKEN_FILE")),
             "token path leaked into argv: {joined:?}"
         );
     }
@@ -1146,6 +1146,8 @@ mod tests {
         );
         cmd.env("HOME", home.path());
         cmd.env_remove("BASH_ENV");
+        cmd.env_remove("OPENDASH_RUNNER_BIN");
+        cmd.env_remove("PIDASH_RUNNER_BIN");
         cmd.kill_on_drop(true);
 
         let out = cmd.output().await.expect("spawn through login shell");
@@ -1173,7 +1175,7 @@ mod tests {
     // -----------------------------------------------------------------
 
     /// Fake HOME whose login shell prepends `decoy_bin` to PATH and exports
-    /// hostile `PIDASH_CONFIG_DIR` / `PIDASH_DATA_DIR` — the operator setup
+    /// hostile `OPENDASH_CONFIG_DIR` / `OPENDASH_DATA_DIR` — the operator setup
     /// from the issue (a released CLI shadowing the daemon's binary).
     #[cfg(not(target_os = "windows"))]
     fn hostile_home(decoy_bin: &Path) -> tempfile::TempDir {
@@ -1186,7 +1188,7 @@ mod tests {
         std::fs::write(
             home.path().join(".bashrc"),
             format!(
-                "export PATH=\"{}:$PATH\"\nexport PIDASH_CONFIG_DIR=/user/pidash\nexport PIDASH_DATA_DIR=/user/pidash/data\n",
+                "export PATH=\"{}:$PATH\"\nexport OPENDASH_CONFIG_DIR=/user/pidash\nexport OPENDASH_DATA_DIR=/user/pidash/data\n",
                 decoy_bin.display(),
             ),
         )
@@ -1300,7 +1302,7 @@ mod tests {
     #[cfg(not(target_os = "windows"))]
     #[tokio::test]
     async fn daemon_config_data_and_exe_survive_hostile_rc() {
-        // The rc files overwrite PIDASH_CONFIG_DIR / PIDASH_DATA_DIR; the
+        // The rc files overwrite OPENDASH_CONFIG_DIR / OPENDASH_DATA_DIR; the
         // re-export after rc files must restore the daemon's own dirs (for
         // a user-enrolled runner whose daemon has them set), plus the
         // daemon exe path for the CLI warning.
@@ -1318,7 +1320,7 @@ mod tests {
                         "sh",
                         &[
                             "-c",
-                            "printf '%s\\n%s\\n%s\\n' \"$PIDASH_CONFIG_DIR\" \"$PIDASH_DATA_DIR\" \"$PIDASH_RUNNER_EXE\"",
+                            "printf '%s\\n%s\\n%s\\n' \"$OPENDASH_CONFIG_DIR\" \"$OPENDASH_DATA_DIR\" \"$OPENDASH_RUNNER_EXE\"",
                         ],
                         None,
                     );
@@ -1335,12 +1337,18 @@ mod tests {
             lines[lines.len() - 2],
             lines[lines.len() - 1],
         );
-        assert_eq!(config, "/daemon/pidash", "rc file's PIDASH_CONFIG_DIR won");
-        assert_eq!(data, "/daemon/pidash/data", "rc file's PIDASH_DATA_DIR won");
+        assert_eq!(
+            config, "/daemon/pidash",
+            "rc file's OPENDASH_CONFIG_DIR won"
+        );
+        assert_eq!(
+            data, "/daemon/pidash/data",
+            "rc file's OPENDASH_DATA_DIR won"
+        );
         assert_eq!(
             exe,
             daemon_exe.to_string_lossy(),
-            "PIDASH_RUNNER_EXE did not survive rc files"
+            "OPENDASH_RUNNER_EXE did not survive rc files"
         );
     }
 
@@ -1484,7 +1492,7 @@ mod tests {
         assert_eq!(
             runner_exe_mismatch_message(&exe, None, true),
             None,
-            "unset PIDASH_RUNNER_EXE must print nothing"
+            "unset OPENDASH_RUNNER_EXE must print nothing"
         );
         assert_eq!(
             runner_exe_mismatch_message(&PathBuf::from("/elsewhere/pidash"), Some(&exe), false),
@@ -1537,7 +1545,7 @@ mod tests {
         let read_back = |env: &AgentEnv| {
             let mut cmd = login_shell_command_with_env(
                 "sh",
-                &["-c", "printf '%s' \"$PIDASH_GATEWAY_TOKEN\""],
+                &["-c", "printf '%s' \"$OPENDASH_GATEWAY_TOKEN\""],
                 None,
                 env,
             );
@@ -1573,7 +1581,7 @@ mod tests {
         };
         let mut cmd = login_shell_command_with_env(
             "sh",
-            &["-c", "printf '[%s]' \"${PIDASH_GATEWAY_TOKEN-unset}\""],
+            &["-c", "printf '[%s]' \"${OPENDASH_GATEWAY_TOKEN-unset}\""],
             None,
             &env,
         );

@@ -108,13 +108,13 @@ pub use crate::domain::activity::{ISSUE_ACTIVITY_TASK, MODEL_ACTIVITY_TASK};
 /// Celery wire name for `crawl_work_item_link_title` (bare `@shared_task`,
 /// `bgtasks/work_item_link_task.py:262-263`).
 pub const CRAWL_LINK_TITLE_TASK: &str =
-    "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
+    "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title";
 /// Re-exports of the canonical [`crate::domain::activity`] version-task names.
 pub use crate::domain::activity::{PAGE_TRANSACTION_TASK, TRACK_PAGE_VERSION_TASK};
 /// Celery wire name for `get_asset_object_metadata` (bare `@shared_task`,
 /// `bgtasks/storage_metadata_task.py:14-15`).
 pub const GET_ASSET_OBJECT_METADATA_TASK: &str =
-    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
+    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata";
 
 /// Kwarg order of the standard `issue_activity.delay` sites
 /// (`views/issue.py:519,683,741,843,900,1750,1783,1926,2066,2112`).
@@ -891,27 +891,27 @@ mod tests {
     fn task_names_are_bare_shared_task_paths() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             CRAWL_LINK_TITLE_TASK,
-            "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title"
+            "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title"
         );
         assert_eq!(
             PAGE_TRANSACTION_TASK,
-            "pi_dash.bgtasks.page_transaction_task.page_transaction"
+            "open_dash.bgtasks.page_transaction_task.page_transaction"
         );
         assert_eq!(
             TRACK_PAGE_VERSION_TASK,
-            "pi_dash.bgtasks.page_version_task.track_page_version"
+            "open_dash.bgtasks.page_version_task.track_page_version"
         );
         assert_eq!(
             GET_ASSET_OBJECT_METADATA_TASK,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         // Cross-domain pins (same string, owned once per domain).
         assert_eq!(
@@ -1114,7 +1114,7 @@ mod tests {
         let u = unit(&fx, "attachment_post_presign");
         assert_eq!(u["status"], 200);
         // POST publishes no task — only the ambient `process_logs`.
-        assert_eq!(tasks_of(u), ["pi_dash.bgtasks.logger_task.process_logs"]);
+        assert_eq!(tasks_of(u), ["open_dash.bgtasks.logger_task.process_logs"]);
 
         // Response key set matches the Python insertion order const.
         let mut response_keys: Vec<&str> = u["response_keys"]
@@ -1204,7 +1204,7 @@ mod tests {
         // `soft_delete_related_objects("db", "issue", uuid, using=None)`.
         let cascade = message(
             u,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects",
         );
         assert_eq!(
             normalize_uuids(&cascade["args"]),
@@ -1336,78 +1336,81 @@ mod tests {
             (
                 "issue_create",
                 &[
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.webhook_task.model_activity",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.webhook_task.model_activity",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "issue_patch",
                 &[
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.webhook_task.model_activity",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.webhook_task.model_activity",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "link_create",
                 &[
-                    "pi_dash.bgtasks.work_item_link_task.crawl_work_item_link_title",
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.work_item_link_task.crawl_work_item_link_title",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "comment_create",
                 &[
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.webhook_task.model_activity",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.webhook_task.model_activity",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "relation_create",
                 &[
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "attachment_post_presign",
-                &["pi_dash.bgtasks.logger_task.process_logs"],
+                &["open_dash.bgtasks.logger_task.process_logs"],
             ),
             (
                 // The cascade publishes from the `issue.delete()` signal
                 // (`:898`), before the `:900` activity emit.
                 "issue_delete",
                 &[
-                    "pi_dash.bgtasks.deletion_task.soft_delete_related_objects",
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.deletion_task.soft_delete_related_objects",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
-            ("page_create", &["pi_dash.bgtasks.logger_task.process_logs"]),
+            (
+                "page_create",
+                &["open_dash.bgtasks.logger_task.process_logs"],
+            ),
             (
                 "attachment_confirm",
                 &[
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "attachment_delete",
                 &[
-                    "pi_dash.bgtasks.issue_activities_task.issue_activity",
-                    "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata",
-                    "pi_dash.bgtasks.logger_task.process_logs",
+                    "open_dash.bgtasks.issue_activities_task.issue_activity",
+                    "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata",
+                    "open_dash.bgtasks.logger_task.process_logs",
                 ],
             ),
             (
                 "page_body_write_tasks",
                 &[
-                    "pi_dash.bgtasks.page_transaction_task.page_transaction",
-                    "pi_dash.bgtasks.page_version_task.track_page_version",
+                    "open_dash.bgtasks.page_transaction_task.page_transaction",
+                    "open_dash.bgtasks.page_version_task.track_page_version",
                 ],
             ),
         ];

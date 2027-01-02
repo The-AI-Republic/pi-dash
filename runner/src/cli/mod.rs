@@ -102,7 +102,7 @@ const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("__managed", Operator),
     // The Open Dash Agent's own model-token helper (`__engine model-token`,
     // set as the provider auth command in its Codex config). The engine is
-    // the agent of an engine run, so it calls this with `PIDASH_RUN_ID` set:
+    // the agent of an engine run, so it calls this with `OPENDASH_RUN_ID` set:
     // refusing it fails every engine run on its first model call. Hidden
     // from help by clap, so allowing it adds nothing to the agent's list.
     ("__engine", Agent),
@@ -172,7 +172,7 @@ pub const OPERATOR_REFUSED_ERROR: &str =
     r#"{"error": "operator command not available inside an agent run"}"#;
 
 /// Whether this process runs inside an agent run: the daemon exports
-/// `PIDASH_RUN_ID` on every agent process (see `util::shell::RunEnv`).
+/// `OPENDASH_RUN_ID` on every agent process (see `util::shell::RunEnv`).
 /// Chat sessions never set it.
 pub fn in_agent_run() -> bool {
     std::env::var_os(crate::api_client::RUN_ID_ENV).is_some_and(|v| !v.is_empty())
@@ -181,7 +181,7 @@ pub fn in_agent_run() -> bool {
 /// Operator bypass for genuine debugging inside a shell that inherited
 /// the run variable (NEWPIDASH-320 §6.5).
 pub fn operator_bypassed() -> bool {
-    std::env::var_os("PIDASH_ALLOW_OPERATOR").is_some_and(|v| v == "1")
+    std::env::var_os("OPENDASH_ALLOW_OPERATOR").is_some_and(|v| v == "1")
 }
 
 /// The refusal for an operator subcommand named on the command line,
@@ -243,7 +243,7 @@ pub fn refusal_for(
 /// `opendash` (`pidash` keeps working for compatibility; design C1/C11).
 pub const PIDASH_DEPRECATION_NOTICE: &str = "warning: `pidash` is now `opendash`. Please use the \
 `opendash` command instead; `pidash` is deprecated and kept only for compatibility. \
-(Set PIDASH_NO_DEPRECATION_WARNING=1 to hide this.)";
+(Set OPENDASH_NO_DEPRECATION_WARNING=1 to hide this.)";
 
 /// Whether an `opendash` command (a real file from rev 5 on, an alias on
 /// 0.1.38–0.1.40) sits beside this binary, so the notice
@@ -258,10 +258,10 @@ const INTERNAL_COMMANDS: [&str; 3] = ["__run", "__managed", "connect"];
 
 /// Whether to print [`PIDASH_DEPRECATION_NOTICE`]. Only for a person at a
 /// terminal who typed `pidash` and has `opendash` available: never for
-/// `opendash`, internal commands, agent runs (`PIDASH_RUN_ID`, whose
+/// `opendash`, internal commands, agent runs (`OPENDASH_RUN_ID`, whose
 /// prompts use `pidash` by design), output piped to a script or service
 /// log, when the alias is not installed beside this binary, or when
-/// `PIDASH_NO_DEPRECATION_WARNING` is set.
+/// `OPENDASH_NO_DEPRECATION_WARNING` is set.
 pub fn should_warn_pidash_deprecated(
     invoked: &str,
     argv: &[String],
@@ -275,8 +275,8 @@ pub fn should_warn_pidash_deprecated(
     name == "pidash"
         && stderr_is_terminal
         && alias_installed
-        && !set("PIDASH_RUN_ID")
-        && !set("PIDASH_NO_DEPRECATION_WARNING")
+        && !set("OPENDASH_RUN_ID")
+        && !set("OPENDASH_NO_DEPRECATION_WARNING")
         && !argv
             .get(1)
             .is_some_and(|cmd| INTERNAL_COMMANDS.contains(&cmd.as_str()))
@@ -318,8 +318,8 @@ pub fn agent_help() -> String {
         }
     }
     cmd.after_help(
-        "Inside an agent run (PIDASH_RUN_ID is set) only the agent commands above are available; \
-         operator commands are refused. Set PIDASH_ALLOW_OPERATOR=1 to bypass for debugging.",
+        "Inside an agent run (OPENDASH_RUN_ID is set) only the agent commands above are available; \
+         operator commands are refused. Set OPENDASH_ALLOW_OPERATOR=1 to bypass for debugging.",
     )
     .render_help()
     .to_string()
@@ -327,7 +327,7 @@ pub fn agent_help() -> String {
 
 #[doc(hidden)]
 pub async fn run_for_tests(args: RunArgs, paths: &crate::util::paths::Paths) -> anyhow::Result<()> {
-    run::run(args, paths).await
+    run::run(args, paths, false).await
 }
 
 #[derive(Debug, Parser)]
@@ -337,15 +337,15 @@ pub struct Cli {
     pub command: Option<Command>,
 
     /// Override config directory (XDG config by default).
-    #[arg(long, global = true, env = "PIDASH_CONFIG_DIR")]
+    #[arg(long, global = true, env = "OPENDASH_CONFIG_DIR")]
     pub config_dir: Option<std::path::PathBuf>,
 
     /// Override data directory (XDG data by default).
-    #[arg(long, global = true, env = "PIDASH_DATA_DIR")]
+    #[arg(long, global = true, env = "OPENDASH_DATA_DIR")]
     pub data_dir: Option<std::path::PathBuf>,
 
     /// Log level filter (trace|debug|info|warn|error).
-    #[arg(long, global = true, env = "PIDASH_LOG", default_value = "info")]
+    #[arg(long, global = true, env = "OPENDASH_LOG", default_value = "info")]
     pub log: String,
 }
 
@@ -462,7 +462,7 @@ pub enum Command {
     Workspace(workspace::WorkspaceArgs),
 
     /// Report this agent run's outcome to Open Dash (`run yield`). Used by
-    /// the agent from inside a run; reads the run id from `PIDASH_RUN_ID`.
+    /// the agent from inside a run; reads the run id from `OPENDASH_RUN_ID`.
     #[command(name = "run")]
     RunCmd(run_cmd::RunCmdArgs),
 
@@ -511,6 +511,8 @@ pub async fn run(cli: Cli) -> Result<()> {
     if !may_ask_again_from_a_terminal(cli.command.as_ref()) {
         crate::config::secrets::never_ask_again_for_refused_items();
     }
+    let is_standard_install =
+        crate::util::paths::is_standard_install(cli.config_dir.as_deref(), cli.data_dir.as_deref());
     let paths = crate::util::paths::Paths::resolve(cli.config_dir.clone(), cli.data_dir.clone())?;
     tracing::debug!(?paths, "resolved runner paths");
 
@@ -526,7 +528,7 @@ pub async fn run(cli: Cli) -> Result<()> {
 
     // Operator commands are refused inside an agent run (NEWPIDASH-320
     // §6.5): they manage the runner or the operator's login, never the
-    // run. `PIDASH_ALLOW_OPERATOR=1` bypasses for debugging.
+    // run. `OPENDASH_ALLOW_OPERATOR=1` bypasses for debugging.
     let run_id = std::env::var(crate::api_client::RUN_ID_ENV).ok();
     if let Some(error) = refusal_for(
         classify_command(&command),
@@ -570,7 +572,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Workpad(args) => run_crud(workpad::run(args, &paths).await),
         Command::Workspace(args) => run_crud(workspace::run(args, &paths).await),
         Command::RunCmd(args) => run_crud(run_cmd::run(args, &paths).await),
-        Command::Run(args) => run::run(args, &paths).await,
+        Command::Run(args) => run::run(args, &paths, is_standard_install).await,
         Command::Managed(args) => managed::run(args, &paths).await,
         Command::EngineHelper(args) => pidash_agent_cmd::run_helper(args, &paths).await,
     }
@@ -736,7 +738,7 @@ mod tests {
             &["issue"],
             true,
             true,
-            &[("PIDASH_RUN_ID", "r1")]
+            &[("OPENDASH_RUN_ID", "r1")]
         ));
         assert!(!warn("pidash", &["status"], false, true, &[]));
         assert!(!warn("pidash", &["status"], true, false, &[]));
@@ -745,7 +747,7 @@ mod tests {
             &["status"],
             true,
             true,
-            &[("PIDASH_NO_DEPRECATION_WARNING", "1")]
+            &[("OPENDASH_NO_DEPRECATION_WARNING", "1")]
         ));
         // Blank values count as unset.
         assert!(warn(
@@ -753,7 +755,7 @@ mod tests {
             &["status"],
             true,
             true,
-            &[("PIDASH_RUN_ID", " ")]
+            &[("OPENDASH_RUN_ID", " ")]
         ));
     }
 
@@ -960,7 +962,7 @@ mod tests {
     }
 
     /// The engine fetches its model token with `__engine model-token` from
-    /// inside its own run (`PIDASH_RUN_ID` set): neither refusal may stop
+    /// inside its own run (`OPENDASH_RUN_ID` set): neither refusal may stop
     /// it, and agent help still does not list the hidden helper.
     #[test]
     fn engine_model_token_helper_runs_inside_a_run() {
@@ -1001,6 +1003,6 @@ mod tests {
                 "help should hide {operator}"
             );
         }
-        assert!(help.contains("PIDASH_ALLOW_OPERATOR=1"));
+        assert!(help.contains("OPENDASH_ALLOW_OPERATOR=1"));
     }
 }

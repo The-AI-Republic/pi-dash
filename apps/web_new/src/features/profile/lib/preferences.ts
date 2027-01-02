@@ -10,6 +10,7 @@
 import * as React from "react";
 
 import type { DisplayCalendarPrefs, DisplayPrefs, LayoutKind } from "../../issues/index.js";
+import { storageKey } from "../../../core/platform/storageKeys.js";
 import { loadPreference, storePreference } from "../../../shared/shell/preferenceStorage.js";
 
 export type ProfileTabLayout = Extract<LayoutKind, "list" | "kanban">;
@@ -40,7 +41,7 @@ export const DEFAULT_PROFILE_DISPLAY: ProfileDisplayState = {
 
 /** Storage key: workspace plus viewed member, one record per profile. */
 export function profileDisplayKey(workspaceSlug: string, userId: string): string {
-  return `pidash:profile-display:${workspaceSlug}:${userId}:v1`;
+  return storageKey(`profile-display:${workspaceSlug}:${userId}:v1`);
 }
 
 function isLayout(value: unknown): value is ProfileTabLayout {

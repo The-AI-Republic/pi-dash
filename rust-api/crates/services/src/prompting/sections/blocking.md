@@ -19,4 +19,4 @@ Rules for every run:
 - Do not change the fields of an issue in Backlog, Done or Cancelled; post at most one short comment saying why you did nothing.
 - Revert temporary proof edits before you deliver. Do not destructively rewrite work a person or another run may depend on.
 - Do not call paid external services unless the issue requires it.
-- Never print, log or comment the value of any variable whose name starts with `PIDASH_`.
+- Never print, log or comment the value of any variable whose name starts with `{{ env_prefix }}`.

@@ -3797,15 +3797,15 @@ mod tests {
     fn task_names_and_arg_orders_match_tasks_layer() {
         assert_eq!(
             tasks::SEND_EMAIL_UPDATE_MAGIC_CODE_TASK,
-            "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code"
+            "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code"
         );
         assert_eq!(
             tasks::SEND_EMAIL_UPDATE_CONFIRMATION_TASK,
-            "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation"
+            "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation"
         );
         assert_eq!(
             tasks::USER_DEACTIVATION_EMAIL_TASK,
-            "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email"
+            "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email"
         );
         assert_eq!(
             tasks::SEND_EMAIL_UPDATE_MAGIC_CODE_ARG_ORDER,

@@ -80,11 +80,11 @@ use crate::orchestration::entries::{FireOutcome, FireRequest};
 /// `issue_description_version_task`
 /// (`bgtasks/issue_description_version_task.py:44`): full Celery name.
 pub const VERSION_TASK: &str =
-    "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task";
+    "open_dash.bgtasks.issue_description_version_task.issue_description_version_task";
 
 /// `soft_delete_related_objects` (`bgtasks/deletion_task.py:18`): full
 /// Celery name.
-pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
+pub const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 /// `now()` truncated to microseconds: Postgres `timestamptz` keeps micros,
 /// and two successive `now()` calls must not drift on the sub-micro tail.
@@ -4055,11 +4055,11 @@ mod tests {
     fn task_names_are_the_celery_wire_names() {
         assert_eq!(
             VERSION_TASK,
-            "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task"
+            "open_dash.bgtasks.issue_description_version_task.issue_description_version_task"
         );
         assert_eq!(
             SOFT_DELETE_TASK,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
     }
 

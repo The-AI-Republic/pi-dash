@@ -10,7 +10,7 @@
 # installed pidash as it was.
 #
 # Each case runs the wrapper against a fake release on disk (through the
-# PIDASH_RELEASE_DOWNLOAD_URL seam), a fake pidash inside the archives and a
+# OPENDASH_RELEASE_DOWNLOAD_URL seam), a fake pidash inside the archives and a
 # fake cargo-dist installer, with HOME pointed at a temp directory. Nothing
 # is downloaded or installed for real.
 #
@@ -117,7 +117,7 @@ echo "PIDASH_INSTALL_DIR=${PIDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
 echo "OPENDASH_INSTALL_DIR=${OPENDASH_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
 echo "CARGO_DIST_FORCE_INSTALL_DIR=${CARGO_DIST_FORCE_INSTALL_DIR:-}" >>"$FAKE_INSTALLER_LOG"
 # Only the generic override: the wrapper must pass the directory explicitly
-# rather than rely on cargo-dist reading PIDASH_INSTALL_DIR from the user.
+# rather than rely on cargo-dist reading OPENDASH_INSTALL_DIR from the user.
 dest="${CARGO_DIST_FORCE_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$dest"
 for c in pidash opendash; do
@@ -192,7 +192,7 @@ run_wrapper() {
   command -v setsid >/dev/null 2>&1 && detach="setsid"
   set +e
   HOME="$WORK/home" PATH="$(clean_path)" \
-    PIDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
+    OPENDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
     FAKE_LOG="$WORK/log" FAKE_INSTALLER_LOG="$WORK/installer.log" \
     $detach sh "$1" </dev/null >"$WORK/out" 2>&1
   status=$?
@@ -240,6 +240,10 @@ case_good_release() {
     fail "$name: cargo-dist's installer was pointed at the release, not the verified copy"
     return
   fi
+  if ! grep -q "^$WORK/home/.local/bin/pidash install --migrate-legacy\$" "$WORK/log"; then
+    fail "$name: non-takeover install did not invoke install --migrate-legacy"
+    return
+  fi
   pass "$name"
 }
 
@@ -247,17 +251,17 @@ case_custom_install_dir() {
   make_release
   make_home
   dest="$WORK/custom/bin"
-  PIDASH_INSTALL_DIR="$dest"
-  export PIDASH_INSTALL_DIR
+  OPENDASH_INSTALL_DIR="$dest"
+  export OPENDASH_INSTALL_DIR
   run_wrapper "$WORK/releases/$TAG/install.sh"
-  unset PIDASH_INSTALL_DIR
-  name="PIDASH_INSTALL_DIR is passed to cargo-dist's installer explicitly"
+  unset OPENDASH_INSTALL_DIR
+  name="OPENDASH_INSTALL_DIR is passed to cargo-dist's installer explicitly"
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
   if [ "$(FAKE_LOG=/dev/null "$dest/pidash" --version 2>/dev/null)" != "pidash NEW" ]; then
     fail "$name: pidash not installed in $dest"
     return
   fi
-  grep -qx "PIDASH_INSTALL_DIR=$dest" "$WORK/installer.log" &&
+  grep -qx "OPENDASH_INSTALL_DIR=$dest" "$WORK/installer.log" &&
     grep -qx "CARGO_DIST_FORCE_INSTALL_DIR=$dest" "$WORK/installer.log" ||
     { fail "$name: the installer was not told to install into $dest"; return; }
   grep -q " engine install --from .* --install-dir $dest\$" "$WORK/log" ||
@@ -578,23 +582,23 @@ case_foreign_tag() {
 
 # The installer cargo-dist really generates, not the fake: the wrapper's
 # file:// hand-off must work with it, it must install where the wrapper
-# looks (its default, or PIDASH_INSTALL_DIR), and it must write the install
+# looks (its default, or OPENDASH_INSTALL_DIR), and it must write the install
 # receipt `pidash update` needs.
 case_real_cargo_dist_installer() {
   # $1: install dir override ("" for cargo-dist's default)
   make_release "$CARGO_DIST_INSTALLER"
   make_empty_home
   if [ -n "$1" ]; then
-    name="the real cargo-dist installer installs the verified copy into PIDASH_INSTALL_DIR"
-    PIDASH_INSTALL_DIR="$1"
-    export PIDASH_INSTALL_DIR
+    name="the real cargo-dist installer installs the verified copy into OPENDASH_INSTALL_DIR"
+    OPENDASH_INSTALL_DIR="$1"
+    export OPENDASH_INSTALL_DIR
     dest="$1"
   else
     name="the real cargo-dist installer installs the verified copy"
     dest="$WORK/home/.local/bin"
   fi
   run_wrapper "$WORK/releases/$TAG/install.sh"
-  unset PIDASH_INSTALL_DIR
+  unset OPENDASH_INSTALL_DIR
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
   line="$(line_of "$TAG")"
   name="$name ($line line)"
@@ -624,12 +628,12 @@ case_real_cargo_dist_installer() {
 }
 
 # The same wrapper with a terminal (util-linux `script`), so it reaches
-# `pidash auth login`. Extra env (PIDASH_URL) comes from the caller.
+# `pidash auth login`. Extra env (OPENDASH_URL) comes from the caller.
 run_wrapper_tty() {
   # $1: wrapper path
   set +e
   HOME="$WORK/home" PATH="$(clean_path)" \
-    PIDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
+    OPENDASH_RELEASE_DOWNLOAD_URL="file://$WORK/releases" \
     FAKE_LOG="$WORK/log" FAKE_INSTALLER_LOG="$WORK/installer.log" \
     script -qec "sh '$1'" /dev/null </dev/null >"$WORK/out.raw" 2>&1
   status=$?
@@ -642,7 +646,7 @@ run_wrapper_tty() {
 login_call() { grep ' auth login' "$WORK/log" | sed 's|^[^ ]* ||' || true; }
 
 case_self_host_url_reaches_login() {
-  name="PIDASH_URL reaches \`pidash auth login --url\` unchanged"
+  name="OPENDASH_URL reaches \`pidash auth login --url\` unchanged"
   # BSD/macOS `script` takes different options; only util-linux's fits.
   if ! script -V 2>/dev/null | grep -q util-linux; then
     echo "skip - $name (util-linux script not installed)"
@@ -650,7 +654,7 @@ case_self_host_url_reaches_login() {
   fi
   make_release
   make_home
-  PIDASH_URL="https://pd.example.test" run_wrapper_tty "$WORK/releases/$TAG/install.sh"
+  OPENDASH_URL="https://pd.example.test" run_wrapper_tty "$WORK/releases/$TAG/install.sh"
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
   call="$(login_call)"
   if [ "$call" != "auth login --url https://pd.example.test" ]; then
@@ -659,7 +663,7 @@ case_self_host_url_reaches_login() {
   fi
   pass "$name"
 
-  name="without PIDASH_URL the wrapper names no server and never adds --force"
+  name="without OPENDASH_URL the wrapper names no server and never adds --force"
   make_home
   run_wrapper_tty "$WORK/releases/$TAG/install.sh"
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
@@ -671,8 +675,8 @@ case_self_host_url_reaches_login() {
 case_self_host_url_headless_hint() {
   make_release
   make_home
-  PIDASH_URL="https://pd.example.test" run_wrapper "$WORK/releases/$TAG/install.sh"
-  name="headless, the sign-in hint names PIDASH_URL and nothing is signed in"
+  OPENDASH_URL="https://pd.example.test" run_wrapper "$WORK/releases/$TAG/install.sh"
+  name="headless, the sign-in hint names OPENDASH_URL and nothing is signed in"
   if [ "$status" -ne 0 ]; then fail "$name (exit $status)"; return; fi
   if ! grep -qF 'pidash auth login --no-browser --url https://pd.example.test' "$WORK/out"; then
     fail "$name: no --url hint"

@@ -101,7 +101,7 @@ def run(engine, config_home, token_file):
         "app-server",
         "--strict-config",
         "-c",
-        f'model_providers.pidash.base_url="http://127.0.0.1:{server.server_port}/v1"',
+        f'model_providers.opendash.base_url="http://127.0.0.1:{server.server_port}/v1"',
     ]
     process = subprocess.Popen(
         command,

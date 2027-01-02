@@ -928,7 +928,7 @@ pub async fn enqueue_activation_email(
     user_id: uuid::Uuid,
 ) -> Result<(), sqlx::Error> {
     let message = opendash_jobs::TaskMessage::new(
-        "pi_dash.bgtasks.user_activation_email_task.user_activation_email",
+        "open_dash.bgtasks.user_activation_email_task.user_activation_email",
         vec![
             serde_json::Value::String(current_site.to_owned()),
             serde_json::Value::String(user_id.to_string()),
@@ -1067,7 +1067,7 @@ pub async fn enqueue_join_event(
 ) -> Result<(), sqlx::Error> {
     let joined_at = now.to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
     let message = opendash_jobs::TaskMessage::new(
-        "pi_dash.bgtasks.event_tracking_task.track_event",
+        "open_dash.bgtasks.event_tracking_task.track_event",
         vec![
             serde_json::Value::String(user_id.to_string()),
             serde_json::Value::String("user_joined_workspace".to_owned()),
@@ -3358,7 +3358,7 @@ mod tests {
         assert_eq!(jobs.len(), 1, "one soft-delete enqueue, {jobs:?}");
         assert_eq!(
             jobs[0].0,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
         assert_eq!(
             jobs[0].1,

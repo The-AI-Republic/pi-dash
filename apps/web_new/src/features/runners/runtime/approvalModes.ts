@@ -11,13 +11,21 @@
 // host's copy only survives the wipe.
 
 import type { AgentRuntimeApi } from "../../../core/platform/index.js";
+import {
+  BUILTIN_CHAT_ID,
+  canonicalBuiltinRunnerId,
+  LEGACY_BUILTIN_CHAT_ID,
+  LEGACY_STORAGE_KEY_PREFIX,
+  storageKey,
+} from "../../../core/platform/storageKeys.js";
 
 /**
- * Local-storage prefix for per-runner approval modes. The chat page (and
- * the parity probes) read these keys, so the prefix is protocol: never
- * rename it.
+ * Local-storage prefix for per-runner approval modes. Legacy `pidash:` keys
+ * and the legacy `pidash-builtin` runner id are also read on stash/restore so
+ * users keep their approval choices across upgrades.
  */
-export const APPROVAL_MODE_STORAGE_PREFIX = "pidash:chat-approval-mode:";
+export const APPROVAL_MODE_STORAGE_PREFIX = storageKey("chat-approval-mode:");
+const LEGACY_APPROVAL_MODE_STORAGE_PREFIX = `${LEGACY_STORAGE_KEY_PREFIX}chat-approval-mode:`;
 
 /** Protocol vocabulary for the approval modes (kept exactly). */
 const APPROVAL_MODES = new Set(["ask", "workspace", "full_access"]);
@@ -35,14 +43,29 @@ export async function stashApprovalModes(input: ApprovalModeCarryInput): Promise
   const store = input.storage ?? globalThis.localStorage;
   if (!account || !store) return;
   const modes: Record<string, string> = {};
-  for (let index = 0; index < store.length; index++) {
-    const key = store.key(index);
-    if (!key || !key.startsWith(APPROVAL_MODE_STORAGE_PREFIX)) continue;
-    const mode = store.getItem(key);
-    if (mode !== null && APPROVAL_MODES.has(mode)) {
-      modes[key.slice(APPROVAL_MODE_STORAGE_PREFIX.length)] = mode;
+  const collect = (prefix: string, overwrite: boolean): void => {
+    const legacyBuiltinFirst: Array<[string, string]> = [];
+    const currentEntries: Array<[string, string]> = [];
+    for (let index = 0; index < store.length; index++) {
+      const key = store.key(index);
+      if (!key || !key.startsWith(prefix)) continue;
+      const mode = store.getItem(key);
+      if (mode === null || !APPROVAL_MODES.has(mode)) continue;
+      const rawRunnerId = key.slice(prefix.length);
+      if (rawRunnerId === LEGACY_BUILTIN_CHAT_ID) {
+        legacyBuiltinFirst.push([BUILTIN_CHAT_ID, mode]);
+      } else {
+        currentEntries.push([canonicalBuiltinRunnerId(rawRunnerId), mode]);
+      }
     }
-  }
+    for (const [runnerId, mode] of [...legacyBuiltinFirst, ...currentEntries]) {
+      if (overwrite || modes[runnerId] === undefined) {
+        modes[runnerId] = mode;
+      }
+    }
+  };
+  collect(LEGACY_APPROVAL_MODE_STORAGE_PREFIX, false);
+  collect(APPROVAL_MODE_STORAGE_PREFIX, true);
   if (Object.keys(modes).length > 0) {
     await runtime.saveApprovalModes(account, modes);
   }
@@ -57,9 +80,15 @@ export async function restoreApprovalModes(input: ApprovalModeCarryInput): Promi
   const store = input.storage ?? globalThis.localStorage;
   if (!account || !store) return;
   const modes = await runtime.loadApprovalModes(account);
-  for (const [runnerId, mode] of Object.entries(modes)) {
+  const canonical: Record<string, string> = {};
+  for (const [rawRunnerId, mode] of Object.entries(modes)) {
+    if (!APPROVAL_MODES.has(mode)) continue;
+    if (rawRunnerId === LEGACY_BUILTIN_CHAT_ID && canonical[BUILTIN_CHAT_ID] !== undefined) continue;
+    canonical[canonicalBuiltinRunnerId(rawRunnerId)] = mode;
+  }
+  for (const [runnerId, mode] of Object.entries(canonical)) {
     const key = APPROVAL_MODE_STORAGE_PREFIX + runnerId;
-    if (APPROVAL_MODES.has(mode) && store.getItem(key) === null) {
+    if (store.getItem(key) === null) {
       store.setItem(key, mode);
     }
   }

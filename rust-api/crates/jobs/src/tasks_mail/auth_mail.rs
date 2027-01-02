@@ -42,16 +42,16 @@ use super::mail_send::{
 use crate::queue::JobRow;
 use crate::worker::{Handler, Verdict};
 
-/// `pi_dash.bgtasks.magic_link_code_task.magic_link`.
-pub const MAGIC_LINK_TASK: &str = "pi_dash.bgtasks.magic_link_code_task.magic_link";
-/// `pi_dash.bgtasks.forgot_password_task.forgot_password`.
-pub const FORGOT_PASSWORD_TASK: &str = "pi_dash.bgtasks.forgot_password_task.forgot_password";
-/// `pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code`.
+/// `open_dash.bgtasks.magic_link_code_task.magic_link`.
+pub const MAGIC_LINK_TASK: &str = "open_dash.bgtasks.magic_link_code_task.magic_link";
+/// `open_dash.bgtasks.forgot_password_task.forgot_password`.
+pub const FORGOT_PASSWORD_TASK: &str = "open_dash.bgtasks.forgot_password_task.forgot_password";
+/// `open_dash.bgtasks.user_email_update_task.send_email_update_magic_code`.
 pub const UPDATE_MAGIC_TASK: &str =
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code";
-/// `pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation`.
+    "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code";
+/// `open_dash.bgtasks.user_email_update_task.send_email_update_confirmation`.
 pub const UPDATE_CONFIRM_TASK: &str =
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation";
+    "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation";
 
 /// All four names, in fixture order.
 pub const AUTH_MAIL_TASKS: [&str; 4] = [
@@ -284,19 +284,19 @@ mod tests {
         // own for the proxy pass.
         assert_eq!(
             MAGIC_LINK_TASK,
-            "pi_dash.bgtasks.magic_link_code_task.magic_link"
+            "open_dash.bgtasks.magic_link_code_task.magic_link"
         );
         assert_eq!(
             FORGOT_PASSWORD_TASK,
-            "pi_dash.bgtasks.forgot_password_task.forgot_password"
+            "open_dash.bgtasks.forgot_password_task.forgot_password"
         );
         assert_eq!(
             UPDATE_MAGIC_TASK,
-            "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code"
+            "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code"
         );
         assert_eq!(
             UPDATE_CONFIRM_TASK,
-            "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation"
+            "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation"
         );
     }
 

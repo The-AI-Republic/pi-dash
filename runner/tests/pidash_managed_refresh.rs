@@ -31,9 +31,15 @@ fn reusing_enrollment_and_startup_rebind_refresh_all_managed_paths() {
         .unwrap();
         file::write_config(&paths, &cfg).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
+        for (k, _) in std::env::vars_os() {
+            let s = k.to_string_lossy();
+            if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+                command.env_remove(k);
+            }
+        }
         command
-            .env("PIDASH_CONFIG_DIR", &paths.config_dir)
-            .env("PIDASH_DATA_DIR", &paths.data_dir)
+            .env("OPENDASH_CONFIG_DIR", &paths.config_dir)
+            .env("OPENDASH_DATA_DIR", &paths.data_dir)
             .args(["__managed", verb]);
         if verb == "enroll" {
             command
@@ -90,9 +96,16 @@ fn auth_helper_reads_rotations_and_refuses_missing_or_invalid_credentials() {
     let root = tempfile::tempdir().unwrap();
     let token = root.path().join("model.token");
     let invoke = || {
-        Command::new(env!("CARGO_BIN_EXE_pidash"))
-            .env("PIDASH_CONFIG_DIR", root.path().join("config"))
-            .env("PIDASH_DATA_DIR", root.path().join("data"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pidash"));
+        for (k, _) in std::env::vars_os() {
+            let s = k.to_string_lossy();
+            if s.starts_with("OPENDASH_") || s.starts_with("PIDASH_") {
+                command.env_remove(k);
+            }
+        }
+        command
+            .env("OPENDASH_CONFIG_DIR", root.path().join("config"))
+            .env("OPENDASH_DATA_DIR", root.path().join("data"))
             .args(["__managed", "model-token", "--file"])
             .arg(&token)
             .output()

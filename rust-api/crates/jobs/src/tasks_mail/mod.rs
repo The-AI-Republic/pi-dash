@@ -45,51 +45,51 @@ pub use email_notification::register_email_notification_tasks;
 
 use crate::worker::Registry;
 
-/// `pi_dash.bgtasks.email_notification_task.stack_email_notification`
+/// `open_dash.bgtasks.email_notification_task.stack_email_notification`
 /// (`email_notification_task.py:47`, `@shared_task` with no name override).
 pub const STACK_EMAIL_NOTIFICATION_TASK: &str =
-    "pi_dash.bgtasks.email_notification_task.stack_email_notification";
-/// `pi_dash.bgtasks.email_notification_task.send_email_notification`
+    "open_dash.bgtasks.email_notification_task.stack_email_notification";
+/// `open_dash.bgtasks.email_notification_task.send_email_notification`
 /// (`email_notification_task.py:153`).
 pub const SEND_EMAIL_NOTIFICATION_TASK: &str =
-    "pi_dash.bgtasks.email_notification_task.send_email_notification";
-/// `pi_dash.bgtasks.notification_task.notifications`
+    "open_dash.bgtasks.email_notification_task.send_email_notification";
+/// `open_dash.bgtasks.notification_task.notifications`
 /// (`notification_task.py:191`). Handler in [`notifications`].
-pub const NOTIFICATIONS_TASK: &str = "pi_dash.bgtasks.notification_task.notifications";
-/// `pi_dash.bgtasks.magic_link_code_task.magic_link`
+pub const NOTIFICATIONS_TASK: &str = "open_dash.bgtasks.notification_task.notifications";
+/// `open_dash.bgtasks.magic_link_code_task.magic_link`
 /// (`magic_link_code_task.py:23`). Handler in [`auth_mail`].
-pub const MAGIC_LINK_TASK: &str = "pi_dash.bgtasks.magic_link_code_task.magic_link";
-/// `pi_dash.bgtasks.forgot_password_task.forgot_password`
+pub const MAGIC_LINK_TASK: &str = "open_dash.bgtasks.magic_link_code_task.magic_link";
+/// `open_dash.bgtasks.forgot_password_task.forgot_password`
 /// (`forgot_password_task.py:23`). Handler in [`auth_mail`].
-pub const FORGOT_PASSWORD_TASK: &str = "pi_dash.bgtasks.forgot_password_task.forgot_password";
-/// `pi_dash.bgtasks.user_activation_email_task.user_activation_email`
+pub const FORGOT_PASSWORD_TASK: &str = "open_dash.bgtasks.forgot_password_task.forgot_password";
+/// `open_dash.bgtasks.user_activation_email_task.user_activation_email`
 /// (`user_activation_email_task.py:23`). Handler in [`membership_mail`]
 /// (T6, PIDASHCONV-217).
 pub const USER_ACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_activation_email_task.user_activation_email";
-/// `pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email`
+    "open_dash.bgtasks.user_activation_email_task.user_activation_email";
+/// `open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email`
 /// (`user_deactivation_email_task.py:23`). Handler in [`membership_mail`]
 /// (T6, PIDASHCONV-217).
 pub const USER_DEACTIVATION_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.user_deactivation_email_task.user_deactivation_email";
-/// `pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation`
+    "open_dash.bgtasks.user_deactivation_email_task.user_deactivation_email";
+/// `open_dash.bgtasks.user_email_update_task.send_email_update_confirmation`
 /// (`user_email_update_task.py:22`). Handler lands in PIDASHCONV-217.
 pub const SEND_EMAIL_UPDATE_CONFIRMATION_TASK: &str =
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_confirmation";
-/// `pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code`
+    "open_dash.bgtasks.user_email_update_task.send_email_update_confirmation";
+/// `open_dash.bgtasks.user_email_update_task.send_email_update_magic_code`
 /// (`user_email_update_task.py:67`). Handler lands in PIDASHCONV-217.
 pub const SEND_EMAIL_UPDATE_MAGIC_CODE_TASK: &str =
-    "pi_dash.bgtasks.user_email_update_task.send_email_update_magic_code";
-/// `pi_dash.bgtasks.project_add_user_email_task.project_add_user_email`
+    "open_dash.bgtasks.user_email_update_task.send_email_update_magic_code";
+/// `open_dash.bgtasks.project_add_user_email_task.project_add_user_email`
 /// (`project_add_user_email_task.py:25`). Handler in [`membership_mail`]
 /// (T6, PIDASHCONV-217).
 pub const PROJECT_ADD_USER_EMAIL_TASK: &str =
-    "pi_dash.bgtasks.project_add_user_email_task.project_add_user_email";
-/// `pi_dash.bgtasks.workspace_invitation_task.workspace_invitation`
+    "open_dash.bgtasks.project_add_user_email_task.project_add_user_email";
+/// `open_dash.bgtasks.workspace_invitation_task.workspace_invitation`
 /// (`workspace_invitation_task.py:23`). Handler in [`membership_mail`]
 /// (T6, PIDASHCONV-217).
 pub const WORKSPACE_INVITATION_TASK: &str =
-    "pi_dash.bgtasks.workspace_invitation_task.workspace_invitation";
+    "open_dash.bgtasks.workspace_invitation_task.workspace_invitation";
 
 // `MAGIC_LINK_TASK` / `FORGOT_PASSWORD_TASK` live here (routing) and in
 // [`auth_mail`] (handlers) with identical values; the handler module's
@@ -485,7 +485,7 @@ mod tests {
             );
         }
         assert!(!is_mail_task(
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         ));
         assert!(!is_mail_task(""));
     }
@@ -503,8 +503,10 @@ mod tests {
         // Neighbors stay Python-owned: T6 names and the project
         // invitation task (PIDASHCONV-1104, separate register fn) are NOT
         // registered here.
-        assert!(!registry.owns("pi_dash.bgtasks.user_activation_email_task.user_activation_email"));
-        assert!(!registry.owns("pi_dash.bgtasks.project_invitation_task.project_invitation"));
+        assert!(
+            !registry.owns("open_dash.bgtasks.user_activation_email_task.user_activation_email")
+        );
+        assert!(!registry.owns("open_dash.bgtasks.project_invitation_task.project_invitation"));
     }
 
     #[tokio::test]
@@ -517,8 +519,8 @@ mod tests {
         }
         // T5 names and the project invitation task (PIDASHCONV-1104,
         // separate register fn) are NOT registered here.
-        assert!(!registry.owns("pi_dash.bgtasks.magic_link_code_task.magic_link"));
-        assert!(!registry.owns("pi_dash.bgtasks.project_invitation_task.project_invitation"));
+        assert!(!registry.owns("open_dash.bgtasks.magic_link_code_task.magic_link"));
+        assert!(!registry.owns("open_dash.bgtasks.project_invitation_task.project_invitation"));
     }
 
     #[tokio::test]
@@ -530,7 +532,7 @@ mod tests {
         let mut registry = Registry::new();
         register_notifications_task(&mut registry, pool);
         assert!(registry.owns(NOTIFICATIONS_TASK));
-        assert!(registry.owns("pi_dash.bgtasks.notification_task.notifications"));
+        assert!(registry.owns("open_dash.bgtasks.notification_task.notifications"));
         for name in TASK_NAMES {
             if name != NOTIFICATIONS_TASK {
                 assert!(!registry.owns(name), "{name}");

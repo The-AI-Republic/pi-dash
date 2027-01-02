@@ -16,7 +16,7 @@ afterEach(() => {
 
 describe("widget section", () => {
   it("builds a namespaced preference key", () => {
-    expect(widgetOpenKey("Relations")).toBe("pidash:issue-widget-open:Relations");
+    expect(widgetOpenKey("Relations")).toBe("opendash:issue-widget-open:Relations");
   });
 
   it("defaults open and ignores foreign stored values", () => {

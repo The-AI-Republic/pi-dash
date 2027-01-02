@@ -12,7 +12,20 @@ afterEach(() => {
 
 describe("work item draft", () => {
   it("namespaces the key per workspace", () => {
-    expect(workItemDraftKey("acme")).toBe("pidash:work-item-draft:acme");
+    expect(workItemDraftKey("acme")).toBe("opendash:work-item-draft:acme");
+  });
+
+  it("copies a legacy draft on load, leaves the legacy key intact, and does not resurrect after clear", () => {
+    globalThis.localStorage.setItem(
+      "pidash:work-item-draft:acme",
+      JSON.stringify({ title: "Legacy", projectId: "p1" })
+    );
+    expect(loadWorkItemDraft("acme")).toEqual({ title: "Legacy", projectId: "p1" });
+    expect(globalThis.localStorage.getItem("opendash:work-item-draft:acme")).toContain('"Legacy"');
+    expect(globalThis.localStorage.getItem("pidash:work-item-draft:acme")).toContain('"Legacy"');
+    clearWorkItemDraft("acme");
+    expect(loadWorkItemDraft("acme")).toBeNull();
+    expect(globalThis.localStorage.getItem("pidash:work-item-draft:acme")).toContain('"Legacy"');
   });
 
   it("round-trips the unfinished form", () => {
@@ -27,15 +40,15 @@ describe("work item draft", () => {
   });
 
   it("reads corrupt or foreign payloads as no draft", () => {
-    globalThis.localStorage.setItem("pidash:work-item-draft:acme", "{oops");
+    globalThis.localStorage.setItem("opendash:work-item-draft:acme", "{oops");
     expect(loadWorkItemDraft("acme")).toBeNull();
-    globalThis.localStorage.setItem("pidash:work-item-draft:acme", '"just a string"');
+    globalThis.localStorage.setItem("opendash:work-item-draft:acme", '"just a string"');
     expect(loadWorkItemDraft("acme")).toBeNull();
-    globalThis.localStorage.setItem("pidash:work-item-draft:acme", "null");
+    globalThis.localStorage.setItem("opendash:work-item-draft:acme", "null");
     expect(loadWorkItemDraft("acme")).toBeNull();
-    globalThis.localStorage.setItem("pidash:work-item-draft:acme", JSON.stringify({ title: 7, projectId: "p1" }));
+    globalThis.localStorage.setItem("opendash:work-item-draft:acme", JSON.stringify({ title: 7, projectId: "p1" }));
     expect(loadWorkItemDraft("acme")).toBeNull();
-    globalThis.localStorage.setItem("pidash:work-item-draft:acme", JSON.stringify({ title: "ok", projectId: 7 }));
+    globalThis.localStorage.setItem("opendash:work-item-draft:acme", JSON.stringify({ title: "ok", projectId: 7 }));
     expect(loadWorkItemDraft("acme")).toBeNull();
   });
 });

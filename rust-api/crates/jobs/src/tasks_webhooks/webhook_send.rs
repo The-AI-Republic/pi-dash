@@ -71,11 +71,11 @@ use crate::task_message::TaskMessage;
 use opendash_compat::py::render_number;
 
 /// `webhook_send_task` (`:260`): full Celery name.
-pub const WEBHOOK_SEND_TASK_NAME: &str = "pi_dash.bgtasks.webhook_task.webhook_send_task";
+pub const WEBHOOK_SEND_TASK_NAME: &str = "open_dash.bgtasks.webhook_task.webhook_send_task";
 /// `send_webhook_deactivation_email` (`:190`): full Celery name. A plain
 /// `@shared_task` in the source — no bind, no autoretry, no backoff.
 pub const DEACTIVATION_EMAIL_TASK_NAME: &str =
-    "pi_dash.bgtasks.webhook_task.send_webhook_deactivation_email";
+    "open_dash.bgtasks.webhook_task.send_webhook_deactivation_email";
 
 /// Both task names owned by this module.
 pub const WEBHOOK_TASK_NAMES: [&str; 2] = [WEBHOOK_SEND_TASK_NAME, DEACTIVATION_EMAIL_TASK_NAME];
@@ -1656,7 +1656,7 @@ mod tests {
         assert!(is_webhook_task(WEBHOOK_SEND_TASK_NAME));
         assert!(is_webhook_task(DEACTIVATION_EMAIL_TASK_NAME));
         assert!(!is_webhook_task(
-            "pi_dash.bgtasks.webhook_task.webhook_activity"
+            "open_dash.bgtasks.webhook_task.webhook_activity"
         ));
         assert_eq!(WEBHOOK_TASK_NAMES.len(), 2);
         let retry = retry_spec_for(WEBHOOK_SEND_TASK_NAME).expect("send task retry");

@@ -85,7 +85,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
                 if service_state == "active" {
                     println!(
                         "  The service is active but no daemon answers at this socket. If it \
-                         runs with a custom data dir, pass the same --data-dir / PIDASH_DATA_DIR."
+                         runs with a custom data dir, pass the same --data-dir / OPENDASH_DATA_DIR."
                     );
                 }
             }

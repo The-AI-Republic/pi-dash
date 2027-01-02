@@ -217,6 +217,15 @@ describe("explicit-logout marker", () => {
     expect(storage.entries.has(EXPLICIT_LOGOUT_KEY)).toBe(false);
   });
 
+  it("copies a legacy explicit-logout marker on read and clears both on sign-in", () => {
+    const storage = memoryStorage({ "pidash:explicitly-logged-out": "1" });
+    expect(readExplicitLogout(storage)).toBe(true);
+    expect(storage.entries.get(EXPLICIT_LOGOUT_KEY)).toBe("1");
+    expect(storage.entries.get("pidash:explicitly-logged-out")).toBe("1");
+    clearExplicitLogout(storage);
+    expect(readExplicitLogout(storage)).toBe(false);
+  });
+
   it("swallows storage failures", () => {
     const broken = {
       getItem: () => {
@@ -265,7 +274,7 @@ describe("module wiring", () => {
   });
 
   it("uses the shared marker token", () => {
-    expect(EXPLICIT_LOGOUT_KEY).toBe("pidash:explicitly-logged-out");
+    expect(EXPLICIT_LOGOUT_KEY).toBe("opendash:explicitly-logged-out");
   });
 });
 

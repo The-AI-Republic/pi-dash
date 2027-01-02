@@ -90,7 +90,7 @@ pub use crate::domain::activity::ISSUE_ACTIVITY_TASK;
 /// also pinned by the jobs crate at
 /// `jobs/src/tasks_cleanup/versions.rs:96`).
 pub const DESCRIPTION_VERSION_TASK: &str =
-    "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task";
+    "open_dash.bgtasks.issue_description_version_task.issue_description_version_task";
 
 /// Activity `type` strings for the three `issue_activity.delay` sites.
 pub const ISSUE_CREATED: &str = "issue.activity.created";
@@ -351,11 +351,11 @@ mod tests {
     fn wire_names_are_bare_shared_task_paths() {
         assert_eq!(
             ISSUE_ACTIVITY_TASK,
-            "pi_dash.bgtasks.issue_activities_task.issue_activity"
+            "open_dash.bgtasks.issue_activities_task.issue_activity"
         );
         assert_eq!(
             DESCRIPTION_VERSION_TASK,
-            "pi_dash.bgtasks.issue_description_version_task.issue_description_version_task"
+            "open_dash.bgtasks.issue_description_version_task.issue_description_version_task"
         );
     }
 

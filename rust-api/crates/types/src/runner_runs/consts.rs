@@ -85,7 +85,7 @@ pub fn ws_upgrade_ticket_key(ticket: &str) -> String {
     format!("{WS_UPGRADE_TICKET_KEY_PREFIX}{ticket}")
 }
 
-/// In-flight statuses counted by `pi_dash_runs_active`
+/// In-flight statuses counted by `open_dash_runs_active`
 /// (`views/metrics.py:40-46`), in tuple order. Distinct from
 /// `is_active` (which also covers `QUEUED`/`WAITING_FOR_WORKTREE`).
 pub const ACTIVE_RUN_STATUSES: [AgentRunStatus; 5] = [

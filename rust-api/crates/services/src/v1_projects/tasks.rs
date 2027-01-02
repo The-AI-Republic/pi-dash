@@ -78,7 +78,7 @@ pub use crate::domain::activity::MODEL_ACTIVITY_TASK;
 
 /// `webhook_activity` (`webhook_task.py:377`): full Celery name, plain
 /// `@shared_task`. Body in D-08; pinned equal to the D-33 const.
-pub const WEBHOOK_ACTIVITY_TASK: &str = "pi_dash.bgtasks.webhook_task.webhook_activity";
+pub const WEBHOOK_ACTIVITY_TASK: &str = "open_dash.bgtasks.webhook_task.webhook_activity";
 
 /// `model_name` for all three D-19 call sites (`views/project.py:260,443`
 /// and the delete fan-out `event="project"` at `:496`).
@@ -287,11 +287,11 @@ mod tests {
         // still has one copy per domain, pinned equal here.
         assert_eq!(
             MODEL_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.model_activity"
+            "open_dash.bgtasks.webhook_task.model_activity"
         );
         assert_eq!(
             WEBHOOK_ACTIVITY_TASK,
-            "pi_dash.bgtasks.webhook_task.webhook_activity"
+            "open_dash.bgtasks.webhook_task.webhook_activity"
         );
         assert_eq!(WEBHOOK_ACTIVITY_TASK, shared::WEBHOOK_ACTIVITY_TASK);
     }
@@ -447,13 +447,13 @@ mod tests {
                 .as_str()
                 .expect("payload task");
             assert!(
-                payload_task.contains("pi_dash.bgtasks.webhook_task."),
+                payload_task.contains("open_dash.bgtasks.webhook_task."),
                 "{site} payload names its task: {payload_task}"
             );
         }
         assert_eq!(
             f["call_sites"]["project_delete"]["payload"]["task"],
-            json!("pi_dash.bgtasks.webhook_task.webhook_activity (direct .delay, no model_activity wrapper)")
+            json!("open_dash.bgtasks.webhook_task.webhook_activity (direct .delay, no model_activity wrapper)")
         );
     }
 }

@@ -4459,14 +4459,14 @@ mod tests {
         let meta = asset_metadata_message(&asset);
         assert_eq!(
             meta.task,
-            "pi_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
+            "open_dash.bgtasks.storage_metadata_task.get_asset_object_metadata"
         );
         assert_eq!(meta.args, vec![Value::String(asset.to_string())]);
         assert!(meta.kwargs.is_empty());
         let soft = label_soft_delete_message(&asset);
         assert_eq!(
             soft.task,
-            "pi_dash.bgtasks.deletion_task.soft_delete_related_objects"
+            "open_dash.bgtasks.deletion_task.soft_delete_related_objects"
         );
         assert_eq!(
             soft.args,

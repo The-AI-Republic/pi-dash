@@ -12,13 +12,16 @@
 //! agent's read/write channel.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use clap::{Args, Subcommand};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use crate::api_client::{
     ApiClient, CliEnv, CliError, EXIT_INVALID, EXIT_SERVER, EXIT_UNKNOWN, report_error,
 };
+use crate::util::work_folder;
 
 use super::resolve::resolve_issue;
 use super::state::ISSUE_ENV;
@@ -33,13 +36,13 @@ pub struct WorkpadArgs {
 pub enum WorkpadCommand {
     /// Fetch the agent workpad for a work item.
     ///
-    /// Defaults the work-item identifier to `PIDASH_ISSUE_IDENTIFIER` when
+    /// Defaults the work-item identifier to `OPENDASH_ISSUE_IDENTIFIER` when
     /// omitted, so the agent can call `pidash workpad get` with no args.
     Get {
         /// Work item identifier, e.g. `ENG-42`. Defaults to
-        /// `PIDASH_ISSUE_IDENTIFIER`.
+        /// `OPENDASH_ISSUE_IDENTIFIER`.
         identifier: Option<String>,
-        /// Write the body to this file (default `.pidash/workpad.md`) and
+        /// Write the body to this file (default `.opendash/workpad.md`) and
         /// the hash to its `workpad.sha256` sibling instead of printing
         /// the body, so a refresh does not load the whole workpad into
         /// the agent's context. Prints `{updated_at, body_sha256, path}`.
@@ -61,12 +64,14 @@ pub enum WorkpadCommand {
     /// behaviour (`--keep` is accepted as a no-op).
     Update {
         /// Work item identifier, e.g. `ENG-42`. Defaults to
-        /// `PIDASH_ISSUE_IDENTIFIER`.
+        /// `OPENDASH_ISSUE_IDENTIFIER`.
         identifier: Option<String>,
         /// Path to a file containing the workpad body (markdown).
-        /// Defaults to `.pidash/workpad.md`.
-        #[arg(long = "body-file", value_name = "PATH", default_value = DEFAULT_BODY_FILE)]
-        body_file: PathBuf,
+        /// Defaults to `.opendash/workpad.md` (also picking up edits written
+        /// to `.pidash/workpad.md` when a mismatched prompt named the legacy
+        /// folder).
+        #[arg(long = "body-file", value_name = "PATH")]
+        body_file: Option<PathBuf>,
         /// Allow an empty or whitespace-only body to clear the workpad.
         /// Without this flag an empty body is rejected so an accidental
         /// empty file cannot wipe the stored workpad.
@@ -83,8 +88,11 @@ pub enum WorkpadCommand {
 }
 
 /// Default body path: the runner materialises the run's workpad snapshot
-/// here before the agent launches (NEWPIDASH-320 §6.1).
-pub const DEFAULT_BODY_FILE: &str = ".pidash/workpad.md";
+/// here before the agent launches (NEWPIDASH-320 §6.1, OPENDASH-518).
+pub const DEFAULT_BODY_FILE: &str = work_folder::DEFAULT_WORKPAD_FILE;
+
+/// Workpad filename inside the work folder.
+pub const WORKPAD_FILE_NAME: &str = "workpad.md";
 
 /// Hash-file name: `workpad update` sends the sibling file's content as
 /// the `if_body_sha256` guard and rewrites it from the response;
@@ -150,8 +158,137 @@ fn write_guard_hash(body_file: &Path, hash: &str) -> Result<(), CliError> {
     })
 }
 
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+/// Which workpad file `workpad update` reads, where its guard hash is read
+/// from and written to, and whether `.opendash/workpad.md` should be kept in
+/// sync after a fallback upload from `.pidash/workpad.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedWorkpad {
+    body_file: PathBuf,
+    guard_read_anchor: PathBuf,
+    guard_write_anchor: Option<PathBuf>,
+    sync_primary: Option<PathBuf>,
+}
+
+/// Resolve the source file for `workpad update`.
+///
+/// An explicit `--body-file` is always honoured verbatim. When omitted, the
+/// default is `.opendash/workpad.md`, with a mismatch safeguard for prompts
+/// from older servers or custom prompt overrides that still name
+/// `.pidash/workpad.md`:
+///
+/// - If `.opendash/workpad.md` is missing and `.pidash/workpad.md` exists,
+///   read `.pidash/workpad.md`.
+/// - If both exist, prefer `.opendash/workpad.md` whenever it was edited
+///   (its content differs from `.opendash/workpad.sha256`). If
+///   `.opendash/workpad.md` is untouched since run start / last sync and
+///   `.pidash/workpad.md` was written or edited at or after it with different
+///   content, upload `.pidash/workpad.md` using `.opendash/workpad.sha256` as
+///   the guard so the agent's notes are never silently dropped.
+///
+/// On the default fallback path, updated guard hashes are written only under
+/// `.opendash/` (never mutating `.pidash/`).
+fn resolve_workpad_source(
+    base_dir: &Path,
+    explicit: Option<PathBuf>,
+    allow_empty: bool,
+) -> ResolvedWorkpad {
+    if let Some(path) = explicit {
+        return ResolvedWorkpad {
+            guard_read_anchor: path.clone(),
+            guard_write_anchor: Some(path.clone()),
+            body_file: path,
+            sync_primary: None,
+        };
+    }
+
+    let primary = work_folder::work_folder(base_dir).join(WORKPAD_FILE_NAME);
+    let legacy = work_folder::legacy_work_folder(base_dir).join(WORKPAD_FILE_NAME);
+    let primary_exists = primary.is_file();
+    let legacy_exists = legacy.is_file();
+
+    if !primary_exists && legacy_exists {
+        let guard_read_anchor = if hash_path_for(&primary).is_file() {
+            primary.clone()
+        } else {
+            legacy.clone()
+        };
+        let primary_dir_exists = primary.parent().is_some_and(|p| p.is_dir());
+        return ResolvedWorkpad {
+            body_file: legacy,
+            guard_read_anchor,
+            guard_write_anchor: primary_dir_exists.then_some(primary.clone()),
+            sync_primary: primary_dir_exists.then_some(primary),
+        };
+    }
+
+    if primary_exists
+        && legacy_exists
+        && let (Ok(primary_body), Ok(legacy_body)) = (
+            std::fs::read_to_string(&primary),
+            std::fs::read_to_string(&legacy),
+        )
+    {
+        let primary_guard = read_guard_hash(&primary);
+        let primary_edited = primary_guard
+            .as_deref()
+            .is_some_and(|guard| sha256_hex(&primary_body) != guard);
+        let legacy_acceptable = allow_empty || !legacy_body.trim().is_empty();
+        let legacy_newer = match (file_mtime(&legacy), file_mtime(&primary)) {
+            (Some(leg), Some(pri)) => {
+                if primary_guard.is_some() {
+                    leg >= pri
+                } else {
+                    leg > pri
+                }
+            }
+            _ => false,
+        };
+        if !primary_edited && legacy_acceptable && legacy_newer && legacy_body != primary_body {
+            let guard_read_anchor = if primary_guard.is_some() || !hash_path_for(&legacy).is_file()
+            {
+                primary.clone()
+            } else {
+                legacy.clone()
+            };
+            return ResolvedWorkpad {
+                body_file: legacy,
+                guard_read_anchor,
+                guard_write_anchor: Some(primary.clone()),
+                sync_primary: Some(primary),
+            };
+        }
+    }
+
+    ResolvedWorkpad {
+        guard_read_anchor: primary.clone(),
+        guard_write_anchor: Some(primary.clone()),
+        body_file: primary,
+        sync_primary: None,
+    }
+}
+
 async fn cmd_get(
     client: &ApiClient,
+    identifier: Option<String>,
+    to_file: Option<PathBuf>,
+) -> Result<(), CliError> {
+    cmd_get_in(client, Path::new("."), identifier, to_file).await
+}
+
+async fn cmd_get_in(
+    client: &ApiClient,
+    base_dir: &Path,
     identifier: Option<String>,
     to_file: Option<PathBuf>,
 ) -> Result<(), CliError> {
@@ -183,7 +320,23 @@ async fn cmd_get(
                 "workpad response missing 'body_sha256' (old server: needs the new API deploy)",
             )
         })?;
-    if let Some(parent) = dest.parent()
+    let is_default_dest = dest == Path::new(DEFAULT_BODY_FILE);
+    let dest = if dest.is_relative() && base_dir != Path::new(".") {
+        base_dir.join(&dest)
+    } else {
+        dest
+    };
+    if is_default_dest {
+        work_folder::ensure_work_folder(base_dir).map_err(|e| {
+            CliError::new(
+                EXIT_UNKNOWN,
+                format!(
+                    "failed preparing workpad directory {}: {e}",
+                    work_folder::work_folder(base_dir).display()
+                ),
+            )
+        })?;
+    } else if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
     {
         std::fs::create_dir_all(parent).map_err(|e| {
@@ -222,13 +375,42 @@ async fn cmd_get(
 async fn cmd_update(
     client: &ApiClient,
     identifier: Option<String>,
-    body_file: PathBuf,
+    body_file: Option<PathBuf>,
+    allow_empty: bool,
+    keep: bool,
+    remove: bool,
+) -> Result<(), CliError> {
+    cmd_update_in(
+        client,
+        Path::new("."),
+        identifier,
+        body_file,
+        allow_empty,
+        keep,
+        remove,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn cmd_update_in(
+    client: &ApiClient,
+    base_dir: &Path,
+    identifier: Option<String>,
+    body_file: Option<PathBuf>,
     allow_empty: bool,
     keep: bool,
     remove: bool,
 ) -> Result<(), CliError> {
     let _ = keep;
-    let body = load_workpad_body(&body_file)?;
+    if body_file.is_none()
+        && !work_folder::work_folder(base_dir).exists()
+        && work_folder::legacy_work_folder(base_dir).is_dir()
+    {
+        let _ = work_folder::ensure_work_folder(base_dir);
+    }
+    let resolved = resolve_workpad_source(base_dir, body_file, allow_empty);
+    let body = load_workpad_body(&resolved.body_file)?;
     check_workpad_body(&body, allow_empty)?;
     let current_issue = std::env::var(ISSUE_ENV).ok();
     let ident = resolve_identifier(identifier.as_deref(), current_issue.as_deref())?;
@@ -238,7 +420,7 @@ async fn cmd_update(
         client.env.workspace_slug, issue.project_id, issue.id
     );
     let mut payload = json!({ "body": body });
-    if let Some(guard) = read_guard_hash(&body_file) {
+    if let Some(guard) = read_guard_hash(&resolved.guard_read_anchor) {
         payload["if_body_sha256"] = json!(guard);
     }
     // Any HTTP/network/validation error propagates here and leaves the body
@@ -257,8 +439,28 @@ async fn cmd_update(
     };
     // Rewrite the guard from the response when the server reports one, so
     // two consecutive updates succeed without an intervening get.
-    if let Some(hash) = resp.get("body_sha256").and_then(serde_json::Value::as_str) {
-        write_guard_hash(&body_file, hash)?;
+    let mut wrote_primary_guard = false;
+    if let Some(hash) = resp.get("body_sha256").and_then(serde_json::Value::as_str)
+        && let Some(anchor) = &resolved.guard_write_anchor
+    {
+        write_guard_hash(anchor, hash)?;
+        wrote_primary_guard = resolved
+            .sync_primary
+            .as_ref()
+            .is_some_and(|primary| anchor == primary);
+    }
+    // Keep `.opendash/workpad.md` aligned with `.opendash/workpad.sha256`
+    // after a mismatch fallback upload from `.pidash/workpad.md`, so a later
+    // edit to `.pidash/workpad.md` in the same run is still detected cleanly.
+    // Only sync when `.opendash/workpad.sha256` was updated so an unguarded
+    // `.opendash/workpad.md` never shadows subsequent `.pidash/workpad.md`
+    // edits within the same timestamp tick.
+    if let Some(primary) = &resolved.sync_primary
+        && !remove
+        && wrote_primary_guard
+        && let Err(err) = std::fs::write(primary, &body)
+    {
+        tracing::debug!(path = %primary.display(), error = %err, "could not sync primary workpad snapshot");
     }
     println!(
         "{}",
@@ -268,7 +470,7 @@ async fn cmd_update(
     // delete the local staging copy (`--keep` is a no-op: the file stays by
     // default). A cleanup failure must not turn a successful upload into a
     // failed command: warn and still exit 0.
-    if let Some(warning) = warn_on_cleanup(cleanup_body_file(&body_file, !remove)) {
+    if let Some(warning) = warn_on_cleanup(cleanup_body_file(&resolved.body_file, !remove)) {
         eprintln!("{warning}");
     }
     Ok(())
@@ -336,7 +538,7 @@ fn resolve_identifier<'a>(
     explicit.or(current_issue).ok_or_else(|| {
         CliError::new(
             EXIT_INVALID,
-            "workpad requires an issue identifier or PIDASH_ISSUE_IDENTIFIER",
+            "workpad requires an issue identifier or OPENDASH_ISSUE_IDENTIFIER",
         )
     })
 }
@@ -389,7 +591,7 @@ mod tests {
         let err = resolve_identifier(None, None).expect_err("missing target");
         assert_eq!(
             err.message,
-            "workpad requires an issue identifier or PIDASH_ISSUE_IDENTIFIER"
+            "workpad requires an issue identifier or OPENDASH_ISSUE_IDENTIFIER"
         );
     }
 
@@ -548,5 +750,359 @@ mod tests {
             .expect_err("old server must fail --to-file");
         assert!(err.message.contains("new API deploy"), "{}", err.message);
         assert!(!dest.exists(), "no body file may be written on failure");
+    }
+
+    /// Mismatch safeguard (OPENDASH-518): a new runner materialises
+    /// `.opendash/workpad.md` + `.opendash/workpad.sha256`, but an older
+    /// server or customised prompt told the agent to edit `.pidash/workpad.md`.
+    /// `workpad update` (with no `--body-file`) must upload the `.pidash/`
+    /// edits with the current run's guard hash instead of silently dropping
+    /// them, and consecutive edits to `.pidash/workpad.md` must also succeed.
+    #[tokio::test]
+    async fn update_uploads_legacy_workpad_edits_on_prompt_mismatch() {
+        use std::sync::{Arc, Mutex};
+
+        let uploaded: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let uploaded_cb = uploaded.clone();
+        let handler: crate::pidash_agent::test_server::Handler = Arc::new(move |req| {
+            if req.path.ends_with("/work-items/ENG-7/") {
+                return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
+            }
+            assert!(req.path.contains("/workpad/"), "unexpected {}", req.path);
+            let payload: serde_json::Value = serde_json::from_str(&req.body).expect("json body");
+            let body = payload["body"].as_str().unwrap_or_default().to_string();
+            let new_sha = super::sha256_hex(&body);
+            uploaded_cb.lock().unwrap().push(payload);
+            (
+                200,
+                serde_json::json!({
+                    "body": body,
+                    "body_sha256": new_sha,
+                    "updated_at": "2026-12-29T00:00:00Z"
+                })
+                .to_string(),
+            )
+        });
+        let server = crate::pidash_agent::test_server::start(handler).await;
+        let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
+            api_url: server.url.clone(),
+            workspace_slug: "ws".to_string(),
+            token: "tok".to_string(),
+            run_id: None,
+        })
+        .expect("client");
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        // Runner materialised the initial snapshot in `.opendash/`.
+        let initial = "### Keep in mind\n- initial\n";
+        let initial_sha = super::sha256_hex(initial);
+        std::fs::create_dir_all(dir.path().join(".opendash")).unwrap();
+        std::fs::write(dir.path().join(".opendash/workpad.md"), initial).unwrap();
+        std::fs::write(
+            dir.path().join(".opendash/workpad.sha256"),
+            format!("{initial_sha}\n"),
+        )
+        .unwrap();
+
+        // Agent followed a `.pidash/` prompt and wrote its notes to
+        // `.pidash/workpad.md`.
+        let edit_1 = "### Keep in mind\n- agent edit 1\n";
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+        std::fs::write(dir.path().join(".pidash/workpad.md"), edit_1).unwrap();
+
+        super::cmd_update_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            None,
+            false,
+            false,
+            false,
+        )
+        .await
+        .expect("first mismatch update succeeds");
+
+        // Second edit to `.pidash/workpad.md` in the same run must also upload.
+        let edit_2 = "### Keep in mind\n- agent edit 2\n";
+        std::fs::write(dir.path().join(".pidash/workpad.md"), edit_2).unwrap();
+
+        super::cmd_update_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            None,
+            false,
+            false,
+            false,
+        )
+        .await
+        .expect("second mismatch update succeeds");
+
+        let seen = uploaded.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["body"], edit_1);
+        assert_eq!(seen[0]["if_body_sha256"], initial_sha);
+        assert_eq!(seen[1]["body"], edit_2);
+        assert_eq!(seen[1]["if_body_sha256"], super::sha256_hex(edit_1));
+    }
+
+    #[test]
+    fn resolve_workpad_source_prefers_edited_opendash_over_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".opendash")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+
+        let initial_sha = super::sha256_hex("initial");
+        std::fs::write(
+            dir.path().join(".opendash/workpad.md"),
+            "edited-in-opendash",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".opendash/workpad.sha256"),
+            format!("{initial_sha}\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(".pidash/workpad.md"), "legacy-content").unwrap();
+
+        let resolved = super::resolve_workpad_source(dir.path(), None, false);
+        assert_eq!(resolved.body_file, dir.path().join(".opendash/workpad.md"));
+        assert!(resolved.sync_primary.is_none());
+    }
+
+    #[test]
+    fn resolve_workpad_source_uses_legacy_when_opendash_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+        std::fs::write(dir.path().join(".pidash/workpad.md"), "legacy-only").unwrap();
+
+        let resolved = super::resolve_workpad_source(dir.path(), None, false);
+        assert_eq!(resolved.body_file, dir.path().join(".pidash/workpad.md"));
+    }
+
+    #[test]
+    fn resolve_workpad_source_ignores_older_stale_legacy_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+        let legacy = dir.path().join(".pidash/workpad.md");
+        std::fs::write(&legacy, "stale-previous-run").unwrap();
+        // Give the legacy file an unambiguously older mtime.
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&legacy)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+
+        std::fs::create_dir_all(dir.path().join(".opendash")).unwrap();
+        let current = "current-snapshot";
+        std::fs::write(dir.path().join(".opendash/workpad.md"), current).unwrap();
+        std::fs::write(
+            dir.path().join(".opendash/workpad.sha256"),
+            format!("{}\n", super::sha256_hex(current)),
+        )
+        .unwrap();
+
+        let resolved = super::resolve_workpad_source(dir.path(), None, false);
+        assert_eq!(resolved.body_file, dir.path().join(".opendash/workpad.md"));
+    }
+
+    #[tokio::test]
+    async fn get_to_file_default_copies_legacy_folder_first() {
+        let handler: crate::pidash_agent::test_server::Handler = std::sync::Arc::new(|req| {
+            if req.path.ends_with("/work-items/ENG-7/") {
+                return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
+            }
+            (
+                200,
+                r#"{"body":"fresh","body_sha256":"abc123","updated_at":"2026-12-29T00:00:00Z"}"#
+                    .to_string(),
+            )
+        });
+        let server = crate::pidash_agent::test_server::start(handler).await;
+        let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
+            api_url: server.url.clone(),
+            workspace_slug: "ws".to_string(),
+            token: "tok".to_string(),
+            run_id: None,
+        })
+        .expect("client");
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+        std::fs::write(dir.path().join(".pidash/keep.txt"), "copied").unwrap();
+
+        super::cmd_get_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            Some(std::path::PathBuf::from(super::DEFAULT_BODY_FILE)),
+        )
+        .await
+        .expect("get --to-file succeeds");
+
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".opendash/workpad.md")).unwrap(),
+            "fresh"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".opendash/keep.txt")).unwrap(),
+            "copied"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(".pidash/keep.txt")).unwrap(),
+            "copied"
+        );
+    }
+
+    /// When `.opendash/` exists without a `workpad.md` snapshot (e.g. an older
+    /// server that did not attach a snapshot to the assign frame) and the agent
+    /// writes consecutive edits to `.pidash/workpad.md`, both updates must
+    /// upload cleanly without ever creating or mutating `.pidash/workpad.sha256`.
+    #[tokio::test]
+    async fn update_fallback_without_initial_snapshot_never_mutates_legacy_and_keeps_subsequent_edits()
+     {
+        use std::sync::{Arc, Mutex};
+
+        let uploaded: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let uploaded_cb = uploaded.clone();
+        let handler: crate::pidash_agent::test_server::Handler = Arc::new(move |req| {
+            if req.path.ends_with("/work-items/ENG-7/") {
+                return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
+            }
+            let payload: serde_json::Value = serde_json::from_str(&req.body).expect("json body");
+            let body = payload["body"].as_str().unwrap_or_default().to_string();
+            let new_sha = super::sha256_hex(&body);
+            uploaded_cb.lock().unwrap().push(payload);
+            (
+                200,
+                serde_json::json!({
+                    "body": body,
+                    "body_sha256": new_sha,
+                    "updated_at": "2026-12-29T00:00:00Z"
+                })
+                .to_string(),
+            )
+        });
+        let server = crate::pidash_agent::test_server::start(handler).await;
+        let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
+            api_url: server.url.clone(),
+            workspace_slug: "ws".to_string(),
+            token: "tok".to_string(),
+            run_id: None,
+        })
+        .expect("client");
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".opendash")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+        std::fs::write(dir.path().join(".pidash/workpad.md"), "edit-1").unwrap();
+
+        super::cmd_update_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            None,
+            false,
+            false,
+            false,
+        )
+        .await
+        .expect("first update succeeds");
+
+        assert!(
+            !dir.path().join(".pidash/workpad.sha256").exists(),
+            "legacy .pidash/ must never be mutated with a guard file"
+        );
+        assert!(dir.path().join(".opendash/workpad.sha256").is_file());
+
+        std::fs::write(dir.path().join(".pidash/workpad.md"), "edit-2").unwrap();
+        super::cmd_update_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            None,
+            false,
+            false,
+            false,
+        )
+        .await
+        .expect("second update succeeds even within the same timestamp tick");
+
+        let seen = uploaded.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["body"], "edit-1");
+        assert_eq!(seen[1]["body"], "edit-2");
+        assert_eq!(seen[1]["if_body_sha256"], super::sha256_hex("edit-1"));
+        assert!(!dir.path().join(".pidash/workpad.sha256").exists());
+    }
+
+    /// Older self-hosted server that neither attaches a snapshot nor returns
+    /// `body_sha256`: consecutive edits to `.pidash/workpad.md` must still all
+    /// upload (no unguarded `.opendash/workpad.md` created to shadow edit 2).
+    #[tokio::test]
+    async fn update_fallback_without_server_sha_keeps_consecutive_legacy_edits() {
+        use std::sync::{Arc, Mutex};
+
+        let uploaded: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let uploaded_cb = uploaded.clone();
+        let handler: crate::pidash_agent::test_server::Handler = Arc::new(move |req| {
+            if req.path.ends_with("/work-items/ENG-7/") {
+                return (200, r#"{"id":"iid-1","project":"pid-1"}"#.to_string());
+            }
+            let payload: serde_json::Value = serde_json::from_str(&req.body).expect("json body");
+            let body = payload["body"].as_str().unwrap_or_default().to_string();
+            uploaded_cb.lock().unwrap().push(body.clone());
+            (
+                200,
+                serde_json::json!({
+                    "body": body,
+                    "updated_at": "2026-12-29T00:00:00Z"
+                })
+                .to_string(),
+            )
+        });
+        let server = crate::pidash_agent::test_server::start(handler).await;
+        let client = crate::api_client::ApiClient::new(crate::api_client::CliEnv {
+            api_url: server.url.clone(),
+            workspace_slug: "ws".to_string(),
+            token: "tok".to_string(),
+            run_id: None,
+        })
+        .expect("client");
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".opendash")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".pidash")).unwrap();
+        std::fs::write(dir.path().join(".pidash/workpad.md"), "edit-1").unwrap();
+
+        super::cmd_update_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            None,
+            false,
+            false,
+            false,
+        )
+        .await
+        .expect("first update succeeds");
+
+        std::fs::write(dir.path().join(".pidash/workpad.md"), "edit-2").unwrap();
+        super::cmd_update_in(
+            &client,
+            dir.path(),
+            Some("ENG-7".to_string()),
+            None,
+            false,
+            false,
+            false,
+        )
+        .await
+        .expect("second update succeeds");
+
+        let seen = uploaded.lock().unwrap();
+        assert_eq!(*seen, vec!["edit-1".to_string(), "edit-2".to_string()]);
     }
 }

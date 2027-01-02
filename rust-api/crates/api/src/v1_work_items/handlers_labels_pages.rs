@@ -172,7 +172,7 @@ pub const LIVE_URL_MISSING_MESSAGE: &str =
     "LIVE_URL is not configured, so the page document cannot be regenerated";
 /// The related-objects sweep enqueued by `SoftDeleteModel.delete()`
 /// (`db/mixins.py:72-78` over `bgtasks/deletion_task.py:18`).
-pub const SOFT_DELETE_TASK: &str = "pi_dash.bgtasks.deletion_task.soft_delete_related_objects";
+pub const SOFT_DELETE_TASK: &str = "open_dash.bgtasks.deletion_task.soft_delete_related_objects";
 
 /// Handler failure with its exact status + body.
 #[derive(Debug, PartialEq, Eq)]

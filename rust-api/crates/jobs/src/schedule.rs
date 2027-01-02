@@ -202,62 +202,62 @@ pub fn literal_schedule() -> Vec<BeatEntry> {
     vec![
         BeatEntry {
             name: "check-every-five-minutes-to-send-email-notifications",
-            task: "pi_dash.bgtasks.email_notification_task.stack_email_notification",
+            task: "open_dash.bgtasks.email_notification_task.stack_email_notification",
             cadence: Cadence::Crontab(Crontab::parse("*/5", "*", "*", "*", "*").expect("valid")),
         },
         BeatEntry {
             name: "run-every-6-hours-for-instance-trace",
-            task: "pi_dash.license.bgtasks.tracer.instance_traces",
+            task: "open_dash.license.bgtasks.tracer.instance_traces",
             cadence: Cadence::Crontab(Crontab::parse("0", "*/6", "*", "*", "*").expect("valid")),
         },
         BeatEntry {
             name: "check-every-day-to-delete-hard-delete",
-            task: "pi_dash.bgtasks.deletion_task.hard_delete",
+            task: "open_dash.bgtasks.deletion_task.hard_delete",
             cadence: Cadence::Crontab(Crontab::daily(0, 0)),
         },
         BeatEntry {
             name: "check-every-day-to-archive-and-close",
-            task: "pi_dash.bgtasks.issue_automation_task.archive_and_close_old_issues",
+            task: "open_dash.bgtasks.issue_automation_task.archive_and_close_old_issues",
             cadence: Cadence::Crontab(Crontab::daily(1, 0)),
         },
         BeatEntry {
             name: "check-every-day-to-delete_exporter_history",
-            task: "pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link",
+            task: "open_dash.bgtasks.exporter_expired_task.delete_old_s3_link",
             cadence: Cadence::Crontab(Crontab::daily(1, 30)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-file-asset",
-            task: "pi_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset",
+            task: "open_dash.bgtasks.file_asset_task.delete_unuploaded_file_asset",
             cadence: Cadence::Crontab(Crontab::daily(2, 0)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-api-logs",
-            task: "pi_dash.bgtasks.cleanup_task.delete_api_logs",
+            task: "open_dash.bgtasks.cleanup_task.delete_api_logs",
             cadence: Cadence::Crontab(Crontab::daily(2, 30)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-email-notification-logs",
-            task: "pi_dash.bgtasks.cleanup_task.delete_email_notification_logs",
+            task: "open_dash.bgtasks.cleanup_task.delete_email_notification_logs",
             cadence: Cadence::Crontab(Crontab::daily(2, 45)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-page-versions",
-            task: "pi_dash.bgtasks.cleanup_task.delete_page_versions",
+            task: "open_dash.bgtasks.cleanup_task.delete_page_versions",
             cadence: Cadence::Crontab(Crontab::daily(3, 0)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-issue-description-versions",
-            task: "pi_dash.bgtasks.cleanup_task.delete_issue_description_versions",
+            task: "open_dash.bgtasks.cleanup_task.delete_issue_description_versions",
             cadence: Cadence::Crontab(Crontab::daily(3, 15)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-webhook-logs",
-            task: "pi_dash.bgtasks.cleanup_task.delete_webhook_logs",
+            task: "open_dash.bgtasks.cleanup_task.delete_webhook_logs",
             cadence: Cadence::Crontab(Crontab::daily(3, 30)),
         },
         BeatEntry {
             name: "check-every-day-to-delete-exporter-history",
-            task: "pi_dash.bgtasks.exporter_expired_task.delete_old_s3_link",
+            task: "open_dash.bgtasks.exporter_expired_task.delete_old_s3_link",
             cadence: Cadence::Crontab(Crontab::daily(3, 45)),
         },
         BeatEntry {
@@ -333,22 +333,22 @@ pub fn literal_schedule() -> Vec<BeatEntry> {
         },
         BeatEntry {
             name: "scan-due-agent-tickers",
-            task: "pi_dash.bgtasks.agent_ticker.scan_due_tickers",
+            task: "open_dash.bgtasks.agent_ticker.scan_due_tickers",
             cadence: Cadence::Crontab(Crontab::parse("*", "*", "*", "*", "*").expect("valid")),
         },
         BeatEntry {
             name: "github-issue-sync-every-4h",
-            task: "pi_dash.bgtasks.git_sync_task.sync_all_bindings",
+            task: "open_dash.bgtasks.git_sync_task.sync_all_bindings",
             cadence: Cadence::Crontab(Crontab::parse("0", "*/4", "*", "*", "*").expect("valid")),
         },
         BeatEntry {
             name: "scan-due-scheduler-bindings",
-            task: "pi_dash.bgtasks.scheduler.scan_due_bindings",
+            task: "open_dash.bgtasks.scheduler.scan_due_bindings",
             cadence: Cadence::Crontab(Crontab::parse("*", "*", "*", "*", "*").expect("valid")),
         },
         BeatEntry {
             name: "scan-due-loop-targets",
-            task: "pi_dash.bgtasks.loop.scan_due_targets",
+            task: "open_dash.bgtasks.loop.scan_due_targets",
             cadence: Cadence::Crontab(Crontab::parse("*", "*", "*", "*", "*").expect("valid")),
         },
     ]
@@ -638,7 +638,7 @@ mod tests {
         // the scheduler was down fires once on recovery, not never.
         let entry = BeatEntry {
             name: "check-every-day-to-delete-hard-delete",
-            task: "pi_dash.bgtasks.deletion_task.hard_delete",
+            task: "open_dash.bgtasks.deletion_task.hard_delete",
             cadence: Cadence::Crontab(Crontab::daily(0, 0)),
         };
         // Scheduler restarts at 00:05, a day after the last fire.

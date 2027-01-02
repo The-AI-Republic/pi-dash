@@ -1387,7 +1387,7 @@ async fn enqueue_track_event(
         serde_json::Value::Object(props),
     );
     let message = opendash_jobs::TaskMessage::new(
-        "pi_dash.bgtasks.event_tracking_task.track_event",
+        "open_dash.bgtasks.event_tracking_task.track_event",
         Vec::new(),
         kwargs,
     );
