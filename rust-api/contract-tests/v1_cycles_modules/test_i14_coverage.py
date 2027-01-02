@@ -494,6 +494,40 @@ def test_workspace_admin_has_no_project_guest_bypass_in_v1(
         db_conn.commit()
 
 
+def test_cycle_archive_workspace_admin_guest_bypass(admin_client, db_conn):
+    """DIFF-106: cycle archive/unarchive applies the web workspace-admin
+    exception on v1 (DR-86), unlike the other v1 cycle/module writes."""
+    user = db.create_user(db_conn, "i14wsadmincycarch")
+    uid = user["id"]
+    ws_member = db.add_workspace_member(db_conn, db.WS_A_ID, uid, role=20)
+    proj_member = db.add_project_member(
+        db_conn, db.WS_A_ID, PROJ, uid, role=5
+    )
+    token = db.create_api_token(db_conn, uid, "i14wsadmincycarch")
+    cid = _new_past_cycle(admin_client, "CT i14 wsadmin archive")
+    try:
+        with api.client_for(token["token"]) as client:
+            r = client.post(api.cycle_archive_url(SLUG, PROJ, cid))
+            assert r.status_code == 204, r.text[:300]
+            r = client.delete(api.cycle_unarchive_url(SLUG, PROJ, cid))
+            assert r.status_code == 204, r.text[:300]
+    finally:
+        with db_conn.cursor() as cur:
+            # The archive stamped updated_by_id to the token user.
+            cur.execute("delete from cycles where id = %s", [cid])
+            cur.execute("delete from api_tokens where id = %s", [token["id"]])
+            cur.execute(
+                "delete from project_members where id = %s",
+                [proj_member["id"]],
+            )
+            cur.execute(
+                "delete from workspace_members where id = %s",
+                [ws_member["id"]],
+            )
+            cur.execute("delete from users where id = %s", [uid])
+        db_conn.commit()
+
+
 # ---------------------------------------------------------------------------
 # Cycle writes
 # ---------------------------------------------------------------------------
