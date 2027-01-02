@@ -46,11 +46,16 @@ use pidash_db::entity::{
     agent_run, issue_comments, issues, pod, project_members, projects, scheduler_bindings,
     schedulers, workspaces,
 };
+use pidash_services::operations::actor::{Actor as OpActor, Surface};
+use pidash_services::operations::authz::WorkspaceRef;
+use pidash_services::operations::error::OpError;
+use pidash_services::operations::scheduler::list as scheduler_list;
+use pidash_services::read::scheduler::WorkspaceLiteRow;
 
 use super::{
     activate_timezone, db_error, ensure_feature_enabled, envelope, fields_param,
     into_result_response, owned, page_denial, preamble, proxy_through, query_last,
-    require_project_entity, require_workspace_entity, rewrite_project_id, Denial, QueryMap,
+    require_project_entity, rewrite_project_id, Denial, QueryMap,
 };
 
 // ---------------------------------------------------------------------------
@@ -92,51 +97,9 @@ pub fn routes() -> axum::Router<AppState> {
 // Rows (`sqlx::FromRow` maps by column name)
 // ---------------------------------------------------------------------------
 
-/// One `schedulers` row: the columns `SchedulerAPISerializer` renders.
-#[derive(Debug, Clone, FromQueryResult)]
-pub struct SchedulerRow {
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub id: uuid::Uuid,
-    pub workspace_id: uuid::Uuid,
-    pub slug: String,
-    pub name: String,
-    pub description: String,
-    pub prompt: String,
-    pub source: String,
-    pub is_enabled: bool,
-    pub color: String,
-}
-
-/// One binding row with its `select_related("scheduler", "last_run", "pod")`
-/// legs: the columns `SchedulerBindingAPISerializer` renders.
-#[derive(Debug, Clone, FromQueryResult)]
-pub struct BindingRow {
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub id: uuid::Uuid,
-    pub workspace_id: uuid::Uuid,
-    pub project_id: uuid::Uuid,
-    pub scheduler_id: uuid::Uuid,
-    pub dtstart: DateTime<Utc>,
-    pub tzid: String,
-    pub rrule: String,
-    pub rdates: Value,
-    pub exdates: Value,
-    pub extra_context: String,
-    pub enabled: bool,
-    pub outcome_mode: String,
-    pub next_run_at: Option<DateTime<Utc>>,
-    pub last_run_id: Option<uuid::Uuid>,
-    pub last_error: String,
-    pub pod_id: Option<uuid::Uuid>,
-    pub scheduler_slug: String,
-    pub scheduler_name: String,
-    pub pod_name: Option<String>,
-    pub last_run_status: Option<String>,
-    pub last_run_started_at: Option<DateTime<Utc>>,
-    pub last_run_ended_at: Option<DateTime<Utc>>,
-}
+/// The shared scheduler and binding read rows (the same columns the v1
+/// serializers render).
+pub use pidash_services::read::scheduler::{BindingRow, SchedulerRow};
 
 /// One agent-run row with its install's scheduler/project ids: the columns
 /// `SchedulerRunAPISerializer` renders.
@@ -268,17 +231,6 @@ pub(crate) fn binding_select() -> sea_orm::Select<scheduler_bindings::Entity> {
         )
 }
 
-/// `Scheduler.objects.filter(workspace__slug=...).order_by("name")`: the
-/// base manager scopes `schedulers.deleted_at IS NULL`.
-fn workspace_schedulers_select(slug: &str) -> sea_orm::Select<schedulers::Entity> {
-    join_workspace_slug(schedulers::Entity::find())
-        .select_only()
-        .columns(SCHEDULER_COLUMNS)
-        .filter(schedulers::Column::DeletedAt.is_null())
-        .filter(workspaces::Column::Slug.eq(slug.to_owned()))
-        .order_by_asc(schedulers::Column::Name)
-}
-
 /// `Scheduler.objects.filter(workspace__slug=..., bindings__project_id=...,
 /// bindings__deleted_at__isnull=True).distinct().order_by("name")`: the
 /// `EXISTS` leg is the `bindings__` span (one row per scheduler either way).
@@ -293,37 +245,6 @@ fn project_schedulers_select(
         .filter(workspaces::Column::Slug.eq(slug.to_owned()))
         .filter(binding_exists(project_id))
         .order_by_asc(schedulers::Column::Name)
-}
-
-/// `visible_bindings` for the workspace list: `_binding_queryset()` (soft-
-/// delete scope, `select_related` legs, `-created_at`) filtered to the
-/// page's schedulers, the caller's active memberships, and non-archived
-/// projects. The membership span is a plain join (no `deleted_at` on
-/// `project_members`), exactly as Django builds it; the ON membership
-/// conditions ride as WHERE filters on the inner-joined table, which is
-/// equivalent for an INNER JOIN.
-fn workspace_bindings_select(
-    scheduler_ids: &[uuid::Uuid],
-    actor_id: uuid::Uuid,
-) -> sea_orm::Select<scheduler_bindings::Entity> {
-    binding_select()
-        .join(
-            JoinType::InnerJoin,
-            scheduler_bindings::Relation::Projects.def(),
-        )
-        .join(
-            JoinType::InnerJoin,
-            projects::Entity::belongs_to(project_members::Entity)
-                .from(projects::Column::Id)
-                .to(project_members::Column::ProjectId)
-                .into(),
-        )
-        .filter(scheduler_bindings::Column::DeletedAt.is_null())
-        .filter(scheduler_bindings::Column::SchedulerId.is_in(scheduler_ids.iter().copied()))
-        .filter(projects::Column::ArchivedAt.is_null())
-        .filter(project_members::Column::MemberId.eq(actor_id))
-        .filter(project_members::Column::IsActive.eq(true))
-        .order_by_desc(scheduler_bindings::Column::CreatedAt)
 }
 
 /// `_binding_queryset().filter(project_id=...)`: the project binding leg
@@ -762,18 +683,6 @@ pub fn render_run(row: &RunRow, issues: &[Value], tz: &Tz) -> Value {
 // Fetches
 // ---------------------------------------------------------------------------
 
-async fn fetch_workspace_schedulers(
-    pool: &sqlx::PgPool,
-    slug: &str,
-) -> Result<Vec<SchedulerRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    workspace_schedulers_select(slug)
-        .into_model::<SchedulerRow>()
-        .all(&db)
-        .await
-        .map_err(|error| db_error(error, "schedulers-list"))
-}
-
 async fn fetch_project_schedulers(
     pool: &sqlx::PgPool,
     slug: &str,
@@ -785,19 +694,6 @@ async fn fetch_project_schedulers(
         .all(&db)
         .await
         .map_err(|error| db_error(error, "schedulers-list"))
-}
-
-async fn fetch_workspace_bindings(
-    pool: &sqlx::PgPool,
-    scheduler_ids: &[uuid::Uuid],
-    actor_id: &uuid::Uuid,
-) -> Result<Vec<BindingRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    workspace_bindings_select(scheduler_ids, *actor_id)
-        .into_model::<BindingRow>()
-        .all(&db)
-        .await
-        .map_err(|error| db_error(error, "bindings-list"))
 }
 
 async fn fetch_project_bindings(
@@ -966,49 +862,88 @@ async fn ws_scheduler_list_inner(
     query: &QueryMap,
 ) -> Result<Response, Denial> {
     let pre = preamble(state, headers, slug).await?;
-    require_workspace_entity(&pre.pool, pre.workspace_id.as_ref(), slug, &pre.actor.id).await?;
-    ensure_feature_enabled(state.settings())?;
+    let deps = state.v1_deps().ok_or(Denial::ServerError)?;
+    let op_actor = operation_actor(&pre.actor, headers);
+    let grant = scheduler_list::authorize_workspace_list(&deps, &op_actor, WorkspaceRef::new(slug))
+        .await
+        .map_err(scheduler_list_error)?;
     // Gate passed: activate the stored zone now (`TimezoneMixin.initial`
     // runs after permissions; an unknown zone 400s only for survivors).
     let timezone = activate_timezone(pre.actor.timezone.as_deref())?;
-    // Unreachable when `None`: an unknown slug already denied above. The
-    // workspace id moves here so the shared core takes plain ids.
-    let workspace_id = pre.workspace_id.ok_or(Denial::Forbidden)?;
-    ws_scheduler_list_core(
-        &pre.pool,
-        &pre.actor.id,
-        &workspace_id,
-        slug,
-        &timezone,
-        query,
-    )
-    .await
+    let list_query = parse_workspace_list_query(query)?;
+    let page = scheduler_list::list_workspace(&deps, &grant, &list_query)
+        .await
+        .map_err(scheduler_list_error)?;
+    render_workspace_scheduler_list(page, &timezone, query)
 }
 
-/// The list body past auth, the gate, the flag and the zone: fetch the
-/// page, its visible bindings, select and envelope it. Shared by the v1
-/// handler above and the [`super::service`] entry (same statements, so
-/// the two surfaces cannot drift).
-pub(crate) async fn ws_scheduler_list_core(
-    pool: &sqlx::PgPool,
-    actor_id: &uuid::Uuid,
-    workspace_id: &uuid::Uuid,
-    slug: &str,
+/// Build the operation actor for this v1 request (the API-key credential
+/// is audit-only; authorization sees the same actor for every surface).
+pub(crate) fn operation_actor(actor: &super::Actor, headers: &HeaderMap) -> OpActor {
+    OpActor {
+        user_id: actor.id,
+        timezone: actor.timezone.clone(),
+        credential: crate::surface::v1::credential_from_headers(headers),
+        surface: Surface::V1,
+        run: None,
+    }
+}
+
+/// Render an operation authorization refusal as the v1 route's denial.
+fn scheduler_op_denial(error: OpError) -> Denial {
+    match error {
+        OpError::Unauthenticated => Denial::Unauthorized,
+        OpError::Forbidden(_) => Denial::Forbidden,
+        _ => Denial::ServerError,
+    }
+}
+
+/// Render a scheduler-list operation failure as the v1 route's denial.
+pub(crate) fn scheduler_list_error(error: scheduler_list::SchedulerListError) -> Denial {
+    match error {
+        scheduler_list::SchedulerListError::Auth(error) => scheduler_op_denial(error),
+        scheduler_list::SchedulerListError::Disabled => Denial::FeatureDisabled,
+        scheduler_list::SchedulerListError::BadDetail(detail) => Denial::BadDetail(detail),
+        scheduler_list::SchedulerListError::ServerError => Denial::ServerError,
+    }
+}
+
+/// Parse the v1 workspace-list paging query into the operation's typed
+/// query (default/max `per_page` 1000).
+pub(crate) fn parse_workspace_list_query(
+    query: &QueryMap,
+) -> Result<scheduler_list::ListQuery, Denial> {
+    let (per_page, cursor) = parse_pagination(query, 1000, 1000)?;
+    Ok(scheduler_list::ListQuery {
+        window: scheduler_list::ListWindow::Offset { per_page, cursor },
+        include: scheduler_list::ListInclude::V1,
+    })
+}
+
+/// Render the workspace-lite expansion value from the loaded row.
+fn workspace_lite_value(workspace_id: uuid::Uuid, lite: &WorkspaceLiteRow) -> Value {
+    let mut map = serde_json::Map::with_capacity(3);
+    map.insert("name".to_owned(), Value::String(lite.name.clone()));
+    map.insert("slug".to_owned(), Value::String(lite.slug.clone()));
+    map.insert("id".to_owned(), uuid_string(&workspace_id));
+    Value::Object(map)
+}
+
+/// Render one loaded workspace scheduler page: select fields, expand the
+/// workspace and wrap the 12-key pagination envelope.
+pub(crate) fn render_workspace_scheduler_list(
+    page: scheduler_list::WorkspaceListPage,
     timezone: &Tz,
     query: &QueryMap,
 ) -> Result<Response, Denial> {
-    let (per_page, cursor) = parse_pagination(query, 1000, 1000)?;
-    let rows = fetch_workspace_schedulers(pool, slug).await?;
-    let total_count = rows.len() as i64;
-    let (page_rows, has_more) = window_page(&rows, per_page, &cursor)?;
-    let scheduler_ids: Vec<uuid::Uuid> = page_rows.iter().map(|r| r.id).collect();
-    let grouped = group_bindings(fetch_workspace_bindings(pool, &scheduler_ids, actor_id).await?);
+    let per_page = page.per_page.ok_or(Denial::ServerError)?;
     let fields = fields_param(query, "fields");
     let expand = fields_param(query, "expand");
-    let workspace_lite = expand_workspace_lite(pool, workspace_id).await?;
-    let mut rendered: Vec<Value> = Vec::with_capacity(page_rows.len());
-    for row in page_rows {
-        let bindings = grouped.get(&row.id).map(Vec::as_slice).unwrap_or(&[]);
+    let lite = page.workspace_lite.as_ref().ok_or(Denial::ServerError)?;
+    let workspace_lite = workspace_lite_value(page.workspace_id, lite);
+    let mut rendered: Vec<Value> = Vec::with_capacity(page.rows.len());
+    for row in &page.rows {
+        let bindings = page.bindings.get(&row.id).map(Vec::as_slice).unwrap_or(&[]);
         let shaped = render_scheduler(row, bindings, timezone);
         let selected = apply_fields_expand(
             shaped,
@@ -1018,9 +953,15 @@ pub(crate) async fn ws_scheduler_list_core(
         );
         rendered.push(Value::Object(selected));
     }
-    let next = crate::paginator::next_cursor(per_page, cursor.offset, has_more);
-    let prev = crate::paginator::prev_cursor(per_page, cursor.offset);
-    envelope(total_count, per_page, &next, &prev, Value::Array(rendered))
+    let next = crate::paginator::next_cursor(per_page, page.offset, page.has_more);
+    let prev = crate::paginator::prev_cursor(per_page, page.offset);
+    envelope(
+        page.total_count,
+        per_page,
+        &next,
+        &prev,
+        Value::Array(rendered),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1625,15 +1566,18 @@ mod tests {
         .execute(&pool)
         .await
         .expect("seed other scheduler");
-        let rows = fetch_workspace_schedulers(&pool, "acme")
+        let rows = pidash_services::read::scheduler::load_workspace_schedulers(&pool, workspace_id)
             .await
             .expect("workspace schedulers");
-        assert_eq!(rows.len(), 1, "soft-delete + slug scope");
+        assert_eq!(rows.len(), 1, "soft-delete + workspace scope");
         assert_eq!(rows[0].id, live);
         assert_eq!(rows[0].name, "Bravo");
-        let missing = fetch_workspace_schedulers(&pool, "nope")
-            .await
-            .expect("empty");
+        let missing = pidash_services::read::scheduler::load_workspace_schedulers(
+            &pool,
+            uuid::Uuid::new_v4(),
+        )
+        .await
+        .expect("empty");
         assert!(missing.is_empty());
     }
 
