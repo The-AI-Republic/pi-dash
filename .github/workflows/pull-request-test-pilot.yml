@@ -1,0 +1,46 @@
+name: Test pilot scripts
+
+# deployments/pilot: the pilot smoke test, image build, start wrapper and
+# volume backup/restore. The tests replace Docker and curl with fakes, so they
+# run on any runner. The real fresh-host run is `deployments/pilot/smoke.sh`.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - "main"
+    types:
+      - "opened"
+      - "synchronize"
+      - "reopened"
+    paths:
+      - "deployments/pilot/**"
+      - ".github/workflows/pull-request-test-pilot.yml"
+  push:
+    branches:
+      - "main"
+    paths:
+      - "deployments/pilot/**"
+      - ".github/workflows/pull-request-test-pilot.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pilot scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run pilot script tests
+        run: python3 -m unittest discover -v -s deployments/pilot/tests
+      # Merge gate: the pilot scripts need the AIO compose bundle (publishing
+      # the setup listener on 127.0.0.1), its Dockerfile with the readiness
+      # HEALTHCHECK and healthcheck.sh, and ./setup.sh's quickstart subcommand.
+      # Red until the OSS prerequisite PRs are on the base branch.
+      - name: Pilot prerequisites are in this tree
+        run: bash deployments/pilot/smoke.sh --check-prereqs
