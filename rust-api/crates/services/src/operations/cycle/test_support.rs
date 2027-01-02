@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use pidash_db::config::Settings;
-use pidash_db::entity::{cycles, user_favorites};
+use pidash_db::entity::{cycle_issues, cycles, user_favorites};
 use sea_orm::EntityTrait;
 use serde_json::{Map, Value};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -247,6 +247,38 @@ pub(crate) async fn seed_second_project(pool: &PgPool, workspace_id: Uuid) -> Uu
     .await
     .expect("seed second project");
     id
+}
+
+pub(crate) async fn seed_cycle_issue(
+    pool: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    cycle_id: Uuid,
+    issue_id: Uuid,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO cycle_issues (id, created_at, updated_at, created_by_id, cycle_id, \
+         issue_id, project_id, updated_by_id, workspace_id, deleted_at) VALUES ($1, now(), \
+         now(), NULL, $2, $3, $4, NULL, $5, NULL)",
+    )
+    .bind(id)
+    .bind(cycle_id)
+    .bind(issue_id)
+    .bind(project_id)
+    .bind(workspace_id)
+    .execute(pool)
+    .await
+    .expect("seed cycle issue");
+    id
+}
+
+pub(crate) async fn fetch_cycle_issue(deps: &Deps, id: Uuid) -> cycle_issues::Model {
+    cycle_issues::Entity::find_by_id(id)
+        .one(deps.orm())
+        .await
+        .expect("query cycle issue")
+        .expect("cycle issue row")
 }
 
 pub(crate) async fn fetch_cycle(deps: &Deps, id: Uuid) -> cycles::Model {
