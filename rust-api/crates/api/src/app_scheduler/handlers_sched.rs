@@ -827,7 +827,7 @@ async fn read_json_body(req: Request) -> Result<Value, Denial> {
 }
 
 /// Build the operation actor for this session-authenticated web request.
-fn scheduler_operation_actor(resolved: &crate::license::Actor) -> OpActor {
+pub(crate) fn scheduler_operation_actor(resolved: &crate::license::Actor) -> OpActor {
     OpActor {
         user_id: resolved.id,
         timezone: Some(resolved.timezone.name().to_owned()),
@@ -840,7 +840,9 @@ fn scheduler_operation_actor(resolved: &crate::license::Actor) -> OpActor {
 /// Render a scheduler-list operation refusal: the disabled feature keeps
 /// its exact 404 body, authorization errors render through the web
 /// surface, and any other failure is a 500.
-fn scheduler_list_error_response(error: scheduler_list_op::SchedulerListError) -> Response {
+pub(crate) fn scheduler_list_error_response(
+    error: scheduler_list_op::SchedulerListError,
+) -> Response {
     match error {
         scheduler_list_op::SchedulerListError::Auth(error) => {
             crate::surface::web::render_error(error)

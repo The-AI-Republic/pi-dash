@@ -74,7 +74,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use pidash_db::tasks_ticker::models::{scheduler, scheduler_binding};
+use pidash_db::tasks_ticker::models::scheduler;
+#[cfg(test)]
+use pidash_db::tasks_ticker::models::scheduler_binding;
 
 // ---------------------------------------------------------------------------
 // Shared vocabulary
@@ -339,86 +341,7 @@ pub const AGENT_RUN_COLUMNS: &[&str] = &[
     "ended_at",
 ];
 
-/// One `pod` row as selected by BR1 (F36-06 columns; table-level read —
-/// the Pod model port belongs to D-15 L2, not this module). Field names
-/// match the columns exactly.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PodRow {
-    pub id: uuid::Uuid,
-    pub workspace_id: uuid::Uuid,
-    pub project_id: uuid::Uuid,
-    pub name: String,
-    pub description: String,
-    pub created_by_id: Option<uuid::Uuid>,
-    pub is_default: bool,
-    pub deleted_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// One `agent_run` row as selected by BR1 (F36-06 columns; table-level
-/// read — the AgentRun model port belongs to dispatch, not this
-/// module). Field names match the columns exactly.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AgentRunRow {
-    pub id: uuid::Uuid,
-    pub workspace_id: uuid::Uuid,
-    pub owner_id: Option<uuid::Uuid>,
-    pub created_by_id: uuid::Uuid,
-    pub pod_id: uuid::Uuid,
-    pub runner_id: Option<uuid::Uuid>,
-    pub pinned_runner_id: Option<uuid::Uuid>,
-    pub work_item_id: Option<uuid::Uuid>,
-    pub scheduler_binding_id: Option<uuid::Uuid>,
-    pub parent_run_id: Option<uuid::Uuid>,
-    pub status: String,
-    pub executor_kind: String,
-    pub dispatch_attempts: i32,
-    pub cancel_requested_at: Option<DateTime<Utc>>,
-    pub cancel_reason: String,
-    pub tool_plan: serde_json::Value,
-    pub terminal_hooks_applied_at: Option<DateTime<Utc>>,
-    pub terminal_capacity_released_at: Option<DateTime<Utc>>,
-    pub prompt: String,
-    pub trigger: String,
-    pub prompt_manifest: Option<serde_json::Value>,
-    pub phase_kind: String,
-    pub work_type: String,
-    pub run_config: serde_json::Value,
-    pub required_capabilities: serde_json::Value,
-    pub thread_id: String,
-    pub agent_metadata: serde_json::Value,
-    pub lease_expires_at: Option<DateTime<Utc>>,
-    pub done_payload: Option<serde_json::Value>,
-    pub error_details: serde_json::Value,
-    pub refusal_category: String,
-    pub llm_model: String,
-    pub usage: serde_json::Value,
-    pub input_tokens: Option<i64>,
-    pub output_tokens: Option<i64>,
-    pub total_tokens: Option<i64>,
-    pub created_at: DateTime<Utc>,
-    pub assigned_at: Option<DateTime<Utc>>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub ended_at: Option<DateTime<Utc>>,
-}
-
-/// One joined binding-list row (BR1): the reused
-/// [`scheduler_binding::SchedulerBinding`] plus its INNER-joined
-/// [`scheduler::Scheduler`] and the LEFT-joined last run / pod (each
-/// `None` exactly when its FK is NULL — every joined column is NULL
-/// then).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BindingListRow {
-    /// The binding columns, in fixture SELECT order.
-    pub binding: scheduler_binding::SchedulerBinding,
-    /// INNER-joined scheduler (non-null FK — always present).
-    pub scheduler: scheduler::Scheduler,
-    /// LEFT-joined last run (`None` iff `binding.last_run_id` is NULL).
-    pub last_run: Option<AgentRunRow>,
-    /// LEFT-joined pod (`None` iff `binding.pod_id` is NULL).
-    pub pod: Option<PodRow>,
-}
+pub use crate::read::scheduler::{AgentRunRow, BindingListRow, PodRow};
 
 // ---------------------------------------------------------------------------
 // Binding writes (views.py:189-224,252-291; F36-05 BR3-BR8)

@@ -98,11 +98,13 @@ use pidash_db::entity::{
 use pidash_db::orm_tx;
 use pidash_db::tasks_ticker::models::{scheduler, scheduler_binding};
 use pidash_services::app_scheduler::{queries, shape};
+use pidash_services::operations::authz::ProjectRef;
+use pidash_services::operations::scheduler::binding_list;
 use pidash_services::runner_runs::guards;
 use sea_orm::sea_query::{Condition, Expr};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, FromQueryResult, JoinType, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, RelationTrait, Set,
+    ActiveModelTrait, ColumnTrait, EntityTrait, JoinType, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, RelationTrait, Set,
 };
 
 use crate::app_issues::{query_last, QueryMap};
@@ -225,22 +227,57 @@ pub async fn binding_list(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let (resolved, project_id) = match resolve_binding_request(
+    // The project rewrite runs after a session is present (Django's
+    // `initial`); anonymous callers 401 before the slug can 404.
+    let project_id = if session_authenticated(&extension) {
+        match resolve_project_id(pool, &slug, &project_raw).await {
+            Ok(id) => Some(id),
+            Err(response) => return response,
+        }
+    } else {
+        None
+    };
+    let resolved = match crate::license::resolve_actor(
         pool,
-        &state,
-        &slug,
-        &project_raw,
-        gate::Gate::ProjectOpen,
+        state.settings().secret_key.as_bytes(),
         extension,
     )
     .await
     {
-        Ok(context) => context,
-        Err(response) => return response,
+        Ok(Some(actor)) => actor,
+        Ok(None) => return gate::Denial::Unauthorized.into_response(),
+        Err(_) => return gate::Denial::ServerError.into_response(),
     };
-    let rows = match fetch_binding_list(pool, &project_id, &slug).await {
-        Ok(rows) => rows,
-        Err(denial) => return denial.into_response(),
+    let Some(project_id) = project_id else {
+        return gate::Denial::ServerError.into_response();
+    };
+    let deps = match state.web_deps() {
+        Some(deps) => deps,
+        None => return gate::Denial::ServerError.into_response(),
+    };
+    let op_actor = super::handlers_sched::scheduler_operation_actor(&resolved);
+    let grant = match binding_list::authorize_project_binding_list(
+        &deps,
+        &op_actor,
+        ProjectRef::by_id(&slug, project_id),
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => return super::handlers_sched::scheduler_list_error_response(error),
+    };
+    let page = match binding_list::list_bindings(
+        &deps,
+        &grant,
+        &binding_list::BindingListQuery::Web,
+    )
+    .await
+    {
+        Ok(page) => page,
+        Err(error) => return super::handlers_sched::scheduler_list_error_response(error),
+    };
+    let binding_list::BindingListPage::Web(rows) = page else {
+        return gate::Denial::ServerError.into_response();
     };
     let mut out = String::from("[");
     for (index, row) in rows.iter().enumerate() {
@@ -2297,126 +2334,6 @@ async fn unique_binding_exists(
     Ok(found.is_some())
 }
 
-/// BR1 binding list, newest first.
-fn binding_list_statement(
-    project_id: Uuid,
-    slug: &str,
-) -> sea_orm::Select<scheduler_bindings::Entity> {
-    scheduler_bindings::Entity::find()
-        .select_only()
-        .columns(binding_row_columns())
-        .column_as(schedulers::Column::CreatedAt, "s_created_at")
-        .column_as(schedulers::Column::UpdatedAt, "s_updated_at")
-        .column_as(schedulers::Column::CreatedById, "s_created_by_id")
-        .column_as(schedulers::Column::UpdatedById, "s_updated_by_id")
-        .column_as(schedulers::Column::DeletedAt, "s_deleted_at")
-        .column_as(schedulers::Column::Id, "s_id")
-        .column_as(schedulers::Column::WorkspaceId, "s_workspace_id")
-        .column_as(schedulers::Column::Slug, "s_slug")
-        .column_as(schedulers::Column::Name, "s_name")
-        .column_as(schedulers::Column::Description, "s_description")
-        .column_as(schedulers::Column::Prompt, "s_prompt")
-        .column_as(schedulers::Column::Source, "s_source")
-        .column_as(schedulers::Column::IsEnabled, "s_is_enabled")
-        .column_as(schedulers::Column::Color, "s_color")
-        .column_as(agent_run::Column::Id, "r_id")
-        .column_as(agent_run::Column::WorkspaceId, "r_workspace_id")
-        .column_as(agent_run::Column::OwnerId, "r_owner_id")
-        .column_as(agent_run::Column::CreatedById, "r_created_by_id")
-        .column_as(agent_run::Column::PodId, "r_pod_id")
-        .column_as(agent_run::Column::RunnerId, "r_runner_id")
-        .column_as(agent_run::Column::PinnedRunnerId, "r_pinned_runner_id")
-        .column_as(agent_run::Column::WorkItemId, "r_work_item_id")
-        .column_as(
-            agent_run::Column::SchedulerBindingId,
-            "r_scheduler_binding_id",
-        )
-        .column_as(agent_run::Column::ParentRunId, "r_parent_run_id")
-        .column_as(agent_run::Column::Status, "r_status")
-        .column_as(agent_run::Column::ExecutorKind, "r_executor_kind")
-        .column_as(agent_run::Column::DispatchAttempts, "r_dispatch_attempts")
-        .column_as(
-            agent_run::Column::CancelRequestedAt,
-            "r_cancel_requested_at",
-        )
-        .column_as(agent_run::Column::CancelReason, "r_cancel_reason")
-        .column_as(agent_run::Column::ToolPlan, "r_tool_plan")
-        .column_as(
-            agent_run::Column::TerminalHooksAppliedAt,
-            "r_terminal_hooks_applied_at",
-        )
-        .column_as(
-            agent_run::Column::TerminalCapacityReleasedAt,
-            "r_terminal_capacity_released_at",
-        )
-        .column_as(agent_run::Column::Prompt, "r_prompt")
-        .column_as(agent_run::Column::Trigger, "r_trigger")
-        .column_as(agent_run::Column::PromptManifest, "r_prompt_manifest")
-        .column_as(agent_run::Column::PhaseKind, "r_phase_kind")
-        .column_as(agent_run::Column::WorkType, "r_work_type")
-        .column_as(agent_run::Column::RunConfig, "r_run_config")
-        .column_as(
-            agent_run::Column::RequiredCapabilities,
-            "r_required_capabilities",
-        )
-        .column_as(agent_run::Column::ThreadId, "r_thread_id")
-        .column_as(agent_run::Column::AgentMetadata, "r_agent_metadata")
-        .column_as(agent_run::Column::LeaseExpiresAt, "r_lease_expires_at")
-        .column_as(agent_run::Column::DonePayload, "r_done_payload")
-        .column_as(agent_run::Column::ErrorDetails, "r_error_details")
-        .column_as(agent_run::Column::RefusalCategory, "r_refusal_category")
-        .column_as(agent_run::Column::LlmModel, "r_llm_model")
-        .column_as(agent_run::Column::Usage, "r_usage")
-        .column_as(agent_run::Column::InputTokens, "r_input_tokens")
-        .column_as(agent_run::Column::OutputTokens, "r_output_tokens")
-        .column_as(agent_run::Column::TotalTokens, "r_total_tokens")
-        .column_as(agent_run::Column::CreatedAt, "r_created_at")
-        .column_as(agent_run::Column::AssignedAt, "r_assigned_at")
-        .column_as(agent_run::Column::StartedAt, "r_started_at")
-        .column_as(agent_run::Column::EndedAt, "r_ended_at")
-        .column_as(pod::Column::Id, "p_id")
-        .column_as(pod::Column::WorkspaceId, "p_workspace_id")
-        .column_as(pod::Column::ProjectId, "p_project_id")
-        .column_as(pod::Column::Name, "p_name")
-        .column_as(pod::Column::Description, "p_description")
-        .column_as(pod::Column::CreatedById, "p_created_by_id")
-        .column_as(pod::Column::IsDefault, "p_is_default")
-        .column_as(pod::Column::DeletedAt, "p_deleted_at")
-        .column_as(pod::Column::CreatedAt, "p_created_at")
-        .column_as(pod::Column::UpdatedAt, "p_updated_at")
-        .join(
-            JoinType::InnerJoin,
-            scheduler_bindings::Relation::Workspaces.def(),
-        )
-        .join(
-            JoinType::InnerJoin,
-            scheduler_bindings::Relation::Schedulers.def(),
-        )
-        .join(
-            JoinType::LeftJoin,
-            scheduler_bindings::Relation::AgentRun.def(),
-        )
-        .join(JoinType::LeftJoin, scheduler_bindings::Relation::Pod.def())
-        .filter(scheduler_bindings::Column::DeletedAt.is_null())
-        .filter(scheduler_bindings::Column::ProjectId.eq(project_id))
-        .filter(workspaces::Column::Slug.eq(slug))
-        .order_by_desc(scheduler_bindings::Column::CreatedAt)
-}
-
-async fn fetch_binding_list(
-    pool: &PgPool,
-    project_id: &Uuid,
-    slug: &str,
-) -> Result<Vec<queries::BindingListRow>, Denial> {
-    let db = pidash_db::pool::sea_orm_connection(pool);
-    let rows: Vec<BindingListDecoded> = binding_list_statement(*project_id, slug)
-        .into_model::<BindingListDecoded>()
-        .all(&db)
-        .await
-        .map_err(|_| Denial::ServerError)?;
-    rows.into_iter().map(BindingListDecoded::into_row).collect()
-}
-
 /// BR2 binding detail lookup (`:237-260`; GET/PATCH/uninstall share
 /// the shape).
 fn binding_detail_statement(
@@ -2560,268 +2477,6 @@ fn scheduler_from_model(model: schedulers::Model) -> scheduler::Scheduler {
         source: model.source,
         is_enabled: model.is_enabled,
         color: model.color,
-    }
-}
-
-/// One BR1 list row decoded by name: the binding columns plain, the
-/// joined columns aliased (`s_`/`r_`/`p_` — every output name is unique
-/// by construction, so no joined column can overwrite another's; the
-/// old positional layout's `#2850` class cannot recur). `last_run` /
-/// `pod` stay `Some` exactly when their joined `id` is non-NULL — the
-/// LEFT-join miss carries all-NULL legs.
-#[derive(Debug, Clone, FromQueryResult)]
-struct BindingListDecoded {
-    created_at: sea_orm::prelude::DateTimeWithTimeZone,
-    updated_at: sea_orm::prelude::DateTimeWithTimeZone,
-    created_by_id: Option<uuid::Uuid>,
-    updated_by_id: Option<uuid::Uuid>,
-    deleted_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    id: uuid::Uuid,
-    workspace_id: Option<uuid::Uuid>,
-    project_id: Option<uuid::Uuid>,
-    scheduler_id: uuid::Uuid,
-    dtstart: sea_orm::prelude::DateTimeWithTimeZone,
-    tzid: String,
-    rrule: String,
-    rdates: serde_json::Value,
-    exdates: serde_json::Value,
-    extra_context: String,
-    enabled: bool,
-    outcome_mode: String,
-    next_run_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    last_run_id: Option<uuid::Uuid>,
-    last_error: String,
-    actor_id: Option<uuid::Uuid>,
-    pod_id: Option<uuid::Uuid>,
-    s_created_at: sea_orm::prelude::DateTimeWithTimeZone,
-    s_updated_at: sea_orm::prelude::DateTimeWithTimeZone,
-    s_created_by_id: Option<uuid::Uuid>,
-    s_updated_by_id: Option<uuid::Uuid>,
-    s_deleted_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    s_id: uuid::Uuid,
-    s_workspace_id: uuid::Uuid,
-    s_slug: String,
-    s_name: String,
-    s_description: String,
-    s_prompt: String,
-    s_source: String,
-    s_is_enabled: bool,
-    s_color: String,
-    r_id: Option<uuid::Uuid>,
-    r_workspace_id: Option<uuid::Uuid>,
-    r_owner_id: Option<uuid::Uuid>,
-    r_created_by_id: Option<uuid::Uuid>,
-    r_pod_id: Option<uuid::Uuid>,
-    r_runner_id: Option<uuid::Uuid>,
-    r_pinned_runner_id: Option<uuid::Uuid>,
-    r_work_item_id: Option<uuid::Uuid>,
-    r_scheduler_binding_id: Option<uuid::Uuid>,
-    r_parent_run_id: Option<uuid::Uuid>,
-    r_status: Option<String>,
-    r_executor_kind: Option<String>,
-    r_dispatch_attempts: Option<i32>,
-    r_cancel_requested_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_cancel_reason: Option<String>,
-    r_tool_plan: Option<serde_json::Value>,
-    r_terminal_hooks_applied_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_terminal_capacity_released_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_prompt: Option<String>,
-    r_trigger: Option<String>,
-    r_prompt_manifest: Option<serde_json::Value>,
-    r_phase_kind: Option<String>,
-    r_work_type: Option<String>,
-    r_run_config: Option<serde_json::Value>,
-    r_required_capabilities: Option<serde_json::Value>,
-    r_thread_id: Option<String>,
-    r_agent_metadata: Option<serde_json::Value>,
-    r_lease_expires_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_done_payload: Option<serde_json::Value>,
-    r_error_details: Option<serde_json::Value>,
-    r_refusal_category: Option<String>,
-    r_llm_model: Option<String>,
-    r_usage: Option<serde_json::Value>,
-    r_input_tokens: Option<i64>,
-    r_output_tokens: Option<i64>,
-    r_total_tokens: Option<i64>,
-    r_created_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_assigned_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_started_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    r_ended_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    p_id: Option<uuid::Uuid>,
-    p_workspace_id: Option<uuid::Uuid>,
-    p_project_id: Option<uuid::Uuid>,
-    p_name: Option<String>,
-    p_description: Option<String>,
-    p_created_by_id: Option<uuid::Uuid>,
-    p_is_default: Option<bool>,
-    p_deleted_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    p_created_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-    p_updated_at: Option<sea_orm::prelude::DateTimeWithTimeZone>,
-}
-
-impl BindingListDecoded {
-    fn into_row(self) -> Result<queries::BindingListRow, Denial> {
-        let Self {
-            r_id,
-            r_workspace_id,
-            r_owner_id,
-            r_created_by_id,
-            r_pod_id,
-            r_runner_id,
-            r_pinned_runner_id,
-            r_work_item_id,
-            r_scheduler_binding_id,
-            r_parent_run_id,
-            r_status,
-            r_executor_kind,
-            r_dispatch_attempts,
-            r_cancel_requested_at,
-            r_cancel_reason,
-            r_tool_plan,
-            r_terminal_hooks_applied_at,
-            r_terminal_capacity_released_at,
-            r_prompt,
-            r_trigger,
-            r_prompt_manifest,
-            r_phase_kind,
-            r_work_type,
-            r_run_config,
-            r_required_capabilities,
-            r_thread_id,
-            r_agent_metadata,
-            r_lease_expires_at,
-            r_done_payload,
-            r_error_details,
-            r_refusal_category,
-            r_llm_model,
-            r_usage,
-            r_input_tokens,
-            r_output_tokens,
-            r_total_tokens,
-            r_created_at,
-            r_assigned_at,
-            r_started_at,
-            r_ended_at,
-            p_id,
-            p_workspace_id,
-            p_project_id,
-            p_name,
-            p_description,
-            p_created_by_id,
-            p_is_default,
-            p_deleted_at,
-            p_created_at,
-            p_updated_at,
-            ..
-        } = self;
-        let binding = scheduler_binding::SchedulerBinding {
-            created_at: self.created_at.with_timezone(&Utc),
-            updated_at: self.updated_at.with_timezone(&Utc),
-            created_by_id: self.created_by_id,
-            updated_by_id: self.updated_by_id,
-            deleted_at: self.deleted_at.map(|stamp| stamp.with_timezone(&Utc)),
-            id: self.id,
-            workspace_id: self.workspace_id.ok_or(Denial::ServerError)?,
-            project_id: self.project_id,
-            scheduler_id: self.scheduler_id,
-            dtstart: self.dtstart.with_timezone(&Utc),
-            tzid: self.tzid,
-            rrule: self.rrule,
-            rdates: self.rdates,
-            exdates: self.exdates,
-            extra_context: self.extra_context,
-            enabled: self.enabled,
-            outcome_mode: self.outcome_mode,
-            next_run_at: self.next_run_at.map(|stamp| stamp.with_timezone(&Utc)),
-            last_run_id: self.last_run_id,
-            last_error: self.last_error,
-            actor_id: self.actor_id,
-            pod_id: self.pod_id,
-        };
-        let scheduler = scheduler::Scheduler {
-            created_at: self.s_created_at.with_timezone(&Utc),
-            updated_at: self.s_updated_at.with_timezone(&Utc),
-            created_by_id: self.s_created_by_id,
-            updated_by_id: self.s_updated_by_id,
-            deleted_at: self.s_deleted_at.map(|stamp| stamp.with_timezone(&Utc)),
-            id: self.s_id,
-            workspace_id: self.s_workspace_id,
-            slug: self.s_slug,
-            name: self.s_name,
-            description: self.s_description,
-            prompt: self.s_prompt,
-            source: self.s_source,
-            is_enabled: self.s_is_enabled,
-            color: self.s_color,
-        };
-        let last_run = match r_id {
-            Some(_) => Some(queries::AgentRunRow {
-                id: r_id.ok_or(Denial::ServerError)?,
-                workspace_id: r_workspace_id.ok_or(Denial::ServerError)?,
-                owner_id: r_owner_id,
-                created_by_id: r_created_by_id.ok_or(Denial::ServerError)?,
-                pod_id: r_pod_id.ok_or(Denial::ServerError)?,
-                runner_id: r_runner_id,
-                pinned_runner_id: r_pinned_runner_id,
-                work_item_id: r_work_item_id,
-                scheduler_binding_id: r_scheduler_binding_id,
-                parent_run_id: r_parent_run_id,
-                status: r_status.ok_or(Denial::ServerError)?,
-                executor_kind: r_executor_kind.ok_or(Denial::ServerError)?,
-                dispatch_attempts: r_dispatch_attempts.ok_or(Denial::ServerError)?,
-                cancel_requested_at: r_cancel_requested_at.map(|stamp| stamp.with_timezone(&Utc)),
-                cancel_reason: r_cancel_reason.ok_or(Denial::ServerError)?,
-                tool_plan: r_tool_plan.ok_or(Denial::ServerError)?,
-                terminal_hooks_applied_at: r_terminal_hooks_applied_at
-                    .map(|stamp| stamp.with_timezone(&Utc)),
-                terminal_capacity_released_at: r_terminal_capacity_released_at
-                    .map(|stamp| stamp.with_timezone(&Utc)),
-                prompt: r_prompt.ok_or(Denial::ServerError)?,
-                trigger: r_trigger.ok_or(Denial::ServerError)?,
-                prompt_manifest: r_prompt_manifest,
-                phase_kind: r_phase_kind.ok_or(Denial::ServerError)?,
-                work_type: r_work_type.ok_or(Denial::ServerError)?,
-                run_config: r_run_config.ok_or(Denial::ServerError)?,
-                required_capabilities: r_required_capabilities.ok_or(Denial::ServerError)?,
-                thread_id: r_thread_id.ok_or(Denial::ServerError)?,
-                agent_metadata: r_agent_metadata.ok_or(Denial::ServerError)?,
-                lease_expires_at: r_lease_expires_at.map(|stamp| stamp.with_timezone(&Utc)),
-                done_payload: r_done_payload,
-                error_details: r_error_details.ok_or(Denial::ServerError)?,
-                refusal_category: r_refusal_category.ok_or(Denial::ServerError)?,
-                llm_model: r_llm_model.ok_or(Denial::ServerError)?,
-                usage: r_usage.ok_or(Denial::ServerError)?,
-                input_tokens: r_input_tokens,
-                output_tokens: r_output_tokens,
-                total_tokens: r_total_tokens,
-                created_at: r_created_at.ok_or(Denial::ServerError)?.with_timezone(&Utc),
-                assigned_at: r_assigned_at.map(|stamp| stamp.with_timezone(&Utc)),
-                started_at: r_started_at.map(|stamp| stamp.with_timezone(&Utc)),
-                ended_at: r_ended_at.map(|stamp| stamp.with_timezone(&Utc)),
-            }),
-            None => None,
-        };
-        let pod = match p_id {
-            Some(_) => Some(queries::PodRow {
-                id: p_id.ok_or(Denial::ServerError)?,
-                workspace_id: p_workspace_id.ok_or(Denial::ServerError)?,
-                project_id: p_project_id.ok_or(Denial::ServerError)?,
-                name: p_name.ok_or(Denial::ServerError)?,
-                description: p_description.ok_or(Denial::ServerError)?,
-                created_by_id: p_created_by_id,
-                is_default: p_is_default.ok_or(Denial::ServerError)?,
-                deleted_at: p_deleted_at.map(|stamp| stamp.with_timezone(&Utc)),
-                created_at: p_created_at.ok_or(Denial::ServerError)?.with_timezone(&Utc),
-                updated_at: p_updated_at.ok_or(Denial::ServerError)?.with_timezone(&Utc),
-            }),
-            None => None,
-        };
-        Ok(queries::BindingListRow {
-            binding,
-            scheduler,
-            last_run,
-            pod,
-        })
     }
 }
 
@@ -3882,45 +3537,6 @@ mod tests {
         "6f819bce-fba0-4ef5-9b16-187eea21a6a1"
             .parse()
             .expect("uuid")
-    }
-
-    /// The BR1 list keeps the old join/filter/order shape: full
-    /// projection with unique aliased outputs (`s_`/`r_`/`p_` — no
-    /// duplicated name by construction), the workspace + scheduler
-    /// inner joins, the `last_run`/`pod` left joins, live rows only,
-    /// newest first.
-    #[test]
-    fn list_statement_pins_joins_filters_and_aliases() {
-        use sea_orm::{DbBackend, QueryTrait};
-        let sql = binding_list_statement(project_id(), "acme")
-            .build(DbBackend::Postgres)
-            .to_string();
-        assert!(sql.contains("INNER JOIN"), "list inner joins: {sql}");
-        assert!(sql.contains("LEFT JOIN"), "list left joins: {sql}");
-        assert!(
-            sql.contains("\"scheduler_bindings\""),
-            "list keeps the base table: {sql}"
-        );
-        assert!(sql.contains("\"workspaces\""), "list workspace join: {sql}");
-        assert!(sql.contains("\"schedulers\""), "list scheduler join: {sql}");
-        assert!(sql.contains("\"agent_run\""), "list last-run join: {sql}");
-        assert!(sql.contains("\"pod\""), "list pod join: {sql}");
-        assert!(
-            sql.contains("\"deleted_at\" IS NULL"),
-            "list live rows: {sql}"
-        );
-        assert!(sql.contains("ORDER BY"), "list newest-first order: {sql}");
-        assert!(sql.contains("\"s_slug\""), "list aliases scheduler: {sql}");
-        assert!(sql.contains("\"r_status\""), "list aliases run: {sql}");
-        assert!(sql.contains("\"p_is_default\""), "list aliases pod: {sql}");
-        // The positional-reads incident class: no output name may repeat.
-        for name in [
-            "\"id\" AS \"s_id\"",
-            "\"id\" AS \"r_id\"",
-            "\"id\" AS \"p_id\"",
-        ] {
-            assert!(sql.contains(name), "list unique alias {name}: {sql}");
-        }
     }
 
     /// The BR2 detail keeps the old shape: the workspace inner join,

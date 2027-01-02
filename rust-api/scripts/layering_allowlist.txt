@@ -111,7 +111,7 @@ crates/api/src/app_project/handlers_workflow.rs | R2_DOMAIN | 6
 crates/api/src/app_project/handlers_workflow.rs | R3_READ | 7
 crates/api/src/app_project/handlers_workflow.rs | R4_OUTSIDE | 8
 crates/api/src/app_scheduler/gate.rs | R1_DB | 8
-crates/api/src/app_scheduler/handlers_bind.rs | R1_DB | 35
+crates/api/src/app_scheduler/handlers_bind.rs | R1_DB | 33
 crates/api/src/app_scheduler/handlers_bind.rs | R4_OUTSIDE | 3
 crates/api/src/app_scheduler/handlers_occ.rs | R1_DB | 6
 crates/api/src/app_scheduler/handlers_sched.rs | R1_DB | 15
@@ -332,7 +332,7 @@ crates/api/src/v1_projects/handlers_state_estimate.rs | R1_DB | 36
 crates/api/src/v1_projects/handlers_state_estimate.rs | R2_DOMAIN | 9
 crates/api/src/v1_projects/handlers_state_estimate.rs | R3_READ | 2
 crates/api/src/v1_projects/handlers_state_estimate.rs | R4_OUTSIDE | 1
-crates/api/src/v1_schedulers/handlers.rs | R1_DB | 17
+crates/api/src/v1_schedulers/handlers.rs | R1_DB | 15
 crates/api/src/v1_schedulers/mod.rs | R1_DB | 18
 crates/api/src/v1_schedulers/mod.rs | R2_DOMAIN | 3
 crates/api/src/v1_schedulers/mod.rs | R3_READ | 2
