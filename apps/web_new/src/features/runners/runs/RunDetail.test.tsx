@@ -5,7 +5,7 @@
 // Run detail pane (NEWFRONT-545, RUN-017–021). Pane states, executor and
 // scheduler rendering, diagnostics with and without structure, results,
 // the cloud-only tool panel, the transcript and the cancel confirmation.
-import type { AgentRun, RunErrorDiagnostic, RunEvent } from "@open-dash/api-client";
+import type { AgentRun, RunErrorDiagnostic, RunEvent, RunTranscript } from "@open-dash/api-client";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -17,7 +17,14 @@ import {
   RUN_DETAIL_LOADING_TEXT,
   RUN_DETAIL_NONE_TEXT,
   RUN_DETAIL_UNAVAILABLE_TEXT,
+  RUN_TRANSCRIPT_ERROR_TEXT,
+  RUN_TRANSCRIPT_LOADING_TEXT,
+  RUN_VIEW_TRANSCRIPT_TEXT,
   RunDetail,
+  TRANSCRIPT_OFFLINE_TEXT,
+  TRANSCRIPT_TIMED_OUT_TEXT,
+  TRANSCRIPT_TOO_OLD_TEXT,
+  TRANSCRIPT_UNAVAILABLE_TEXT,
 } from "./RunDetail.js";
 
 const run = (overrides: Partial<AgentRun> = {}): AgentRun =>
@@ -350,5 +357,113 @@ describe("cancellation", () => {
   it("hides cancel for terminal runs", () => {
     renderDetail({ run: run({ status: "cancelled" }) });
     expect(screen.queryByTestId("run-cancel")).toBeNull();
+  });
+});
+
+describe("transcript", () => {
+  it("hides the button unless the viewer may see the transcript", () => {
+    renderDetail();
+    expect(screen.queryByTestId("run-transcript-section")).toBeNull();
+  });
+
+  it("requests the transcript when clicked", async () => {
+    const onViewTranscript = vi.fn();
+    renderDetail({ canViewTranscript: true, onViewTranscript });
+    const button = screen.getByTestId("run-view-transcript");
+    expect(button).toHaveTextContent(RUN_VIEW_TRANSCRIPT_TEXT);
+    await userEvent.click(button);
+    expect(onViewTranscript).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the loading and error states", () => {
+    const { unmount } = render(
+      <RunDetail
+        state="loaded"
+        run={run()}
+        cancelling={false}
+        onCancel={vi.fn()}
+        schedulerHref={() => null}
+        canViewTranscript
+        transcriptLoading
+      />
+    );
+    expect(screen.getByTestId("transcript-loading")).toHaveTextContent(RUN_TRANSCRIPT_LOADING_TEXT);
+    unmount();
+    render(
+      <RunDetail
+        state="loaded"
+        run={run()}
+        cancelling={false}
+        onCancel={vi.fn()}
+        schedulerHref={() => null}
+        canViewTranscript
+        transcriptError
+      />
+    );
+    expect(screen.getByTestId("transcript-error")).toHaveTextContent(RUN_TRANSCRIPT_ERROR_TEXT);
+  });
+
+  it("renders each of the four failure states with its own message", () => {
+    const cases: Array<[RunTranscript, string, string]> = [
+      [{ state: "no_longer_available" }, "transcript-no-longer-available", TRANSCRIPT_UNAVAILABLE_TEXT],
+      [
+        { state: "no_longer_available", detail: "Transcript sharing is turned off on this runner." },
+        "transcript-no-longer-available",
+        "Transcript sharing is turned off on this runner.",
+      ],
+      [{ state: "runner_offline" }, "transcript-runner-offline", TRANSCRIPT_OFFLINE_TEXT],
+      [{ state: "runner_too_old" }, "transcript-runner-too-old", TRANSCRIPT_TOO_OLD_TEXT],
+      [{ state: "timed_out" }, "transcript-timed-out", TRANSCRIPT_TIMED_OUT_TEXT],
+    ];
+    for (const [transcript, testId, text] of cases) {
+      const { unmount } = render(
+        <RunDetail
+          state="loaded"
+          run={run()}
+          cancelling={false}
+          onCancel={vi.fn()}
+          schedulerHref={() => null}
+          canViewTranscript
+          transcript={transcript}
+        />
+      );
+      expect(screen.getByTestId(testId)).toHaveTextContent(text);
+      unmount();
+    }
+  });
+
+  it("renders an available transcript with prompt, prose and tool calls", () => {
+    renderDetail({
+      run: run({ prompt: "fix the button" }),
+      canViewTranscript: true,
+      transcript: {
+        state: "available",
+        truncated: true,
+        entries: [
+          { kind: "header", run_id: "r" },
+          {
+            kind: "codex_event",
+            method: "assistant/message",
+            params: {
+              role: "assistant",
+              content: [
+                { type: "text", text: "Let me check." },
+                { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } },
+              ],
+            },
+          },
+          {
+            kind: "codex_event",
+            method: "user/toolResult",
+            params: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "a.ts" }] },
+          },
+        ],
+      },
+    });
+    expect(screen.getByTestId("transcript-truncated")).toBeInTheDocument();
+    expect(screen.getByTestId("transcript-prompt")).toHaveTextContent("fix the button");
+    expect(screen.getByTestId("transcript-block-prose")).toHaveTextContent("Let me check.");
+    expect(screen.getByTestId("transcript-tool-call-name")).toHaveTextContent("Bash · ls");
+    expect(screen.getByTestId("transcript-tool-result-name")).toHaveTextContent("Bash");
   });
 });

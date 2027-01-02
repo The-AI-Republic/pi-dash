@@ -188,6 +188,7 @@ pub mod run_endpoints;
 pub mod runs;
 pub mod sample;
 pub mod sse;
+pub mod transcript;
 
 use axum::extract::State;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -230,6 +231,8 @@ pub(crate) const ALLOW_RELEASE_PIN: &str = "POST, OPTIONS";
 pub(crate) const ALLOW_RUN_DAEMON: &str = "POST, OPTIONS";
 pub(crate) const ALLOW_APPROVALS: &str = "GET, HEAD, OPTIONS";
 pub(crate) const ALLOW_APPROVAL_DECIDE: &str = "POST, OPTIONS";
+/// The transcript relay is new-system-only (PDASHOSS01-178): post-only.
+pub(crate) const ALLOW_RUN_TRANSCRIPT: &str = "POST, OPTIONS";
 pub(crate) const ALLOW_RUNNER_METRICS: &str = "GET, HEAD, OPTIONS";
 
 /// Stamp a view's DRF `Allow` on a view-rendered response. Additive
@@ -1175,10 +1178,12 @@ const OUTBOX_VALID_TYPES: &[&str] = &[
     "chat_cancel",
     "chat_close",
     "chat_decide",
+    "transcript_request",
 ];
 
 /// Offline-rejected types (`outbox.py:57-67`): every chat type plus the
-/// four issue-run types. Queued offline for anything else.
+/// four issue-run types and the transcript request (new-system-only,
+/// PDASHOSS01-178). Queued offline for anything else.
 const OUTBOX_OFFLINE_REJECT: &[&str] = &[
     "assign",
     "cancel",
@@ -1189,6 +1194,7 @@ const OUTBOX_OFFLINE_REJECT: &[&str] = &[
     "chat_cancel",
     "chat_close",
     "chat_decide",
+    "transcript_request",
 ];
 
 /// `stream_key` (`outbox.py:94-95`).
@@ -1729,6 +1735,13 @@ pub fn routes() -> Router<AppState> {
             ),
         )
         .route(
+            "/api/runners/runs/{run_id}/transcript/",
+            owned(
+                axum::routing::post(transcript::run_transcript),
+                &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+            ),
+        )
+        .route(
             "/api/runners/runs/{run_id}/cancel/",
             owned(
                 axum::routing::post(runs::cancel_run),
@@ -1772,13 +1785,21 @@ pub fn routes() -> Router<AppState> {
 /// `views/register.py` (D-13) and the run/chat endpoints belong to L8
 /// (PIDASHCONV-543), which extends the group merge; merges keep both sides.
 pub fn daemon_routes() -> Router<AppState> {
-    Router::new().route(
-        "/api/v1/runner/metrics/",
-        owned(
-            axum::routing::get(metrics::metrics),
-            &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
-        ),
-    )
+    Router::new()
+        .route(
+            "/api/v1/runner/metrics/",
+            owned(
+                axum::routing::get(metrics::metrics),
+                &["POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+            ),
+        )
+        .route(
+            "/api/v1/runner/runs/{run_id}/transcript/",
+            owned(
+                axum::routing::post(transcript::daemon_transcript_reply),
+                &["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+            ),
+        )
 }
 
 #[cfg(test)]

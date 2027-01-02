@@ -7,7 +7,15 @@
 // the same workspace id with an optional project narrow.
 
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelRun, getRun, listRuns, type AgentRun, type ApiClient } from "@open-dash/api-client";
+import {
+  cancelRun,
+  getRun,
+  getRunTranscript,
+  listRuns,
+  type AgentRun,
+  type ApiClient,
+  type RunTranscript,
+} from "@open-dash/api-client";
 
 import { getAppClient } from "../../../core/api/client.js";
 import { runnersKeys, type RunnersScope } from "./keys.js";
@@ -99,4 +107,12 @@ export function useCancelRun(workspaceSlug: string) {
       return queryClient.invalidateQueries({ queryKey: runnersKeys.all(workspaceSlug) });
     },
   });
+}
+
+/**
+ * Fetch one run's transcript on demand from its runner (PDASHOSS01-178).
+ * Not cached: the cloud only relays it and keeps nothing.
+ */
+export async function fetchRunTranscript(runId: string): Promise<RunTranscript> {
+  return getRunTranscript(getAppClient(), runId);
 }

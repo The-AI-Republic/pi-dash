@@ -255,6 +255,7 @@ pub fn write_cli_token(paths: &Paths, cloud_url: &str, token: &str, force: bool)
             auth_event: None,
             version: 2,
             daemon: DaemonConfig {
+                allow_transcript_requests: true,
                 cloud_url: cloud_url.to_string(),
                 dev_machine_id: None,
                 log_level: "info".to_string(),
@@ -885,6 +886,7 @@ pub async fn apply_enroll_response(
             auth_event: None,
             version: 2,
             daemon: DaemonConfig {
+                allow_transcript_requests: true,
                 cloud_url: bootstrap_cloud_url.clone(),
                 dev_machine_id: None,
                 log_level: "info".to_string(),

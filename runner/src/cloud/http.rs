@@ -799,6 +799,11 @@ impl RunnerCloudClient {
                 self.post_run_lifecycle(run_id, "resumed", body, &idempotency_key)
                     .await
             }
+            msg @ ClientMsg::TranscriptReply { run_id, .. } => {
+                let body = to_value(&msg)?;
+                self.post_transcript_reply(run_id, body, &idempotency_key)
+                    .await
+            }
             msg @ ClientMsg::ChatStarted {
                 chat_session_id, ..
             } => {
@@ -973,6 +978,25 @@ impl RunnerCloudClient {
     ) -> Result<(), TransportError> {
         let url = format!(
             "{}/api/v1/runner/runs/{}/events/",
+            self.inner.transport.cloud_url(),
+            run_id,
+        );
+        self.post_authed_with_retry(&url, body, idempotency_key, |_| true)
+            .await?;
+        Ok(())
+    }
+
+    /// Upload a transcript reply for `run_id` (PDASHOSS01-178). The body is
+    /// the serialized `ClientMsg::TranscriptReply`; the cloud relays it to
+    /// the waiting browser request over an ephemeral pub/sub channel.
+    async fn post_transcript_reply(
+        &self,
+        run_id: Uuid,
+        body: Json,
+        idempotency_key: &str,
+    ) -> Result<(), TransportError> {
+        let url = format!(
+            "{}/api/v1/runner/runs/{}/transcript/",
             self.inner.transport.cloud_url(),
             run_id,
         );

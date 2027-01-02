@@ -1,6 +1,6 @@
 [package]
 name = "pidash"
-version = "0.1.43"
+version = "0.1.44"
 edition = "2024"
 rust-version = "1.93"
 description = "Open Dash local runner: connects a dev machine to the Open Dash cloud and runs assigned agent tasks."
@@ -66,6 +66,10 @@ ratatui = "0.28"
 crossterm = { version = "0.28", features = ["event-stream"] }
 bytes = "1"
 http = "1"
+# Agent-run transcript relay: gzip the filtered history JSONL and carry it
+# base64-encoded in the reply frame.
+flate2 = "1"
+base64 = "0.22"
 # Self-update path. Default features include `github_releases`, which is
 # how cargo-dist publishes our binaries; opt in to `tokio` so we can
 # await the update from the async CLI.

@@ -258,9 +258,35 @@ pub enum ClientMsg {
         chat_session_id: Uuid,
         closed_at: DateTime<Utc>,
     },
+    /// Reply to `ServerMsg::TranscriptRequest` (PDASHOSS01-178). Posted as
+    /// JSON to `/api/v1/runner/runs/<run_id>/transcript/`; the cloud relays
+    /// it over an ephemeral pub/sub channel to the waiting browser request
+    /// and never stores it. `data` is base64 of the gzip-compressed,
+    /// delta-filtered history JSONL and is present only for `Available`.
+    TranscriptReply {
+        request_id: Uuid,
+        run_id: Uuid,
+        status: TranscriptStatus,
+        #[serde(default)]
+        truncated: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+    },
     Bye {
         reason: String,
     },
+}
+
+/// Outcome of a runner-side transcript read (`ClientMsg::TranscriptReply`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptStatus {
+    /// The history file was read; `data` carries the filtered gzip payload.
+    Available,
+    /// No history file exists for this run on this machine.
+    NotFound,
+    /// The runner's config turns transcript sharing off.
+    Disabled,
 }
 
 /// One repository entry of an assign's merged repository list
@@ -457,6 +483,16 @@ pub enum ServerMsg {
         local_approval_id: String,
         decision: ApprovalDecision,
         decided_by: Option<String>,
+    },
+    /// Cloud asks this runner to return a run's local transcript
+    /// (PDASHOSS01-178). The runner reads
+    /// `<runner data dir>/history/runs/<run_id>.jsonl`, drops token-delta
+    /// frames, gzips and caps it, and answers with
+    /// `ClientMsg::TranscriptReply`. The cloud relays the reply to the
+    /// waiting browser request and never stores it.
+    TranscriptRequest {
+        request_id: Uuid,
+        run_id: Uuid,
     },
 }
 
@@ -1025,6 +1061,71 @@ mod tests {
             ClientMsg::Hello { runner_id, .. } => assert_eq!(runner_id, body_id),
             other => panic!("expected Hello, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn transcript_request_and_reply_wire_shapes() {
+        let request_id = Uuid::new_v4();
+        let run_id = Uuid::new_v4();
+        let request = ServerMsg::TranscriptRequest { request_id, run_id };
+        let value = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "type": "transcript_request",
+                "request_id": request_id,
+                "run_id": run_id,
+            })
+        );
+        let back: ServerMsg = serde_json::from_value(value).unwrap();
+        match back {
+            ServerMsg::TranscriptRequest {
+                request_id: got_request,
+                run_id: got_run,
+            } => {
+                assert_eq!(got_request, request_id);
+                assert_eq!(got_run, run_id);
+            }
+            other => panic!("expected TranscriptRequest, got {other:?}"),
+        }
+
+        let reply = ClientMsg::TranscriptReply {
+            request_id,
+            run_id,
+            status: TranscriptStatus::Available,
+            truncated: true,
+            data: Some("H4sI".into()),
+        };
+        let value = serde_json::to_value(&reply).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "type": "transcript_reply",
+                "request_id": request_id,
+                "run_id": run_id,
+                "status": "available",
+                "truncated": true,
+                "data": "H4sI",
+            })
+        );
+        let back: ClientMsg = serde_json::from_value(value).unwrap();
+        match back {
+            ClientMsg::TranscriptReply { status, data, .. } => {
+                assert_eq!(status, TranscriptStatus::Available);
+                assert_eq!(data.as_deref(), Some("H4sI"));
+            }
+            other => panic!("expected TranscriptReply, got {other:?}"),
+        }
+        let not_found = ClientMsg::TranscriptReply {
+            request_id,
+            run_id,
+            status: TranscriptStatus::NotFound,
+            truncated: false,
+            data: None,
+        };
+        let value = serde_json::to_value(&not_found).unwrap();
+        assert_eq!(value["status"], serde_json::json!("not_found"));
+        assert!(value.get("data").is_none());
     }
 
     #[test]

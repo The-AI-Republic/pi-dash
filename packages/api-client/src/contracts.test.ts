@@ -365,7 +365,17 @@ import {
   resumeRunner,
   revokeRunner,
 } from "./contracts/runners.js";
-import { cancelRun, commentAndRun, createRun, getRun, listRuns, reTickIssue, runAi } from "./contracts/runs.js";
+import {
+  RunTranscript,
+  cancelRun,
+  commentAndRun,
+  createRun,
+  getRun,
+  getRunTranscript,
+  listRuns,
+  reTickIssue,
+  runAi,
+} from "./contracts/runs.js";
 import { decideApproval, listApprovals } from "./contracts/approvals.js";
 import { bulkSubscribeIssues, bulkUpdateIssues } from "./contracts/issue-bulk.js";
 import { EpicUserProperties, getEpicUserProperties, updateEpicUserProperties } from "./contracts/issue-prefs.js";
@@ -8691,5 +8701,47 @@ describe("issue worklog contracts", () => {
     const client = createClient({ baseUrl: "https://api.test", transport: json([{ ...entry, logged_on: "soon" }]) });
     const error = await listWorklogEntries(client, "acme", UUID2, UUID).catch((e: unknown) => e);
     expect((error as ApiError).code).toBe("contract");
+  });
+});
+
+describe("run transcript contract", () => {
+  it("requests the transcript and parses an available payload", async () => {
+    const transport = recordingTransport((call) =>
+      call.url.endsWith("/api/runners/runs/run-1/transcript/")
+        ? fakeResponse({
+            body: JSON.stringify({
+              state: "available",
+              truncated: true,
+              entries: [{ kind: "header", run_id: "run-1" }],
+            }),
+            url: call.url,
+          })
+        : fakeResponse({ status: 404, body: "{}", url: call.url })
+    );
+    const client = createClient({ baseUrl: "https://api.test", transport });
+    const result = await getRunTranscript(client, "run-1");
+    expect(result).toEqual({
+      state: "available",
+      truncated: true,
+      entries: [{ kind: "header", run_id: "run-1" }],
+    });
+    const call = transport.calls.find((entry) => entry.url.endsWith("/transcript/"));
+    expect(call?.init.method).toBe("POST");
+  });
+
+  it("parses every failure state", () => {
+    for (const payload of [
+      { state: "runner_offline" },
+      { state: "runner_too_old" },
+      { state: "timed_out" },
+      { state: "no_longer_available" },
+      { state: "no_longer_available", detail: "Transcript sharing is turned off on this runner." },
+    ]) {
+      expect(RunTranscript.parse(payload)).toEqual(payload);
+    }
+  });
+
+  it("rejects an unknown state", () => {
+    expect(() => RunTranscript.parse({ state: "bogus" })).toThrow();
   });
 });

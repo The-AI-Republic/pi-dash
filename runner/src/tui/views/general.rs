@@ -961,6 +961,7 @@ pub async fn submit_register(
         auth_event: None,
         version: 2,
         daemon: crate::config::schema::DaemonConfig {
+            allow_transcript_requests: true,
             cloud_url: cloud_url.clone(),
             dev_machine_id: None,
             log_level: "info".to_string(),

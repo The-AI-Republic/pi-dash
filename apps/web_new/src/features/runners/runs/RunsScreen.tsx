@@ -10,12 +10,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { AgentRun } from "@open-dash/api-client";
+import type { AgentRun, RunTranscript } from "@open-dash/api-client";
+import { useMe } from "../../../core/session/index.js";
 import { useRunnersArea } from "../area.js";
+import { useDevMachines } from "../api/devMachines.js";
 import { useRunners } from "../api/queries.js";
-import { useCancelRun, useRun, useRuns } from "../api/runs.js";
+import { fetchRunTranscript, useCancelRun, useRun, useRuns } from "../api/runs.js";
 import { RUN_CANCEL_FAILED, RUN_CANCEL_FAILED_TITLE, RunDetail } from "./RunDetail.js";
-import { runExecutorLabel } from "./runsModel.js";
+import { canViewRunTranscript, runExecutorLabel } from "./runsModel.js";
 import { parseRunsPage, runsHref } from "./runsPage.js";
 import { RunsList } from "./RunsList.js";
 import { notifyError } from "../../../shared/shell/index.js";
@@ -41,6 +43,45 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
   const cancel = useCancelRun(area.scope.workspaceSlug);
   // Shares the overview's list cache: names engine runs by their machine.
   const runners = useRunners(area.scope.workspaceSlug, area.workspaceId, area.scope.projectId ?? null, area.allowed);
+  const me = useMe();
+  // Transcript access is owner-only on the runner AND its dev machine, so
+  // the gate needs the workspace-wide runner list (a project-scoped list
+  // hides runners in another project's pod) plus the caller's own machines.
+  const hasRunner = detail.data?.runner != null;
+  const transcriptRunners = useRunners(area.scope.workspaceSlug, area.workspaceId, null, area.allowed && hasRunner);
+  const machines = useDevMachines(area.scope.workspaceSlug, area.workspaceId, area.allowed && hasRunner);
+  const [transcript, setTranscript] = React.useState<{ runId: string; result: RunTranscript } | null>(null);
+  const [transcriptLoading, setTranscriptLoading] = React.useState(false);
+  const [transcriptError, setTranscriptError] = React.useState(false);
+  // Bumped whenever the selected run changes or a new request starts, so a
+  // slow reply for a previous run never lands on the newly selected one.
+  const transcriptRequest = React.useRef(0);
+
+  React.useEffect(() => {
+    transcriptRequest.current += 1;
+    setTranscript(null);
+    setTranscriptLoading(false);
+    setTranscriptError(false);
+  }, [selectedRunId]);
+
+  async function viewTranscript(): Promise<void> {
+    if (selectedRunId === null) return;
+    const runId = selectedRunId;
+    const requestId = transcriptRequest.current + 1;
+    transcriptRequest.current = requestId;
+    setTranscriptLoading(true);
+    setTranscriptError(false);
+    try {
+      const result = await fetchRunTranscript(runId);
+      if (transcriptRequest.current !== requestId) return;
+      setTranscript({ runId, result });
+    } catch {
+      if (transcriptRequest.current !== requestId) return;
+      setTranscriptError(true);
+    } finally {
+      if (transcriptRequest.current === requestId) setTranscriptLoading(false);
+    }
+  }
 
   function goToPage(next: number): void {
     void navigate({ href: runsHref(area.base, next), replace: true });
@@ -93,6 +134,16 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
             const href = schedulerBindingHref(run);
             return href === null ? null : `/${area.scope.workspaceSlug}${href}`;
           }}
+          canViewTranscript={canViewRunTranscript(
+            detail.data ?? null,
+            transcriptRunners.data,
+            machines.data,
+            me.data?.id ?? null
+          )}
+          transcript={transcript !== null && transcript.runId === selectedRunId ? transcript.result : null}
+          transcriptLoading={transcriptLoading}
+          transcriptError={transcriptError}
+          onViewTranscript={() => void viewTranscript()}
         />
       </div>
     </div>

@@ -16,6 +16,7 @@
     "remove_runner",
     "resume_ack",
     "revoke",
+    "transcript_request",
     "welcome"
   ],
   "offline_reject_runner": [
@@ -27,7 +28,8 @@
     "chat_user_message",
     "chat_warm",
     "decide",
-    "resume_ack"
+    "resume_ack",
+    "transcript_request"
   ],
   "valid_types_machine": [
     "config_push",
