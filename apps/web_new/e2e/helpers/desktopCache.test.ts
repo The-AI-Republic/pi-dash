@@ -184,6 +184,17 @@ describe("desktopCachePayload", () => {
     setIndexedDb(fakeIndexedDb({ read: get }));
 
     expect(await desktopCachePayload()).toBe(STORED);
+    expect(get).toHaveBeenCalledWith("opendash.desktop:tanstack-query-cache");
+  });
+
+  it("falls back to the legacy desktop cache key when the new database has no entry", async () => {
+    const get = vi.fn((key: string) =>
+      fakeRequest((request) => succeed(request, key === "pidash.desktop:tanstack-query-cache" ? STORED : undefined))
+    );
+    setIndexedDb(fakeIndexedDb({ read: get }));
+
+    expect(await desktopCachePayload()).toBe(STORED);
+    expect(get).toHaveBeenCalledWith("opendash.desktop:tanstack-query-cache");
     expect(get).toHaveBeenCalledWith("pidash.desktop:tanstack-query-cache");
   });
 
@@ -198,7 +209,7 @@ describe("desktopCachePayload", () => {
     setIndexedDb(fakeIndexedDb({ hasStore: false, close }));
 
     expect(await desktopCachePayload()).toBeNull();
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(2);
   });
 
   it("reads nothing when the database cannot be opened", async () => {
@@ -212,7 +223,7 @@ describe("desktopCachePayload", () => {
     setIndexedDb(fakeIndexedDb({ close, read: () => fakeRequest((request) => request.onerror?.()) }));
 
     expect(await desktopCachePayload()).toBeNull();
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(2);
   });
 
   it("reads nothing where the page has no IndexedDB", async () => {

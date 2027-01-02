@@ -106,19 +106,30 @@ fn parse_instant(text: &str) -> Option<DateTime<Utc>> {
 fn relative_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b")
+        // No trailing `\b`: compact times (`97h55m28s`) put the next number
+        // right after a unit. `parse_relative` rejects a unit followed by a
+        // letter instead, so `5mo` or `3 months` still read as unknown.
+        Regex::new(r"(?i)(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)")
             .expect("relative reset pattern compiles")
     })
 }
 
-/// `in 4 days 2 hours`, `2 hours`, `1h 30m`: a sum of number-unit pairs
-/// with nothing else beside them but `in`, commas and `and`.
+/// `in 4 days 2 hours`, `2 hours`, `1h 30m`, `97h55m28s`: a sum of
+/// number-unit pairs with nothing else beside them but `in`, commas and
+/// `and`.
 fn parse_relative(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let mut total = 0i64;
     let mut rest = String::new();
     let mut last = 0;
     for caps in relative_re().captures_iter(text) {
         let whole = caps.get(0)?;
+        if text[whole.end()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_alphabetic)
+        {
+            return None;
+        }
         rest.push_str(&text[last..whole.start()]);
         rest.push(' ');
         last = whole.end();
@@ -331,6 +342,38 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(parse_quota_reset(text, now()), Some(at(want)), "{text}");
         }
+    }
+
+    /// OPENDASH-524: compact provider times (Antigravity's
+    /// `Resets in 94h38m9s`).
+    #[test]
+    fn compact_relative_resets_resolve() {
+        let cases = [
+            ("in 97h55m28s", "2026-06-05T13:55:28Z"),
+            ("in 2h9m4s", "2026-06-01T14:09:04Z"),
+            ("in 56m46s", "2026-06-01T12:56:46Z"),
+            ("in 46s", "2026-06-01T12:00:46Z"),
+            ("94h38m9s", "2026-06-05T10:38:09Z"),
+            ("in 1d2h", "2026-06-02T14:00:00Z"),
+        ];
+        for (text, want) in cases {
+            assert_eq!(parse_quota_reset(text, now()), Some(at(want)), "{text}");
+        }
+    }
+
+    #[test]
+    fn compact_times_with_stray_letters_stay_unknown() {
+        for text in ["in 2hx", "in 5mo", "in 3 months", "in 2h9q"] {
+            assert_eq!(parse_quota_reset(text, now()), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn plan_reads_the_antigravity_notice() {
+        let detail = "antigravity: ⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 94h38m9s.";
+        let plan = plan_quota_resume(detail, 1, now()).expect("plan");
+        assert!(plan.reset_known);
+        assert_eq!(plan.at, at("2026-06-05T10:43:09Z"));
     }
 
     #[test]

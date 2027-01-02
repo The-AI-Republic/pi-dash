@@ -10,7 +10,7 @@
 // the re-tick/abort writes; everything decidable from one issue read
 // lives here so tests pin it without mounting anything.
 import type { BadgeTone } from "@open-dash/kit";
-import type { AgentRunSummary, AgentStatus, AgentTicker, Issue } from "@open-dash/api-client";
+import type { AgentRunSummary, AgentStatus, AgentTicker, Issue, RunErrorDiagnostic } from "@open-dash/api-client";
 
 /** Live poll while a run is in flight. */
 export const AGENT_STATUS_POLL_MS = 15_000;
@@ -177,6 +177,90 @@ function liveDetail(run: AgentRunSummary, nowMs: number): string | null {
   return null;
 }
 
+/** The stored reason for a provider quota or credit limit failure. */
+const QUOTA_FAILURE_REASON = "agent_error.provider_quota_limit";
+
+/** One number-unit pair of a relative reset ("94h", "2 hours"). */
+const RELATIVE_PART = /(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])/gi;
+
+/**
+ * True for a quota failure. Current servers send the stored reason;
+ * older ones only the diagnostic kind.
+ */
+function isQuotaDiagnostic(diagnostic: RunErrorDiagnostic): boolean {
+  return diagnostic.failure_reason === QUOTA_FAILURE_REASON || diagnostic.kind === "agent_quota";
+}
+
+/**
+ * Milliseconds in a relative reset such as "in 94h38m9s" or "in 4 days
+ * 2 hours", or null when the text is anything else.
+ */
+export function parseRelativeResetMs(text: string): number | null {
+  const body = text.trim().replace(/^in\s+/i, "");
+  let totalMs = 0;
+  let matched = false;
+  const rest = body.replace(RELATIVE_PART, (_whole, count: string, unit: string) => {
+    matched = true;
+    const head = unit[0]!.toLowerCase();
+    const seconds = head === "d" ? 86_400 : head === "h" ? 3_600 : head === "m" ? 60 : 1;
+    totalMs += Number(count) * seconds * 1_000;
+    return " ";
+  });
+  if (!matched) return null;
+  const leftover = rest
+    .replace(/,/g, " ")
+    .replace(/\band\b/gi, " ")
+    .trim();
+  return leftover === "" ? totalMs : null;
+}
+
+/**
+ * "resets in 3d 22h" when the reset resolves to an instant (an ISO time,
+ * or a relative time counted from when the run ended), the provider's
+ * words otherwise, and a plain note when it is unknown.
+ */
+function resetClause(resetsAt: string | null | undefined, endedAt: string | null, nowMs: number): string {
+  const text = resetsAt?.trim() ?? "";
+  if (text === "") return "reset time not reported";
+  let atMs: number | null = null;
+  const relativeMs = parseRelativeResetMs(text);
+  if (relativeMs !== null) {
+    const endedMs = endedAt === null ? Number.NaN : new Date(endedAt).getTime();
+    if (!Number.isNaN(endedMs)) atMs = endedMs + relativeMs;
+  } else if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
+    const parsed = new Date(text).getTime();
+    if (!Number.isNaN(parsed)) atMs = parsed;
+  }
+  if (atMs === null) return `resets ${text}`;
+  const countdown = formatCountdown(new Date(atMs).toISOString(), nowMs);
+  if (countdown === null) return `resets ${text}`;
+  return countdown === "due now" ? "the limit has reset" : `resets in ${countdown}`;
+}
+
+/** "Antigravity on runner r1 · resets in 3d 22h" for a quota failure. */
+function quotaFailureView(run: AgentRunSummary, diagnostic: RunErrorDiagnostic, nowMs: number): AgentStatusView {
+  const quota = diagnostic.quota ?? null;
+  const provider = quota?.provider ?? (diagnostic.source_label === "Agent" ? null : diagnostic.source_label);
+  const runnerName = quota?.runner_name ?? run.runner_name;
+  const who =
+    provider !== null && runnerName !== null
+      ? `${provider} on runner ${runnerName}`
+      : (provider ?? (runnerName === null ? "The agent" : `Runner ${runnerName}`));
+  return {
+    title: "Agent out of quota",
+    detail: `${who} · ${resetClause(quota?.resets_at, run.ended_at, nowMs)}`,
+    badge: "Out of quota",
+    tone: "warning",
+    icon: "alert",
+  };
+}
+
+/** The runner flags a completed run that made no tool call (OPENDASH-524). */
+function didNoWork(payload: unknown): boolean {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return false;
+  return (payload as Record<string, unknown>)["no_tool_calls"] === true;
+}
+
 /** Headline for one run plus the ticker behind it. */
 export function runStatusView(
   run: AgentRunSummary,
@@ -277,6 +361,7 @@ export function runStatusView(
       };
     case "failed": {
       const diagnostic = run.error_diagnostic;
+      if (diagnostic !== null && isQuotaDiagnostic(diagnostic)) return quotaFailureView(run, diagnostic, nowMs);
       const failure =
         diagnostic !== null
           ? `${diagnostic.source_label}: ${truncate(diagnostic.summary)}`
@@ -311,6 +396,16 @@ export function runStatusView(
           badge: "Stopped",
           tone: "neutral",
           icon: "pause",
+        };
+      }
+      if (didNoWork(run.done_payload)) {
+        const message = payloadText(run.done_payload, "last_agent_message");
+        return {
+          title: "Agent stopped without doing any work",
+          detail: message === null ? "The agent ended its run without using any tools." : truncate(message),
+          badge: "No work done",
+          tone: "warning",
+          icon: "alert",
         };
       }
       return {

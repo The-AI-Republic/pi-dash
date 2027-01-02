@@ -30,7 +30,7 @@ afterEach(() => install(createMemoryStorage()));
 
 describe("storage key", () => {
   it("scopes the preference to one project", () => {
-    expect(visibilityStorageKey(SLUG, PROJECT)).toBe("pidash:scheduler-calendar-hidden:acme:p1");
+    expect(visibilityStorageKey(SLUG, PROJECT)).toBe("opendash:scheduler-calendar-hidden:acme:p1");
   });
 });
 
@@ -49,6 +49,14 @@ describe("readHiddenSchedulers", () => {
   it("round-trips the hidden ids", () => {
     writeHiddenSchedulers(window.localStorage, SLUG, PROJECT, ["s1", "s2"]);
     expect(readHiddenSchedulers(window.localStorage, SLUG, PROJECT)).toEqual(["s1", "s2"]);
+  });
+
+  it("copies a legacy scheduler visibility list on load without deleting the legacy key", () => {
+    const legacyKey = `pidash:scheduler-calendar-hidden:${SLUG}:${PROJECT}`;
+    window.localStorage.setItem(legacyKey, JSON.stringify(["s1"]));
+    expect(readHiddenSchedulers(window.localStorage, SLUG, PROJECT)).toEqual(["s1"]);
+    expect(window.localStorage.getItem(visibilityStorageKey(SLUG, PROJECT))).toBe(JSON.stringify(["s1"]));
+    expect(window.localStorage.getItem(legacyKey)).toBe(JSON.stringify(["s1"]));
   });
 
   it("keeps projects independent", () => {
