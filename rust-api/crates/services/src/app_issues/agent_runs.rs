@@ -35,6 +35,8 @@ struct RunRow {
     status: String,
     executor_kind: String,
     runner_id: Option<Uuid>,
+    pinned_runner_id: Option<Uuid>,
+    pin_kind: String,
     created_at: Moment,
     assigned_at: Option<Moment>,
     started_at: Option<Moment>,
@@ -76,6 +78,12 @@ pub struct RenderedAgentRun {
     pub executor_kind: String,
     pub runner_id: Option<String>,
     pub runner_name: Option<String>,
+    pub pinned_runner_id: Option<String>,
+    pub pinned_runner_name: Option<String>,
+    pub pin_kind: String,
+    /// The QUEUED run's wait (design §14.3), filled by
+    /// [`issue_agent_runs`] for the active run only.
+    pub dispatch_wait: Option<Value>,
     pub created_at: String,
     pub assigned_at: Option<String>,
     pub started_at: Option<String>,
@@ -120,6 +128,10 @@ impl RenderedAgentRun {
             executor_kind: &self.executor_kind,
             runner_id: self.runner_id.as_deref(),
             runner_name: self.runner_name.as_deref(),
+            pinned_runner_id: self.pinned_runner_id.as_deref(),
+            pinned_runner_name: self.pinned_runner_name.as_deref(),
+            pin_kind: &self.pin_kind,
+            dispatch_wait: self.dispatch_wait.as_ref(),
             created_at: &self.created_at,
             assigned_at: self.assigned_at.as_deref(),
             started_at: self.started_at.as_deref(),
@@ -185,11 +197,17 @@ pub async fn issue_agent_runs(
     };
     let count = run_count(&db, issue_id).await?;
     let total_tokens = run_total_tokens(&db, issue_id).await?;
-    let active = if ACTIVE_RUN_STATUSES.contains(&latest.status.as_str()) {
+    let mut latest = latest;
+    decorate_pin(&db, &mut latest).await?;
+    let mut active = if ACTIVE_RUN_STATUSES.contains(&latest.status.as_str()) {
         Some(latest.clone())
     } else {
         newest_run(&db, issue_id, true).await?
     };
+    if let Some(active) = active.as_mut() {
+        decorate_pin(&db, active).await?;
+        active.dispatch_wait = active_dispatch_wait(&db, active).await?;
+    }
     Ok(IssueAgentRuns {
         latest: Some(latest),
         active,
@@ -270,6 +288,8 @@ fn run_query(issue_id: Uuid, active_only: bool) -> Select<agent_run::Entity> {
             agent_run::Column::Status,
             agent_run::Column::ExecutorKind,
             agent_run::Column::RunnerId,
+            agent_run::Column::PinnedRunnerId,
+            agent_run::Column::PinKind,
             agent_run::Column::CreatedAt,
             agent_run::Column::AssignedAt,
             agent_run::Column::StartedAt,
@@ -332,6 +352,48 @@ fn error_details_key(key: &str) -> sea_orm::sea_query::SimpleExpr {
     Expr::col((agent_run::Entity, agent_run::Column::ErrorDetails)).get_json_field(key)
 }
 
+/// Fill the pinned runner's name (`pinned_runner.name`, design §14.3).
+async fn decorate_pin(db: &DatabaseConnection, run: &mut RenderedAgentRun) -> Result<(), DbErr> {
+    if run.pinned_runner_name.is_some() {
+        return Ok(());
+    }
+    let Some(pinned) = run
+        .pinned_runner_id
+        .as_deref()
+        .and_then(|id| id.parse::<Uuid>().ok())
+    else {
+        return Ok(());
+    };
+    run.pinned_runner_name = runner::Entity::find_by_id(pinned)
+        .one(db)
+        .await?
+        .map(|row| row.name);
+    Ok(())
+}
+
+/// The active run's `dispatch_wait` (design §14.3): computed for a
+/// QUEUED run only, through the same builder the run endpoints use, so
+/// the issue page shows why it waits (starter-only, NEWPIDASH-436:
+/// "None of your runners is available.", a busy or offline pin, …).
+/// There is no viewer here, so a pinned wait is never `releasable`.
+async fn active_dispatch_wait(
+    db: &DatabaseConnection,
+    run: &RenderedAgentRun,
+) -> Result<Option<Value>, DbErr> {
+    if run.status != pidash_types::runner_runs::AgentRunStatus::Queued.value() {
+        return Ok(None);
+    }
+    let Ok(id) = run.id.parse::<Uuid>() else {
+        return Ok(None);
+    };
+    let Some(model) = agent_run::Entity::find_by_id(id).one(db).await? else {
+        return Ok(None);
+    };
+    let inputs = crate::domain::issue_assignment::RunWaitInputs::from(&model);
+    let wait = crate::domain::issue_assignment::build_dispatch_wait(db, &inputs, None).await?;
+    Ok((!wait.is_null()).then_some(wait))
+}
+
 fn render(row: RunRow) -> RenderedAgentRun {
     let iso = |moment: Option<Moment>| moment.map(render_moment);
     let live = match (row.live_runner_id, row.live_updated_at) {
@@ -358,6 +420,10 @@ fn render(row: RunRow) -> RenderedAgentRun {
         executor_kind: row.executor_kind,
         runner_id: row.runner_id.map(|id| id.to_string()),
         runner_name: row.runner_name,
+        pinned_runner_id: row.pinned_runner_id.map(|id| id.to_string()),
+        pinned_runner_name: None,
+        pin_kind: row.pin_kind,
+        dispatch_wait: None,
         created_at: render_moment(row.created_at),
         assigned_at: iso(row.assigned_at),
         started_at: iso(row.started_at),
@@ -452,7 +518,7 @@ mod tests {
     fn run_query_has_one_name_per_output_column() {
         for active_only in [false, true] {
             let mut names = unique_output_names(&built(active_only));
-            assert_eq!(names.len(), 33, "{names:?}");
+            assert_eq!(names.len(), 35, "{names:?}");
             names.sort();
             let total = names.len();
             names.dedup();

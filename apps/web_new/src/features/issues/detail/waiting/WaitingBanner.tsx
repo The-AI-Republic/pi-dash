@@ -56,6 +56,8 @@ export function WaitingBanner({
   const podName = pods.data?.find((pod) => pod.id === issue.assigned_pod_id)?.name ?? null;
   const releaseLabel = podName === null ? "Run on any runner in the pod once" : `Run on any runner in ${podName} once`;
   const isDedicated = waiting.wait.pin_kind === "dedicated";
+  // A shared-queue wait names no pin, so there is nothing to release.
+  const canRelease = (waiting.run.pinned_runner ?? null) !== null;
   const busy = (isDedicated ? false : release.isReleasing) || cancel.isCancelling || change.isSaving;
 
   async function handleChange(picked: ExecutionSelection): Promise<void> {
@@ -76,8 +78,7 @@ export function WaitingBanner({
   if (capacity !== null && capacity.phase === "waiting_for_capacity") {
     const parts = ["Waiting for machine capacity"];
     if (capacity.queue_position != null) parts.push(`position ${capacity.queue_position}`);
-    if (capacity.active != null && capacity.limit != null)
-      parts.push(`(${capacity.active}/${capacity.limit})`);
+    if (capacity.active != null && capacity.limit != null) parts.push(`(${capacity.active}/${capacity.limit})`);
     if (capacity.reported_at != null) {
       const ago = formatRunnerSeenAgo(capacity.reported_at);
       const elapsedMs = Date.now() - Date.parse(capacity.reported_at);
@@ -102,7 +103,7 @@ export function WaitingBanner({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-(--space-2)">
-        {!isDedicated && (
+        {!isDedicated && canRelease && (
           <Button
             variant="secondary"
             size="small"
