@@ -316,6 +316,8 @@ RUST_ONLY_JUSTIFICATIONS = {
     "/api/runners/{runner_id}/reconfigure/": "new-system-only runner edit (#3399, e365e3c62): sends reconfigure_runner to the daemon through the remote-create command pipeline; the old system has no runner edit, so Django has no counterpart",
     "/api/runners/{runner_id}/reconfigure/{request_id}/": "status poll for the new-system-only runner reconfigure (#3399, e365e3c62); Django has no counterpart",
     "/api/workspaces/{slug}/projects/{project_id}/scheduler-bindings/{binding_id}/runs/": "ported from OSS main 474123e5 (PIDASHCONV-1059) ahead of the rust-dev Django sync; the route exists on main, rust-dev's apps/api is frozen at 01a93e17 (PIDASHCONV-1055) — delete this line when main is merged into rust-dev",
+    "/api/v1/runner/runs/{run_id}/transcript/": "new-system-only transcript reply upload (PDASHOSS01-178): the runner posts ClientMsg::TranscriptReply here; the cloud relays it over ephemeral pub/sub and never stores it. Django has no counterpart",
+    "/api/runners/runs/{run_id}/transcript/": "new-system-only transcript relay request (PDASHOSS01-178): owner-only on-demand fetch of a run's local transcript through its runner. Django has no counterpart",
 }
 
 

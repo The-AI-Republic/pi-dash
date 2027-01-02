@@ -112,3 +112,20 @@ export function startedLabel(run: Pick<AgentRun, "started_at" | "created_at">): 
 export function eventTime(iso: string): string {
   return new Date(iso).toLocaleTimeString();
 }
+
+/**
+ * Whether the signed-in user may view this run's local transcript
+ * (PDASHOSS01-178): only the owner of the run's runner. The server
+ * enforces the same rule and answers 403 to everyone else; this only
+ * decides whether to show the button.
+ */
+export function canViewRunTranscript(
+  run: Pick<AgentRun, "runner"> | null | undefined,
+  runners: readonly Pick<Runner, "id" | "owner">[] | undefined,
+  userId: string | null | undefined
+): boolean {
+  if (run === null || run === undefined || userId === null || userId === undefined) return false;
+  if (run.runner === null) return false;
+  const runner = runners?.find((entry) => entry.id === run.runner);
+  return runner !== undefined && runner.owner === userId;
+}

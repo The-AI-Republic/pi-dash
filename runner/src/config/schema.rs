@@ -445,6 +445,23 @@ pub struct DaemonConfig {
     /// `u16` mirrors the server limit validation (1..=65535).
     #[serde(default = "default_max_concurrent_agent_runs")]
     pub max_concurrent_agent_runs: u16,
+    /// Whether this machine's runners answer cloud transcript requests
+    /// (PDASHOSS01-178). Defaults to true; set
+    /// `allow_transcript_requests = false` to refuse transcript sharing —
+    /// the runner then replies `disabled` without reading any history file.
+    #[serde(
+        default = "default_allow_transcript_requests",
+        skip_serializing_if = "is_true"
+    )]
+    pub allow_transcript_requests: bool,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn default_allow_transcript_requests() -> bool {
+    true
 }
 
 fn default_auto_update() -> bool {
@@ -523,6 +540,7 @@ impl Default for DaemonConfig {
             agent_watchdog: AgentWatchdogConfig::default(),
             auto_update: default_auto_update(),
             max_concurrent_agent_runs: default_max_concurrent_agent_runs(),
+            allow_transcript_requests: default_allow_transcript_requests(),
         }
     }
 }
@@ -1547,6 +1565,7 @@ mod tests {
                 agent_watchdog: Default::default(),
                 auto_update: true,
                 max_concurrent_agent_runs: 3,
+                allow_transcript_requests: true,
             },
             runners,
             cli: None,

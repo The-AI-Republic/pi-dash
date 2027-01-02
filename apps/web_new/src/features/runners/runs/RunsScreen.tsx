@@ -10,12 +10,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { AgentRun } from "@open-dash/api-client";
+import type { AgentRun, RunTranscript } from "@open-dash/api-client";
+import { useMe } from "../../../core/session/index.js";
 import { useRunnersArea } from "../area.js";
 import { useRunners } from "../api/queries.js";
-import { useCancelRun, useRun, useRuns } from "../api/runs.js";
+import { fetchRunTranscript, useCancelRun, useRun, useRuns } from "../api/runs.js";
 import { RUN_CANCEL_FAILED, RUN_CANCEL_FAILED_TITLE, RunDetail } from "./RunDetail.js";
-import { runExecutorLabel } from "./runsModel.js";
+import { canViewRunTranscript, runExecutorLabel } from "./runsModel.js";
 import { parseRunsPage, runsHref } from "./runsPage.js";
 import { RunsList } from "./RunsList.js";
 import { notifyError } from "../../../shared/shell/index.js";
@@ -41,6 +42,29 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
   const cancel = useCancelRun(area.scope.workspaceSlug);
   // Shares the overview's list cache: names engine runs by their machine.
   const runners = useRunners(area.scope.workspaceSlug, area.workspaceId, area.scope.projectId ?? null, area.allowed);
+  const me = useMe();
+  const [transcript, setTranscript] = React.useState<RunTranscript | null>(null);
+  const [transcriptLoading, setTranscriptLoading] = React.useState(false);
+  const [transcriptError, setTranscriptError] = React.useState(false);
+
+  React.useEffect(() => {
+    setTranscript(null);
+    setTranscriptLoading(false);
+    setTranscriptError(false);
+  }, [selectedRunId]);
+
+  async function viewTranscript(): Promise<void> {
+    if (selectedRunId === null) return;
+    setTranscriptLoading(true);
+    setTranscriptError(false);
+    try {
+      setTranscript(await fetchRunTranscript(selectedRunId));
+    } catch {
+      setTranscriptError(true);
+    } finally {
+      setTranscriptLoading(false);
+    }
+  }
 
   function goToPage(next: number): void {
     void navigate({ href: runsHref(area.base, next), replace: true });
@@ -93,6 +117,11 @@ export function RunsScreen({ search, selectedRunId }: RunsScreenProps): React.Re
             const href = schedulerBindingHref(run);
             return href === null ? null : `/${area.scope.workspaceSlug}${href}`;
           }}
+          canViewTranscript={canViewRunTranscript(detail.data ?? null, runners.data, me.data?.id ?? null)}
+          transcript={transcript}
+          transcriptLoading={transcriptLoading}
+          transcriptError={transcriptError}
+          onViewTranscript={() => void viewTranscript()}
         />
       </div>
     </div>

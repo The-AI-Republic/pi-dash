@@ -36,10 +36,17 @@ const queryMocks = vi.hoisted(() => ({
   useRuns: vi.fn(),
   useRun: vi.fn(),
   useCancelRun: vi.fn(),
+  fetchRunTranscript: vi.fn(),
 }));
 vi.mock("../api/runs.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../api/runs.js")>();
   return { ...original, ...queryMocks };
+});
+
+const sessionMocks = vi.hoisted(() => ({ useMe: vi.fn() }));
+vi.mock("../../../core/session/index.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../core/session/index.js")>();
+  return { ...original, ...sessionMocks };
 });
 
 const runnerMocks = vi.hoisted(() => ({ useRunners: vi.fn() }));
@@ -78,6 +85,8 @@ beforeEach(() => {
   navigate.mockClear();
   notifyError.mockClear();
   runnerMocks.useRunners.mockReturnValue({ data: undefined });
+  sessionMocks.useMe.mockReturnValue({ data: { id: "user-1" } });
+  queryMocks.fetchRunTranscript.mockResolvedValue({ state: "runner_offline" });
   stubQueries();
 });
 
@@ -399,5 +408,60 @@ describe("cancel success", () => {
     confirm.click();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mutateAsync).toHaveBeenCalledWith({ runId: "11111111-2222-3333-4444-555555555555", reason: "user" });
+  });
+});
+
+describe("transcript access", () => {
+  const RUN_ROW = {
+    id: "run-1",
+    status: "completed",
+    prompt: "hello",
+    started_at: null,
+    created_at: "2024-01-01T00:00:00Z",
+    executor_kind: "local_runner",
+    error: "",
+    error_diagnostic: null,
+    done_payload: null,
+    tool_plan: {},
+    tool_calls: [],
+    events: [],
+    scheduler_binding: null,
+    scheduler_binding_detail: null,
+    runner: "runner-1",
+  };
+
+  it("hides the transcript button for a non-owner", () => {
+    runnerMocks.useRunners.mockReturnValue({
+      data: [{ id: "runner-1", owner: "someone-else" }],
+    });
+    stubQueries({
+      detail: { data: { ...RUN_ROW, runner: "runner-1" } },
+    });
+    renderScreen(1, "run-1");
+    expect(screen.queryByTestId("run-view-transcript")).toBeNull();
+  });
+
+  it("shows the button for the runner owner and renders the fetched transcript", async () => {
+    runnerMocks.useRunners.mockReturnValue({
+      data: [{ id: "runner-1", owner: "user-1" }],
+    });
+    queryMocks.fetchRunTranscript.mockResolvedValue({
+      state: "available",
+      truncated: false,
+      entries: [
+        {
+          kind: "codex_event",
+          method: "item/completed",
+          params: { item: { id: "i1", type: "agentMessage", text: "done" } },
+        },
+      ],
+    });
+    stubQueries({
+      detail: { data: { ...RUN_ROW, runner: "runner-1" } },
+    });
+    renderScreen(1, "run-1");
+    screen.getByTestId("run-view-transcript").click();
+    await waitFor(() => expect(queryMocks.fetchRunTranscript).toHaveBeenCalledWith("run-1"));
+    await waitFor(() => expect(screen.getByTestId("transcript-block-prose")).toHaveTextContent("done"));
   });
 });

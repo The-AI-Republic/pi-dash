@@ -15,7 +15,7 @@ use crate::cloud::http::{
 };
 use crate::cloud::protocol::{
     ApprovalMode, AssignRepo, ClientMsg, FailureReason, RunnerStatus, ServerMsg,
-    TokenUsage as WireTokenUsage, WIRE_VERSION, WorkspaceState, effective_repos,
+    TokenUsage as WireTokenUsage, TranscriptStatus, WIRE_VERSION, WorkspaceState, effective_repos,
 };
 use crate::config::schema::{
     AgentKind, ApprovalPolicySection, Config, Credentials, DaemonConfig, RunnerConfig,
@@ -2405,6 +2405,79 @@ fn hostname() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Serve one `ServerMsg::TranscriptRequest` (PDASHOSS01-178): read this
+/// runner's local history JSONL for `run_id`, filter delta frames, cap and
+/// gzip it, and answer with `ClientMsg::TranscriptReply`. Content is never
+/// logged; only byte counts and statuses.
+async fn handle_transcript_request(
+    state: StateHandle,
+    runner_paths: RunnerPaths,
+    out: RunnerOut,
+    request_id: uuid::Uuid,
+    run_id: uuid::Uuid,
+) {
+    let reply = |status: TranscriptStatus, truncated: bool, data: Option<String>| {
+        ClientMsg::TranscriptReply {
+            request_id,
+            run_id,
+            status,
+            truncated,
+            data,
+        }
+    };
+    if !state.allow_transcript_requests().await {
+        tracing::debug!(%run_id, "transcript request refused: disabled by runner config");
+        let _ = out
+            .send(reply(TranscriptStatus::Disabled, false, None))
+            .await;
+        return;
+    }
+    let path = runner_paths.runs_dir().join(format!("{run_id}.jsonl"));
+    let raw = match tokio::fs::read_to_string(&path).await {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!(%run_id, "transcript request: history file missing");
+            let _ = out
+                .send(reply(TranscriptStatus::NotFound, false, None))
+                .await;
+            return;
+        }
+        Err(err) => {
+            tracing::warn!(
+                %run_id,
+                error = %err,
+                "transcript request: history file unreadable; answering not_found"
+            );
+            let _ = out
+                .send(reply(TranscriptStatus::NotFound, false, None))
+                .await;
+            return;
+        }
+    };
+    let payload = match tokio::task::spawn_blocking(move || {
+        crate::history::transcript::build_transcript_payload(
+            &raw,
+            crate::history::transcript::TRANSCRIPT_MAX_FILTERED_BYTES,
+            crate::history::transcript::TRANSCRIPT_MAX_GZIP_BYTES,
+        )
+    })
+    .await
+    {
+        Ok(payload) => payload,
+        Err(err) => {
+            tracing::warn!(%run_id, error = %err, "transcript request: payload build task failed");
+            return;
+        }
+    };
+    let truncated = payload.truncated;
+    let gzip_len = payload.gzip.len();
+    let data = crate::history::transcript::encode_transcript_data(&payload);
+    tracing::debug!(%run_id, gzip_len, truncated, "transcript request answered");
+    let _ = out
+        .send(reply(TranscriptStatus::Available, truncated, Some(data)))
+        .await;
+}
+
 struct RunnerLoop {
     runner_paths: RunnerPaths,
     /// Daemon-level paths. Threaded in so `ServerMsg::RemoveRunner` can
@@ -3825,6 +3898,18 @@ impl RunnerLoop {
                     tracing::debug!(
                         "ForceRefresh arrived at RunnerLoop; HttpLoop should have handled it"
                     );
+                }
+                ServerMsg::TranscriptRequest { request_id, run_id } => {
+                    // Run off the loop: reading and gzipping a multi-MB
+                    // history file must not stall inbound frames. The reply
+                    // goes back as a normal ClientMsg (PDASHOSS01-178).
+                    let runner_paths = self.runner_paths.clone();
+                    let out = self.out.clone();
+                    let state = self.state.clone();
+                    tokio::spawn(async move {
+                        handle_transcript_request(state, runner_paths, out, request_id, run_id)
+                            .await;
+                    });
                 }
                 ServerMsg::RemoveRunner { runner_id, reason } => {
                     // Per-instance teardown: exit ONLY this RunnerLoop;
@@ -10653,5 +10738,123 @@ done
         assert!(detail.contains("build-box"), "names runner: {detail}");
         assert!(detail.contains("my-machine"), "names machine: {detail}");
         assert!(detail.contains("ANTHROPIC_API_KEY"), "names fix: {detail}");
+    }
+    fn transcript_state(allow: bool) -> StateHandle {
+        StateHandle::new(Config {
+            engine: Default::default(),
+            auth: Default::default(),
+            auth_event: None,
+            version: 2,
+            daemon: DaemonConfig {
+                allow_transcript_requests: allow,
+                ..Default::default()
+            },
+            runners: Vec::new(),
+            cli: None,
+        })
+    }
+
+    async fn recv_transcript_reply(
+        rx: &mut mpsc::Receiver<Envelope<ClientMsg>>,
+    ) -> (TranscriptStatus, bool, Option<String>) {
+        let env = rx.recv().await.expect("reply frame");
+        match env.body {
+            ClientMsg::TranscriptReply {
+                status,
+                truncated,
+                data,
+                ..
+            } => (status, truncated, data),
+            other => panic!("expected TranscriptReply, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn transcript_request_filters_deltas_and_gzips_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let config = runner_config("tr", "WEB", tmp.path().to_path_buf());
+        let runner_id = config.runner_id;
+        let runner_paths = paths.for_runner(runner_id);
+        let run_id = uuid::Uuid::new_v4();
+        let request_id = uuid::Uuid::new_v4();
+        std::fs::create_dir_all(runner_paths.runs_dir()).unwrap();
+        let raw = [
+            r#"{"kind":"header","run_id":"r","work_item_id":null,"prompt_preview":"p","started_at":"2027-01-02T00:00:00Z","repo_url":null}"#,
+            r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"stream_event/content_block_delta","params":{}}"#,
+            r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/agentMessage/delta","params":{}}"#,
+            r#"{"kind":"codex_event","ts":"2027-01-02T00:00:00Z","method":"item/completed","params":{"item":{"id":"i","type":"agentMessage","text":"hello"}}}"#,
+        ]
+        .join("\n");
+        std::fs::write(runner_paths.runs_dir().join(format!("{run_id}.jsonl")), raw).unwrap();
+        let (tx, mut rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        let out = RunnerOut::new(runner_id, tx);
+        handle_transcript_request(
+            transcript_state(true),
+            runner_paths.clone(),
+            out,
+            request_id,
+            run_id,
+        )
+        .await;
+        let (status, truncated, data) = recv_transcript_reply(&mut rx).await;
+        assert_eq!(status, TranscriptStatus::Available);
+        assert!(!truncated);
+        use base64::Engine as _;
+        use std::io::Read as _;
+        let gz = base64::engine::general_purpose::STANDARD
+            .decode(data.expect("data"))
+            .unwrap();
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(gz.as_slice())
+            .read_to_string(&mut text)
+            .unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "delta frames must be dropped: {text}");
+        assert!(text.contains("agentMessage"));
+        assert!(!text.contains("stream_event"));
+        assert!(!text.contains("agentMessage/delta"));
+    }
+
+    #[tokio::test]
+    async fn transcript_request_reports_missing_file_and_disabled_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths_for(tmp.path());
+        let config = runner_config("tr", "WEB", tmp.path().to_path_buf());
+        let runner_id = config.runner_id;
+        let runner_paths = paths.for_runner(runner_id);
+        let run_id = uuid::Uuid::new_v4();
+        let request_id = uuid::Uuid::new_v4();
+        std::fs::create_dir_all(runner_paths.runs_dir()).unwrap();
+        let (tx, mut rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        handle_transcript_request(
+            transcript_state(true),
+            runner_paths.clone(),
+            RunnerOut::new(runner_id, tx),
+            request_id,
+            run_id,
+        )
+        .await;
+        let (status, _, data) = recv_transcript_reply(&mut rx).await;
+        assert_eq!(status, TranscriptStatus::NotFound);
+        assert!(data.is_none());
+
+        let (tx, mut rx) = mpsc::channel::<Envelope<ClientMsg>>(8);
+        std::fs::write(
+            runner_paths.runs_dir().join(format!("{run_id}.jsonl")),
+            "{}",
+        )
+        .unwrap();
+        handle_transcript_request(
+            transcript_state(false),
+            runner_paths,
+            RunnerOut::new(runner_id, tx),
+            request_id,
+            run_id,
+        )
+        .await;
+        let (status, _, data) = recv_transcript_reply(&mut rx).await;
+        assert_eq!(status, TranscriptStatus::Disabled);
+        assert!(data.is_none());
     }
 }

@@ -45,11 +45,14 @@ pub const VALID_TYPES_RUNNER: &[&str] = &[
     "remove_runner",
     "resume_ack",
     "revoke",
+    "transcript_request",
     "welcome",
 ];
 
 /// Per-runner types that raise `RunnerOfflineError` instead of queueing
-/// offline (`outbox.py:57-67`).
+/// offline (`outbox.py:57-67`). `transcript_request` is new-system-only
+/// (PDASHOSS01-178): an offline runner cannot answer, so the request is
+/// rejected rather than buffered.
 pub const OFFLINE_REJECT_RUNNER: &[&str] = &[
     "assign",
     "cancel",
@@ -60,6 +63,7 @@ pub const OFFLINE_REJECT_RUNNER: &[&str] = &[
     "chat_warm",
     "decide",
     "resume_ack",
+    "transcript_request",
 ];
 
 /// Live machine-scoped message types (`machine_outbox.py:49-54`).

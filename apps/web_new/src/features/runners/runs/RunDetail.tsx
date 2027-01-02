@@ -10,7 +10,7 @@
 import { Badge, Button, Dialog, Spinner } from "@open-dash/kit";
 import * as React from "react";
 
-import type { AgentRun } from "@open-dash/api-client";
+import type { AgentRun, RunTranscript } from "@open-dash/api-client";
 import { isTerminalRun } from "../api/runs.js";
 import {
   errorKindLabel,
@@ -24,6 +24,7 @@ import {
   resultSummary,
 } from "./runsModel.js";
 import { RunStatusBadge } from "./RunStatusBadge.js";
+import { TranscriptViewer } from "./TranscriptViewer.js";
 
 export const RUN_DETAIL_NONE_TEXT = "Choose a run from the list to see its transcript.";
 export const RUN_DETAIL_LOADING_TEXT = "Fetching this run’s transcript…";
@@ -35,9 +36,49 @@ export const RUN_CANCEL_LOCAL_BODY =
 export const RUN_CANCEL_FAILED_TITLE = "Couldn't cancel run";
 export const RUN_CANCEL_FAILED = "The run is still active. Try again.";
 
+/** Transcript section copy (PDASHOSS01-178). */
+export const RUN_VIEW_TRANSCRIPT_TEXT = "View transcript";
+export const RUN_TRANSCRIPT_LOADING_TEXT = "Fetching transcript from the runner…";
+export const RUN_TRANSCRIPT_ERROR_TEXT = "Couldn't fetch the transcript. Try again.";
+export const TRANSCRIPT_OFFLINE_TEXT = "The runner is offline. Try again when the dev machine is online.";
+export const TRANSCRIPT_TOO_OLD_TEXT = "The runner is too old to share transcripts. Update the runner and try again.";
+export const TRANSCRIPT_TIMED_OUT_TEXT = "The runner did not answer in time. Try again.";
+export const TRANSCRIPT_UNAVAILABLE_TEXT = "This transcript is no longer available on the runner.";
+
 /** Cancelling makes sense until the run settles or a request already exists. */
 export function canCancelRun(run: Pick<AgentRun, "status">): boolean {
   return !isTerminalRun(run.status) && run.status !== "cancel_requested";
+}
+
+function TranscriptResultView({ result, prompt }: { result: RunTranscript; prompt: string }): React.ReactElement {
+  switch (result.state) {
+    case "available":
+      return <TranscriptViewer prompt={prompt} entries={result.entries} truncated={result.truncated} />;
+    case "no_longer_available":
+      return (
+        <p data-testid="transcript-no-longer-available" className="text-body text-(--text-muted)">
+          {result.detail ?? TRANSCRIPT_UNAVAILABLE_TEXT}
+        </p>
+      );
+    case "runner_offline":
+      return (
+        <p data-testid="transcript-runner-offline" className="text-body text-(--text-muted)">
+          {TRANSCRIPT_OFFLINE_TEXT}
+        </p>
+      );
+    case "runner_too_old":
+      return (
+        <p data-testid="transcript-runner-too-old" className="text-body text-(--text-muted)">
+          {TRANSCRIPT_TOO_OLD_TEXT}
+        </p>
+      );
+    case "timed_out":
+      return (
+        <p data-testid="transcript-timed-out" className="text-body text-(--text-muted)">
+          {TRANSCRIPT_TIMED_OUT_TEXT}
+        </p>
+      );
+  }
 }
 
 export interface RunDetailProps {
@@ -50,6 +91,13 @@ export interface RunDetailProps {
   schedulerHref: (run: AgentRun) => string | null;
   /** Executor badge text from the run's runner; the kind label when absent. */
   executorText?: ((run: AgentRun) => string) | undefined;
+  /** Owner-only: show the View transcript button (PDASHOSS01-178). */
+  canViewTranscript?: boolean;
+  /** Last on-demand transcript result; null until requested. */
+  transcript?: RunTranscript | null;
+  transcriptLoading?: boolean;
+  transcriptError?: boolean;
+  onViewTranscript?: (() => void) | undefined;
 }
 
 export function RunDetail({
@@ -59,6 +107,11 @@ export function RunDetail({
   onCancel,
   schedulerHref,
   executorText,
+  canViewTranscript = false,
+  transcript = null,
+  transcriptLoading = false,
+  transcriptError = false,
+  onViewTranscript,
 }: RunDetailProps): React.ReactElement {
   const [cancelOpen, setCancelOpen] = React.useState(false);
   if (state === "none") {
@@ -221,6 +274,37 @@ export function RunDetail({
               ))}
             </ul>
           )}
+        </section>
+      ) : null}
+
+      {canViewTranscript ? (
+        <section aria-label="Transcript" data-testid="run-transcript-section" className="flex flex-col gap-(--space-2)">
+          <div className="flex items-center justify-between gap-(--space-2)">
+            <h2 className="text-meta text-(--text-muted)">Transcript</h2>
+            <Button
+              size="small"
+              data-testid="run-view-transcript"
+              loading={transcriptLoading}
+              disabled={transcriptLoading}
+              onClick={() => onViewTranscript?.()}
+            >
+              {RUN_VIEW_TRANSCRIPT_TEXT}
+            </Button>
+          </div>
+          {transcriptLoading ? (
+            <p
+              data-testid="transcript-loading"
+              className="text-body flex items-center gap-(--space-2) text-(--text-muted)"
+            >
+              {RUN_TRANSCRIPT_LOADING_TEXT}
+            </p>
+          ) : null}
+          {transcriptError ? (
+            <p role="alert" data-testid="transcript-error" className="text-body text-(--danger)">
+              {RUN_TRANSCRIPT_ERROR_TEXT}
+            </p>
+          ) : null}
+          {transcript === null ? null : <TranscriptResultView result={transcript} prompt={run.prompt} />}
         </section>
       ) : null}
 

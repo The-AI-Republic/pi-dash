@@ -8,6 +8,7 @@ import type { AgentRun, RunErrorDiagnostic, RunEvent, Runner } from "@open-dash/
 import { describe, expect, it } from "vitest";
 
 import {
+  canViewRunTranscript,
   errorKindLabel,
   errorSourceTone,
   eventNarrative,
@@ -162,5 +163,17 @@ describe("run executor label from the runner", () => {
     expect(runExecutorLabel({ executor_kind: "local_runner", runner: "gone" }, runners)).toBe("Local runner");
     expect(runExecutorLabel({ executor_kind: "managed_runner", runner: null }, undefined)).toBe("Open Dash Agent");
     expect(runExecutorLabel({ executor_kind: "cloud_agent", runner: null }, runners)).toBe("Cloud agent run (retired)");
+  });
+});
+
+describe("canViewRunTranscript", () => {
+  it("allows only the owner of the run's runner", () => {
+    expect(canViewRunTranscript({ runner: "r1" }, [{ id: "r1", owner: "u1" }], "u1")).toBe(true);
+    expect(canViewRunTranscript({ runner: "r1" }, [{ id: "r1", owner: "u1" }], "u2")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [], "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: null }, [{ id: "r1", owner: "u1" }], "u1")).toBe(false);
+    expect(canViewRunTranscript(null, [{ id: "r1", owner: "u1" }], "u1")).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, [{ id: "r1", owner: "u1" }], null)).toBe(false);
+    expect(canViewRunTranscript({ runner: "r1" }, undefined, "u1")).toBe(false);
   });
 });

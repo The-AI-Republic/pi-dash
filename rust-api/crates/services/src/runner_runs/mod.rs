@@ -103,6 +103,7 @@ pub mod sample;
 pub mod scheduler_hook;
 pub mod shape;
 pub mod signals;
+pub mod transcript;
 
 pub use finalization::{
     apply_done_payload_merge, effects_lock_passes, error_details_patch, finalize_error_code,

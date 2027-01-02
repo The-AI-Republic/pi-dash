@@ -486,6 +486,7 @@ mod resolve_tests {
             auth_event: None,
             version: 2,
             daemon: DaemonConfig {
+                allow_transcript_requests: true,
                 cloud_url: "https://cloud.example/".into(),
                 dev_machine_id: None,
                 log_level: "info".into(),

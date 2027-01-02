@@ -370,6 +370,7 @@ mod tests {
             auth_event: None,
             version: 2,
             daemon: DaemonConfig {
+                allow_transcript_requests: true,
                 cloud_url: "https://x".into(),
                 dev_machine_id: None,
                 log_level: "info".into(),

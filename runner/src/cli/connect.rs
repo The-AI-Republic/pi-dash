@@ -231,6 +231,7 @@ pub async fn run(args: Args, paths: &Paths) -> Result<()> {
             auth_event: None,
             version: 2,
             daemon: DaemonConfig {
+                allow_transcript_requests: true,
                 cloud_url: args.url.clone(),
                 dev_machine_id: None,
                 log_level: "info".to_string(),

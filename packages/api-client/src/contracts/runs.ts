@@ -323,3 +323,54 @@ export async function reTickIssue(client: ApiClient, input: { work_item: string 
   const envelope = await client.sendJson<unknown>("POST", path, { json: { ...input } });
   return client.parse(ReTickResponse, envelope.data, `POST ${path}`);
 }
+
+/** The five on-demand transcript states (PDASHOSS01-178). */
+export const RUN_TRANSCRIPT_STATES = [
+  "available",
+  "no_longer_available",
+  "runner_offline",
+  "runner_too_old",
+  "timed_out",
+] as const;
+export type RunTranscriptState = (typeof RUN_TRANSCRIPT_STATES)[number];
+
+/** One raw history line from the runner's local history JSONL. */
+export const RunTranscriptEntry = z.record(z.string(), z.unknown());
+export type RunTranscriptEntry = z.infer<typeof RunTranscriptEntry>;
+
+/**
+ * On-demand transcript outcome. `available` carries the runner's raw
+ * history entries (newest fetch; never stored server-side); the other
+ * four states explain why no transcript was returned.
+ */
+export const RunTranscript = z.union([
+  z.object({
+    state: z.literal("available"),
+    truncated: z.boolean(),
+    entries: z.array(RunTranscriptEntry),
+  }),
+  z.object({
+    state: z.literal("no_longer_available"),
+    detail: z.optional(z.string()),
+  }),
+  z.object({ state: z.literal("runner_offline") }),
+  z.object({ state: z.literal("runner_too_old") }),
+  z.object({ state: z.literal("timed_out") }),
+]);
+export type RunTranscript = z.infer<typeof RunTranscript>;
+
+/** The server waits 45 s for the runner; leave headroom for the hop. */
+export const RUN_TRANSCRIPT_TIMEOUT_MS = 60_000;
+
+/**
+ * Ask the run's runner for its local transcript on demand. Owner-only:
+ * the server answers 403 and never contacts the runner for anyone else.
+ */
+export async function getRunTranscript(client: ApiClient, runId: string): Promise<RunTranscript> {
+  const path = `/api/runners/runs/${runId}/transcript/`;
+  const envelope = await client.sendJson<unknown>("POST", path, {
+    json: {},
+    timeoutMs: RUN_TRANSCRIPT_TIMEOUT_MS,
+  });
+  return client.parse(RunTranscript, envelope.data, `POST ${path}`);
+}

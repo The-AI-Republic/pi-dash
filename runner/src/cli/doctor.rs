@@ -1945,6 +1945,7 @@ mod tests {
             auth_event: None,
             version: 2,
             daemon: DaemonConfig {
+                allow_transcript_requests: true,
                 cloud_url: "http://127.0.0.1:1".into(),
                 dev_machine_id: None,
                 log_level: "info".into(),

@@ -779,6 +779,13 @@ impl StateHandle {
         self.inner.cfg.lock().await.daemon.auto_update
     }
 
+    /// Whether this machine's runners answer cloud transcript requests
+    /// (PDASHOSS01-178). Read live from the config snapshot, like
+    /// [`auto_update_enabled`](Self::auto_update_enabled).
+    pub async fn allow_transcript_requests(&self) -> bool {
+        self.inner.cfg.lock().await.daemon.allow_transcript_requests
+    }
+
     /// Attempt to claim the process-wide auto-swap guard. Returns a guard if
     /// we won the race, or ``None`` if any runner loop in this daemon already
     /// has a swap in flight. Dropping the guard releases the claim, so tests
