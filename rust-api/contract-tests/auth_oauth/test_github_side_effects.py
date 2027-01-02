@@ -50,9 +50,6 @@ from _harness.client import SESSION_COOKIE  # noqa: E402
 from _harness.db import Database  # noqa: E402
 from _harness.http import forge_session_data  # noqa: E402
 
-ACTIVATION_TASK = "pi_dash.bgtasks.user_activation_email_task.user_activation_email"
-TRACK_EVENT_TASK = "pi_dash.bgtasks.event_tracking_task.track_event"
-
 
 def _redis_celery_depth():
     """Non-destructive ``celery`` depth on the Django broker lane.

@@ -39,11 +39,12 @@ from _harness.auth import api_client, login_session_cookie
 from _harness.config import get_settings
 from _harness.db import LazyDatabase
 from _harness.seed import PASSWORD, Seeder, SeedTracker, ensure_setup_done
+from _harness.task_names import matches, spellings
 from integrations import seed as int_seed
 
 pytestmark = pytest.mark.contract
 
-GIT_TASK = "pi_dash.bgtasks.git_sync_task.post_completion_comment"
+GIT_TASK = "open_dash.bgtasks.git_sync_task.post_completion_comment"
 
 
 @pytest.fixture(scope="session")
@@ -166,8 +167,8 @@ def _rust_rows(db, task, after_id):
     if not row or row["oid"] is None:
         return []
     rows = db.fetchall(
-        "SELECT task, args, kwargs FROM rust_job_queue WHERE id > %s AND task = %s",
-        (after_id, task),
+        "SELECT task, args, kwargs FROM rust_job_queue WHERE id > %s AND task = ANY(%s)",
+        (after_id, list(spellings(task))),
     )
     out = []
     for found in rows:
@@ -193,7 +194,7 @@ def _completion_jobs(db, baseline):
     """New completion-comment jobs on either transport since the baseline."""
     jobs = []
     for headers, payload in _drain_broker():
-        if (headers or {}).get("task") == GIT_TASK:
+        if matches((headers or {}).get("task"), GIT_TASK):
             args = payload[0] if isinstance(payload, list) else []
             kwargs = payload[1] if isinstance(payload, list) and len(payload) > 1 else {}
             jobs.append({"task": GIT_TASK, "args": args, "kwargs": kwargs})

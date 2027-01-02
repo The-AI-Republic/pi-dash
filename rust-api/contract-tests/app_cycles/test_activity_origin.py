@@ -30,13 +30,14 @@ import os
 import pytest
 
 from _harness import env
+from _harness.task_names import spellings
 
 from .conftest import create_issue_for, cycle_urls
 
 pytestmark = pytest.mark.contract
 
-MODEL_TASK = "pi_dash.bgtasks.webhook_task.model_activity"
-ISSUE_TASK = "pi_dash.bgtasks.issue_activities_task.issue_activity"
+MODEL_TASK = "open_dash.bgtasks.webhook_task.model_activity"
+ISSUE_TASK = "open_dash.bgtasks.issue_activities_task.issue_activity"
 
 
 def _configured_app_base_url() -> str:
@@ -61,7 +62,10 @@ def _rust_queue(task: str) -> list[dict]:
         cur.execute("SELECT to_regclass('public.rust_job_queue')")
         if cur.fetchone()[0] is None:
             return []
-        cur.execute("SELECT kwargs FROM rust_job_queue WHERE task = %s", (task,))
+        cur.execute(
+            "SELECT kwargs FROM rust_job_queue WHERE task = ANY(%s)",
+            (list(spellings(task)),),
+        )
         rows = []
         for (kwargs,) in cur.fetchall():
             rows.append(kwargs if isinstance(kwargs, dict) else json.loads(kwargs))
