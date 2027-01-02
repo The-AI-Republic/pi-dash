@@ -5,6 +5,7 @@
 //! their own wire shapes and status codes.
 
 pub mod archive;
+pub mod delete;
 pub mod remove_issue;
 pub mod unarchive;
 
