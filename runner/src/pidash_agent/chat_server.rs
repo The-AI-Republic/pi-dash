@@ -948,6 +948,25 @@ impl EngineChatServer {
     /// needed. Fails with the stop/restart code, never with a spawn when the
     /// engine is unavailable.
     async fn ensure_up(&self) -> Result<()> {
+        // A stop recorded while the engine was unavailable (for example
+        // `engine_not_installed` at daemon start) is re-checked on use: an
+        // engine installed or restored while the daemon runs must become
+        // usable without a manager hook or restart. Shutdown is final.
+        let stopped_code = {
+            let state = self.inner.state.lock().expect("chat server state poisoned");
+            state.stopped_code.clone()
+        };
+        if let Some(code) = stopped_code
+            && code != DAEMON_STOPPING
+        {
+            let availability = (self.inner.availability)();
+            if availability.can_run {
+                let mut state = self.inner.state.lock().expect("chat server state poisoned");
+                if state.stopped_code.as_deref() == Some(code.as_str()) {
+                    state.stopped_code = None;
+                }
+            }
+        }
         {
             let state = self.inner.state.lock().expect("chat server state poisoned");
             if let Some(code) = state.stopped_code.as_deref() {
@@ -2512,6 +2531,74 @@ done
             .expect_err("warm must fail while signed out");
         assert!(format!("{err:#}").contains(ENGINE_SIGNED_OUT), "{err:#}");
         assert_eq!(probe.spawns(), 1, "warm spawned while signed out");
+        assert!(!sink.warm_failed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn late_installed_engine_clears_stop_on_next_warm() {
+        use crate::pidash_agent::api::reason::ENGINE_NOT_INSTALLED;
+
+        let probe = Probe::new(vec![&happy_script()]);
+        // The daemon started without the engine: refresh_availability
+        // records the sticky stop.
+        probe.set_availability(false, ENGINE_NOT_INSTALLED);
+        probe.server.refresh_availability();
+        let mut sink = RecSink::default();
+        let err = probe
+            .server
+            .warm(Uuid::new_v4(), probe.warm_spec(), &mut sink)
+            .await
+            .expect_err("warm must fail while the engine is missing");
+        assert!(format!("{err:#}").contains(ENGINE_NOT_INSTALLED), "{err:#}");
+        assert_eq!(probe.spawns(), 0, "warm spawned without an engine");
+        assert!(!sink.warm_failed.is_empty());
+
+        // The engine is installed while the daemon runs. Availability now
+        // reports runnable, with no further hook call.
+        probe.set_availability(true, "ok");
+        let mut sink = RecSink::default();
+        let thread_id = probe
+            .server
+            .warm(Uuid::new_v4(), probe.warm_spec(), &mut sink)
+            .await
+            .expect("warm after the engine appears");
+        assert!(!thread_id.is_empty());
+        assert_eq!(probe.spawns(), 1, "log:\n{}", probe.log());
+        assert_eq!(sink.warms.len(), 1);
+        assert_eq!(sink.warms[0].0, thread_id);
+    }
+
+    #[tokio::test]
+    async fn daemon_stopping_is_not_cleared_by_runnable_availability() {
+        let probe = Probe::new(vec![&happy_script()]);
+        probe.set_availability(true, "ok");
+        probe.server.stop(DAEMON_STOPPING);
+
+        let mut sink = RecSink::default();
+        let err = probe
+            .server
+            .warm(Uuid::new_v4(), probe.warm_spec(), &mut sink)
+            .await
+            .expect_err("warm must fail while the daemon is stopping");
+        assert!(format!("{err:#}").contains(DAEMON_STOPPING), "{err:#}");
+        assert_eq!(probe.spawns(), 0, "child spawned after daemon stop");
+        assert!(!sink.warm_failed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn paused_engine_stays_stopped_on_warm() {
+        let probe = Probe::new(vec![&happy_script()]);
+        probe.set_availability(false, ENGINE_PAUSED);
+        probe.server.refresh_availability();
+
+        let mut sink = RecSink::default();
+        let err = probe
+            .server
+            .warm(Uuid::new_v4(), probe.warm_spec(), &mut sink)
+            .await
+            .expect_err("warm must fail while paused");
+        assert!(format!("{err:#}").contains(ENGINE_PAUSED), "{err:#}");
+        assert_eq!(probe.spawns(), 0, "warm spawned while paused");
         assert!(!sink.warm_failed.is_empty());
     }
 
