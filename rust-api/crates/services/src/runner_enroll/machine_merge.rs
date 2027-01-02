@@ -736,8 +736,8 @@ pub async fn merge_dev_machine(
             .await?
             .ok_or_else(|| MergeError::Db("merge pod vanished".to_owned()))?;
         let project_id = pod.project_id;
-        let is_pidash_agent = runner.provisioning == "desktop_bundled";
-        if let Some(survivor) = survivors.get(&project_id).filter(|_| is_pidash_agent) {
+        let is_opendash_agent = runner.provisioning == "desktop_bundled";
+        if let Some(survivor) = survivors.get(&project_id).filter(|_| is_opendash_agent) {
             let survivor = survivor.clone();
             // §23.4 first (Django order): the dedicated assignment move
             // and its per-issue run handling, then the bulk re-pin.
@@ -762,7 +762,7 @@ pub async fn merge_dev_machine(
             continue;
         }
         // Move: engine renamed to the target scheme, other uniquified.
-        let name = if is_pidash_agent {
+        let name = if is_opendash_agent {
             let workspace = workspace_entity::Entity::find_by_id(runner.workspace_id)
                 .one(db)
                 .await?
@@ -771,7 +771,7 @@ pub async fn merge_dev_machine(
                 .one(db)
                 .await?
                 .ok_or_else(|| MergeError::Db("merge project vanished".to_owned()))?;
-            let base = opendash_agent_naming::pidash_agent_runner_base_name(
+            let base = opendash_agent_naming::opendash_agent_runner_base_name(
                 target.id,
                 &target.host_label,
                 &target.label,
@@ -806,7 +806,7 @@ pub async fn merge_dev_machine(
             .exec(db)
             .await
             .map(drop)?;
-        if is_pidash_agent {
+        if is_opendash_agent {
             // The moved engine becomes the survivor for its project.
             let moved_row = runner_entity::Entity::find_by_id(runner.id)
                 .one(db)
@@ -883,7 +883,7 @@ pub async fn merge_dev_machine(
         .await
         .map(drop)?;
     let (_revoked, revoke_effects) =
-        crate::domain::opendash_agent_credential::revoke_pidash_agent_credential(
+        crate::domain::opendash_agent_credential::revoke_opendash_agent_credential(
             db,
             source.id,
             "machine_merged",

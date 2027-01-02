@@ -479,7 +479,7 @@ pub fn has_credentials(kind: AgentKind) -> bool {
         AgentKind::Grok => has_grok_credentials(),
         AgentKind::Antigravity => has_antigravity_credentials(),
         AgentKind::MuseCode => has_muse_credentials(),
-        AgentKind::OpenClaw | AgentKind::PidashAgent => true,
+        AgentKind::OpenClaw | AgentKind::OpenDashAgent => true,
     }
 }
 
@@ -494,7 +494,7 @@ pub fn fix_hint(kind: AgentKind) -> &'static str {
         AgentKind::Antigravity => antigravity_fix_hint(antigravity_live_detail()),
         AgentKind::MuseCode => MUSE_FIX_HINT,
         AgentKind::OpenClaw => OPENCLAW_FIX_HINT,
-        AgentKind::PidashAgent => "run `opendash login --engine` for the daemon's environment",
+        AgentKind::OpenDashAgent => "run `opendash login --engine` for the daemon's environment",
     }
 }
 
@@ -1052,7 +1052,7 @@ mod tests {
     #[test]
     fn openclaw_and_engine_are_always_allowed() {
         assert!(has_credentials(AgentKind::OpenClaw));
-        assert!(has_credentials(AgentKind::PidashAgent));
+        assert!(has_credentials(AgentKind::OpenDashAgent));
     }
 
     #[test]

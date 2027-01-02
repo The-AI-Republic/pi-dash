@@ -746,7 +746,7 @@ pub async fn list_runners(
                 // through `current_pidash_agent_sign_in_state`, never emitted raw
                 // (the `runner_enroll::manage` precedent).
                 let engine_sign_in_state =
-                    opendash_agent_credential::current_pidash_agent_sign_in_state(
+                    opendash_agent_credential::current_opendash_agent_sign_in_state(
                         row.dm_engine_sign_in_state.as_deref().unwrap_or(""),
                         row.dm_engine_credential_expires_at,
                         Utc::now(),

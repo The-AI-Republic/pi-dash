@@ -71,7 +71,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings};
 use opendash_services::domain::activity::TaskEnqueueHook;
 use opendash_services::domain::issues_move::{
     CreationDeps, MoveCreationOutboxes, MoveDrainError, MovePostCommitHook,
@@ -285,7 +285,7 @@ impl TerminalEffectsDrain for QueueTerminalEffectsDrain {
 #[derive(Clone)]
 pub struct HookDeps {
     pub pool: PgPool,
-    pub managed: PidashAgentSettings,
+    pub managed: OpenDashAgentSettings,
     pub redis: Option<redis::Client>,
     pub runner: RunnerSettings,
     pub assistant_seam: Arc<dyn AssistantModelSeam>,
@@ -623,7 +623,7 @@ mod tests {
         let settings = opendash_db::config::Settings::test_defaults();
         HookDeps {
             pool: pool.clone(),
-            managed: settings.pidash_agent.clone(),
+            managed: settings.opendash_agent.clone(),
             redis: None,
             runner: settings.runner.clone(),
             assistant_seam: Arc::new(StubAssistantSeam),

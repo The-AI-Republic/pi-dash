@@ -37,7 +37,7 @@
 //!
 //! - **A project runner** — the request names one (`runner`), or carries no
 //!   absolute `cwd`: the runner's agent, its folder and the AC6 guard above.
-//! - **The daemon's engine profile** ([`super::opendash_agent_chat::PidashAgentChatProfile`])
+//! - **The daemon's engine profile** ([`super::opendash_agent_chat::OpenDashAgentChatProfile`])
 //!   — no `runner` selector and an absolute `cwd`: the machine-level built-in
 //!   engine, with no project runner and no shared busy flag, so it works with
 //!   zero or many runners and is never blocked by a run. Its folder must not
@@ -56,7 +56,7 @@ use tokio::io::{AsyncWriteExt, BufStream};
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
-use super::opendash_agent_chat::PidashAgentChatProfile;
+use super::opendash_agent_chat::OpenDashAgentChatProfile;
 use super::protocol::Response;
 use crate::agent::{AgentBridge, BridgeEvent, RunPayload, within_startup_deadline};
 use crate::approval::policy::Policy;
@@ -340,7 +340,7 @@ impl<'a> ChatHost<'a> {
 /// (design §12.1): its shared server, approval router and config, plus the
 /// runner dirs a chat folder may not be inside.
 pub(crate) struct EngineCtx<'a> {
-    pub(crate) profile: &'a PidashAgentChatProfile,
+    pub(crate) profile: &'a OpenDashAgentChatProfile,
     /// `(runner name, working dir)` of every configured runner.
     pub(crate) runner_dirs: Vec<(String, PathBuf)>,
 }

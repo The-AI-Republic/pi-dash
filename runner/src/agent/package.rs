@@ -105,7 +105,7 @@ impl AgentPackage {
             AgentKind::Grok => runner.grok.binary = executable,
             AgentKind::Antigravity => runner.antigravity.binary = executable,
             AgentKind::MuseCode => runner.muse_code.binary = executable,
-            AgentKind::PidashAgent => {
+            AgentKind::OpenDashAgent => {
                 anyhow::bail!(
                     "the Open Dash Agent ships with pidash; it cannot be an agent package"
                 )

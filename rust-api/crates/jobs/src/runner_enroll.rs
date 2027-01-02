@@ -71,7 +71,7 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings};
 use opendash_db::runner_sessions::machine_outbox;
 use opendash_db::runner_sessions::machine_outbox::MachineOutboxError;
 use opendash_db::runner_sessions::outbox as runner_outbox;
@@ -345,7 +345,7 @@ where
 /// `on_commit` sweep.
 #[allow(clippy::type_complexity)]
 pub fn overlay_store_deps(
-    managed: &PidashAgentSettings,
+    managed: &OpenDashAgentSettings,
 ) -> crate::orchestration::StoreDeps<
     fn(Uuid) -> bool,
     fn(Option<Uuid>) -> opendash_services::run_creation::LlmProfile,
@@ -374,7 +374,7 @@ pub fn overlay_store_deps(
 #[allow(clippy::too_many_arguments)]
 pub async fn bounce_issue_for_revoke(
     pool: &PgPool,
-    managed: &PidashAgentSettings,
+    managed: &OpenDashAgentSettings,
     now: DateTime<Utc>,
     jitter_secs: f64,
     issue_id: Uuid,
@@ -411,7 +411,7 @@ pub async fn bounce_issue_for_revoke(
 #[allow(clippy::too_many_arguments)]
 pub async fn recreate_issue_for_revoke(
     pool: &PgPool,
-    managed: &PidashAgentSettings,
+    managed: &OpenDashAgentSettings,
     now: DateTime<Utc>,
     issue_id: Uuid,
     pod_id: Uuid,
@@ -846,7 +846,7 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
         now: DateTime<Utc>,
     ) -> Result<(), RevokeError> {
         let (_revoked, _effects) =
-            opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
+            opendash_services::domain::opendash_agent_credential::revoke_opendash_agent_credential(
                 &opendash_db::orm_tx::TxConn::new(self.tx),
                 machine_id,
                 "machine_removed",
@@ -1005,11 +1005,11 @@ impl delete_svc::RunnerDeleteStore for PoolRevokeStore<'_, '_, '_> {
             .map_err(store_err)
     }
 
-    async fn delete_machine_pidash_agent_credentials(
+    async fn delete_machine_opendash_agent_credentials(
         &mut self,
         machine_id: Uuid,
     ) -> Result<(), RevokeError> {
-        delete_svc::delete_machine_pidash_agent_credentials(&TxConn::new(self.tx), machine_id)
+        delete_svc::delete_machine_opendash_agent_credentials(&TxConn::new(self.tx), machine_id)
             .await
             .map_err(store_err)
     }

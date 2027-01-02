@@ -40,13 +40,13 @@ use crate::opendash_agent::chat_server::{ChatAvailability, SpawnFuture, SpawnSou
 pub const PROFILE_NAME: &str = "builtin-engine-local-chat";
 
 /// The machine-level engine profile local chat runs on.
-pub struct PidashAgentChatProfile {
+pub struct OpenDashAgentChatProfile {
     pub(crate) server: EngineChatServer,
     pub(crate) approvals: ApprovalRouter,
     config: RunnerConfig,
 }
 
-impl PidashAgentChatProfile {
+impl OpenDashAgentChatProfile {
     /// The profile of a daemon whose dev machine is `machine_id` (the id
     /// approvals are recorded under; nil before the first sign-in).
     /// `availability` decides whether the shared child may run; the daemon
@@ -134,7 +134,7 @@ fn base_config(machine_id: Option<Uuid>) -> RunnerConfig {
             working_dir: PathBuf::new(),
         },
         agent: AgentSection {
-            kind: AgentKind::PidashAgent,
+            kind: AgentKind::OpenDashAgent,
         },
         codex: Default::default(),
         claude_code: Default::default(),
@@ -241,14 +241,14 @@ mod tests {
     // runtime at construction.
     #[tokio::test]
     async fn the_profile_is_the_engine_with_no_project() {
-        let p = PidashAgentChatProfile::new(
+        let p = OpenDashAgentChatProfile::new(
             None,
             Arc::new(|| ChatAvailability {
                 can_run: true,
                 code: "ok".to_string(),
             }),
         );
-        assert_eq!(p.config().agent.kind, AgentKind::PidashAgent);
+        assert_eq!(p.config().agent.kind, AgentKind::OpenDashAgent);
         assert!(p.config().project_slug.is_none());
         assert_eq!(p.config().runner_id, Uuid::nil());
     }

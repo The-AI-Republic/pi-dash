@@ -711,7 +711,7 @@ impl AgentBridge {
                 .await?;
                 Ok(AgentBridge::Codex(b))
             }
-            AgentKind::PidashAgent => {
+            AgentKind::OpenDashAgent => {
                 // The Open Dash Agent is Codex: the daemon supplies its
                 // binary, CODEX_HOME and auth helper (`engine::agent`).
                 let prepared = crate::opendash_agent::agent::prepare(runner)?;

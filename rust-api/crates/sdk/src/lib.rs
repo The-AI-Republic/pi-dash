@@ -47,13 +47,13 @@ pub mod startup {
 /// and the services extension seams the overlay implements.
 pub mod state {
     pub use opendash_api::desktop_gate::header_value;
-    pub use opendash_api::desktop_gate::PidashAgentDesktopCredential;
-    pub use opendash_api::desktop_gate::PidashAgentDesktopRequestGate;
+    pub use opendash_api::desktop_gate::OpenDashAgentDesktopCredential;
+    pub use opendash_api::desktop_gate::OpenDashAgentDesktopRequestGate;
     pub use opendash_api::state::AppState; // also imported by the overlay as `opendash_api::AppState`.
     pub use opendash_services::extensions::AssistantModelSeam;
     pub use opendash_services::extensions::CredentialError;
     pub use opendash_services::extensions::CredentialUnavailable;
-    pub use opendash_services::extensions::PidashAgentProfile;
+    pub use opendash_services::extensions::OpenDashAgentProfile;
     pub use opendash_services::extensions::SeamFuture;
     pub use opendash_services::extensions::TitleError;
     pub use opendash_services::extensions::TitleRequest;
@@ -754,7 +754,7 @@ pub mod assistant {
     pub use opendash_services::assistant::retry::MAX_RETRIES;
     pub use opendash_services::assistant::retry::MAX_RETRY_DELAY_SECS;
     pub use opendash_services::assistant::retry::RETRY_AFTER_MAX_SECS;
-    pub use opendash_services::assistant::seams::pidash_agent_credential_for_user;
+    pub use opendash_services::assistant::seams::opendash_agent_credential_for_user;
     pub use opendash_services::assistant::ssrf::is_blocked;
     pub use opendash_services::assistant::ssrf::SystemResolver;
     pub use opendash_services::assistant::title::clean_title;
@@ -921,7 +921,7 @@ pub mod db {
     pub use opendash_db::app_project::models::project_member;
     pub use opendash_db::config::registry::ConfigRegistry;
     pub use opendash_db::config::registry::ConfigSource;
-    pub use opendash_db::config::settings::PidashAgentSettings;
+    pub use opendash_db::config::settings::OpenDashAgentSettings;
     pub use opendash_db::config::settings::RunnerSettings;
     pub use opendash_db::config::AssistantSettings;
     pub use opendash_db::config::NoOverlay;

@@ -22,8 +22,8 @@ pub struct Config {
     pub cli: Option<CliSection>,
     /// `[engine]`: the Open Dash Agent engine. Empty (and not written) unless
     /// a developer overrides the engine binary.
-    #[serde(default, skip_serializing_if = "PidashAgentSection::is_default")]
-    pub engine: PidashAgentSection,
+    #[serde(default, skip_serializing_if = "OpenDashAgentSection::is_default")]
+    pub engine: OpenDashAgentSection,
     /// `[auth]`: where the daemon and engine credentials are stored
     /// (`config::secrets`). Not written while it holds only defaults.
     #[serde(default, skip_serializing_if = "AuthSection::is_default")]
@@ -110,7 +110,7 @@ impl AuthEventReason {
 
 /// Top-level `[engine]` table (`src/engine/locate.rs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PidashAgentSection {
+pub struct OpenDashAgentSection {
     /// Development override for the Open Dash Agent executable, e.g. a local
     /// Codex build. When set it must exist; the installed
     /// `engine/<version>/` layouts next to `pidash` are then not searched.
@@ -200,7 +200,7 @@ pub const SECRETS_IN_KEYRING: &str = "keyring";
 /// The engine credential (`ec_…`, design §4.3): one per machine, 14 days
 /// from issue. Its only use is `POST /api/v1/runner/engine/model-token/`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PidashAgentCredential {
+pub struct OpenDashAgentCredential {
     /// The raw `ec_` value. Empty in the file when the secret is in the
     /// keychain.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -209,7 +209,7 @@ pub struct PidashAgentCredential {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-impl PidashAgentSection {
+impl OpenDashAgentSection {
     pub fn is_default(&self) -> bool {
         self == &Self::default()
     }
@@ -278,7 +278,7 @@ pub struct CliSection {
     /// The machine's engine credential (design §4.3), issued by `pidash
     /// auth login` or `pidash login --engine`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine_credential: Option<PidashAgentCredential>,
+    pub engine_credential: Option<OpenDashAgentCredential>,
 
     /// Local mirror of the server's engine sign-in state for this machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -652,7 +652,7 @@ impl RunnerConfig {
             AgentKind::Grok => self.grok.model_default.as_deref(),
             AgentKind::Antigravity => self.antigravity.model_default.as_deref(),
             AgentKind::MuseCode => self.muse_code.model_default.as_deref(),
-            AgentKind::PidashAgent => None,
+            AgentKind::OpenDashAgent => None,
         }
     }
 
@@ -688,7 +688,7 @@ impl RunnerConfig {
             AgentKind::Grok => Some(&mut self.grok.model_default),
             AgentKind::Antigravity => Some(&mut self.antigravity.model_default),
             AgentKind::MuseCode => Some(&mut self.muse_code.model_default),
-            AgentKind::PidashAgent => None,
+            AgentKind::OpenDashAgent => None,
         }
     }
 }
@@ -798,7 +798,7 @@ pub enum AgentKind {
     /// changed.
     #[serde(rename = "engine")]
     #[value(name = "engine")]
-    PidashAgent,
+    OpenDashAgent,
 }
 
 impl AgentKind {
@@ -813,7 +813,7 @@ impl AgentKind {
             AgentKind::Grok => "Grok",
             AgentKind::Antigravity => "Antigravity",
             AgentKind::MuseCode => "Muse Code",
-            AgentKind::PidashAgent => "Open Dash Agent",
+            AgentKind::OpenDashAgent => "Open Dash Agent",
         }
     }
 
@@ -837,7 +837,7 @@ impl AgentKind {
             AgentKind::Antigravity => "agy",
             // Muse Code ships as the `muse` CLI; the runner drives `muse exec`.
             AgentKind::MuseCode => "muse",
-            AgentKind::PidashAgent => crate::opendash_agent::ENGINE_BINARY_NAME,
+            AgentKind::OpenDashAgent => crate::opendash_agent::ENGINE_BINARY_NAME,
         }
     }
 
@@ -853,7 +853,7 @@ impl AgentKind {
             AgentKind::Grok => "grok",
             AgentKind::Antigravity => "antigravity",
             AgentKind::MuseCode => "musecode",
-            AgentKind::PidashAgent => "engine",
+            AgentKind::OpenDashAgent => "engine",
         }
     }
 
@@ -869,7 +869,7 @@ impl AgentKind {
             AgentKind::Grok => "https://x.ai/cli",
             AgentKind::Antigravity => "https://antigravity.google/docs/getting-started/",
             AgentKind::MuseCode => "https://developer.meta.com/ai/products/muse-code/",
-            AgentKind::PidashAgent => "https://github.com/The-AI-Republic/pi-dash",
+            AgentKind::OpenDashAgent => "https://github.com/The-AI-Republic/pi-dash",
         }
     }
 
@@ -926,7 +926,7 @@ impl AgentKind {
             AgentKind::OpenClaw | AgentKind::Grok | AgentKind::MuseCode => None,
             // Ships with pidash (`pidash engine install`), never fetched
             // from a vendor.
-            AgentKind::PidashAgent => None,
+            AgentKind::OpenDashAgent => None,
         }
     }
 
@@ -946,7 +946,7 @@ impl AgentKind {
                 Some("run `agy` and sign in  (or `agy acp --login` over SSH)")
             }
             AgentKind::MuseCode => Some("set META_API_KEY"),
-            AgentKind::PidashAgent => Some("opendash login --engine"),
+            AgentKind::OpenDashAgent => Some("opendash login --engine"),
         }
     }
 }
@@ -1578,7 +1578,7 @@ mod tests {
         let text = toml::to_string_pretty(&cfg).unwrap();
         assert!(!text.contains("[engine]"), "{text}");
         let back: Config = toml::from_str(&text).unwrap();
-        assert_eq!(back.engine, PidashAgentSection::default());
+        assert_eq!(back.engine, OpenDashAgentSection::default());
 
         let mut cfg = config_with(vec![]);
         cfg.engine.binary = Some(PathBuf::from("/opt/codex/bin/codex"));
@@ -1594,16 +1594,16 @@ mod tests {
     #[test]
     fn agent_kind_engine_serializes_as_engine_and_reads_back() {
         // §6.3 pin (section 8): existing configs say `kind = "engine"`.
-        let text = serde_json::to_string(&AgentKind::PidashAgent).unwrap();
+        let text = serde_json::to_string(&AgentKind::OpenDashAgent).unwrap();
         assert_eq!(text, "\"engine\"");
         let kind: AgentKind = serde_json::from_str("\"engine\"").unwrap();
-        assert_eq!(kind, AgentKind::PidashAgent);
+        assert_eq!(kind, AgentKind::OpenDashAgent);
         // Other kinds keep their spellings.
         assert_eq!(
             serde_json::to_string(&AgentKind::Codex).unwrap(),
             "\"codex\""
         );
-        assert_eq!(AgentKind::PidashAgent.as_str(), "engine");
+        assert_eq!(AgentKind::OpenDashAgent.as_str(), "engine");
         assert_eq!(AgentKind::Codex.as_str(), "codex");
         assert_eq!(AgentKind::ClaudeCode.as_str(), "claudecode");
         assert_eq!(AgentKind::MuseCode.as_str(), "musecode");
@@ -1613,7 +1613,31 @@ mod tests {
     fn agent_kind_engine_parses_from_the_agent_flag() {
         use clap::ValueEnum;
         let kind = AgentKind::from_str("engine", false).unwrap();
-        assert_eq!(kind, AgentKind::PidashAgent);
+        assert_eq!(kind, AgentKind::OpenDashAgent);
+    }
+
+    #[test]
+    fn opendash_agent_credential_wire_shape_is_unchanged() {
+        let cred = OpenDashAgentCredential {
+            token: "ec_test_token".to_string(),
+            expires_at: Some(
+                chrono::DateTime::parse_from_rfc3339("2027-01-01T00:00:00Z")
+                    .unwrap()
+                    .with_timezone(&chrono::Utc),
+            ),
+        };
+        assert_eq!(
+            serde_json::to_value(&cred).unwrap(),
+            serde_json::json!({
+                "token": "ec_test_token",
+                "expires_at": "2027-01-01T00:00:00Z",
+            })
+        );
+        let back: OpenDashAgentCredential = serde_json::from_str(
+            r#"{"token":"ec_test_token","expires_at":"2027-01-01T00:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(back, cred);
     }
 
     #[test]

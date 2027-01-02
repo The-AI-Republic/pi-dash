@@ -723,7 +723,7 @@ pub struct PgToolStore {
     redis: Option<RedisClient>,
     http: reqwest::Client,
     keyring: opendash_db::config::encryption::Keyring,
-    managed: opendash_db::config::PidashAgentSettings,
+    managed: opendash_db::config::OpenDashAgentSettings,
 }
 
 impl PgToolStore {
@@ -828,7 +828,7 @@ impl PgToolStore {
     pub fn new(
         pool: PgPool,
         redis: Option<RedisClient>,
-        managed: opendash_db::config::PidashAgentSettings,
+        managed: opendash_db::config::OpenDashAgentSettings,
     ) -> Result<Self, StoreError> {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(
@@ -2477,7 +2477,7 @@ impl ToolStore for PgToolStore {
             llm_profile: move |user: Option<Uuid>| {
                 let key = user == Some(actor) && has_key;
                 let profile =
-                    opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+                    opendash_services::assistant::seams::opendash_agent_profile_for_user(key);
                 opendash_services::run_creation::LlmProfile {
                     available: profile.available,
                     reason_code: profile.reason_code,
@@ -2854,7 +2854,7 @@ impl ToolStore for PgToolStore {
             llm_profile: move |user: Option<Uuid>| {
                 let key = user == Some(actor) && has_key;
                 let profile =
-                    opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+                    opendash_services::assistant::seams::opendash_agent_profile_for_user(key);
                 opendash_services::run_creation::LlmProfile {
                     available: profile.available,
                     reason_code: profile.reason_code,
@@ -2961,7 +2961,7 @@ impl ToolStore for PgToolStore {
             llm_profile: move |user: Option<Uuid>| {
                 let key = user == Some(actor) && has_key;
                 let profile =
-                    opendash_services::assistant::seams::pidash_agent_profile_for_user(key);
+                    opendash_services::assistant::seams::opendash_agent_profile_for_user(key);
                 opendash_services::run_creation::LlmProfile {
                     available: profile.available,
                     reason_code: profile.reason_code,
@@ -3805,8 +3805,8 @@ mod tests {
         pool
     }
 
-    fn live_managed_settings() -> opendash_db::config::PidashAgentSettings {
-        opendash_db::config::PidashAgentSettings {
+    fn live_managed_settings() -> opendash_db::config::OpenDashAgentSettings {
+        opendash_db::config::OpenDashAgentSettings {
             enabled: false,
             queued_max_age_secs: 43200,
             graceful_stop_secs: 30,

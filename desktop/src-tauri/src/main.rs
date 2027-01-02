@@ -1445,7 +1445,7 @@ mod tests {
             "page must not apply the key again"
         );
         assert!(
-            script.contains("__PIDASH_ZOOM_FIX__"),
+            script.contains("__OPENDASH_ZOOM_FIX__"),
             "idempotency guard against double registration"
         );
         assert!(
@@ -1486,7 +1486,7 @@ mod tests {
             "page must not apply the key again"
         );
         assert!(
-            script.contains("__PIDASH_LINUX_EDIT_FIX__"),
+            script.contains("__OPENDASH_LINUX_EDIT_FIX__"),
             "idempotency guard against double registration"
         );
     }

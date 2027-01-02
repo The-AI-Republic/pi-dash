@@ -13,7 +13,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use super::api::PidashAgentProfile;
+use super::api::OpenDashAgentProfile;
 use crate::util::paths::Paths;
 
 /// Directory holding everything the engine keeps per account.
@@ -143,7 +143,7 @@ pub fn detect_codex_model_provider(existing_toml: &str) -> Option<&'static str> 
 
 /// Render the engine's `CODEX_HOME/config.toml` from the profile using the
 /// current Open Dash provider name.
-pub fn render_engine_config(profile: &PidashAgentProfile, helper: &AuthHelper) -> String {
+pub fn render_engine_config(profile: &OpenDashAgentProfile, helper: &AuthHelper) -> String {
     render_engine_config_inner(profile, helper, None, CODEX_MODEL_PROVIDER)
 }
 
@@ -151,7 +151,7 @@ pub fn render_engine_config(profile: &PidashAgentProfile, helper: &AuthHelper) -
 /// `catalog_path` is the absolute path to the file written by
 /// [`write_engine_config`]. When `None`, no `model_catalog_json` key is emitted.
 pub fn render_engine_config_with_catalog(
-    profile: &PidashAgentProfile,
+    profile: &OpenDashAgentProfile,
     helper: &AuthHelper,
     catalog_path: Option<&Path>,
 ) -> String {
@@ -159,7 +159,7 @@ pub fn render_engine_config_with_catalog(
 }
 
 fn render_engine_config_inner(
-    profile: &PidashAgentProfile,
+    profile: &OpenDashAgentProfile,
     helper: &AuthHelper,
     catalog_path: Option<&Path>,
     provider: &str,
@@ -212,7 +212,7 @@ refresh_interval_ms = 30000
 /// user credential as the model calls. The engine then sees the user's
 /// installed and connected apps as `openhub_*` tools in every thread, runs
 /// and chat alike. Empty when the profile carries no URL.
-fn render_apps_section(profile: &PidashAgentProfile, helper: &AuthHelper) -> String {
+fn render_apps_section(profile: &OpenDashAgentProfile, helper: &AuthHelper) -> String {
     let url = toml_value(&profile.apps_mcp_url);
     if !apps_url_allowed(&url) {
         return String::new();
@@ -271,7 +271,7 @@ fn apps_url_allowed(url: &str) -> bool {
 /// is `unified_exec` and `supported_reasoning_levels` is empty, so the gateway
 /// (Responses-to-Chat translation) never sees a `local_shell` or reasoning
 /// request it would reject with 400 (PDASHOSS01-280).
-pub fn render_model_catalog_json(profile: &PidashAgentProfile) -> Option<String> {
+pub fn render_model_catalog_json(profile: &OpenDashAgentProfile) -> Option<String> {
     let window = profile.context_window.filter(|&w| w > 0)?;
     let model = profile.model.trim();
     if model.is_empty() {
@@ -432,7 +432,7 @@ fn toml_value(raw: &str) -> String {
 /// the engine falls back (which the bridge refuses at turn time).
 pub fn write_engine_config(
     codex_home: &Path,
-    profile: &PidashAgentProfile,
+    profile: &OpenDashAgentProfile,
     helper: &AuthHelper,
 ) -> anyhow::Result<PathBuf> {
     if !profile.available {
@@ -513,8 +513,8 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
-    fn profile() -> PidashAgentProfile {
-        PidashAgentProfile {
+    fn profile() -> OpenDashAgentProfile {
+        OpenDashAgentProfile {
             available: true,
             lane: "openhub".into(),
             base_url: "https://gateway.example/v1".into(),

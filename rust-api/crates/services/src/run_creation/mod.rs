@@ -4,7 +4,7 @@
 //!
 //! * [`executor_policy`] — executor policy (`core/agent_execution.py:34-128`,
 //!   `cloud_agent/policy.py:11-196`).
-//! * [`pidash_agent_availability`] — desktop permission + configuration
+//! * [`opendash_agent_availability`] — desktop permission + configuration
 //!   checks (`managed_runner/policy.py`, `managed_runner/checks.py`,
 //!   `managed_runner/permissions.py`).
 //! * [`execution`] — executor resolve (`creation.py`, `policy.py`);
@@ -44,20 +44,20 @@ pub use executor_policy::agent_executor_options;
 pub use executor_policy::effective_executor_for_issue;
 pub use executor_policy::local_runner_available_exists;
 pub use executor_policy::local_runner_exists;
-pub use executor_policy::pidash_agent_is_enabled;
+pub use executor_policy::opendash_agent_is_enabled;
 pub use executor_policy::resolve_executor_kind;
 pub use executor_policy::user_has_llm_config;
 pub use executor_policy::CloudAgentUnavailable;
 pub use executor_policy::ExecutorOption;
-pub use executor_policy::PidashAgentAvailability;
+pub use executor_policy::OpenDashAgentAvailability;
 pub use executor_policy::ResolveExecutorError;
 pub use executor_policy::UserFlags;
 pub use executor_policy::LLM_CONFIG_MISSING_REASON;
 pub use executor_policy::LOCAL_RUNNER_PAUSED_REASON;
 pub use executor_policy::NO_LOCAL_RUNNER_REASON;
 pub use opendash_agent_availability::is_desktop_session;
-pub use opendash_agent_availability::pidash_agent_availability;
-pub use opendash_agent_availability::pidash_agent_configuration_check;
+pub use opendash_agent_availability::opendash_agent_availability;
+pub use opendash_agent_availability::opendash_agent_configuration_check;
 pub use opendash_agent_availability::ConfigurationError;
 pub use opendash_agent_availability::DesktopSessionRequiredBody;
 pub use opendash_agent_availability::LlmProfile;

@@ -4,7 +4,7 @@
 //!
 //! `dev_machine.engine_auto_pause_reason` is set by the server from three
 //! sources and cleared when they recover: the daemon's engine report in
-//! the machine-session heartbeat ([`record_pidash_agent_state_report`]), the
+//! the machine-session heartbeat ([`record_opendash_agent_state_report`]), the
 //! model-token endpoint's own outcome ([`apply_model_token_outcome`]),
 //! and the profile endpoints ([`apply_profile_outcome`], for new-path
 //! machines and, through the desktop-session endpoints, legacy ones).
@@ -29,10 +29,10 @@ use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelec
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::runner_enroll::dispatch_rules::{on_pidash_agent_pause_changed, PauseEffects};
+use crate::runner_enroll::dispatch_rules::{on_opendash_agent_pause_changed, PauseEffects};
 
 use super::opendash_agent_credential::{
-    has_live_pidash_agent_credential, is_legacy_desktop, utc, SIGN_IN_STATE_EXPIRED,
+    has_live_opendash_agent_credential, is_legacy_desktop, utc, SIGN_IN_STATE_EXPIRED,
     SIGN_IN_STATE_REVOKED, SIGN_IN_STATE_SIGNED_OUT,
 };
 use super::opendash_agent_credential::{PAUSE_ENGINE_DISABLED, PAUSE_ENGINE_SIGN_IN_REQUIRED};
@@ -151,7 +151,7 @@ fn stamp_now(now: DateTime<Utc>) -> sea_orm::prelude::DateTimeWithTimeZone {
 /// `set_engine_auto_pause_reason(machine, reason, keep=(), only_from=None)`:
 /// the seam for the heartbeat report and the model-token endpoint (§8).
 /// Pausing releases the engines' queued locality pins; clearing drains
-/// them (through [`on_pidash_agent_pause_changed`]). Returns whether the value
+/// them (through [`on_opendash_agent_pause_changed`]). Returns whether the value
 /// changed and the post-commit drains to fire.
 ///
 /// The conditions are checked on the row, so a caller that decided on an
@@ -215,7 +215,7 @@ pub async fn set_engine_auto_pause_reason(
     // the pin release / drain decision runs in the same transaction as the write.
     // `on_pidash_agent_pause_changed` (NEWPIDASH-48) releases locality pins on pause
     // and queues engine drains on resume; the caller drains after commit.
-    let effects = on_pidash_agent_pause_changed(db, machine_id, owner_paused, reason, was_paused)
+    let effects = on_opendash_agent_pause_changed(db, machine_id, owner_paused, reason, was_paused)
         .await
         .map_err(|error| PauseError::Database(into_sqlx(error)))?;
     Ok((true, effects))
@@ -266,7 +266,7 @@ async fn clear_reason(
         else {
             return Ok((false, PauseEffects::default()));
         };
-        if !has_live_pidash_agent_credential(
+        if !has_live_opendash_agent_credential(
             &fresh.engine_sign_in_state,
             fresh.engine_credential_expires_at.map(utc),
             now,
@@ -306,7 +306,7 @@ fn clean(value: Option<&Value>) -> String {
 /// Returns the machine's pause reason after the write (Django refreshes
 /// `machine.engine_auto_pause_reason` on the caller's row) and the
 /// post-commit drains to fire for a pause flip, if one happened.
-pub async fn record_pidash_agent_state_report(
+pub async fn record_opendash_agent_state_report(
     db: &impl ConnectionTrait,
     machine_id: Uuid,
     report: &Map<String, Value>,
@@ -411,7 +411,7 @@ async fn fresh_after(
 /// Candidates are `active`, expired, unpaused and not revoked, excluding
 /// legacy machines. Each is re-checked on the row just read: a renewal
 /// that committed after the query must not be paused.
-pub async fn pause_pidash_agents_with_expired_credentials(
+pub async fn pause_opendash_agents_with_expired_credentials(
     db: &impl ConnectionTrait,
     now: DateTime<Utc>,
 ) -> Result<(u64, PauseEffects), PauseError> {

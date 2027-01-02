@@ -601,7 +601,7 @@ pub fn completion_error_text(label: &str, message: &str) -> String {
 /// {project_id}/issues/{issue_id}` with a trailing slash stripped off the
 /// base. `base` is `WEB_URL` or `APP_BASE_URL` (resolution is the caller's;
 /// `post_completion_comment` reads the same two settings in order).
-pub fn pidash_issue_url(
+pub fn opendash_issue_url(
     base: &str,
     workspace_slug: &str,
     project_id: &Uuid,
@@ -2916,7 +2916,7 @@ pub async fn post_completion_comment(
     let workspace_slug = row.workspace_slug.clone();
     let external_iid = row.sync_external_iid.clone();
     let sync_row_id = row.sync_id;
-    let body = completion_body(&pidash_issue_url(
+    let body = completion_body(&opendash_issue_url(
         &base,
         &workspace_slug,
         &project_id,
@@ -3482,7 +3482,7 @@ mod tests {
         let project = Uuid::parse_str("12345678-1234-5678-1234-567812345678").unwrap();
         let issue = Uuid::nil();
         assert_eq!(
-            pidash_issue_url("https://app.test/", "ws", &project, &issue),
+            opendash_issue_url("https://app.test/", "ws", &project, &issue),
             format!("https://app.test/ws/projects/{project}/issues/{issue}")
         );
         assert_eq!(

@@ -973,7 +973,7 @@ async fn exchange_in_transaction(
             .await
             .unwrap_or(None);
         m.map(|m| {
-            opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+            opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                 &m.engine_sign_in_state,
                 m.engine_credential_expires_at.as_ref().map(
                     |dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc),
@@ -1051,7 +1051,7 @@ async fn exchange_in_transaction(
                 if should_issue {
                     let dbc = opendash_db::orm_tx::TxConn::new(tx);
                     let issued =
-                        opendash_services::domain::opendash_agent_credential::issue_pidash_agent_credential(
+                        opendash_services::domain::opendash_agent_credential::issue_opendash_agent_credential(
                             &dbc,
                             secret_key,
                             user_id,
@@ -1075,7 +1075,7 @@ async fn exchange_in_transaction(
                                     .await
                                     .unwrap_or(None);
                             m.map(|m| {
-                                opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+                                opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
                                     &m.engine_sign_in_state,
                                     m.engine_credential_expires_at.as_ref().map(|dt: &sea_orm::prelude::DateTimeWithTimeZone| dt.with_timezone(&chrono::Utc)),
                                     now,
@@ -1210,7 +1210,7 @@ async fn post_revoke(State(state): State<AppState>, headers: HeaderMap) -> Respo
                 };
                 if !has_live {
                     let (_revoked, effects) =
-                        opendash_services::domain::opendash_agent_credential::revoke_pidash_agent_credential(
+                        opendash_services::domain::opendash_agent_credential::revoke_opendash_agent_credential(
                             &opendash_db::orm_tx::TxConn::new(&mut tx),
                             mid,
                             "signed_out",

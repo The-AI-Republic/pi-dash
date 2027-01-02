@@ -416,7 +416,7 @@ pub enum Command {
     /// The Open Dash Agent engine shipped with this release (`engine install`
     /// / `path` / `status` / `pause` / `resume`). Installed next to pidash,
     /// never on PATH.
-    Engine(opendash_agent_cmd::PidashAgentArgs),
+    Engine(opendash_agent_cmd::OpenDashAgentArgs),
 
     /// Deregister with the cloud and delete local credentials.
     Remove(remove::Args),
@@ -480,7 +480,7 @@ pub enum Command {
     /// Internal: verbs the Open Dash Agent runs (its model-token auth
     /// helper). Not a user-facing verb.
     #[command(name = "__engine", hide = true)]
-    EngineHelper(opendash_agent_cmd::PidashAgentHelperArgs),
+    EngineHelper(opendash_agent_cmd::OpenDashAgentHelperArgs),
 }
 
 pub async fn run(cli: Cli) -> Result<()> {

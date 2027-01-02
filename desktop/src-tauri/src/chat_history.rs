@@ -434,7 +434,10 @@ pub async fn chat_working_dir<R: Runtime>(
 /// behind. Both removals are attempted even if the first fails.
 pub fn clear_account_history(paths: &AppPaths, account: &str) -> Result<(), String> {
     let chat = remove_tree(&account_dir(paths, account)?, "chat history");
-    let engine = remove_tree(&paths.legacy_pidash_agent_home(account)?, "engine history");
+    let engine = remove_tree(
+        &paths.legacy_opendash_agent_home(account)?,
+        "engine history",
+    );
     chat.and(engine)
 }
 
@@ -890,7 +893,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = paths(root.path());
         let rollout = |account: &str| {
-            let home = paths.legacy_pidash_agent_home(account).unwrap();
+            let home = paths.legacy_opendash_agent_home(account).unwrap();
             let file = home.join("sessions/2026/10/05/rollout.jsonl");
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(&file, "transcript").unwrap();
@@ -902,7 +905,7 @@ mod tests {
         clear_history_while_signed_in(&paths, "user-1").unwrap();
         assert_eq!(list_sessions(&paths, "user-1").len(), 0);
         assert!(
-            !paths.legacy_pidash_agent_home("user-1").unwrap().exists(),
+            !paths.legacy_opendash_agent_home("user-1").unwrap().exists(),
             "clear all history left the engine's copy at {}",
             first.display()
         );

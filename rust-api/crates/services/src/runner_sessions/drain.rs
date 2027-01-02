@@ -175,7 +175,7 @@ pub const POD_COLUMNS: [&str; 10] = [
 /// `DevMachine.engine_team_runs` (any value for own-agent runners).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DispatchFacts {
-    pub is_pidash_agent: bool,
+    pub is_opendash_agent: bool,
     pub pod_member: bool,
     pub paused: bool,
     pub team_runs: bool,
@@ -329,10 +329,10 @@ fn eligible_condition(
     facts: &DispatchFacts,
 ) -> Condition {
     let local = AgentExecutorKind::LocalRunner.value();
-    let managed = AgentExecutorKind::PidashAgent.value();
+    let managed = AgentExecutorKind::OpenDashAgent.value();
     let pinned = col("agent_run", "pinned_runner_id");
     let borrowed = borrowed_locality_condition(runner_id, alive_after);
-    if facts.is_pidash_agent {
+    if facts.is_opendash_agent {
         let managed_arm = Condition::all()
             .add(col("agent_run", "executor_kind").eq(managed))
             .add(pinned.clone().eq(runner_id));
@@ -524,7 +524,7 @@ pub fn next_for_runner_stmt(
         visibility,
         owner_id,
         "agent_run",
-        facts.is_pidash_agent,
+        facts.is_opendash_agent,
         facts.team_runs,
     )?;
     let mut query = Query::select().to_owned();
@@ -547,7 +547,7 @@ pub fn next_for_runner_stmt(
         .from(Alias::new("agent_run"))
         .and_where(col("agent_run", "executor_kind").is_in([
             AgentExecutorKind::LocalRunner.value(),
-            AgentExecutorKind::PidashAgent.value(),
+            AgentExecutorKind::OpenDashAgent.value(),
         ]))
         .and_where(col("agent_run", "pod_id").eq(pod_id))
         .and_where(col("agent_run", "status").eq(AgentRunStatus::Queued.value()))
@@ -1028,7 +1028,7 @@ mod tests {
 
     fn manual_facts() -> DispatchFacts {
         DispatchFacts {
-            is_pidash_agent: false,
+            is_opendash_agent: false,
             pod_member: true,
             paused: false,
             team_runs: true,
@@ -1038,7 +1038,7 @@ mod tests {
 
     fn engine_facts(pod_member: bool, paused: bool) -> DispatchFacts {
         DispatchFacts {
-            is_pidash_agent: true,
+            is_opendash_agent: true,
             pod_member,
             paused,
             team_runs: false,
@@ -1312,7 +1312,7 @@ mod tests {
     #[test]
     fn next_for_runner_team_runs_restores_ordinary_rule() {
         let team = DispatchFacts {
-            is_pidash_agent: true,
+            is_opendash_agent: true,
             pod_member: true,
             paused: false,
             team_runs: true,

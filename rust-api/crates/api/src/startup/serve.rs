@@ -34,7 +34,7 @@ use opendash_services::extensions::AssistantModelSeam;
 use opendash_services::user_settings::SettingsSchema;
 
 use super::{connect_serve_pools, queue_schema_pool, settings_from_env, shutdown_signal};
-use crate::desktop_gate::PidashAgentDesktopRequestGate;
+use crate::desktop_gate::OpenDashAgentDesktopRequestGate;
 use crate::edge::{EdgeHandle, DEFAULT_UPSTREAM};
 use crate::state::AppState;
 use crate::RouteWrap;
@@ -138,7 +138,10 @@ impl ServeBuilder {
 
     /// Install the overlay's desktop-session gate (PIDASHCONV-917). OSS
     /// serves with the CE session-key gate when none is installed.
-    pub fn with_desktop_gate(mut self, gate: impl PidashAgentDesktopRequestGate + 'static) -> Self {
+    pub fn with_desktop_gate(
+        mut self,
+        gate: impl OpenDashAgentDesktopRequestGate + 'static,
+    ) -> Self {
         self.state_mods
             .push(Box::new(move |state| state.with_desktop_gate(gate)));
         self
@@ -388,18 +391,18 @@ mod tests {
     /// Desktop-gate double with a fixed verdict.
     struct FixedGate(bool);
 
-    impl PidashAgentDesktopRequestGate for FixedGate {
+    impl OpenDashAgentDesktopRequestGate for FixedGate {
         fn is_desktop(
             &self,
-            credential: &crate::desktop_gate::PidashAgentDesktopCredential,
+            credential: &crate::desktop_gate::OpenDashAgentDesktopCredential,
         ) -> bool {
             let _ = credential;
             self.0
         }
     }
 
-    fn empty_credential() -> crate::desktop_gate::PidashAgentDesktopCredential<'static> {
-        crate::desktop_gate::PidashAgentDesktopCredential {
+    fn empty_credential() -> crate::desktop_gate::OpenDashAgentDesktopCredential<'static> {
+        crate::desktop_gate::OpenDashAgentDesktopCredential {
             session: None,
             authorization: None,
             cookie: None,

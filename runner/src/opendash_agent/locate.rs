@@ -25,7 +25,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::config::schema::PidashAgentSection;
+use crate::config::schema::OpenDashAgentSection;
 
 /// Which install layout an engine was found in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub enum Layout {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PidashAgentSource {
+pub enum OpenDashAgentSource {
     /// `[engine] binary` from the config file.
     ConfigOverride,
     /// Found in an installed layout next to the executable.
@@ -46,13 +46,13 @@ pub enum PidashAgentSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedPidashAgent {
+pub struct ResolvedOpenDashAgent {
     /// Absolute path to the engine executable.
     pub binary: PathBuf,
     /// Engine version directory the binary lives in. `None` for the config
     /// override, whose version is whatever the developer pointed at.
     pub version: Option<String>,
-    pub source: PidashAgentSource,
+    pub source: OpenDashAgentSource,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -115,13 +115,13 @@ pub fn resolve_from(
     exe_paths: &[PathBuf],
     version: &str,
     windows: bool,
-) -> Result<ResolvedPidashAgent, LocateError> {
+) -> Result<ResolvedOpenDashAgent, LocateError> {
     if let Some(binary) = override_binary {
         if binary.is_file() {
-            return Ok(ResolvedPidashAgent {
+            return Ok(ResolvedOpenDashAgent {
                 binary: binary.to_path_buf(),
                 version: None,
-                source: PidashAgentSource::ConfigOverride,
+                source: OpenDashAgentSource::ConfigOverride,
             });
         }
         return Err(LocateError::OverrideMissing(binary.to_path_buf()));
@@ -140,10 +140,10 @@ pub fn resolve_from(
             }
             let binary = dir.join(name);
             if binary.is_file() {
-                return Ok(ResolvedPidashAgent {
+                return Ok(ResolvedOpenDashAgent {
                     binary,
                     version: Some(version.to_string()),
-                    source: PidashAgentSource::Installed(layout),
+                    source: OpenDashAgentSource::Installed(layout),
                 });
             }
             searched.push(dir);
@@ -178,7 +178,7 @@ fn expand_home(path: &Path) -> PathBuf {
 }
 
 /// Resolve the engine for the running executable and this config.
-pub fn resolve(config: &PidashAgentSection) -> Result<ResolvedPidashAgent, LocateError> {
+pub fn resolve(config: &OpenDashAgentSection) -> Result<ResolvedOpenDashAgent, LocateError> {
     let override_binary = config.binary.as_deref().map(expand_home);
     resolve_from(
         override_binary.as_deref(),
@@ -188,10 +188,10 @@ pub fn resolve(config: &PidashAgentSection) -> Result<ResolvedPidashAgent, Locat
     )
 }
 
-static RESOLVED: OnceLock<ResolvedPidashAgent> = OnceLock::new();
-static CONFIG: OnceLock<PidashAgentSection> = OnceLock::new();
+static RESOLVED: OnceLock<ResolvedOpenDashAgent> = OnceLock::new();
+static CONFIG: OnceLock<OpenDashAgentSection> = OnceLock::new();
 
-fn remember(engine: ResolvedPidashAgent) -> &'static ResolvedPidashAgent {
+fn remember(engine: ResolvedOpenDashAgent) -> &'static ResolvedOpenDashAgent {
     RESOLVED.get_or_init(|| {
         tracing::info!(
             binary = %engine.binary.display(),
@@ -210,8 +210,8 @@ fn remember(engine: ResolvedPidashAgent) -> &'static ResolvedPidashAgent {
 /// binary. A failed resolve is not remembered: discovery keeps checking for
 /// an engine installed by the desktop, CLI, or package manager later.
 pub fn init_at_daemon_start(
-    config: &PidashAgentSection,
-) -> Result<&'static ResolvedPidashAgent, LocateError> {
+    config: &OpenDashAgentSection,
+) -> Result<&'static ResolvedOpenDashAgent, LocateError> {
     let config = CONFIG.get_or_init(|| config.clone());
     if let Some(engine) = RESOLVED.get() {
         return if engine.binary.is_file() {
@@ -220,10 +220,10 @@ pub fn init_at_daemon_start(
             // Retain the pinned path even while absent. Never switch a
             // running daemon to another layout/version during a repair.
             Err(match &engine.source {
-                PidashAgentSource::ConfigOverride => {
+                OpenDashAgentSource::ConfigOverride => {
                     LocateError::OverrideMissing(engine.binary.clone())
                 }
-                PidashAgentSource::Installed(_) => LocateError::NotInstalled {
+                OpenDashAgentSource::Installed(_) => LocateError::NotInstalled {
                     version: engine
                         .version
                         .clone()
@@ -252,7 +252,7 @@ pub fn init_at_daemon_start(
 /// without waiting for the background discovery tick or restarting. Validate
 /// a pinned path on every read so removal and restoration update availability
 /// too, without changing which engine this daemon is pinned to.
-pub fn resolved() -> Option<&'static ResolvedPidashAgent> {
+pub fn resolved() -> Option<&'static ResolvedOpenDashAgent> {
     let engine = RESOLVED.get().or_else(|| {
         let config = CONFIG.get()?;
         resolve(config).ok().map(remember)
@@ -296,7 +296,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let binary = tmp.path().join("engine");
-        let config = PidashAgentSection {
+        let config = OpenDashAgentSection {
             binary: Some(binary.clone()),
             ..Default::default()
         };
@@ -346,7 +346,7 @@ mod tests {
         let got = resolve_from(None, &[exe], V, false).unwrap();
         assert_eq!(got.binary, binary);
         assert_eq!(got.version.as_deref(), Some(V));
-        assert_eq!(got.source, PidashAgentSource::Installed(Layout::UnixLib));
+        assert_eq!(got.source, OpenDashAgentSource::Installed(Layout::UnixLib));
     }
 
     #[test]
@@ -363,7 +363,7 @@ mod tests {
 
         let got = resolve_from(None, &[exe], V, false).unwrap();
         assert_eq!(got.binary, binary);
-        assert_eq!(got.source, PidashAgentSource::Installed(Layout::Sibling));
+        assert_eq!(got.source, OpenDashAgentSource::Installed(Layout::Sibling));
     }
 
     #[test]
@@ -404,7 +404,7 @@ mod tests {
 
         let got = resolve_from(None, &[exe], V, true).unwrap();
         assert_eq!(got.binary, binary);
-        assert_eq!(got.source, PidashAgentSource::Installed(Layout::Sibling));
+        assert_eq!(got.source, OpenDashAgentSource::Installed(Layout::Sibling));
     }
 
     #[test]
@@ -494,7 +494,7 @@ mod tests {
         let got = resolve_from(Some(&dev), &[exe], V, false).unwrap();
         assert_eq!(got.binary, dev);
         assert_eq!(got.version, None);
-        assert_eq!(got.source, PidashAgentSource::ConfigOverride);
+        assert_eq!(got.source, OpenDashAgentSource::ConfigOverride);
     }
 
     #[test]

@@ -482,7 +482,7 @@ pub async fn delete_machine_row(db: &impl ConnectionTrait, machine_id: Uuid) -> 
 
 /// CASCADE from the machine row: the credential rows die with the
 /// machine (Django's collector; the DB FK carries no cascade).
-pub async fn delete_machine_pidash_agent_credentials(
+pub async fn delete_machine_opendash_agent_credentials(
     db: &impl ConnectionTrait,
     machine_id: Uuid,
 ) -> Result<(), DbErr> {
@@ -639,7 +639,7 @@ pub trait RunnerDeleteStore: RevokeStore {
     /// CASCADE from the machine row (`on_delete=CASCADE`, emulated by
     /// Django's collector — the DB FK carries no cascade of its own):
     /// the credential rows die with the machine.
-    async fn delete_machine_pidash_agent_credentials(
+    async fn delete_machine_opendash_agent_credentials(
         &mut self,
         machine_id: Uuid,
     ) -> Result<(), RevokeError>;
@@ -822,7 +822,7 @@ pub async fn delete_dev_machine<S: RunnerDeleteStore>(
         store.null_runner_machines(machine_id).await?;
         store.null_token_machines(machine_id).await?;
         store
-            .delete_machine_pidash_agent_credentials(machine_id)
+            .delete_machine_opendash_agent_credentials(machine_id)
             .await?;
         store.delete_machine_row(machine_id).await?;
     }
@@ -1230,7 +1230,7 @@ mod tests {
             Ok(())
         }
 
-        async fn delete_machine_pidash_agent_credentials(
+        async fn delete_machine_opendash_agent_credentials(
             &mut self,
             machine_id: Uuid,
         ) -> Result<(), RevokeError> {

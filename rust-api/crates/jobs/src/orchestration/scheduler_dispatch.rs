@@ -34,7 +34,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use opendash_db::agent_runs::status::AgentRunStatus;
-use opendash_db::config::{PidashAgentSettings, RunnerSettings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings};
 use opendash_db::entity::{
     agent_run, issue_agent_ticker, issues, pod, scheduler_bindings, schedulers, workspaces,
 };
@@ -760,7 +760,7 @@ fn to_dispatch_result(
 /// outside the `(run, fail_reason)` contract is `Err` (task failure).
 pub fn live_scheduler_dispatch(
     pool: PgPool,
-    managed: PidashAgentSettings,
+    managed: OpenDashAgentSettings,
     redis: Option<redis::Client>,
     runner: RunnerSettings,
     assistant_seam: Arc<dyn AssistantModelSeam>,
@@ -938,7 +938,7 @@ mod tests {
     fn test_deps() -> StoreDeps<fn(Uuid) -> bool, fn(Option<Uuid>) -> LlmProfile> {
         let settings = opendash_db::config::Settings::test_defaults();
         StoreDeps {
-            managed: settings.pidash_agent,
+            managed: settings.opendash_agent,
             has_usable_llm_config: |_| false,
             llm_profile: |_| LlmProfile {
                 available: false,

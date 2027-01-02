@@ -57,7 +57,7 @@ async fn daemon_payload(
         .await
         .map_err(|_| server_error())?;
     let sign_in_state =
-        opendash_services::domain::opendash_agent_credential::current_pidash_agent_sign_in_state(
+        opendash_services::domain::opendash_agent_credential::current_opendash_agent_sign_in_state(
             &machine.engine_sign_in_state,
             machine
                 .engine_credential_expires_at

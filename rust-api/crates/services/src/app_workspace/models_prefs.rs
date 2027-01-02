@@ -168,7 +168,7 @@ pub enum HomeWidgetKeys {
     /// `"new_at_pi_dash"` — excluded from view autocreate
     /// (`app/views/workspace/home.py:30-34`).
     #[serde(rename = "new_at_pi_dash")]
-    NewAtPiDash,
+    NewAtOpenDash,
     /// `"quick_tutorial"` — excluded from view autocreate
     /// (`app/views/workspace/home.py:30-34`).
     #[serde(rename = "quick_tutorial")]
@@ -182,7 +182,7 @@ impl HomeWidgetKeys {
             HomeWidgetKeys::QuickLinks => "quick_links",
             HomeWidgetKeys::Recents => "recents",
             HomeWidgetKeys::MyStickies => "my_stickies",
-            HomeWidgetKeys::NewAtPiDash => "new_at_pi_dash",
+            HomeWidgetKeys::NewAtOpenDash => "new_at_pi_dash",
             HomeWidgetKeys::QuickTutorial => "quick_tutorial",
         }
     }
@@ -197,7 +197,7 @@ impl std::str::FromStr for HomeWidgetKeys {
             "quick_links" => Ok(HomeWidgetKeys::QuickLinks),
             "recents" => Ok(HomeWidgetKeys::Recents),
             "my_stickies" => Ok(HomeWidgetKeys::MyStickies),
-            "new_at_pi_dash" => Ok(HomeWidgetKeys::NewAtPiDash),
+            "new_at_pi_dash" => Ok(HomeWidgetKeys::NewAtOpenDash),
             "quick_tutorial" => Ok(HomeWidgetKeys::QuickTutorial),
             _ => Err(()),
         }
@@ -1511,7 +1511,7 @@ mod tests {
         assert!(EntityNameEnum::from_str("page").is_err());
         // Serde renders the wire values.
         assert_eq!(
-            serde_json::to_value(HomeWidgetKeys::NewAtPiDash).unwrap(),
+            serde_json::to_value(HomeWidgetKeys::NewAtOpenDash).unwrap(),
             serde_json::json!("new_at_pi_dash")
         );
         assert_eq!(

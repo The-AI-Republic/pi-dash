@@ -34,7 +34,7 @@ use crate::runner_runs::sweeps_chat::{
 use crate::runner_runs::sweeps_runs::{
     InlineTerminalEffects, SendOfflineError, SweepsError, SweepsRunsOutbox,
 };
-use opendash_db::config::{PidashAgentSettings, RunnerSettings, Settings};
+use opendash_db::config::{OpenDashAgentSettings, RunnerSettings, Settings};
 use opendash_db::runner_sessions::outbox::{self as session_outbox, OutboxError};
 use opendash_services::domain::identity::get_agent_system_user;
 use opendash_services::extensions::AssistantModelSeam;
@@ -52,7 +52,7 @@ pub struct RunnerSeams {
     pool: PgPool,
     redis: Option<redis::Client>,
     runner: RunnerSettings,
-    managed: PidashAgentSettings,
+    managed: OpenDashAgentSettings,
     assistant_seam: Arc<dyn AssistantModelSeam>,
 }
 
@@ -72,7 +72,7 @@ impl RunnerSeams {
             pool,
             redis,
             runner: settings.runner.clone(),
-            managed: settings.pidash_agent.clone(),
+            managed: settings.opendash_agent.clone(),
             assistant_seam,
         }
     }

@@ -1593,9 +1593,9 @@ struct AttemptDone {
 /// the edition seam, neither of which may happen while `tx` holds one.
 fn engine_refusal_for_profile(
     enabled: bool,
-    profile: &opendash_services::extensions::PidashAgentProfile,
+    profile: &opendash_services::extensions::OpenDashAgentProfile,
 ) -> Option<Response> {
-    let (available, pause_reason) = engine_cred::pidash_agent_profile_for_user(enabled, profile);
+    let (available, pause_reason) = engine_cred::opendash_agent_profile_for_user(enabled, profile);
     if available {
         return None;
     }
@@ -1615,7 +1615,7 @@ fn engine_refusal_for_profile(
 /// attach, engine/manual branch, live-engine dedupe, runner insert,
 /// APIToken-path rotate + `deactivate_api_token`.
 async fn create_attempt(
-    engine_profile: Option<&opendash_services::extensions::PidashAgentProfile>,
+    engine_profile: Option<&opendash_services::extensions::OpenDashAgentProfile>,
     tx: &mut Transaction<'_, Postgres>,
     params: &CreateAttempt<'_>,
     settings: &opendash_db::config::Settings,
@@ -1646,9 +1646,9 @@ async fn create_attempt(
     let legacy_machine = dev_machine
         .as_ref()
         .is_some_and(|dev| dev.provisioning == enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED);
-    let wants_pidash_agent =
+    let wants_opendash_agent =
         params.agent_kind == "engine" || (params.agent_kind.is_empty() && legacy_machine);
-    let (provisioning, name, pidash_agent_named) = if !wants_pidash_agent {
+    let (provisioning, name, opendash_agent_named) = if !wants_opendash_agent {
         (
             enums::RUNNER_PROVISIONING_MANUAL.to_owned(),
             None::<String>,
@@ -1669,7 +1669,7 @@ async fn create_attempt(
                 return Attempt::Server;
             };
             if let Some(refusal) =
-                engine_refusal_for_profile(settings.pidash_agent.enabled, profile)
+                engine_refusal_for_profile(settings.opendash_agent.enabled, profile)
             {
                 return Attempt::Refusal(refusal, merge_outcomes);
             }
@@ -1678,7 +1678,7 @@ async fn create_attempt(
                 let Some(stored) = fetch_dev_machine_full(tx, machine_id).await else {
                     return Attempt::Server;
                 };
-                let state = engine_cred::current_pidash_agent_sign_in_state(
+                let state = engine_cred::current_opendash_agent_sign_in_state(
                     &stored.engine_sign_in_state,
                     stored
                         .engine_credential_expires_at
@@ -1701,7 +1701,7 @@ async fn create_attempt(
             }
         }
         // At most one live engine runner per (machine, project).
-        match enroll_sql::live_pidash_agent_runner_for(
+        match enroll_sql::live_opendash_agent_runner_for(
             &opendash_db::orm_tx::TxConn::new(&mut *tx),
             machine_id,
             params.project_id,
@@ -1726,7 +1726,7 @@ async fn create_attempt(
                         Ok(taken) => taken,
                         Err(_) => return Attempt::Server,
                     };
-                    let base = opendash_agent_naming::pidash_agent_runner_base_name(
+                    let base = opendash_agent_naming::opendash_agent_runner_base_name(
                         machine_id,
                         &machine.host_label,
                         &machine.label,
@@ -1784,7 +1784,7 @@ async fn create_attempt(
             let Some(machine) = fetch_dev_machine_full(tx, machine_id).await else {
                 return Attempt::Server;
             };
-            let base = opendash_agent_naming::pidash_agent_runner_base_name(
+            let base = opendash_agent_naming::opendash_agent_runner_base_name(
                 machine_id,
                 &machine.host_label,
                 &machine.label,
@@ -1838,7 +1838,7 @@ async fn create_attempt(
     .await
     {
         Ok(id) => id,
-        Err(RunnerInsertOutcome::Collision) => return Attempt::Collision(pidash_agent_named),
+        Err(RunnerInsertOutcome::Collision) => return Attempt::Collision(opendash_agent_named),
         Err(RunnerInsertOutcome::Server) => return Attempt::Server,
     };
     let pod_dispatch = if provisioning == enums::RUNNER_PROVISIONING_DESKTOP_BUNDLED {
@@ -1859,7 +1859,7 @@ async fn create_attempt(
         .await
         {
             Ok(rotated) => minted = Some(rotated),
-            Err(RotateOutcome::Collision) => return Attempt::Collision(pidash_agent_named),
+            Err(RotateOutcome::Collision) => return Attempt::Collision(opendash_agent_named),
             Err(RotateOutcome::Server) => return Attempt::Server,
         }
         if deactivate_api_token(
@@ -1922,7 +1922,7 @@ async fn has_live_credential(
     let Some(machine) = fetch_dev_machine_full(tx, machine_id).await else {
         return false;
     };
-    engine_cred::has_live_pidash_agent_credential(
+    engine_cred::has_live_opendash_agent_credential(
         &machine.engine_sign_in_state,
         machine
             .engine_credential_expires_at
@@ -2210,9 +2210,9 @@ async fn create_runner_inner(
                 finished = Some(done);
                 break;
             }
-            Attempt::Collision(pidash_agent_named) => {
+            Attempt::Collision(opendash_agent_named) => {
                 let _ = tx.rollback().await;
-                if !body_name.is_empty() && !pidash_agent_named {
+                if !body_name.is_empty() && !opendash_agent_named {
                     return json_response(StatusCode::CONFLICT, error_body("runner_name_taken"));
                 }
             }
@@ -2694,7 +2694,7 @@ mod tests {
 
     #[tokio::test]
     async fn agent_enrollment_uses_installed_profile_and_kill_switch() {
-        let mut profile = opendash_services::extensions::PidashAgentProfile {
+        let mut profile = opendash_services::extensions::OpenDashAgentProfile {
             available: true,
             lane: "openhub".into(),
             base_url: "https://gateway.example.test/v1".into(),

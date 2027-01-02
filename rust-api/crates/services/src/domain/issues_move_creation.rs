@@ -729,7 +729,7 @@ fn twin_map_execution_fields(
 ) -> ServiceExecutionFields {
     let pinned_runner_entry = match fields.executor_kind {
         AgentExecutorKind::RetiredCloudRun => Some(None),
-        AgentExecutorKind::PidashAgent => Some(fields.pinned_runner_id),
+        AgentExecutorKind::OpenDashAgent => Some(fields.pinned_runner_id),
         AgentExecutorKind::LocalRunner => None,
     };
     ServiceExecutionFields {

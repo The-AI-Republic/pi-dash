@@ -315,7 +315,7 @@ pub mod project {
 
     /// `AgentExecutorKind` values
     /// (`core/agent_execution.py:7-16`, ported as-is). P6: the
-    /// `ManagedRunner` variant is `PidashAgent` (stored value stays
+    /// `ManagedRunner` variant is `OpenDashAgent` (stored value stays
     /// `managed_runner` per section 8).
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub enum AgentExecutorKind {
@@ -323,7 +323,7 @@ pub mod project {
         /// The retired cloud executor (§5.4): stored value stays
         /// `cloud_agent`.
         RetiredCloudRun,
-        PidashAgent,
+        OpenDashAgent,
     }
 
     impl AgentExecutorKind {
@@ -332,7 +332,7 @@ pub mod project {
             match self {
                 AgentExecutorKind::LocalRunner => "local_runner",
                 AgentExecutorKind::RetiredCloudRun => "cloud_agent",
-                AgentExecutorKind::PidashAgent => "managed_runner",
+                AgentExecutorKind::OpenDashAgent => "managed_runner",
             }
         }
 
